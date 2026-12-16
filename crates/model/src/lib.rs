@@ -14,7 +14,9 @@ mod color;
 mod document;
 mod envelope;
 mod events;
+mod fs;
 mod line;
+mod lyrics;
 pub mod outgoing;
 mod pacing;
 mod skin_param;
@@ -33,7 +35,9 @@ pub use document::{
 };
 pub use envelope::{DOCUMENT_FORMAT, DOCUMENT_VERSION, DocumentEnvelope, EnvelopeError};
 pub use events::BridgeEvent;
+pub use fs::{rename_atomic_part, write_atomic_to, write_atomic_with};
 pub use line::{AfterLine, Line, LineId, LineMeta, Speaker, unix_millis};
+pub use lyrics::LyricsProvider;
 pub use pacing::{PacingParams, PunctPauses, TypingSoundRule};
 pub use skin_param::{ParamValue, valid_package_id, valid_param_id};
 pub use source::{

@@ -2,7 +2,7 @@
 //! and cancellation-aware socket guards.
 
 use std::io;
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -53,6 +53,201 @@ pub fn maybe_tls_tcp(stream: &MaybeTlsStream<TcpStream>) -> Option<&TcpStream> {
         MaybeTlsStream::Plain(s) => Some(s),
         MaybeTlsStream::Rustls(s) => Some(&s.sock),
         _ => None,
+    }
+}
+
+/// Returns `true` when a TLS WebSocket stream already has decrypted plaintext
+/// buffered in memory (or a pending TLS close/state) that must be read before
+/// blocking in the socket poller.
+pub fn tls_has_buffered_read(stream: &MaybeTlsStream<TcpStream>) -> bool {
+    match stream {
+        MaybeTlsStream::Rustls(tls) => !tls.conn.wants_read(),
+        _ => false,
+    }
+}
+
+const SOCKET_KEY: usize = 1;
+
+/// Thread-safe handle for waking a [`WsPoller`] out of [`WsPoller::wait_socket`].
+#[derive(Clone)]
+pub struct WsWaker {
+    poller: Arc<polling::Poller>,
+}
+
+impl WsWaker {
+    /// Wake the associated poller immediately.
+    pub fn wake(&self) {
+        let _ = self.poller.notify();
+    }
+}
+
+/// Non-blocking WebSocket event poller backed by OS readiness (`polling`).
+pub struct WsPoller {
+    poller: Arc<polling::Poller>,
+    events: polling::Events,
+}
+
+impl WsPoller {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self {
+            poller: Arc::new(polling::Poller::new()?),
+            events: polling::Events::new(),
+        })
+    }
+
+    pub fn waker(&self) -> WsWaker {
+        WsWaker {
+            poller: Arc::clone(&self.poller),
+        }
+    }
+
+    /// Switch `socket`'s TCP stream to non-blocking mode and register it with
+    /// this poller under an RAII guard that deletes it before dropping.
+    pub fn attach(&self, socket: WebSocket<MaybeTlsStream<TcpStream>>) -> io::Result<PolledWs> {
+        let mut registered = false;
+        if let Some(tcp) = maybe_tls_tcp(socket.get_ref()) {
+            tcp.set_nonblocking(true)?;
+            // SAFETY: `PolledWs` owns `socket` and calls `poller.delete(tcp)` in
+            // `Drop::drop` before `socket` (and its underlying `TcpStream`) is dropped.
+            unsafe {
+                self.poller.add(tcp, polling::Event::readable(SOCKET_KEY))?;
+            }
+            registered = true;
+        }
+        Ok(PolledWs {
+            socket,
+            poller: Arc::clone(&self.poller),
+            registered,
+        })
+    }
+
+    /// Wait until `conn` has readable I/O, buffered TLS plaintext, a waker
+    /// notification, or `timeout` elapses.
+    pub fn wait_socket(&mut self, conn: &PolledWs, timeout: Option<Duration>) -> io::Result<()> {
+        if conn.has_buffered_read() {
+            return Ok(());
+        }
+        if conn.registered
+            && let Some(tcp) = maybe_tls_tcp(conn.socket.get_ref())
+        {
+            self.poller
+                .modify(tcp, polling::Event::readable(SOCKET_KEY))?;
+        }
+        self.events.clear();
+        self.poller.wait(&mut self.events, timeout)?;
+        Ok(())
+    }
+}
+
+/// RAII wrapper keeping a non-blocking WebSocket registered with [`WsPoller`]
+/// and automatically deleting it on drop/close.
+pub struct PolledWs {
+    socket: WebSocket<MaybeTlsStream<TcpStream>>,
+    poller: Arc<polling::Poller>,
+    registered: bool,
+}
+
+impl PolledWs {
+    pub fn socket(&self) -> &WebSocket<MaybeTlsStream<TcpStream>> {
+        &self.socket
+    }
+
+    pub fn socket_mut(&mut self) -> &mut WebSocket<MaybeTlsStream<TcpStream>> {
+        &mut self.socket
+    }
+
+    pub fn has_buffered_read(&self) -> bool {
+        tls_has_buffered_read(self.socket.get_ref())
+    }
+}
+
+impl Drop for PolledWs {
+    fn drop(&mut self) {
+        if self.registered
+            && let Some(tcp) = maybe_tls_tcp(self.socket.get_ref())
+        {
+            let _ = self.poller.delete(tcp);
+        }
+        self.registered = false;
+    }
+}
+
+struct RunningWorker<C, S> {
+    config: C,
+    state: S,
+    stop: Arc<StopSignal>,
+}
+
+impl<C, S> Drop for RunningWorker<C, S> {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+/// Shared epoch-guarded worker handle for single-connection background clients
+/// (`BliveHandle`, `ObsHandle`).
+pub struct EpochWorker<C, E, S = ()> {
+    deliver: Arc<dyn Fn(E) + Send + Sync>,
+    epoch: u64,
+    running: Option<RunningWorker<C, S>>,
+}
+
+impl<C: Clone + PartialEq, E, S> EpochWorker<C, E, S> {
+    pub fn new(deliver: impl Fn(E) + Send + Sync + 'static) -> Self {
+        Self {
+            deliver: Arc::new(deliver),
+            epoch: 0,
+            running: None,
+        }
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn state(&self) -> Option<&S> {
+        self.running.as_ref().map(|r| &r.state)
+    }
+
+    pub fn config(&self) -> Option<&C> {
+        self.running.as_ref().map(|r| &r.config)
+    }
+
+    pub fn take_config(&mut self) -> Option<C> {
+        self.running.take().map(|r| r.config.clone())
+    }
+
+    /// Replace the running worker when `config` differs from the active one.
+    /// Drops the previous worker (cancelling its `StopSignal`) before advancing
+    /// `epoch` and invoking `on_stop` or `spawn`.
+    pub fn set<U: 'static>(
+        &mut self,
+        config: Option<C>,
+        stamp: fn(u64, U) -> E,
+        on_stop: impl FnOnce(&Box<dyn Fn(U) + Send>),
+        spawn: impl FnOnce(C, Arc<StopSignal>, Box<dyn Fn(U) + Send>) -> S,
+    ) where
+        E: 'static,
+    {
+        if self.running.as_ref().map(|r| &r.config) == config.as_ref() {
+            return;
+        }
+        self.running = None;
+        self.epoch += 1;
+        let deliver = Arc::clone(&self.deliver);
+        let epoch = self.epoch;
+        let emit: Box<dyn Fn(U) + Send> = Box::new(move |update| deliver(stamp(epoch, update)));
+        let Some(config) = config else {
+            on_stop(&emit);
+            return;
+        };
+        let stop = StopSignal::new();
+        let state = spawn(config.clone(), Arc::clone(&stop), emit);
+        self.running = Some(RunningWorker {
+            config,
+            state,
+            stop,
+        });
     }
 }
 
@@ -156,13 +351,11 @@ impl StopSignal {
     }
 }
 
-/// Connect to the first reachable address resolved from `(host, port)`,
-/// trying IPv4 addresses before IPv6 and waiting up to `timeout` per address.
-pub fn tcp_connect_timeout(
-    host: &str,
-    port: u16,
-    timeout: Duration,
-) -> Result<TcpStream, LinkFault> {
+/// Resolve `(host, port)` socket addresses sorted with IPv4 addresses first.
+///
+/// Windows resolves `localhost` to `[::1]` ahead of `127.0.0.1` and stalls
+/// ~2s before refusing an IPv4-only server.
+pub fn resolve_addrs_ipv4_first(host: &str, port: u16) -> Result<Vec<SocketAddr>, LinkFault> {
     let bare_host = host.trim_start_matches('[').trim_end_matches(']');
     let unresolved = || LinkFault::Unresolved(host.to_owned());
     let mut addrs: Vec<_> = (bare_host, port)
@@ -172,9 +365,18 @@ pub fn tcp_connect_timeout(
     if addrs.is_empty() {
         return Err(unresolved());
     }
-    // Prefer IPv4 first: Windows resolves `localhost` to `[::1]` ahead of
-    // `127.0.0.1` and stalls ~2s before refusing an IPv4-only server.
     addrs.sort_by_key(|a| a.is_ipv6());
+    Ok(addrs)
+}
+
+/// Connect to the first reachable address resolved from `(host, port)`,
+/// trying IPv4 addresses before IPv6 and waiting up to `timeout` per address.
+pub fn tcp_connect_timeout(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<TcpStream, LinkFault> {
+    let addrs = resolve_addrs_ipv4_first(host, port)?;
     let mut last_err = None;
     for addr in addrs {
         match TcpStream::connect_timeout(&addr, timeout) {
@@ -403,5 +605,32 @@ mod tests {
         let socket = ws_connect_host("127.0.0.1", port, "", false, &opts);
         assert!(socket.is_ok(), "subprotocol connect failed: {socket:?}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn ws_poller_wakes_immediately_on_notify() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let _ = ws.read();
+        });
+        let socket = ws_connect_host("127.0.0.1", port, "/", false, &WsConnectOptions::default())
+            .unwrap();
+        let mut poller = WsPoller::new().unwrap();
+        let waker = poller.waker();
+        let polled = poller.attach(socket).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            waker.wake();
+        });
+        let started = Instant::now();
+        poller
+            .wait_socket(&polled, Some(Duration::from_secs(5)))
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        drop(polled);
+        drop(server);
     }
 }

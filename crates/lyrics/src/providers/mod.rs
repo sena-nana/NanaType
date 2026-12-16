@@ -6,19 +6,18 @@ mod qqmusic;
 use std::path::Path;
 use std::time::Duration;
 
-use nanatype_settings::LyricsProvider;
+use nanatype_model::LyricsProvider;
 
 use crate::model::{LyricCandidate, TrackMeta, normalize_query_text};
 
 pub use local::load_manual_file;
 
 pub fn build_http_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(4)))
-        .timeout_global(Some(Duration::from_secs(7)))
-        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
+    nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+        timeout_connect: Some(Duration::from_secs(4)),
+        timeout_global: Some(Duration::from_secs(7)),
+        ..Default::default()
+    })
 }
 
 pub fn search_local(local_dir: Option<&Path>, track: &TrackMeta) -> Vec<LyricCandidate> {

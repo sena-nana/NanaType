@@ -1,4 +1,4 @@
-use std::net::{ToSocketAddrs, UdpSocket};
+use std::net::UdpSocket;
 use std::thread;
 
 use crossbeam_channel::{Sender, unbounded};
@@ -73,19 +73,15 @@ impl OscSender {
         thread::Builder::new()
             .name("nanatype-osc".into())
             .spawn(move || {
-                let mut addrs = match (worker_cfg.host.as_str(), worker_cfg.port).to_socket_addrs()
-                {
-                    Ok(addrs) => addrs.collect::<Vec<_>>(),
-                    Err(_) => Vec::new(),
-                };
-                // Prefer IPv4 first on dual-stack hosts like `localhost`.
-                addrs.sort_by_key(|a| a.is_ipv6());
-                let Some(target) = addrs.into_iter().next() else {
-                    status(BridgeStatus::Error(
-                        Sink::Osc,
-                        LinkFault::Unresolved(worker_cfg.host),
-                    ));
-                    return;
+                let target = match nanatype_net::resolve_addrs_ipv4_first(
+                    &worker_cfg.host,
+                    worker_cfg.port,
+                ) {
+                    Ok(addrs) => addrs[0],
+                    Err(fault) => {
+                        status(BridgeStatus::Error(Sink::Osc, fault));
+                        return;
+                    }
                 };
                 let bind = if target.is_ipv6() {
                     "[::]:0"

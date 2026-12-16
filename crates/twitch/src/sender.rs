@@ -11,7 +11,7 @@ use std::{
     collections::{HashSet, VecDeque},
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -68,10 +68,12 @@ pub(crate) enum SenderCmd {
     },
     Retry(LineId),
     SkipFailed(LineId),
+    Shutdown,
 }
 
 pub(crate) struct SenderHandle {
-    tx: Sender<SenderCmd>,
+    tx: Option<Sender<SenderCmd>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl SenderHandle {
@@ -79,24 +81,46 @@ impl SenderHandle {
         tx: Sender<SenderCmd>,
         rx: Receiver<SenderCmd>,
         epoch: Arc<AtomicU64>,
+        stop: Arc<AtomicBool>,
         deliver: Deliver,
         http: Arc<dyn Http>,
         on_auth_sync: Box<dyn Fn(AuthSync) + Send>,
     ) -> Self {
-        let worker = SenderWorker::new(rx, epoch, deliver, http, on_auth_sync);
-        thread::Builder::new()
+        let worker = SenderWorker::new(rx, epoch, stop, deliver, http, on_auth_sync);
+        let thread = thread::Builder::new()
             .name("nanatype-twitch-sender".into())
             .spawn(move || worker.run())
             .expect("start Twitch sender worker");
-        Self { tx }
+        Self {
+            tx: Some(tx),
+            thread: Some(thread),
+        }
     }
 
     pub fn sender(&self) -> Sender<SenderCmd> {
-        self.tx.clone()
+        self.tx
+            .as_ref()
+            .expect("sender channel available while handle is alive")
+            .clone()
     }
 
     pub fn send(&self, cmd: SenderCmd) {
-        let _ = self.tx.send(cmd);
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    pub fn signal_shutdown(&mut self) {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(SenderCmd::Shutdown);
+        }
+    }
+
+    pub fn join(mut self) {
+        self.signal_shutdown();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -109,6 +133,7 @@ struct Pending {
 pub(crate) struct SenderWorker {
     rx: Receiver<SenderCmd>,
     epoch: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
     deliver: Deliver,
     http: Arc<dyn Http>,
     on_auth_sync: Box<dyn Fn(AuthSync) + Send>,
@@ -125,6 +150,7 @@ impl SenderWorker {
     pub fn new(
         rx: Receiver<SenderCmd>,
         epoch: Arc<AtomicU64>,
+        stop: Arc<AtomicBool>,
         deliver: Deliver,
         http: Arc<dyn Http>,
         on_auth_sync: Box<dyn Fn(AuthSync) + Send>,
@@ -132,6 +158,7 @@ impl SenderWorker {
         Self {
             rx,
             epoch,
+            stop,
             deliver,
             http,
             on_auth_sync,
@@ -162,7 +189,7 @@ impl SenderWorker {
     }
 
     fn run(mut self) {
-        loop {
+        while !self.stop.load(Ordering::Acquire) {
             self.cancel_stale();
             let cmd = if self.ready_to_send() {
                 let wait = self.next_send.saturating_duration_since(Instant::now());
@@ -170,6 +197,9 @@ impl SenderWorker {
                     match self.rx.try_recv() {
                         Ok(c) => Some(c),
                         Err(TryRecvError::Empty) => {
+                            if self.stop.load(Ordering::Acquire) {
+                                break;
+                            }
                             self.send_next();
                             continue;
                         }
@@ -179,6 +209,9 @@ impl SenderWorker {
                     match self.rx.recv_timeout(wait) {
                         Ok(c) => Some(c),
                         Err(RecvTimeoutError::Timeout) => {
+                            if self.stop.load(Ordering::Acquire) {
+                                break;
+                            }
                             self.send_next();
                             continue;
                         }
@@ -192,6 +225,9 @@ impl SenderWorker {
                 }
             };
             if let Some(cmd) = cmd {
+                if matches!(cmd, SenderCmd::Shutdown) || self.stop.load(Ordering::Acquire) {
+                    break;
+                }
                 self.handle(cmd);
             }
         }
@@ -287,6 +323,7 @@ impl SenderWorker {
                     self.cancel_front();
                 }
             }
+            SenderCmd::Shutdown => {}
         }
     }
 
@@ -415,6 +452,7 @@ mod tests {
         let mut worker = SenderWorker::new(
             rx,
             epoch.clone(),
+            Arc::new(AtomicBool::new(false)),
             Arc::new(move |e| {
                 let _ = events_tx.send(e);
             }),
@@ -625,6 +663,7 @@ mod tests {
         let mut auth = crate::auth::AuthWorker::new(
             rx,
             epoch,
+            Arc::new(AtomicBool::new(false)),
             Arc::new(move |e| {
                 let _ = events_tx.send(e);
             }),

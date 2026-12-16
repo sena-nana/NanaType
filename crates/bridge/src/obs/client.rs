@@ -8,10 +8,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
 use nanatype_model::LinkFault;
-use nanatype_net::AdaptiveIdle;
 use nanatype_net::ws::{
-    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, maybe_tls_tcp,
-    ws_connect_host, ws_idle,
+    EpochWorker, MaybeTlsStream, Message, PolledWs, StopSignal, WebSocket, WsConnectOptions,
+    WsPoller, WsWaker, fault_from_ws, maybe_tls_tcp, ws_connect_host, ws_idle,
 };
 use serde_json::{Value, json};
 
@@ -20,9 +19,6 @@ use super::protocol::{self, Incoming, ObsItem};
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 /// Hello and Identified come at once; anything slower is not obs-websocket.
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(5);
-/// Adaptive socket poll interval bounds while connected.
-const IDLE_MIN: Duration = Duration::from_millis(20);
-const IDLE_MAX: Duration = Duration::from_millis(500);
 /// A drag sends a transform per frame: report once it rests this long…
 const SETTLE: Duration = Duration::from_millis(300);
 /// …or at least this often while it goes on.
@@ -89,88 +85,79 @@ enum Command {
     Caption(String),
 }
 
-type DeliverFn = Arc<dyn Fn(ObsEvent) + Send + Sync>;
 type EmitFn = Box<dyn Fn(ObsUpdate) + Send>;
 
 struct Running {
-    config: ObsConfig,
     commands: Sender<Command>,
-    stop: Arc<StopSignal>,
+    waker: WsWaker,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.stop.cancel();
+        self.waker.wake();
     }
 }
 
 /// Owns the connection thread. Dropping it (or `set(None)`) stops the thread.
 pub struct ObsHandle {
-    deliver: DeliverFn,
-    epoch: u64,
-    running: Option<Running>,
+    worker: EpochWorker<ObsConfig, ObsEvent, Running>,
 }
 
 impl ObsHandle {
     pub fn new(deliver: impl Fn(ObsEvent) + Send + Sync + 'static) -> Self {
         Self {
-            deliver: Arc::new(deliver),
-            epoch: 0,
-            running: None,
+            worker: EpochWorker::new(deliver),
         }
     }
 
     pub fn epoch(&self) -> u64 {
-        self.epoch
+        self.worker.epoch()
     }
 
     /// Connect with `config`, reconnect after a change, or stop on `None`.
     pub fn set(&mut self, config: Option<ObsConfig>) {
-        if self.running.as_ref().map(|r| &r.config) == config.as_ref() {
-            return;
-        }
-        self.running = None;
-        self.epoch += 1;
-        let deliver = Arc::clone(&self.deliver);
-        let epoch = self.epoch;
-        let emit: EmitFn = Box::new(move |update| deliver(ObsEvent { epoch, update }));
-        let Some(config) = config else {
-            emit(ObsUpdate::Scene(None));
-            emit(ObsUpdate::Scenes(Vec::new()));
-            emit(ObsUpdate::Status(ObsStatus::Off));
-            return;
-        };
-        let (tx, rx) = unbounded();
-        let stop = StopSignal::new();
-        let worker_stop = Arc::clone(&stop);
-        let cfg = config.clone();
-        thread::Builder::new()
-            .name("nanatype-obs".into())
-            .spawn(move || run(cfg, rx, worker_stop, emit))
-            .expect("spawn obs-websocket thread");
-        self.running = Some(Running {
+        self.worker.set(
             config,
-            commands: tx,
-            stop,
-        });
+            |epoch, update| ObsEvent { epoch, update },
+            |emit| {
+                emit(ObsUpdate::Scene(None));
+                emit(ObsUpdate::Scenes(Vec::new()));
+                emit(ObsUpdate::Status(ObsStatus::Off));
+            },
+            |cfg, stop, emit| {
+                let (tx, rx) = unbounded();
+                let poller = WsPoller::new().expect("create obs ws poller");
+                let waker = poller.waker();
+                thread::Builder::new()
+                    .name("nanatype-obs".into())
+                    .spawn(move || run(cfg, rx, stop, poller, emit))
+                    .expect("spawn obs-websocket thread");
+                Running {
+                    commands: tx,
+                    waker,
+                }
+            },
+        );
     }
 
     /// Send `text` as a stream caption. Ignored while not connected; OBS
     /// itself drops it while it is not streaming.
     pub fn send_caption(&self, text: &str) {
-        if let Some(r) = &self.running {
+        if let Some(r) = self.worker.state() {
             let _ = r.commands.send(Command::Caption(text.to_owned()));
+            r.waker.wake();
         }
     }
 
     /// Give `source` in the program scene a bounding box of `size`. Ignored
     /// while not connected.
     pub fn set_bounds(&self, source: &str, size: [u32; 2]) {
-        if let Some(r) = &self.running {
+        if let Some(r) = self.worker.state() {
             let _ = r.commands.send(Command::SetBounds {
                 source: source.to_owned(),
                 size,
             });
+            r.waker.wake();
         }
     }
 }
@@ -182,13 +169,19 @@ enum Ended {
     Fatal(ObsStatus),
 }
 
-fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, emit: EmitFn) {
+fn run(
+    config: ObsConfig,
+    commands: Receiver<Command>,
+    stop: Arc<StopSignal>,
+    mut poller: WsPoller,
+    emit: EmitFn,
+) {
     loop {
         if stop.is_stopped() {
             return;
         }
         emit(ObsUpdate::Status(ObsStatus::Connecting));
-        let ended = session(&config, &commands, &stop, &emit);
+        let ended = session(&config, &commands, &stop, &mut poller, &emit);
         emit(ObsUpdate::Scene(None));
         emit(ObsUpdate::Scenes(Vec::new()));
         match ended {
@@ -232,7 +225,7 @@ enum Pending {
 }
 
 struct Session<'a> {
-    socket: ObsSocket,
+    socket: PolledWs,
     emit: &'a EmitFn,
     next_id: u64,
     pending: HashMap<String, Pending>,
@@ -246,9 +239,11 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn send(&mut self, text: String) -> Result<(), LinkFault> {
-        self.socket
-            .send(Message::text(text))
-            .map_err(|e| fault_from_ws(&e))
+        match self.socket.socket_mut().send(Message::text(text)) {
+            Ok(()) => Ok(()),
+            Err(e) if ws_idle(&e) => Ok(()),
+            Err(e) => Err(fault_from_ws(&e)),
+        }
     }
 
     fn request(&mut self, kind: &str, data: Value, what: Pending) -> Result<(), LinkFault> {
@@ -455,6 +450,7 @@ fn session(
     config: &ObsConfig,
     commands: &Receiver<Command>,
     stop: &StopSignal,
+    poller: &mut WsPoller,
     emit: &EmitFn,
 ) -> Ended {
     let opts = WsConnectOptions {
@@ -473,9 +469,13 @@ fn session(
         let _ = socket.flush();
         return ended;
     }
+    let polled = match poller.attach(socket) {
+        Ok(p) => p,
+        Err(e) => return Ended::Dropped(LinkFault::from_io(&e)),
+    };
     emit(ObsUpdate::Status(ObsStatus::Connected));
     let mut s = Session {
-        socket,
+        socket: polled,
         emit,
         next_id: 0,
         pending: HashMap::new(),
@@ -485,15 +485,10 @@ fn session(
     };
     let result = (|| -> Result<Ended, LinkFault> {
         s.refresh()?;
-        let mut idle = AdaptiveIdle::new(IDLE_MIN, IDLE_MAX);
         loop {
-            let mut active = false;
             loop {
                 match commands.try_recv() {
-                    Ok(command) => {
-                        active = true;
-                        s.command(command)?;
-                    }
+                    Ok(command) => s.command(command)?,
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return Ok(Ended::Stopped),
                 }
@@ -506,55 +501,58 @@ fn session(
                 && now >= at
             {
                 s.report_now();
-                active = true;
             }
-            if active {
-                idle.reset();
+            if let Err(e) = s.socket.socket_mut().flush()
+                && !ws_idle(&e)
+            {
+                return if stop.is_stopped() {
+                    Ok(Ended::Stopped)
+                } else {
+                    Err(fault_from_ws(&e))
+                };
             }
-            let timeout = match s.report {
-                Some((at, _)) => at
-                    .saturating_duration_since(now)
-                    .max(Duration::from_millis(1))
-                    .min(idle.current()),
-                None => idle.current(),
-            };
-            if let Some(tcp) = maybe_tls_tcp(s.socket.get_ref()) {
-                let _ = tcp.set_read_timeout(Some(timeout));
-            }
-            match s.socket.read() {
-                Ok(Message::Text(text)) => {
-                    idle.reset();
-                    if let Some(message) = protocol::parse(text.as_str()) {
-                        s.incoming(message)?;
+            loop {
+                match s.socket.socket_mut().read() {
+                    Ok(Message::Text(text)) => {
+                        if let Some(message) = protocol::parse(text.as_str()) {
+                            s.incoming(message)?;
+                        }
+                    }
+                    Ok(Message::Close(_)) => {
+                        return if stop.is_stopped() {
+                            Ok(Ended::Stopped)
+                        } else {
+                            Err(LinkFault::Closed)
+                        };
+                    }
+                    Ok(_) => {}
+                    Err(e) if ws_idle(&e) => break,
+                    Err(e) => {
+                        return if stop.is_stopped() {
+                            Ok(Ended::Stopped)
+                        } else {
+                            Err(fault_from_ws(&e))
+                        };
                     }
                 }
-                Ok(Message::Close(_)) => {
-                    return if stop.is_stopped() {
-                        Ok(Ended::Stopped)
-                    } else {
-                        Err(LinkFault::Closed)
-                    };
-                }
-                Ok(_) => {
-                    idle.reset();
-                }
-                Err(e) if ws_idle(&e) => {
-                    idle.backoff();
-                }
-                Err(e) => {
-                    return if stop.is_stopped() {
-                        Ok(Ended::Stopped)
-                    } else {
-                        Err(fault_from_ws(&e))
-                    };
-                }
             }
+            if stop.is_stopped() {
+                return Ok(Ended::Stopped);
+            }
+            let now = Instant::now();
+            let timeout = s.report.map(|(at, _)| {
+                at.saturating_duration_since(now)
+                    .max(Duration::from_millis(1))
+            });
+            poller
+                .wait_socket(&s.socket, timeout)
+                .map_err(|e| LinkFault::from_io(&e))?;
         }
     })();
     match result {
         Ok(ended) => {
-            let _ = s.socket.close(None);
-            let _ = s.socket.flush();
+            let _ = s.socket.socket_mut().close(None);
+            let _ = s.socket.socket_mut().flush();
             ended
         }
         Err(fault) => Ended::Dropped(fault),

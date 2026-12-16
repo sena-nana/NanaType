@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::thread;
 
 use crossbeam_channel::{Receiver, Sender, after, never, select, unbounded};
-use nanatype_settings::LyricsProvider;
+use nanatype_model::LyricsProvider;
 
 use crate::cache::{LyricsStore, now_unix_ms};
 use crate::media::{RawSession, create_backend, select_session, to_session_infos};

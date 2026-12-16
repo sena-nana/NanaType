@@ -10,7 +10,6 @@
 //! use).
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use serde_json::Value;
 
@@ -138,11 +137,7 @@ const MAX_RESPONSE: u64 = 16 << 20;
 /// service that fails or knows nothing of the channel adds nothing; the
 /// providers that failed are named in the second value.
 pub fn fetch(room_id: &str) -> (EmoteSet, Vec<Provider>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
-        .http_status_as_error(false)
-        .build()
-        .into();
+    let agent = crate::shared_http_agent();
     let mut failed = Vec::new();
     let mut get = |provider: Provider, url: &str| -> Option<Value> {
         let read = |r: &mut ureq::http::Response<ureq::Body>| {

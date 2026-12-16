@@ -10,12 +10,10 @@ description = "Microphone dictation, native speech and bounded offline recogniti
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-net.workspace = true
-nanatype-settings.workspace = true
 crossbeam-channel.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ureq = { workspace = true, features = ["socks-proxy"] }
 tar = { version = "0.4", default-features = false }
 bzip2 = "0.6"
 webrtc-vad = "0.4"

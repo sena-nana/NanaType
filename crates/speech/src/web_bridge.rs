@@ -11,13 +11,15 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use nanatype_settings::SpeechStyleSettings;
 use serde::Deserialize;
 
-use crate::{Activity, Backend, Deliver, Error, Event, Result, style::SpeechStyleProfile};
+use crate::{
+    Activity, Backend, Deliver, Error, Event, Result, SpeechStyleConfig, style::SpeechStyleProfile,
+};
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_BRIDGE_CONNECTIONS: usize = 8;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -44,7 +46,7 @@ enum WebEvent {
 
 struct BridgeState {
     generation: u64,
-    style_settings: SpeechStyleSettings,
+    style_settings: SpeechStyleConfig,
     style: Arc<RwLock<SpeechStyleProfile>>,
     activity: Arc<Mutex<Activity>>,
     deliver: Deliver,
@@ -190,7 +192,7 @@ impl BridgeState {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     language: &str,
-    style_settings: SpeechStyleSettings,
+    style_settings: SpeechStyleConfig,
     style: Arc<RwLock<SpeechStyleProfile>>,
     generation: u64,
     cancel: &Arc<AtomicBool>,
@@ -243,6 +245,17 @@ pub(crate) fn run(
                 if cancel.load(Ordering::Acquire) {
                     break;
                 }
+                handles.retain(|h| !h.is_finished());
+                if handles.len() >= MAX_BRIDGE_CONNECTIONS {
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+                    let _ = write_response(
+                        &mut stream,
+                        "503 Service Unavailable",
+                        "text/plain; charset=utf-8",
+                        b"busy",
+                    );
+                    continue;
+                }
                 let shared = Arc::clone(&shared);
                 if let Ok(handle) = std::thread::Builder::new()
                     .name("nanatype-web-bridge-conn".into())
@@ -252,7 +265,6 @@ pub(crate) fn run(
                         handle_connection_shared(&mut stream, &shared);
                     })
                 {
-                    handles.retain(|h| !h.is_finished());
                     handles.push(handle);
                 }
             }
@@ -685,7 +697,7 @@ mod tests {
         };
         let state = BridgeState {
             generation: 7,
-            style_settings: SpeechStyleSettings::default(),
+            style_settings: SpeechStyleConfig::default(),
             style: Arc::new(RwLock::new(style)),
             activity: Arc::new(Mutex::new(Activity::default())),
             deliver,
@@ -797,7 +809,7 @@ mod tests {
             move || {
                 run(
                     "en-US",
-                    SpeechStyleSettings::default(),
+                    SpeechStyleConfig::default(),
                     style,
                     1,
                     &cancel,
@@ -862,5 +874,59 @@ mod tests {
         assert!(html.contains("stopFromDisconnect"));
         assert!(html.contains("toggleBtn.disabled = true"));
         assert!(html.contains("session_end"));
+    }
+
+    #[test]
+    fn rejects_excess_connections_with_503() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let activity = Arc::new(Mutex::new(Activity::default()));
+        let wake_slot = Arc::new(Mutex::new(None));
+        let style = Arc::new(RwLock::new(SpeechStyleProfile::default()));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let deliver: Deliver = Arc::new(move |g, ev| {
+            let _ = tx.send((g, ev));
+        });
+
+        let t = std::thread::spawn({
+            let cancel = Arc::clone(&cancel);
+            let activity = Arc::clone(&activity);
+            let wake_slot = Arc::clone(&wake_slot);
+            move || {
+                run(
+                    "en-US",
+                    SpeechStyleConfig::default(),
+                    style,
+                    1,
+                    &cancel,
+                    &activity,
+                    &wake_slot,
+                    &deliver,
+                )
+            }
+        });
+
+        let _ = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let addr = wake_slot.lock().unwrap().expect("wake addr registered");
+
+        let mut held = Vec::with_capacity(MAX_BRIDGE_CONNECTIONS);
+        for _ in 0..MAX_BRIDGE_CONNECTIONS {
+            held.push(TcpStream::connect(addr).unwrap());
+        }
+        // Give accept loop a moment to spawn all active handlers.
+        std::thread::sleep(Duration::from_millis(50));
+
+        let mut extra = TcpStream::connect(addr).unwrap();
+        extra.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut resp = String::new();
+        extra.read_to_string(&mut resp).unwrap();
+        assert!(
+            resp.starts_with("HTTP/1.1 503 Service Unavailable"),
+            "expected 503, got: {resp:?}"
+        );
+
+        drop(held);
+        cancel.store(true, Ordering::Release);
+        wake_accept(addr);
+        t.join().unwrap().unwrap();
     }
 }

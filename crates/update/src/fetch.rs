@@ -1,4 +1,5 @@
 use crate::{Asset, Error, MANIFEST_NAME, Manifest, REPO, SIG_SUFFIX, Source};
+use nanatype_net::http::{HttpOptions, ProxyMode, build_agent};
 use nanatype_net::mirror::{FetchError, fetch_to_verified};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,21 +47,26 @@ impl Client {
     }
 
     pub fn with(origin: String, public_key: String) -> Self {
-        let user_agent = concat!("NanaType/", env!("CARGO_PKG_VERSION"));
+        Self::with_proxy(origin, public_key, "")
+    }
+
+    pub fn with_proxy(origin: String, public_key: String, proxy: &str) -> Self {
+        let proxy_inputs = [proxy];
         Self {
             origin: origin.trim_end_matches('/').into(),
             public_key,
-            check: ureq::Agent::config_builder()
-                .timeout_global(Some(CHECK_TIMEOUT))
-                .user_agent(user_agent)
-                .build()
-                .into(),
-            download: ureq::Agent::config_builder()
-                .timeout_connect(Some(Duration::from_secs(10)))
-                .timeout_recv_response(Some(Duration::from_secs(20)))
-                .user_agent(user_agent)
-                .build()
-                .into(),
+            check: build_agent(&HttpOptions {
+                proxy: ProxyMode::Resolve(&proxy_inputs),
+                timeout_global: Some(CHECK_TIMEOUT),
+                ..Default::default()
+            }),
+            download: build_agent(&HttpOptions {
+                proxy: ProxyMode::Resolve(&proxy_inputs),
+                timeout_connect: Some(Duration::from_secs(10)),
+                timeout_recv_response: Some(Duration::from_secs(20)),
+                timeout_recv_body: Some(Duration::from_secs(120)),
+                ..Default::default()
+            }),
         }
     }
 
@@ -91,11 +97,13 @@ impl Client {
         for (i, source) in sources.iter().enumerate() {
             let (tx, url, source) = (tx.clone(), url.clone(), source.clone());
             let (agent, key) = (self.check.clone(), self.public_key.clone());
-            std::thread::spawn(move || {
-                let started = Instant::now();
-                let result = fetch_manifest(&agent, &key, &source, &url);
-                let _ = tx.send((i, result, started.elapsed()));
-            });
+            let _ = std::thread::Builder::new()
+                .name(format!("nanatype-update-check-{i}"))
+                .spawn(move || {
+                    let started = Instant::now();
+                    let result = fetch_manifest(&agent, &key, &source, &url);
+                    let _ = tx.send((i, result, started.elapsed()));
+                });
         }
         drop(tx);
         let mut answered: Vec<(usize, Manifest, Duration)> = Vec::new();
@@ -172,7 +180,7 @@ impl Client {
                 progress(report(done))
             }) {
                 Ok(()) => {
-                    std::fs::rename(&partial, &path)?;
+                    nanatype_model::rename_atomic_part(&partial, &path)?;
                     nanatype_diag::event!(
                         crate::diag::DOWNLOADED,
                         source = index,

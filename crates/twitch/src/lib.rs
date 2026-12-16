@@ -15,6 +15,18 @@ pub use handle::TwitchHandle;
 use nanatype_model::LineId;
 pub use nanatype_model::outgoing::DeliveryState;
 
+pub(crate) fn shared_http_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+            timeout_global: Some(std::time::Duration::from_secs(10)),
+            max_redirects: Some(0),
+            http_status_as_error: false,
+            ..Default::default()
+        })
+    });
+    &AGENT
+}
+
 /// Twitch's chat message limit, in characters.
 pub const MAX_CHARS: usize = 500;
 

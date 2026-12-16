@@ -2,9 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use nanatype_settings::SpeechModelPreset;
-
-use crate::{Error, Result};
+use crate::{Error, Result, SpeechModelPreset};
 
 pub const SILERO_VAD_FILENAME: &str = "silero_vad.onnx";
 pub const SILERO_VAD_URL: &str =

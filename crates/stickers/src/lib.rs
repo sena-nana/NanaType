@@ -4,6 +4,7 @@ pub mod definition;
 pub mod diag;
 mod formats;
 mod literal;
+#[cfg(feature = "telegram")]
 pub mod telegram;
 pub mod util;
 
@@ -114,6 +115,7 @@ struct Job {
     root: PathBuf,
     generation: u64,
     download: Option<Preset>,
+    proxy: String,
     verify_source: bool,
     cancelled: Arc<AtomicBool>,
 }
@@ -132,12 +134,13 @@ pub struct Manager {
     pub loaded: HashMap<PathBuf, Prepared>,
     jobs: HashMap<PathBuf, Pending>,
     next: u64,
+    proxy: String,
     tx: Sender<WorkerCmd>,
 }
 
 /// Canonical identity, with the Win32 long-path prefix removed. Missing preset
 /// directories still have a stable absolute identity before their first download.
-pub fn folder(path: &Path) -> PathBuf {
+pub(crate) fn folder(path: &Path) -> PathBuf {
     let path = path.canonicalize().unwrap_or_else(|_| {
         if path.is_absolute() {
             path.into()
@@ -199,7 +202,13 @@ impl Manager {
                             };
                             let result = (|| {
                                 if let Some(preset) = job.download {
-                                    download(preset, &job.root, &job.cancelled, &progress)?;
+                                    download(
+                                        preset,
+                                        &job.root,
+                                        &job.proxy,
+                                        &job.cancelled,
+                                        &progress,
+                                    )?;
                                 }
                                 let definition = definition::load(&job.root)?;
                                 let entry_paths: Vec<PathBuf> =
@@ -245,8 +254,13 @@ impl Manager {
             loaded: HashMap::new(),
             jobs: HashMap::new(),
             next: 0,
+            proxy: String::new(),
             tx,
         }
+    }
+
+    pub fn set_proxy(&mut self, proxy: impl Into<String>) {
+        self.proxy = proxy.into();
     }
 
     fn sync_inner(&mut self, dirs: &[String]) -> bool {
@@ -326,6 +340,7 @@ impl Manager {
             root,
             generation: self.next,
             download,
+            proxy: self.proxy.clone(),
             verify_source,
             cancelled,
         }));
@@ -473,18 +488,40 @@ fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
 fn download(
     preset: Preset,
     root: &Path,
+    proxy: &str,
     cancelled: &AtomicBool,
     progress: &impl Fn(Phase),
 ) -> Result<(), String> {
     if util::is_installed_pack(root) {
         return Ok(());
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    download_from(preset, root, preset.raw(), &agent, cancelled, progress)
+    let net = nanatype_net::proxy::resolve_network_proxy(&[proxy]);
+    let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+        proxy: nanatype_net::http::ProxyMode::Explicit(net.transport_proxy),
+        timeout_global: Some(Duration::from_secs(30)),
+        ..Default::default()
+    });
+    let raw = preset.raw();
+    let mut bases = Vec::with_capacity(2 + nanatype_net::mirror::BUILTIN_PROXIES.len());
+    if let Some(prefix) = net.custom_mirror_prefix {
+        bases.push(format!("{prefix}{raw}"));
+    }
+    bases.push(raw.to_string());
+    for prefix in nanatype_net::mirror::BUILTIN_PROXIES {
+        bases.push(format!("{prefix}{raw}"));
+    }
+
+    let mut last_err = None;
+    for base in bases {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err("Cancelled".into());
+        }
+        match download_from(preset, root, &base, &agent, cancelled, progress) {
+            Ok(()) => return Ok(()),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| "Sticker preset download failed".into()))
 }
 
 fn download_from(
@@ -666,10 +703,11 @@ mod tests {
             (200, gif_bytes()),
             (200, b"License".to_vec()),
         ]);
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(3)))
-            .build()
-            .into();
+        let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+            proxy: nanatype_net::http::ProxyMode::Explicit(None),
+            timeout_global: Some(Duration::from_secs(3)),
+            ..Default::default()
+        });
         download_from(
             Preset::Animated,
             &root,
@@ -714,10 +752,11 @@ mod tests {
         if root.exists() {
             fs::remove_dir_all(&root).unwrap();
         }
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(3)))
-            .build()
-            .into();
+        let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+            proxy: nanatype_net::http::ProxyMode::Explicit(None),
+            timeout_global: Some(Duration::from_secs(3)),
+            ..Default::default()
+        });
         let (url, thread) = server(vec![
             (200, EXT.as_bytes().to_vec()),
             (404, b"missing".to_vec()),
@@ -798,7 +837,7 @@ mod tests {
             let root = data
                 .join(format!("sources-{}", std::process::id()))
                 .join(preset.id());
-            download(preset, &root, &AtomicBool::new(false), &|p| {
+            download(preset, &root, "", &AtomicBool::new(false), &|p| {
                 eprintln!("{}: {p:?}", preset.id())
             })
             .unwrap();

@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -26,12 +26,14 @@ pub(crate) enum AuthCmd {
     Logout(u64),
     SaveRefreshed(Tokens),
     Expire(u64),
+    Shutdown,
 }
 
 pub(crate) type AuthNotify = Box<dyn Fn(Option<(Tokens, Profile)>) + Send>;
 
 pub(crate) struct AuthHandle {
-    tx: Sender<AuthCmd>,
+    tx: Option<Sender<AuthCmd>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl AuthHandle {
@@ -39,21 +41,40 @@ impl AuthHandle {
         tx: Sender<AuthCmd>,
         rx: Receiver<AuthCmd>,
         epoch: Arc<AtomicU64>,
+        stop: Arc<AtomicBool>,
         deliver: Deliver,
         store: Store,
         http: Arc<dyn Http>,
         on_auth: AuthNotify,
     ) -> Self {
-        let worker = AuthWorker::new(rx, epoch, deliver, store, http, on_auth);
-        thread::Builder::new()
+        let worker = AuthWorker::new(rx, epoch, stop, deliver, store, http, on_auth);
+        let thread = thread::Builder::new()
             .name("nanatype-twitch-auth".into())
             .spawn(move || worker.run())
             .expect("start Twitch auth worker");
-        Self { tx }
+        Self {
+            tx: Some(tx),
+            thread: Some(thread),
+        }
     }
 
     pub fn send(&self, cmd: AuthCmd) {
-        let _ = self.tx.send(cmd);
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    pub fn signal_shutdown(&mut self) {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(AuthCmd::Shutdown);
+        }
+    }
+
+    pub fn join(mut self) {
+        self.signal_shutdown();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -67,6 +88,7 @@ struct Login {
 pub(crate) struct AuthWorker {
     rx: Receiver<AuthCmd>,
     epoch: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
     deliver: Deliver,
     store: Store,
     http: Arc<dyn Http>,
@@ -83,6 +105,7 @@ impl AuthWorker {
     pub fn new(
         rx: Receiver<AuthCmd>,
         epoch: Arc<AtomicU64>,
+        stop: Arc<AtomicBool>,
         deliver: Deliver,
         store: Store,
         http: Arc<dyn Http>,
@@ -91,6 +114,7 @@ impl AuthWorker {
         Self {
             rx,
             epoch,
+            stop,
             deliver,
             store,
             http,
@@ -117,7 +141,7 @@ impl AuthWorker {
     }
 
     fn run(mut self) {
-        loop {
+        while !self.stop.load(Ordering::Acquire) {
             let next_deadline = match (&self.login, &self.profile) {
                 (Some(_), Some(_)) => Some(self.next_poll.min(self.next_validate)),
                 (Some(_), None) => Some(self.next_poll),
@@ -139,9 +163,18 @@ impl AuthWorker {
                 },
             };
             if let Some(cmd) = cmd {
+                if matches!(cmd, AuthCmd::Shutdown) || self.stop.load(Ordering::Acquire) {
+                    break;
+                }
                 self.handle(cmd);
             }
+            if self.stop.load(Ordering::Acquire) {
+                break;
+            }
             self.poll_login();
+            if self.stop.load(Ordering::Acquire) {
+                break;
+            }
             self.revalidate();
         }
     }
@@ -221,6 +254,7 @@ impl AuthWorker {
                     self.expire(e);
                 }
             }
+            AuthCmd::Shutdown => {}
         }
     }
 
@@ -394,6 +428,7 @@ mod tests {
         let mut worker = AuthWorker::new(
             rx,
             epoch,
+            Arc::new(AtomicBool::new(false)),
             Arc::new(move |e| {
                 let _ = events_tx.send(e);
             }),

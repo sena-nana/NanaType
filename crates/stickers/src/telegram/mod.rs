@@ -196,21 +196,7 @@ async fn request<T, E: std::fmt::Display>(
 }
 
 pub fn proxy(value: &str) -> Result<Option<String>, String> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    let url = url::Url::parse(value).map_err(|_| "Invalid SOCKS5 proxy URL")?;
-    if url.scheme() != "socks5"
-        || url.host_str().is_none()
-        || url.port().is_none()
-        || !matches!(url.path(), "" | "/")
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("Use socks5://host:port or socks5://user:password@host:port".into());
-    }
-    Ok(Some(value.into()))
+    nanatype_net::proxy::validate_socks5_proxy(value)
 }
 
 /// Names are case-insensitive Telegram short names, never filesystem paths.

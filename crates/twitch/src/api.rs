@@ -1,7 +1,7 @@
 //! Twitch's OAuth device flow and the Helix calls sending needs.
 use crate::Profile;
 use serde_json::{Value, json};
-use std::{fmt, time::Duration};
+use std::fmt;
 
 /// NanaType's public Twitch application. Public clients have no secret.
 pub const CLIENT_ID: &str = match option_env!("NANATYPE_TWITCH_CLIENT_ID") {
@@ -104,17 +104,10 @@ pub(crate) trait Http: Send + Sync {
     fn post(&self, url: &str, auth: &str, body: &Value) -> Result<Reply, ApiError>;
 }
 
-pub(crate) struct Ureq(ureq::Agent);
+pub(crate) struct Ureq(&'static ureq::Agent);
 impl Ureq {
     pub fn new() -> Self {
-        Self(
-            ureq::Agent::config_builder()
-                .timeout_global(Some(Duration::from_secs(10)))
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .build()
-                .into(),
-        )
+        Self(crate::shared_http_agent())
     }
 }
 fn reply(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Reply, ApiError> {

@@ -2,24 +2,22 @@
 //! for managed speech models.
 
 use std::collections::BTreeSet;
-use std::fs::OpenOptions;
-use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
     Arc, Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bzip2::read::BzDecoder;
-use crossbeam_channel::{after, bounded, select};
-use nanatype_net::mirror::verify_file_sha256;
+use nanatype_net::mirror::{
+    DownloadCandidate, FetchError, ProbeDownloadOptions, ProbeDownloadStage, probe_and_download,
+};
 use nanatype_net::proxy::{NetworkProxy, resolve_network_proxy};
-use nanatype_settings::{SpeechDownloadSource, SpeechModelPreset};
 use tar::Archive;
 
 use crate::{
-    Error, Result,
+    Error, Result, SpeechDownloadSource, SpeechModelPreset,
     catalog::{self, AssetMirrors, GITHUB_MIRRORS, ModelPaths, ModelStatus},
     perf,
 };
@@ -28,7 +26,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const RECV_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const CHUNK_SIZE: usize = 64 * 1024;
 
 static EXTRACT_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -106,19 +103,6 @@ impl DownloadProgress {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Candidate {
-    label: String,
-    url: String,
-    via_proxy: bool,
-}
-
-enum AttemptError {
-    Cancelled,
-    CorruptRange,
-    Transient(String),
-}
-
 /// Ensure `silero_vad.onnx` and the selected managed `preset` exist under
 /// `<data_dir>/speech/models/`. Runs safely on a background thread and respects `cancel`.
 pub fn ensure_preset_downloaded(
@@ -152,15 +136,13 @@ pub fn ensure_preset_downloaded(
                 &net,
                 &vad_part,
                 catalog::SILERO_VAD_ESTIMATED_BYTES,
+                Some(catalog::SILERO_VAD_ESTIMATED_BYTES),
+                Some(catalog::SILERO_VAD_SHA256),
                 preset,
                 cancel,
                 &on_progress,
             )?;
-            validate_downloaded_vad_file(&vad_part)?;
-            if vad_dest.exists() {
-                let _ = std::fs::remove_file(&vad_dest);
-            }
-            std::fs::rename(&vad_part, &vad_dest)
+            nanatype_model::rename_atomic_part(&vad_part, &vad_dest)
                 .map_err(|e| Error::detail("speech-download-failed", e))?;
         }
     }
@@ -184,6 +166,8 @@ pub fn ensure_preset_downloaded(
         &net,
         &archive_part,
         est,
+        Some(est),
+        Some(catalog::preset_sha256(preset)),
         preset,
         cancel,
         &on_progress,
@@ -191,10 +175,6 @@ pub fn ensure_preset_downloaded(
 
     if cancel.load(Ordering::Acquire) {
         return Err(Error::key("speech-download-cancelled"));
-    }
-    if let Err(err) = verify_downloaded_archive(&archive_part, preset) {
-        let _ = std::fs::remove_file(&archive_part);
-        return Err(err);
     }
     on_progress(DownloadProgress {
         preset,
@@ -229,50 +209,6 @@ pub fn import_preset_archive(
     }
     let _preset_lock = acquire_in_flight(data_dir, catalog::preset_slug(preset), cancel)?;
     install_archive_internal(archive_path, data_dir, preset, cancel)
-}
-
-fn looks_like_html(bytes: &[u8]) -> bool {
-    let sample = &bytes[..bytes.len().min(64)];
-    let prefix = String::from_utf8_lossy(sample)
-        .trim_start()
-        .to_ascii_lowercase();
-    prefix.starts_with("<html") || prefix.starts_with("<!doc")
-}
-
-fn validate_downloaded_vad_file(path: &Path) -> Result<()> {
-    let meta = std::fs::metadata(path).map_err(|_| Error::key("speech-model-invalid"))?;
-    if meta.len() <= 100_000 {
-        let _ = std::fs::remove_file(path);
-        return Err(Error::key("speech-model-invalid"));
-    }
-    let mut f = std::fs::File::open(path).map_err(|_| Error::key("speech-model-invalid"))?;
-    let mut head = [0u8; 64];
-    let n = f
-        .read(&mut head)
-        .map_err(|_| Error::key("speech-model-invalid"))?;
-    drop(f);
-    if looks_like_html(&head[..n]) {
-        let _ = std::fs::remove_file(path);
-        return Err(Error::key("speech-model-invalid"));
-    }
-    if !verify_file_sha256(
-        path,
-        catalog::SILERO_VAD_SHA256,
-        Some(catalog::SILERO_VAD_ESTIMATED_BYTES),
-    ) {
-        let _ = std::fs::remove_file(path);
-        return Err(Error::detail("speech-download-failed", "checksum mismatch"));
-    }
-    Ok(())
-}
-
-fn verify_downloaded_archive(path: &Path, preset: SpeechModelPreset) -> Result<()> {
-    let expected_sha256 = catalog::preset_sha256(preset);
-    let expected_size = catalog::preset_estimated_bytes(preset);
-    if !verify_file_sha256(path, expected_sha256, Some(expected_size)) {
-        return Err(Error::detail("speech-download-failed", "checksum mismatch"));
-    }
-    Ok(())
 }
 
 fn install_archive_internal(
@@ -318,9 +254,9 @@ fn build_candidates(
     mirrors: &AssetMirrors,
     source: SpeechDownloadSource,
     net: &NetworkProxy,
-) -> Vec<Candidate> {
+) -> Vec<DownloadCandidate> {
     let mut out = Vec::new();
-    let push_unique = |list: &mut Vec<Candidate>, cand: Candidate| {
+    let push_unique = |list: &mut Vec<DownloadCandidate>, cand: DownloadCandidate| {
         if !list
             .iter()
             .any(|c| c.url == cand.url && c.via_proxy == cand.via_proxy)
@@ -332,7 +268,7 @@ fn build_candidates(
     if let Some(prefix) = &net.custom_mirror_prefix {
         push_unique(
             &mut out,
-            Candidate {
+            DownloadCandidate {
                 label: "Custom Mirror".into(),
                 url: format!("{prefix}{}", mirrors.github_url),
                 via_proxy: false,
@@ -343,7 +279,7 @@ fn build_candidates(
     if net.transport_proxy.is_some() {
         push_unique(
             &mut out,
-            Candidate {
+            DownloadCandidate {
                 label: "Proxy -> GitHub".into(),
                 url: mirrors.github_url.into(),
                 via_proxy: true,
@@ -351,21 +287,21 @@ fn build_candidates(
         );
     }
 
-    let push_github = |out: &mut Vec<Candidate>| {
+    let push_github = |out: &mut Vec<DownloadCandidate>| {
         push_unique(
             out,
-            Candidate {
+            DownloadCandidate {
                 label: "GitHub".into(),
                 url: mirrors.github_url.into(),
                 via_proxy: false,
             },
         );
     };
-    let push_mirrors = |out: &mut Vec<Candidate>| {
+    let push_mirrors = |out: &mut Vec<DownloadCandidate>| {
         for (label, url) in mirrors.direct_china_mirrors {
             push_unique(
                 out,
-                Candidate {
+                DownloadCandidate {
                     label: (*label).into(),
                     url: (*url).into(),
                     via_proxy: false,
@@ -375,7 +311,7 @@ fn build_candidates(
         for (label, prefix) in GITHUB_MIRRORS {
             push_unique(
                 out,
-                Candidate {
+                DownloadCandidate {
                     label: (*label).into(),
                     url: format!("{prefix}{}", mirrors.github_url),
                     via_proxy: false,
@@ -398,134 +334,6 @@ fn build_candidates(
     out
 }
 
-fn build_agent(proxy: Option<&ureq::Proxy>, timeout_recv: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(CONNECT_TIMEOUT))
-        .timeout_recv_response(Some(timeout_recv))
-        .http_status_as_error(false)
-        .proxy(proxy.cloned())
-        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
-}
-
-fn build_probe_agent(proxy: Option<&ureq::Proxy>) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(PROBE_TIMEOUT))
-        .timeout_connect(Some(PROBE_TIMEOUT))
-        .timeout_recv_response(Some(PROBE_TIMEOUT))
-        .http_status_as_error(false)
-        .proxy(proxy.cloned())
-        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
-}
-
-fn probe_candidates(
-    candidates: Vec<Candidate>,
-    net: &NetworkProxy,
-    preset: SpeechModelPreset,
-    estimated_bytes: u64,
-    cancel: &Arc<AtomicBool>,
-    on_progress: &impl Fn(DownloadProgress),
-) -> Vec<Candidate> {
-    if candidates.len() <= 1 {
-        return candidates;
-    }
-    on_progress(DownloadProgress {
-        preset,
-        stage: DownloadStage::Probing,
-        downloaded_bytes: 0,
-        total_bytes: estimated_bytes,
-        bytes_per_sec: 0,
-        source_label: String::new(),
-    });
-
-    let direct_probe = build_probe_agent(None);
-    let proxy_probe = net
-        .transport_proxy
-        .as_ref()
-        .map(|p| build_probe_agent(Some(p)));
-
-    let count = candidates.len();
-    let (tx, rx) = bounded::<(usize, Duration)>(count);
-    let mut handles = Vec::with_capacity(count);
-    for (idx, cand) in candidates.iter().enumerate() {
-        let tx = tx.clone();
-        let agent = if cand.via_proxy {
-            proxy_probe.as_ref().unwrap_or(&direct_probe).clone()
-        } else {
-            direct_probe.clone()
-        };
-        let url = cand.url.clone();
-        let cancel_flag = Arc::clone(cancel);
-        if let Ok(handle) = std::thread::Builder::new()
-            .name(format!("nanatype-speech-probe-{idx}"))
-            .spawn(move || {
-                if cancel_flag.load(Ordering::Acquire) {
-                    return;
-                }
-                let started = Instant::now();
-                if let Ok(resp) = agent.get(&url).header("Range", "bytes=0-0").call() {
-                    let code = resp.status().as_u16();
-                    if (code == 200 || code == 206) && !is_html_content_type(&resp) {
-                        let mut one = [0u8; 1];
-                        let mut r = resp.into_body().into_reader();
-                        if r.read(&mut one).is_ok() {
-                            let _ = tx.send((idx, started.elapsed()));
-                        }
-                    }
-                }
-            })
-        {
-            handles.push(handle);
-        }
-    }
-    drop(tx);
-
-    let deadline = Instant::now() + PROBE_TIMEOUT;
-    let mut ranked = Vec::new();
-    while ranked.len() < count {
-        if cancel.load(Ordering::Acquire) {
-            break;
-        }
-        let now = Instant::now();
-        if now >= deadline {
-            break;
-        }
-        let step = deadline
-            .saturating_duration_since(now)
-            .min(Duration::from_millis(120));
-        select! {
-            recv(rx) -> msg => match msg {
-                Ok((idx, elapsed)) => ranked.push((idx, elapsed)),
-                Err(_) => break,
-            },
-            recv(after(step)) -> _ => {}
-        }
-    }
-
-    for handle in handles {
-        let _ = handle.join();
-    }
-
-    ranked.sort_by_key(|&(_, elapsed)| elapsed);
-    let mut ordered = Vec::with_capacity(count);
-    let mut seen = vec![false; count];
-    for (idx, _) in ranked {
-        if !seen[idx] {
-            seen[idx] = true;
-            ordered.push(candidates[idx].clone());
-        }
-    }
-    for (idx, cand) in candidates.into_iter().enumerate() {
-        if !seen[idx] {
-            ordered.push(cand);
-        }
-    }
-    ordered
-}
-
 #[allow(clippy::too_many_arguments)]
 fn download_with_candidates(
     mirrors: &AssetMirrors,
@@ -533,224 +341,44 @@ fn download_with_candidates(
     net: &NetworkProxy,
     dest_part: &Path,
     estimated_bytes: u64,
+    expected_size: Option<u64>,
+    expected_sha256: Option<&str>,
     preset: SpeechModelPreset,
     cancel: &Arc<AtomicBool>,
     on_progress: &impl Fn(DownloadProgress),
 ) -> Result<()> {
-    let mut candidates = build_candidates(mirrors, source, net);
-    if source == SpeechDownloadSource::Auto && net.custom_mirror_prefix.is_none() {
-        candidates = probe_candidates(
-            candidates,
-            net,
-            preset,
-            estimated_bytes,
-            cancel,
-            on_progress,
-        );
-    }
-
-    let direct_agent = build_agent(None, RECV_TIMEOUT);
-    let proxy_agent = net
-        .transport_proxy
-        .as_ref()
-        .map(|p| build_agent(Some(p), RECV_TIMEOUT));
-
-    let mut errors = Vec::new();
-    for cand in candidates {
-        if cancel.load(Ordering::Acquire) {
-            return Err(Error::key("speech-download-cancelled"));
-        }
-        let agent = if cand.via_proxy {
-            proxy_agent.as_ref().unwrap_or(&direct_agent)
-        } else {
-            &direct_agent
-        };
-
-        // Allow one clean restart if a stale `.part` triggers HTTP 416.
-        for attempt in 0..2 {
-            match download_one_resumable(
-                agent,
-                &cand.url,
-                &cand.label,
-                dest_part,
-                estimated_bytes,
-                preset,
-                cancel,
-                on_progress,
-            ) {
-                Ok(()) => return Ok(()),
-                Err(AttemptError::Cancelled) => {
-                    return Err(Error::key("speech-download-cancelled"));
-                }
-                Err(AttemptError::CorruptRange) if attempt == 0 => {
-                    let _ = std::fs::remove_file(dest_part);
-                    continue;
-                }
-                Err(AttemptError::CorruptRange) => {
-                    let _ = std::fs::remove_file(dest_part);
-                    errors.push(format!("{}: HTTP 416", cand.label));
-                    break;
-                }
-                Err(AttemptError::Transient(msg)) => {
-                    errors.push(format!("{}: {msg}", cand.label));
-                    break;
-                }
-            }
-        }
-    }
-
-    Err(Error::detail("speech-download-failed", errors.join("; ")))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn download_one_resumable(
-    agent: &ureq::Agent,
-    url: &str,
-    source_label: &str,
-    dest_part: &Path,
-    estimated_bytes: u64,
-    preset: SpeechModelPreset,
-    cancel: &Arc<AtomicBool>,
-    on_progress: &impl Fn(DownloadProgress),
-) -> std::result::Result<(), AttemptError> {
-    let existing_len = std::fs::metadata(dest_part).map_or(0, |m| m.len());
-    let mut req = agent.get(url);
-    if existing_len > 0 {
-        req = req.header("Range", format!("bytes={existing_len}-"));
-    }
-    let response = req
-        .call()
-        .map_err(|e| AttemptError::Transient(e.to_string()))?;
-
-    let status = response.status().as_u16();
-    if status == 416 {
-        return Err(AttemptError::CorruptRange);
-    }
-    if status != 200 && status != 206 {
-        return Err(AttemptError::Transient(format!("HTTP {status}")));
-    }
-    if is_html_content_type(&response) {
-        return Err(AttemptError::Transient("unexpected HTML response".into()));
-    }
-
-    let content_length = response
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok())
-        .filter(|&n| n > 0);
-    let content_range = response
-        .headers()
-        .get("content-range")
-        .and_then(|v| v.to_str().ok())
-        .and_then(parse_content_range);
-
-    let (mut downloaded_bytes, total_bytes, expected_total, mut file) = if status == 206
-        && existing_len > 0
-    {
-        let Some((start, total_opt)) = content_range else {
-            return Err(AttemptError::Transient(
-                "missing or invalid Content-Range on 206".into(),
-            ));
-        };
-        if start != existing_len {
-            return Err(AttemptError::CorruptRange);
-        }
-        let exact = total_opt.or_else(|| content_length.map(|cl| existing_len.saturating_add(cl)));
-        let total = exact.unwrap_or(estimated_bytes);
-        let file = OpenOptions::new()
-            .append(true)
-            .open(dest_part)
-            .map_err(|e| AttemptError::Transient(e.to_string()))?;
-        (existing_len, total, exact, file)
-    } else {
-        let total = content_length.unwrap_or(estimated_bytes);
-        let file =
-            std::fs::File::create(dest_part).map_err(|e| AttemptError::Transient(e.to_string()))?;
-        (0u64, total, content_length, file)
+    let candidates = build_candidates(mirrors, source, net);
+    let opts = ProbeDownloadOptions {
+        proxy: net,
+        partial_path: dest_part,
+        estimated_bytes,
+        expected_size,
+        expected_sha256,
+        max_bytes: MAX_DOWNLOAD_BYTES,
+        probe_fastest: source == SpeechDownloadSource::Auto && net.custom_mirror_prefix.is_none(),
+        probe_timeout: PROBE_TIMEOUT,
+        connect_timeout: CONNECT_TIMEOUT,
+        recv_timeout: RECV_TIMEOUT,
     };
-
-    let mut reader = response
-        .into_body()
-        .into_with_config()
-        .limit(MAX_DOWNLOAD_BYTES)
-        .reader();
-    let mut buf = vec![0u8; CHUNK_SIZE];
-    let started_at = Instant::now();
-    let initial_bytes = downloaded_bytes;
-    let mut last_report = Instant::now() - Duration::from_secs(1);
-
-    let report_progress = |downloaded: u64| {
-        let secs = started_at.elapsed().as_secs_f64().max(0.05);
-        let bytes_per_sec = ((downloaded.saturating_sub(initial_bytes)) as f64 / secs)
-            .round()
-            .max(0.0) as u64;
+    probe_and_download(candidates, &opts, Some(cancel), |p| {
         on_progress(DownloadProgress {
             preset,
-            stage: DownloadStage::Downloading,
-            downloaded_bytes: downloaded,
-            total_bytes: total_bytes.max(downloaded),
-            bytes_per_sec,
-            source_label: source_label.to_owned(),
+            stage: match p.stage {
+                ProbeDownloadStage::Probing => DownloadStage::Probing,
+                ProbeDownloadStage::Downloading => DownloadStage::Downloading,
+            },
+            downloaded_bytes: p.downloaded_bytes,
+            total_bytes: p.total_bytes,
+            bytes_per_sec: p.bytes_per_sec,
+            source_label: p.source_label.to_owned(),
         });
-    };
-
-    loop {
-        if cancel.load(Ordering::Acquire) {
-            return Err(AttemptError::Cancelled);
+    })
+    .map_err(|err| match err {
+        FetchError::Cancelled => Error::key("speech-download-cancelled"),
+        FetchError::Io(msg) | FetchError::Message(msg) => {
+            Error::detail("speech-download-failed", msg)
         }
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| AttemptError::Transient(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        if downloaded_bytes == 0 && looks_like_html(&buf[..n]) {
-            drop(file);
-            let _ = std::fs::remove_file(dest_part);
-            return Err(AttemptError::Transient("unexpected HTML payload".into()));
-        }
-        file.write_all(&buf[..n])
-            .map_err(|e| AttemptError::Transient(e.to_string()))?;
-        downloaded_bytes += n as u64;
-        if last_report.elapsed() >= Duration::from_millis(150) {
-            report_progress(downloaded_bytes);
-            last_report = Instant::now();
-        }
-    }
-
-    file.flush()
-        .map_err(|e| AttemptError::Transient(e.to_string()))?;
-    if let Some(exp) = expected_total
-        && downloaded_bytes < exp
-    {
-        return Err(AttemptError::Transient(format!(
-            "truncated download ({downloaded_bytes}/{exp} bytes)"
-        )));
-    }
-    report_progress(downloaded_bytes);
-    Ok(())
-}
-
-fn is_html_content_type<B>(resp: &ureq::http::Response<B>) -> bool {
-    resp.headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"))
-}
-
-/// Parse an HTTP `Content-Range: bytes <start>-<end>/<total| *>` header into `(start, Option<total>)`.
-fn parse_content_range(raw: &str) -> Option<(u64, Option<u64>)> {
-    let body = raw.trim().strip_prefix("bytes ")?;
-    let (range, total_str) = body.split_once('/')?;
-    let (start_str, _end_str) = range.split_once('-')?;
-    let start = start_str.trim().parse::<u64>().ok()?;
-    let total = if total_str.trim() == "*" {
-        None
-    } else {
-        Some(total_str.trim().parse::<u64>().ok()?)
-    };
-    Some((start, total))
+    })
 }
 
 /// Unpack a `.tar.bz2` archive into `dest_dir`, stripping a shared single root
@@ -963,14 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_content_range_headers_and_orders_candidates() {
-        assert_eq!(
-            parse_content_range("bytes 1024-2047/4096"),
-            Some((1024, Some(4096)))
-        );
-        assert_eq!(parse_content_range("bytes 0-99/*"), Some((0, None)));
-        assert_eq!(parse_content_range("invalid"), None);
-
+    fn orders_download_candidates_by_source_and_custom_mirror() {
         let mirrors = catalog::preset_mirrors(SpeechModelPreset::SenseVoiceInt8);
         let direct = build_candidates(
             &mirrors,
@@ -1009,31 +630,95 @@ mod tests {
     }
 
     #[test]
-    fn rejects_corrupted_archives_and_vad_before_extraction() {
-        let tmp = tempfile::tempdir().unwrap();
-        let bad_archive = tmp.path().join("bad.tar.bz2");
-        std::fs::write(&bad_archive, b"corrupt archive bytes").unwrap();
-        let err =
-            verify_downloaded_archive(&bad_archive, SpeechModelPreset::SenseVoiceInt8).unwrap_err();
-        assert_eq!(err.key, "speech-download-failed");
-        assert!(err.detail.contains("checksum mismatch"));
+    fn rejects_checksum_mismatch_before_finalizing_vad_or_archive() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
 
-        let bad_vad = tmp.path().join("silero_vad.onnx");
-        std::fs::write(&bad_vad, vec![0x41u8; 150_000]).unwrap();
-        let err = validate_downloaded_vad_file(&bad_vad).unwrap_err();
-        assert_eq!(err.key, "speech-download-failed");
-        assert!(!bad_vad.exists());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let body = b"corrupt archive bytes";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                stream.write_all(body).unwrap();
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let part = tmp.path().join("silero_vad.onnx.part");
+        let dest = tmp.path().join("silero_vad.onnx");
+        let net = NetworkProxy {
+            transport_proxy: None,
+            custom_mirror_prefix: None,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let err = probe_and_download(
+            vec![DownloadCandidate {
+                label: "Mock".into(),
+                url: format!("http://{addr}/silero_vad.onnx"),
+                via_proxy: false,
+            }],
+            &ProbeDownloadOptions {
+                proxy: &net,
+                partial_path: &part,
+                estimated_bytes: 21,
+                expected_size: Some(21),
+                expected_sha256: Some(catalog::SILERO_VAD_SHA256),
+                max_bytes: MAX_DOWNLOAD_BYTES,
+                probe_fastest: false,
+                probe_timeout: PROBE_TIMEOUT,
+                connect_timeout: CONNECT_TIMEOUT,
+                recv_timeout: RECV_TIMEOUT,
+            },
+            Some(&cancel),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("checksum mismatch"), "{err:?}");
+        assert!(!dest.exists());
+        // Second request with wrong size also rejected before renaming.
+        let part2 = tmp.path().join("model.tar.bz2.part");
+        let err2 = probe_and_download(
+            vec![DownloadCandidate {
+                label: "Mock".into(),
+                url: format!("http://{addr}/model.tar.bz2"),
+                via_proxy: false,
+            }],
+            &ProbeDownloadOptions {
+                proxy: &net,
+                partial_path: &part2,
+                estimated_bytes: 999,
+                expected_size: Some(999),
+                expected_sha256: None,
+                max_bytes: MAX_DOWNLOAD_BYTES,
+                probe_fastest: false,
+                probe_timeout: PROBE_TIMEOUT,
+                connect_timeout: CONNECT_TIMEOUT,
+                recv_timeout: RECV_TIMEOUT,
+            },
+            Some(&cancel),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err2.to_string().contains("size mismatch"), "{err2:?}");
+        server.join().unwrap();
     }
 
     #[test]
-    fn probe_candidates_respects_via_proxy_and_joins_threads() {
+    fn probe_and_download_respects_via_proxy_and_joins_threads() {
         use std::io::{Read as _, Write as _};
         use std::net::TcpListener;
 
         let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let proxy_addr = proxy_listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = proxy_listener.accept().unwrap();
             let read_http_head = |s: &mut std::net::TcpStream| {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 512];
@@ -1044,56 +729,84 @@ mod tests {
                 }
                 String::from_utf8_lossy(&buf).into_owned()
             };
-            let connect_head = read_http_head(&mut stream);
-            assert!(
-                connect_head.starts_with("CONNECT github.invalid:80 "),
-                "unexpected CONNECT request: {connect_head:?}"
-            );
-            stream
-                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                .unwrap();
-            let get_head = read_http_head(&mut stream);
-            assert!(
-                get_head.starts_with("GET /model.tar.bz2 "),
-                "unexpected tunneled GET request: {get_head:?}"
-            );
-            stream
-                .write_all(
-                    b"HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
-                )
-                .unwrap();
+            // ureq sends one CONNECT + Range 0-0 probe, then one CONNECT + GET download.
+            for expected_body in [&b"x"[..], &b"xyz"[..]] {
+                let (mut stream, _) = proxy_listener.accept().unwrap();
+                let connect_head = read_http_head(&mut stream);
+                assert!(
+                    connect_head.starts_with("CONNECT github.invalid:80 "),
+                    "unexpected CONNECT request: {connect_head:?}"
+                );
+                stream
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .unwrap();
+                let get_head = read_http_head(&mut stream);
+                assert!(
+                    get_head.starts_with("GET /model.tar.bz2 "),
+                    "unexpected tunneled GET request: {get_head:?}"
+                );
+                if expected_body.len() == 1 {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/3\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
+                        )
+                        .unwrap();
+                } else {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz",
+                        )
+                        .unwrap();
+                }
+            }
         });
 
         let dead = TcpListener::bind("127.0.0.1:0").unwrap();
         let dead_port = dead.local_addr().unwrap().port();
         drop(dead);
 
-        let net = NetworkProxy {
-            transport_proxy: Some(ureq::Proxy::new(&format!("http://{proxy_addr}")).unwrap()),
-            custom_mirror_prefix: None,
-        };
+        let net = resolve_network_proxy(&[&format!("http://{proxy_addr}")]);
+        assert!(net.transport_proxy.is_some());
         let candidates = vec![
-            Candidate {
+            DownloadCandidate {
                 label: "DeadDirect".into(),
                 url: format!("http://127.0.0.1:{dead_port}/model.tar.bz2"),
                 via_proxy: false,
             },
-            Candidate {
+            DownloadCandidate {
                 label: "Proxy".into(),
                 url: "http://github.invalid/model.tar.bz2".into(),
                 via_proxy: true,
             },
         ];
+        let tmp = tempfile::tempdir().unwrap();
+        let part = tmp.path().join("model.tar.bz2.part");
         let cancel = Arc::new(AtomicBool::new(false));
-        let ordered = probe_candidates(
+        let last_label = Mutex::new(String::new());
+        probe_and_download(
             candidates,
-            &net,
-            SpeechModelPreset::SenseVoiceInt8,
-            100,
-            &cancel,
-            &|_| {},
-        );
-        assert_eq!(ordered[0].label, "Proxy");
+            &ProbeDownloadOptions {
+                proxy: &net,
+                partial_path: &part,
+                estimated_bytes: 3,
+                expected_size: Some(3),
+                expected_sha256: None,
+                max_bytes: MAX_DOWNLOAD_BYTES,
+                probe_fastest: true,
+                probe_timeout: PROBE_TIMEOUT,
+                connect_timeout: CONNECT_TIMEOUT,
+                recv_timeout: RECV_TIMEOUT,
+            },
+            Some(&cancel),
+            |p| {
+                if !p.source_label.is_empty() {
+                    *last_label.lock().unwrap() = p.source_label.to_owned();
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(*last_label.lock().unwrap(), "Proxy");
+        assert_eq!(std::fs::read(&part).unwrap(), b"xyz");
         server.join().unwrap();
     }
 

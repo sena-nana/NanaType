@@ -1,6 +1,5 @@
 //! Pure submission policy. Recognition and timers never submit directly.
-use crate::Activity;
-use nanatype_settings::SpeechMode;
+use crate::{Activity, SpeechMode};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 

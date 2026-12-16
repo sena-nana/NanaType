@@ -1,5 +1,6 @@
 use crate::{
-    Activity, Backend, Deliver, Error, Event, Result,
+    Activity, Backend, Deliver, Error, Event, Result, SpeechBackend, SpeechConfig,
+    SpeechStyleConfig,
     capture::Capture,
     catalog::{self, ModelStatus},
     download,
@@ -12,7 +13,6 @@ use crate::{
     web_bridge,
 };
 use crossbeam_channel::{Receiver, Sender, TrySendError, after, bounded, select};
-use nanatype_settings::{SpeechBackend, SpeechSettings, SpeechStyleSettings};
 use rubato::{FftFixedInOut, Resampler};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
@@ -57,7 +57,7 @@ impl LocalWorker {
 
 fn local_worker(
     spec: EngineSpec,
-    style_settings: SpeechStyleSettings,
+    style_settings: SpeechStyleConfig,
     style: Arc<RwLock<SpeechStyleProfile>>,
     cancel: Arc<AtomicBool>,
     results: Sender<NativeEvent>,
@@ -128,7 +128,7 @@ fn local_worker(
 }
 
 pub(crate) struct RunContext<'a> {
-    pub settings: SpeechSettings,
+    pub settings: SpeechConfig,
     pub fallback_proxy: String,
     pub language: String,
     pub data_dir: PathBuf,
@@ -528,7 +528,7 @@ mod tests {
         );
         let paths = match catalog::preset_status(
             &directory,
-            nanatype_settings::SpeechModelPreset::SenseVoiceInt8,
+            crate::SpeechModelPreset::SenseVoiceInt8,
         ) {
             ModelStatus::Ready(p) => p,
             ModelStatus::Missing => {
@@ -554,7 +554,7 @@ mod tests {
             };
             let worker = local_worker(
                 spec,
-                SpeechStyleSettings::default(),
+                SpeechStyleConfig::default(),
                 Arc::new(RwLock::new(SpeechStyleProfile::default())),
                 cancel,
                 tx,

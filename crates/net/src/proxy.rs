@@ -58,6 +58,51 @@ pub fn resolve_network_proxy(inputs: &[&str]) -> NetworkProxy {
     NetworkProxy::default()
 }
 
+/// Validate and normalize a user-supplied GitHub mirror prefix (`https://...`
+/// or loopback `http://...`), ensuring a trailing `/`.
+pub fn normalize_mirror_prefix(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://").filter(|r| loopback(r)))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty() || text.contains(char::is_whitespace) || text.contains(['?', '#']) {
+        return None;
+    }
+    let mut prefix = text.to_owned();
+    if !prefix.ends_with('/') {
+        prefix.push('/');
+    }
+    Some(prefix)
+}
+
+fn loopback(rest: &str) -> bool {
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|host| {
+        rest.strip_prefix(host)
+            .is_some_and(|r| r.is_empty() || r.starts_with([':', '/']))
+    })
+}
+
+/// Validate an optional SOCKS5 proxy URL (`socks5://host:port` or
+/// `socks5://user:password@host:port`). Empty input returns `Ok(None)`.
+pub fn validate_socks5_proxy(value: &str) -> Result<Option<String>, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let url = url::Url::parse(value).map_err(|_| "Invalid SOCKS5 proxy URL")?;
+    if url.scheme() != "socks5"
+        || url.host_str().is_none()
+        || url.port().is_none()
+        || !matches!(url.path(), "" | "/")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Use socks5://host:port or socks5://user:password@host:port".into());
+    }
+    Ok(Some(value.into()))
+}
+
 /// Classify a user proxy/mirror string as either a transport proxy URL
 /// (`socks5://`, `http://`, `host:port`, `https://host:port`) or a GitHub
 /// HTTPS mirror prefix (`https://gh-proxy.com/`).
@@ -85,12 +130,7 @@ pub fn classify_proxy_or_mirror(raw: &str) -> Option<ProxyInput> {
         if !trimmed.ends_with('/') && (authority.contains('@') || has_port) {
             return Some(ProxyInput::Transport(trimmed.to_owned()));
         }
-        let prefix = if trimmed.ends_with('/') {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/")
-        };
-        return Some(ProxyInput::MirrorPrefix(prefix));
+        return normalize_mirror_prefix(trimmed).map(ProxyInput::MirrorPrefix);
     }
     if !trimmed.contains("://") {
         return Some(ProxyInput::Transport(format!("http://{trimmed}")));
@@ -266,5 +306,12 @@ mod tests {
             parse_windows_proxy_server("socks=127.0.0.1:1080").as_deref(),
             Some("socks5://127.0.0.1:1080")
         );
+        assert_eq!(validate_socks5_proxy("   ").unwrap(), None);
+        assert_eq!(
+            validate_socks5_proxy("socks5://user:pw@127.0.0.1:1080").unwrap(),
+            Some("socks5://user:pw@127.0.0.1:1080".into())
+        );
+        assert!(validate_socks5_proxy("http://127.0.0.1:8080").is_err());
+        assert!(validate_socks5_proxy("socks5://127.0.0.1:1080/path").is_err());
     }
 }

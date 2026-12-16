@@ -7,9 +7,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nanatype_model::{LinkFault, unix_millis};
+use nanatype_net::ReconnectLoop;
 use nanatype_net::ws::{
-    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, format_ws_url,
-    maybe_tls_tcp, ws_connect, ws_connect_host, ws_idle,
+    EpochWorker, MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws,
+    format_ws_url, maybe_tls_tcp, ws_connect, ws_connect_host, ws_idle,
 };
 use serde_json::Value;
 
@@ -82,72 +83,45 @@ pub struct BliveEvent {
     pub update: BliveUpdate,
 }
 
-type DeliverFn = Arc<dyn Fn(BliveEvent) + Send + Sync>;
 /// Reports one update under the epoch of the thread that made it.
 type EmitFn = Box<dyn Fn(BliveUpdate) + Send>;
 
-struct Running {
-    config: BliveConfig,
-    stop: Arc<StopSignal>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.stop.cancel();
-    }
-}
-
 /// Owns the connection thread. Dropping it (or `set(None)`) stops the thread.
 pub struct BliveHandle {
-    deliver: DeliverFn,
-    epoch: u64,
-    running: Option<Running>,
+    worker: EpochWorker<BliveConfig, BliveEvent>,
 }
 
 impl BliveHandle {
     pub fn new(deliver: impl Fn(BliveEvent) + Send + Sync + 'static) -> Self {
         Self {
-            deliver: Arc::new(deliver),
-            epoch: 0,
-            running: None,
+            worker: EpochWorker::new(deliver),
         }
     }
 
     /// The current configuration's epoch.
     pub fn epoch(&self) -> u64 {
-        self.epoch
+        self.worker.epoch()
     }
 
     /// Connect with `config`, reconnect after a change, or stop on `None`.
     pub fn set(&mut self, config: Option<BliveConfig>) {
-        if self.running.as_ref().map(|r| &r.config) == config.as_ref() {
-            return;
-        }
-        self.running = None;
-        self.epoch += 1;
-        let deliver = Arc::clone(&self.deliver);
-        let epoch = self.epoch;
-        let emit: EmitFn = Box::new(move |update| deliver(BliveEvent { epoch, update }));
-        let Some(config) = config else {
-            emit(BliveUpdate::Status(BliveStatus::Off));
-            return;
-        };
-        let stop = StopSignal::new();
-        let worker_stop = Arc::clone(&stop);
-        let cfg = config.clone();
-        thread::Builder::new()
-            .name("nanatype-blive".into())
-            .spawn(move || run(cfg, worker_stop, emit))
-            .expect("spawn blivechat thread");
-        self.running = Some(Running { config, stop });
+        self.worker.set(
+            config,
+            |epoch, update| BliveEvent { epoch, update },
+            |emit| emit(BliveUpdate::Status(BliveStatus::Off)),
+            |cfg, stop, emit| {
+                thread::Builder::new()
+                    .name("nanatype-blive".into())
+                    .spawn(move || run(cfg, stop, emit))
+                    .expect("spawn blivechat thread");
+            },
+        );
     }
 
     /// Join again with the same configuration (after an auth code error,
     /// which is not retried on its own).
     pub fn reconnect(&mut self) {
-        if let Some(running) = self.running.take() {
-            let config = running.config.clone();
-            drop(running);
+        if let Some(config) = self.worker.take_config() {
             self.set(Some(config));
         }
     }
@@ -155,14 +129,19 @@ impl BliveHandle {
 
 fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
     let feed = crate::diag::feed_code(&config.join);
+    let mut reconnect = ReconnectLoop::new(RETRY_AFTER, RETRY_AFTER_FATAL);
     loop {
         if stop.is_stopped() {
             return;
         }
         emit(BliveUpdate::Status(BliveStatus::Connecting));
-        let retry = match session(&config, &stop, &emit) {
+        let mut connected = false;
+        let retry = match session(&config, &stop, &emit, &mut connected) {
             Ended::Stopped => return,
             Ended::Dropped(reason) => {
+                if connected {
+                    reconnect.reset();
+                }
                 if !stop.is_stopped() {
                     nanatype_diag::report!(crate::diag::LINK_DROPPED, feed = feed; "{reason}");
                 }
@@ -170,7 +149,7 @@ fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
                 let retry = if reason == LinkFault::Unauthorized {
                     RETRY_AFTER_FATAL
                 } else {
-                    RETRY_AFTER
+                    reconnect.next_delay()
                 };
                 emit(BliveUpdate::Status(BliveStatus::Error(reason)));
                 retry
@@ -196,6 +175,7 @@ fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
                     stop.wait_forever();
                     return;
                 }
+                reconnect.reset();
                 RETRY_AFTER_FATAL
             }
         };
@@ -227,7 +207,12 @@ impl SocketTcp for MaybeTlsStream<TcpStream> {
     }
 }
 
-fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
+fn session(
+    config: &BliveConfig,
+    stop: &StopSignal,
+    emit: &EmitFn,
+    connected: &mut bool,
+) -> Ended {
     match &config.join {
         Join::Blivechat { room, tls } => {
             let opts = WsConnectOptions {
@@ -242,13 +227,13 @@ fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
                     beat_every: HEARTBEAT_EVERY,
                     silence: SILENCE_LIMIT,
                 }
-                .run(socket, stop, emit),
+                .run(socket, stop, emit, connected),
                 Err(e) => Ended::Dropped(e),
             }
         }
         Join::Comet(rooms) => {
             let opts = WsConnectOptions {
-                handshake_timeout: None,
+                handshake_timeout: Some(Duration::from_secs(10)),
                 read_timeout: Some(HANDSHAKE_READ_TIMEOUT),
                 ..Default::default()
             };
@@ -261,7 +246,7 @@ fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
                     beat_every: COMET_PING_EVERY,
                     silence: COMET_SILENCE_LIMIT,
                 }
-                .run(socket, stop, emit),
+                .run(socket, stop, emit, connected),
                 Err(e) => Ended::Dropped(e),
             }
         }
@@ -278,7 +263,7 @@ fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
                     beat_every: LAPLACE_PING_EVERY,
                     silence: LAPLACE_SILENCE_LIMIT,
                 }
-                .run(socket, stop, emit),
+                .run(socket, stop, emit, connected),
                 Err(e) => Ended::Dropped(e),
             }
         }
@@ -317,6 +302,7 @@ impl Session {
         mut socket: WebSocket<S>,
         stop: &StopSignal,
         emit: &EmitFn,
+        connected: &mut bool,
     ) -> Ended {
         let _guard = stop.attach(socket.get_ref().tcp().and_then(|s| s.try_clone().ok()));
         if stop.is_stopped() {
@@ -332,6 +318,7 @@ impl Session {
                 Ended::Dropped(fault_from_ws(&e))
             };
         }
+        *connected = true;
         emit(BliveUpdate::Status(BliveStatus::Connected));
         let mut last_sent = Instant::now();
         let mut last_heard = Instant::now();

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
-pub fn image_limits(max_side: u32, max_alloc: u64) -> image::Limits {
+pub(crate) fn image_limits(max_side: u32, max_alloc: u64) -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(max_side);
     limits.max_image_height = Some(max_side);
@@ -11,13 +11,13 @@ pub fn image_limits(max_side: u32, max_alloc: u64) -> image::Limits {
     limits
 }
 
-pub fn is_image(path: &Path) -> bool {
+pub(crate) fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-pub fn file_url(path: &Path) -> String {
+pub(crate) fn file_url(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
     let encoded: String = s
         .chars()

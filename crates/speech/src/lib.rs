@@ -1,6 +1,7 @@
 //! Microphone lifetime and recognition are independent of application windows.
 mod capture;
 pub mod catalog;
+pub mod config;
 pub mod controller;
 pub mod diag;
 pub mod download;
@@ -13,7 +14,11 @@ pub mod vad;
 pub mod web_bridge;
 mod worker;
 
-use nanatype_settings::{SpeechModelPreset, SpeechSettings};
+pub use config::{
+    DEFAULT_SPEECH_VOCAB_LIMIT, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechBackend,
+    SpeechConfig, SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset,
+    SpeechStyleConfig,
+};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{
@@ -101,7 +106,7 @@ impl Service {
     }
     pub fn start(
         &mut self,
-        settings: SpeechSettings,
+        settings: SpeechConfig,
         fallback_proxy: String,
         language: String,
         data_dir: PathBuf,

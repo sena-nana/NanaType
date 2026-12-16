@@ -3787,7 +3787,7 @@ dependencies = [
  "image",
  "nanatype-diag",
  "nanatype-model",
- "nanatype-settings",
+ "nanatype-net",
  "serde",
  "serde_json",
  "tempfile",
@@ -3820,7 +3820,7 @@ name = "nanatype-net"
 version = "1.0.0-pre1"
 dependencies = [
  "nanatype-model",
- "ring",
+ "polling",
  "rustls",
  "sha2 0.10.9",
  "tempfile",
@@ -3856,6 +3856,7 @@ dependencies = [
 name = "nanatype-secrets"
 version = "1.0.0-pre1"
 dependencies = [
+ "nanatype-model",
  "security-framework",
  "tempfile",
  "windows-sys 0.61.2",
@@ -3885,14 +3886,12 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
- "nanatype-settings",
  "rubato",
  "serde",
  "serde_json",
  "sherpa-onnx",
  "tar",
  "tempfile",
- "ureq 3.4.2",
  "webrtc-vad",
  "windows",
 ]
@@ -3911,6 +3910,7 @@ dependencies = [
  "image",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "nanatype-secrets",
  "rasterlottie",
  "serde",

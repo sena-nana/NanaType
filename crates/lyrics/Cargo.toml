@@ -9,7 +9,7 @@ description = "SMTC / macOS media session monitoring, lyrics parsing, providers 
 [dependencies]
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
-nanatype-settings.workspace = true
+nanatype-net.workspace = true
 blake3.workspace = true
 crossbeam-channel.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp"] }

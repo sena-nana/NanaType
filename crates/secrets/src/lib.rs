@@ -59,21 +59,14 @@ impl SecretStore {
         #[cfg(windows)]
         {
             let encrypted = protect(bytes, true)?;
-            let parent = self.path.parent().ok_or_else(|| {
-                io::Error::new(
+            if self.path.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+                return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "secret path has no parent directory",
-                )
-            })?;
-            std::fs::create_dir_all(parent)?;
-            // Atomic replacement contains only DPAPI ciphertext, including the temporary file.
-            let temporary = temp_path(&self.path);
-            std::fs::write(&temporary, encrypted)?;
-            if let Err(err) = std::fs::rename(&temporary, &self.path) {
-                let _ = std::fs::remove_file(&temporary);
-                return Err(err);
+                ));
             }
-            Ok(())
+            // Atomic replacement contains only DPAPI ciphertext, including the temporary file.
+            nanatype_model::write_atomic_to(&self.path, &encrypted)
         }
         #[cfg(target_os = "macos")]
         {

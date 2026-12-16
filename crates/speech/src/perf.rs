@@ -1,6 +1,6 @@
 //! Gaming-safe CPU load, OS thread priority controls, and resource footprint estimates.
 
-use nanatype_settings::{SpeechLoadProfile, SpeechModelPreset};
+use crate::{SpeechLoadProfile, SpeechModelPreset};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceEstimate {

@@ -26,10 +26,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, after, select, unbounded};
 use nanatype_model::{LinkFault, VtsAction, VtsReset};
-use nanatype_net::AdaptiveIdle;
 use nanatype_net::ws::{
-    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, maybe_tls_tcp,
-    ws_connect_host, ws_idle,
+    MaybeTlsStream, Message, PolledWs, StopSignal, WebSocket, WsConnectOptions, WsPoller, WsWaker,
+    fault_from_ws, maybe_tls_tcp, ws_connect_host, ws_idle,
 };
 use serde_json::Value;
 
@@ -45,7 +44,6 @@ pub const PLUGIN_DEVELOPER: &str = "sena-nana";
 /// last injection; NanaLive takes a write for one frame.
 const INJECT_EVERY: Duration = Duration::from_millis(33);
 pub(crate) const ACTIVE_READ: Duration = Duration::from_millis(16);
-const IDLE_MAX: Duration = Duration::from_millis(500);
 
 /// Drive a mouth parameter while the speaker is talking.
 #[derive(Debug, Clone, PartialEq)]
@@ -283,7 +281,7 @@ struct Avatar {
 }
 
 struct Session {
-    socket: AvatarSocket,
+    socket: PolledWs,
     authenticated: bool,
     hotkeys: Vec<AvatarHotkey>,
 }
@@ -292,12 +290,14 @@ struct Session {
 pub(crate) struct AvatarClient {
     config: AvatarConfig,
     tx: Sender<Command>,
+    waker: WsWaker,
     stop: Arc<StopSignal>,
 }
 
 impl Drop for AvatarClient {
     fn drop(&mut self) {
         self.stop.cancel();
+        self.waker.wake();
     }
 }
 
@@ -305,13 +305,20 @@ impl AvatarClient {
     pub fn start<P: Protocol>(config: AvatarConfig, status: StatusFn) -> Self {
         let (tx, rx) = unbounded();
         let stop = StopSignal::new();
+        let poller = WsPoller::new().expect("create avatar ws poller");
+        let waker = poller.waker();
         let worker_stop = Arc::clone(&stop);
         let cfg = config.clone();
         thread::Builder::new()
             .name(P::THREAD.into())
-            .spawn(move || Client::<P>::new(cfg, status, worker_stop).run(rx))
+            .spawn(move || Client::<P>::new(cfg, status, worker_stop).run(rx, poller))
             .expect("spawn avatar client thread");
-        Self { config, tx, stop }
+        Self {
+            config,
+            tx,
+            waker,
+            stop,
+        }
     }
 
     pub fn port(&self) -> u16 {
@@ -323,6 +330,7 @@ impl AvatarClient {
         if config != self.config {
             self.config = config.clone();
             let _ = self.tx.send(Command::Config(config));
+            self.waker.wake();
         }
     }
 
@@ -332,19 +340,23 @@ impl AvatarClient {
             BridgeEvent::Portrait { .. } | BridgeEvent::Shake { .. }
         ) {
             let _ = self.tx.send(Command::Event(event.clone()));
+            self.waker.wake();
         }
     }
 
     pub fn word(&self, chars: usize) {
         let _ = self.tx.send(Command::Word(chars));
+        self.waker.wake();
     }
 
     pub fn request_token(&self) {
         let _ = self.tx.send(Command::RequestToken);
+        self.waker.wake();
     }
 
     pub fn refresh_hotkeys(&self) {
         let _ = self.tx.send(Command::RefreshHotkeys);
+        self.waker.wake();
     }
 }
 
@@ -398,7 +410,9 @@ impl<P: Protocol> Client<P> {
         let Some(s) = self.session.as_mut() else {
             return;
         };
-        if let Err(e) = s.socket.send(message) {
+        if let Err(e) = s.socket.socket_mut().send(message)
+            && !ws_idle(&e)
+        {
             self.drop_session(fault_from_ws(&e));
         }
     }
@@ -431,15 +445,14 @@ impl<P: Protocol> Client<P> {
         self.send(P::request_token());
     }
 
-    fn run(mut self, rx: Receiver<Command>) {
+    fn run(mut self, rx: Receiver<Command>, mut poller: WsPoller) {
         let mut _socket_guard = None;
-        let mut idle = AdaptiveIdle::new(ACTIVE_READ, IDLE_MAX);
         loop {
             if self.stop.is_stopped() {
                 _socket_guard = None;
                 if let Some(mut s) = self.session.take() {
-                    let _ = s.socket.close(None);
-                    let _ = s.socket.flush();
+                    let _ = s.socket.socket_mut().close(None);
+                    let _ = s.socket.socket_mut().flush();
                 }
                 return;
             }
@@ -470,12 +483,22 @@ impl<P: Protocol> Client<P> {
                     Ok(socket) => {
                         let clone =
                             maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok());
+                        let polled = match poller.attach(socket) {
+                            Ok(p) => p,
+                            Err(e) => {
+                                (self.status)(BridgeStatus::Error(
+                                    P::SINK,
+                                    LinkFault::from_io(&e),
+                                ));
+                                self.next_attempt = Instant::now() + Duration::from_secs(5);
+                                continue;
+                            }
+                        };
                         self.session = Some(Session {
-                            socket,
+                            socket: polled,
                             authenticated: false,
                             hotkeys: Vec::new(),
                         });
-                        idle.reset();
                         _socket_guard = Some(self.stop.attach_owned(clone));
                         if self.want_token {
                             self.want_token = false;
@@ -494,7 +517,6 @@ impl<P: Protocol> Client<P> {
             loop {
                 match rx.try_recv() {
                     Ok(cmd) => {
-                        idle.reset();
                         match cmd {
                             Command::RequestToken => self.request_token(),
                             Command::RefreshHotkeys if self.authenticated() => {
@@ -522,8 +544,8 @@ impl<P: Protocol> Client<P> {
                     Err(crossbeam_channel::TryRecvError::Disconnected) => {
                         _socket_guard = None;
                         if let Some(mut s) = self.session.take() {
-                            let _ = s.socket.close(None);
-                            let _ = s.socket.flush();
+                            let _ = s.socket.socket_mut().close(None);
+                            let _ = s.socket.socket_mut().flush();
                         }
                         return;
                     }
@@ -532,17 +554,23 @@ impl<P: Protocol> Client<P> {
             if self.session.is_none() {
                 continue;
             }
-            self.inject();
-            let timeout = self.read_timeout(idle.current());
             if let Some(s) = self.session.as_mut()
-                && let Some(tcp) = maybe_tls_tcp(s.socket.get_ref())
+                && let Err(e) = s.socket.socket_mut().flush()
+                && !ws_idle(&e)
             {
-                let _ = tcp.set_read_timeout(Some(timeout));
+                self.drop_session(fault_from_ws(&e));
+                continue;
             }
-            if self.read() {
-                idle.reset();
-            } else if !self.is_active() {
-                idle.backoff();
+            self.inject();
+            while self.read() {}
+            if self.stop.is_stopped() {
+                continue;
+            }
+            let wait = self.is_active().then(|| self.read_timeout());
+            if let Some(s) = self.session.as_ref()
+                && let Err(e) = poller.wait_socket(&s.socket, wait)
+            {
+                self.drop_session(LinkFault::from_io(&e));
             }
         }
     }
@@ -554,15 +582,12 @@ impl<P: Protocol> Client<P> {
             || !self.avatar.holds.is_empty()
     }
 
-    fn read_timeout(&self, idle_wait: Duration) -> Duration {
-        if !self.is_active() {
-            return idle_wait;
-        }
+    fn read_timeout(&self) -> Duration {
         let now = Instant::now();
         let next_inject = self
             .avatar
             .next_inject
-            .map_or(Duration::ZERO, |t| t.saturating_duration_since(now));
+            .map_or(ACTIVE_READ, |t| t.saturating_duration_since(now));
         next_inject.clamp(Duration::from_millis(1), ACTIVE_READ)
     }
 
@@ -695,7 +720,7 @@ impl<P: Protocol> Client<P> {
         let Some(s) = self.session.as_mut() else {
             return false;
         };
-        match s.socket.read() {
+        match s.socket.socket_mut().read() {
             Ok(Message::Close(_)) => {
                 self.drop_session(LinkFault::Closed);
                 false

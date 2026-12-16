@@ -15,7 +15,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -28,6 +28,7 @@ pub struct TwitchHandle {
     epoch: Arc<AtomicU64>,
     /// Serializes `advance()` so `SetEpoch` ordering always matches `epoch`.
     epoch_lock: Mutex<()>,
+    stop: Arc<AtomicBool>,
     capacity: Arc<AtomicUsize>,
     init: Mutex<Option<(Store, Arc<dyn Http>)>>,
     workers: OnceLock<TwitchWorkers>,
@@ -51,6 +52,7 @@ impl TwitchHandle {
         Self {
             epoch: Arc::new(AtomicU64::new(0)),
             epoch_lock: Mutex::new(()),
+            stop: Arc::new(AtomicBool::new(false)),
             capacity: Arc::new(AtomicUsize::new(0)),
             init: Mutex::new(Some((store, http))),
             workers: OnceLock::new(),
@@ -76,6 +78,7 @@ impl TwitchHandle {
                 sender_tx.clone(),
                 sender_rx,
                 Arc::clone(&self.epoch),
+                Arc::clone(&self.stop),
                 Arc::clone(&self.deliver),
                 Arc::clone(&http),
                 Box::new(move |sync| match sync {
@@ -91,6 +94,7 @@ impl TwitchHandle {
                 auth_tx,
                 auth_rx,
                 Arc::clone(&self.epoch),
+                Arc::clone(&self.stop),
                 Arc::clone(&self.deliver),
                 store,
                 http,
@@ -228,8 +232,16 @@ impl TwitchHandle {
 impl Drop for TwitchHandle {
     fn drop(&mut self) {
         self.reader = None;
-        if self.workers.get().is_some() {
-            self.advance();
+        self.stop.store(true, Ordering::Release);
+        if let Some(mut workers) = self.workers.take() {
+            {
+                let _guard = self.epoch_lock.lock().unwrap_or_else(|e| e.into_inner());
+                self.epoch.fetch_add(1, Ordering::AcqRel);
+            }
+            workers.auth.signal_shutdown();
+            workers.sender.signal_shutdown();
+            workers.auth.join();
+            workers.sender.join();
         }
     }
 }
@@ -325,6 +337,45 @@ mod tests {
         let off = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(off.event, Event::Connection(ConnectionState::Off));
         http.release_all();
+    }
+
+    #[test]
+    fn dropping_handle_exits_idle_workers_promptly() {
+        let sentinel = Arc::new(());
+        struct TrackedHttp {
+            _keep: Arc<()>,
+        }
+        impl Http for TrackedHttp {
+            fn form(&self, _url: &str, _form: &[(&str, &str)]) -> Result<Reply, ApiError> {
+                Err(ApiError::Network)
+            }
+            fn get(&self, _url: &str, _auth: &str) -> Result<Reply, ApiError> {
+                Err(ApiError::Network)
+            }
+            fn post(&self, _url: &str, _auth: &str, _body: &Value) -> Result<Reply, ApiError> {
+                Err(ApiError::Network)
+            }
+        }
+
+        let deliver_sentinel = Arc::clone(&sentinel);
+        let handle = TwitchHandle::with_parts(
+            Store::Memory(Arc::new(Mutex::new(None))),
+            Arc::new(TrackedHttp {
+                _keep: Arc::clone(&sentinel),
+            }),
+            "ws://127.0.0.1:9".into(),
+            Arc::new(move |_| {
+                let _keep = &deliver_sentinel;
+            }),
+        );
+        // Initialize both workers and leave them idle in `recv()`.
+        let _ = handle.workers();
+        assert!(Arc::strong_count(&sentinel) > 2);
+
+        let started = Instant::now();
+        drop(handle);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(Arc::strong_count(&sentinel), 1);
     }
 
     /// `NANATYPE_TWITCH_CHANNEL=<login> cargo test -p nanatype-twitch -- --ignored`

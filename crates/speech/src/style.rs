@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use nanatype_model::textmatch::{Matcher, Options as MatchOptions};
-use nanatype_settings::{MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechStyleSettings};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, types::is_punct};
+use crate::{
+    Error, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, Result, SpeechStyleConfig,
+    types::is_punct,
+};
 
 const PROFILE_FILE: &str = "style_profile.json";
 const MAX_INJECTED_HOTWORDS: usize = 32;
@@ -76,7 +78,7 @@ impl SpeechStyleProfile {
         let path = profile_path(data_dir);
         let bytes =
             serde_json::to_vec_pretty(self).map_err(|e| Error::detail("speech-system-error", e))?;
-        nanatype_settings::write_atomic_no_backup(&path, &bytes)
+        nanatype_model::write_atomic_to(&path, &bytes)
             .map_err(|e| Error::detail("speech-system-error", e))
     }
 
@@ -396,7 +398,7 @@ impl SpeechStyleProfile {
     /// Qwen3-ASR context biasing and domain prompts.
     pub fn build_hotwords(
         &self,
-        settings: &SpeechStyleSettings,
+        settings: &SpeechStyleConfig,
         extra_prompt: Option<&str>,
     ) -> Option<String> {
         if !settings.enabled && extra_prompt.is_none_or(|p| p.trim().is_empty()) {
@@ -466,7 +468,7 @@ impl SpeechStyleProfile {
 
     /// Apply deterministic self-correction, filler cleanup, and style
     /// normalization to recognized text.
-    pub fn post_process(&self, text: &str, settings: &SpeechStyleSettings) -> String {
+    pub fn post_process(&self, text: &str, settings: &SpeechStyleConfig) -> String {
         let mut out = text.trim().to_owned();
         if out.is_empty() || !settings.enabled {
             return out;
@@ -774,9 +776,9 @@ mod tests {
             last_seen_ms: 10,
         });
 
-        let settings = SpeechStyleSettings {
+        let settings = SpeechStyleConfig {
             custom_replacements: vec![("欧比艾斯".into(), "OBS".into())],
-            ..SpeechStyleSettings::default()
+            ..SpeechStyleConfig::default()
         };
 
         let out = p.post_process(
@@ -785,7 +787,7 @@ mod tests {
         );
         assert_eq!(out, "我觉得OBS和NanaType很好用，未确认");
 
-        let keep_period = SpeechStyleSettings {
+        let keep_period = SpeechStyleConfig {
             strip_trailing_period: Some(false),
             ..settings
         };
@@ -799,9 +801,9 @@ mod tests {
             ..Default::default()
         };
         p.push_recent_line("刚才用 VTube Studio 调了表情");
-        let settings = SpeechStyleSettings {
+        let settings = SpeechStyleConfig {
             custom_hotwords: vec!["NanaType".into(), "Bilibili".into()],
-            ..SpeechStyleSettings::default()
+            ..SpeechStyleConfig::default()
         };
         let hw = p
             .build_hotwords(&settings, Some("Steam, Minecraft"))

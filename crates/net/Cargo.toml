@@ -8,12 +8,12 @@ description = "Shared networking primitives: WebSocket, reconnect/backoff, HTTP 
 
 [dependencies]
 nanatype-model.workspace = true
+polling = "3.11.0"
 tungstenite = { workspace = true, features = ["handshake", "rustls-tls-webpki-roots"] }
 ureq = { workspace = true, features = ["socks-proxy"] }
 sha2.workspace = true
 url.workspace = true
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
-ring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

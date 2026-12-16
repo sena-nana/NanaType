@@ -145,9 +145,18 @@ fn run(
                     let mut batch = vec![first];
                     batch.extend(rx.try_iter());
                     clients.retain_mut(|c| {
-                        batch
-                            .iter()
-                            .all(|m| c.send(Message::text(m.clone())).is_ok())
+                        for m in &batch {
+                            match c.write(Message::text(m.clone())) {
+                                Ok(()) => {}
+                                Err(e) if ws_idle(&e) => {}
+                                Err(_) => return false,
+                            }
+                        }
+                        match c.flush() {
+                            Ok(()) => true,
+                            Err(e) if ws_idle(&e) => true,
+                            Err(_) => false,
+                        }
                     });
                     poll_idle.reset();
                 }
@@ -155,16 +164,24 @@ fn run(
             },
             recv(timer) -> _ => {}
         }
-        // Read (and discard) client frames non-blockingly so pings are answered and closes noticed.
+        // Flush any buffered writes and read/discard client frames non-blockingly
+        // so pings are answered and closes noticed without dropping slow clients.
         let mut saw_frame = false;
-        clients.retain_mut(|c| match c.read() {
-            Ok(Message::Close(_)) => false,
-            Ok(_) => {
-                saw_frame = true;
-                true
+        clients.retain_mut(|c| {
+            match c.flush() {
+                Ok(()) => {}
+                Err(e) if ws_idle(&e) => {}
+                Err(_) => return false,
             }
-            Err(e) if ws_idle(&e) => true,
-            Err(_) => false,
+            match c.read() {
+                Ok(Message::Close(_)) => false,
+                Ok(_) => {
+                    saw_frame = true;
+                    true
+                }
+                Err(e) if ws_idle(&e) => true,
+                Err(_) => false,
+            }
         });
         if saw_frame {
             poll_idle.reset();

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use nanatype_settings::LyricsProvider;
+use nanatype_model::LyricsProvider;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -278,25 +278,19 @@ impl MediaArtwork {
     }
 }
 
-fn decode_cover_accent_and_texture(
-    bytes: &[u8],
-    max_side: u32,
-) -> (Option<nanatype_model::Rgba8>, Option<DecodedCoverTexture>) {
-    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
-    else {
-        return (None, None);
-    };
+fn decode_cover_image(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(COVER_DECODE_MAX_SIDE);
     limits.max_image_height = Some(COVER_DECODE_MAX_SIDE);
     limits.max_alloc = Some(COVER_DECODE_MAX_ALLOC);
     reader.limits(limits);
-    let Ok(img) = reader.decode() else {
-        return (None, None);
-    };
+    reader.decode().ok()
+}
 
-    let accent = extract_dominant_accent_from_image(&img);
-
+fn resize_cover_rgba(img: image::DynamicImage, max_side: u32) -> Option<DecodedCoverTexture> {
     let (w, h) = (img.width(), img.height());
     let resized = if w > max_side || h > max_side {
         img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
@@ -305,11 +299,34 @@ fn decode_cover_accent_and_texture(
     };
     let rgba = resized.to_rgba8();
     let (rw, rh) = rgba.dimensions();
-    let texture = (rw > 0 && rh > 0).then(|| DecodedCoverTexture {
+    (rw > 0 && rh > 0).then(|| DecodedCoverTexture {
         size: [rw, rh],
         bytes: Arc::from(rgba.into_raw()),
-    });
+    })
+}
 
+/// Extract a representative dominant accent colour from cover art bytes,
+/// favouring saturated mid-luminance pixels with a mean-RGB fallback.
+pub fn extract_dominant_accent(bytes: &[u8]) -> Option<nanatype_model::Rgba8> {
+    let img = decode_cover_image(bytes)?;
+    extract_dominant_accent_from_image(&img)
+}
+
+/// Decode cover bytes into a bounded RGBA8 texture for GPU shader sampling.
+pub fn decode_cover_texture(bytes: &[u8], max_side: u32) -> Option<DecodedCoverTexture> {
+    let img = decode_cover_image(bytes)?;
+    resize_cover_rgba(img, max_side)
+}
+
+fn decode_cover_accent_and_texture(
+    bytes: &[u8],
+    max_side: u32,
+) -> (Option<nanatype_model::Rgba8>, Option<DecodedCoverTexture>) {
+    let Some(img) = decode_cover_image(bytes) else {
+        return (None, None);
+    };
+    let accent = extract_dominant_accent_from_image(&img);
+    let texture = resize_cover_rgba(img, max_side);
     (accent, texture)
 }
 
