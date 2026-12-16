@@ -205,13 +205,13 @@ fn package_row(
     validation_diags: &[crate::ui::scene::PackageDiagnostic],
     open: Signal<Vec<String>>,
 ) -> AnyView {
-    use nanatype_theme::PackageCapability as Cap;
+    use nanatype_pkg::PackageCapability as Cap;
     let package = &row.manifest;
     let id = package.meta.id.clone();
-    let name = nanatype_theme::localized(&package.meta.name, ui.locale.get_untracked().tag(), &id);
+    let name = nanatype_pkg::localized(&package.meta.name, ui.locale.get_untracked().tag(), &id);
     let has_script = package.capabilities.contains(&Cap::Script);
     let has_non_script = package.capabilities.iter().any(|c| *c != Cap::Script);
-    let builtin = row.origin == nanatype_theme::SkinOrigin::Builtin;
+    let builtin = row.origin == nanatype_pkg::SkinOrigin::Builtin;
     let glyph = if has_script {
         ti::CODE
     } else if package.capabilities.contains(&Cap::Skin) {
@@ -662,12 +662,12 @@ pub fn settings(ui: Ui) -> AnyView {
                     let has_script = row
                         .manifest
                         .capabilities
-                        .contains(&nanatype_theme::PackageCapability::Script);
+                        .contains(&nanatype_pkg::PackageCapability::Script);
                     let has_non_script = row
                         .manifest
                         .capabilities
                         .iter()
-                        .any(|c| *c != nanatype_theme::PackageCapability::Script);
+                        .any(|c| *c != nanatype_pkg::PackageCapability::Script);
                     let resources_on = !disabled_packages.contains(id);
                     let script_on = has_script && resources_on && enabled_plugins.contains(id);
                     let active = if has_non_script {
@@ -724,14 +724,14 @@ pub fn settings(ui: Ui) -> AnyView {
                 let owner_name = packages
                     .iter()
                     .find(|p| &p.manifest.meta.id == id)
-                    .map(|p| nanatype_theme::localized(&p.manifest.meta.name, tag, id))
+                    .map(|p| nanatype_pkg::localized(&p.manifest.meta.name, tag, id))
                     .unwrap_or_else(|| id.clone());
                 let buttons: Vec<AnyView> = list
                     .iter()
                     .map(|command| {
                         let id = id.clone();
                         let command_id = command.id.clone();
-                        let label = nanatype_theme::localized(&command.label, tag, &command.id);
+                        let label = nanatype_pkg::localized(&command.label, tag, &command.id);
                         widget(Button::new(label).size(ControlSize::Small))
                             .on_cx(move |_, _: &Activate, cx| {
                                 cx.dispatch_program_all(Msg::Package(PackageMsg::PluginCommand {
@@ -775,7 +775,7 @@ pub fn settings(ui: Ui) -> AnyView {
         move |(enabled, templates, owners, skin)| {
             let mut views = Vec::new();
             for (tmpl_id, spec) in templates.iter() {
-                if nanatype_theme::builtin_templates().contains_key(tmpl_id) {
+                if nanatype_template::builtin_templates().contains_key(tmpl_id) {
                     continue;
                 }
                 let Some(pkg) = owners.get(tmpl_id) else {
@@ -830,7 +830,7 @@ pub fn settings(ui: Ui) -> AnyView {
         let templates = scene_stage.external_templates.get();
         let owners = scene_stage.external_template_owners.get();
         templates.keys().any(|tmpl_id| {
-            !nanatype_theme::builtin_templates().contains_key(tmpl_id)
+            !nanatype_template::builtin_templates().contains_key(tmpl_id)
                 && owners.get(tmpl_id).is_some_and(|pkg| enabled.contains(pkg))
         })
     };

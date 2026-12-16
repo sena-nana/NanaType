@@ -17,7 +17,7 @@ macro_rules! has_button {
 #[test]
 fn twitch_page_walks_through_the_device_code_sign_in_in_all_locales() {
     let registry = common::registry();
-    let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+    let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
     for locale in Locale::ALL {
         let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
         ui.settings_ui

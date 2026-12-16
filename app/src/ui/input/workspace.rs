@@ -430,7 +430,12 @@ pub(super) fn footer(ui: Ui) -> AnyView {
     let editor = ui.editor_stage();
     let chrome = ui.chrome_stage();
     dynamic(
-        move || (chrome.locale.get(), ui.input.width.get() < COMPACT_MODE_BELOW),
+        move || {
+            (
+                chrome.locale.get(),
+                ui.input.width.get() < COMPACT_MODE_BELOW,
+            )
+        },
         move |(_, compact_mode)| {
             let compact_mode = *compact_mode;
             let initial_mode = chrome.settings.with_untracked(|s| s.general.input_mode);

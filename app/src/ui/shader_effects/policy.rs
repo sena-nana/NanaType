@@ -424,7 +424,7 @@ pub(in crate::ui) fn disable_for_test(hash: &str, detail: &str) {
 }
 
 /// Put the material program keyed `key` under the effects' protection.
-pub fn guard_material(key: u64, program: &nanatype_theme::ShaderProgram) {
+pub fn guard_material(key: u64, program: &nanatype_wgsl::ShaderProgram) {
     store().register_material(key, program.hash.clone(), program.cost);
 }
 

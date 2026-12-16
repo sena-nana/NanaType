@@ -8,7 +8,7 @@ use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::surface::{Surface, gradient};
 use nanatype_model::Rgba8;
-use nanatype_theme::{ContourPreset, GradientSpec};
+use nanatype_template::{ContourPreset, GradientSpec};
 use std::sync::Arc;
 
 /// The pixel at logical `(x, y)` of a capture taken at `scale`.
@@ -34,7 +34,7 @@ fn vector_alpha_tail_and_same_node_palette_updates_survive_dpi_changes() {
     b.radius = 30.0;
     b.margin = [0.0, 0.0, 26.0, 0.0];
     b.shape.contour = Some(ContourPreset::Rounded);
-    b.shape.shadows = vec![nanatype_theme::ShadowSpec {
+    b.shape.shadows = vec![nanatype_template::ShadowSpec {
         color: Rgba8::rgba(0x2b, 0x2b, 0x3a, 0x40).into(),
         dx: 0.0,
         dy: 6.0,
@@ -42,7 +42,7 @@ fn vector_alpha_tail_and_same_node_palette_updates_survive_dpi_changes() {
         spread: 0.0,
         inset: false,
     }];
-    skin.dialogue.tail = Some(nanatype_theme::TailSpec {
+    skin.dialogue.tail = Some(nanatype_skin::TailSpec {
         at: 0.14,
         lean: -10.0,
         length: 24.0,

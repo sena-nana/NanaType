@@ -178,7 +178,7 @@ pub fn run() {
     env.portable_marker = true;
     let paths = ApplicationPaths::resolve_with(&identity, &env).unwrap();
     std::fs::create_dir_all(root.join("commands")).unwrap();
-    let skin = nanatype_theme::SkinRegistry::new(None, "0.1.0")
+    let skin = nanatype_skin::SkinRegistry::new(None, "0.1.0")
         .load("nanatype.tidal")
         .unwrap();
     let primary = nanatype::windows::descriptor(

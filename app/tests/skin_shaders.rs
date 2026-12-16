@@ -11,7 +11,9 @@ use nanatype::{
     clock,
     ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep},
 };
-use nanatype_theme::{ShaderSpec, ShaderTarget, ShaderTexture, Skin, validate_shader};
+use nanatype_pkg::ShaderTarget;
+use nanatype_skin::Skin;
+use nanatype_wgsl::{ShaderSpec, ShaderTexture, validate_shader};
 use std::sync::Arc;
 
 #[test]
@@ -165,7 +167,7 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
         bad.shader_programs.insert("test".into(), Arc::new(program));
         bad.dialogue
             .shader_effects
-            .push(nanatype_theme::ShaderEffect {
+            .push(nanatype_pkg::ShaderEffect {
                 shader: "test".into(),
                 target: ShaderTarget::Background,
             });

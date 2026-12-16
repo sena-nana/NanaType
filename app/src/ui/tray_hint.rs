@@ -288,8 +288,8 @@ mod tests {
 
     #[test]
     fn tray_hint_window_paints_svg_keeps_bounds_and_dispatches_actions() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load(nanatype_theme::DEFAULT_SKIN)
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_skin::DEFAULT_SKIN)
             .unwrap()
             .skin;
         let (w, h) = crate::windows::TRAY_HINT_SIZE;

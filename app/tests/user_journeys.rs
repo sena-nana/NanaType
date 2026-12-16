@@ -22,13 +22,13 @@ use nanatype_settings::{CloseAction, Settings};
 struct Fixture {
     ui: Ui,
     session: RuntimeAgentSession,
-    registry: nanatype_theme::SkinRegistry,
+    registry: nanatype_skin::SkinRegistry,
 }
 
 impl Fixture {
     fn new(locale: Locale, onboarding: bool, page: Page) -> Self {
         let registry = common::registry();
-        let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+        let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
         let mut settings = Settings::default();
         settings.general.onboarding_done = !onboarding;
         let ui = Ui::new(Arc::new(settings), skin, locale);
@@ -110,7 +110,7 @@ impl Fixture {
         self.session.flush().unwrap();
     }
 
-    fn preview(&self, width: u32, skin: &nanatype_theme::Skin) -> f32 {
+    fn preview(&self, width: u32, skin: &nanatype_skin::Skin) -> f32 {
         let container = self.keyed("skin-preview").bounds;
         let column = self.keyed("skin-preview-stage-column").bounds;
         let display = self.keyed("skin-preview-display-box").bounds;
@@ -1062,7 +1062,7 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
     f.ui.settings_ui.subtab.set(3);
     f.session.flush().unwrap();
 
-    let halo = f.registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+    let halo = f.registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
 
     let find_label = |fx: &Fixture, key: &str| {
         let label = fx.ui.now_t(key);
@@ -1085,10 +1085,10 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
             .lyrics
             .template
             .as_deref(),
-        Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
+        Some(nanatype_template::TEMPLATE_NOW_PLAYING)
     );
     assert!(
-        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_NOW_PLAYING, &halo, None)
+        nanatype_skin::resolve_template(nanatype_template::TEMPLATE_NOW_PLAYING, &halo, None)
             .is_some()
     );
 
@@ -1104,9 +1104,9 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
             .lyrics
             .template
             .as_deref(),
-        Some(nanatype_theme::TEMPLATE_LYRICS)
+        Some(nanatype_template::TEMPLATE_LYRICS)
     );
     assert!(
-        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_LYRICS, &halo, None).is_some()
+        nanatype_skin::resolve_template(nanatype_template::TEMPLATE_LYRICS, &halo, None).is_some()
     );
 }

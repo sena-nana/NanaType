@@ -5,13 +5,12 @@ use crate::{
     ui::Ui,
 };
 use nana_ui::RuntimeProgramContext;
+use nanatype_pkg::{PackageCapability, PackageManifest};
 use nanatype_plugins::{
     HostEvent, PluginBindingValue, PluginScalar, PluginSpec, PluginUpdate, ScriptResponse,
 };
-use nanatype_theme::{
-    PackageCapability, PackageManifest, ScriptArtifact, ScriptPolicy, SkinRegistry,
-    compile_sfc_with_policy,
-};
+use nanatype_skin::SkinRegistry;
+use nanatype_template::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
 use std::{
     collections::HashMap,
     sync::{
@@ -32,8 +31,8 @@ pub use host::{ScriptHost, ThemeDataAccess};
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageRow {
     pub manifest: PackageManifest,
-    pub origin: nanatype_theme::SkinOrigin,
-    pub integrity: Result<Option<nanatype_theme::SealStatus>, String>,
+    pub origin: nanatype_pkg::SkinOrigin,
+    pub integrity: Result<Option<nanatype_pkg::SealStatus>, String>,
 }
 
 /// Package rows with their signature status. Hashes every package's files:
@@ -45,7 +44,7 @@ pub fn package_rows(registry: &SkinRegistry) -> Vec<PackageRow> {
         .map(|(manifest, origin)| {
             let integrity = registry
                 .package_files(&manifest.meta.id)
-                .and_then(|files| nanatype_theme::verify_integrity(&*files))
+                .and_then(|files| nanatype_pkg::verify_integrity(&*files))
                 .map_err(|e| e.to_string());
             PackageRow {
                 manifest,
@@ -61,8 +60,8 @@ pub struct ActivationReview {
     pub id: String,
     pub manifest: PackageManifest,
     pub digest: String,
-    pub integrity: Option<nanatype_theme::SealStatus>,
-    pub origin: nanatype_theme::SkinOrigin,
+    pub integrity: Option<nanatype_pkg::SealStatus>,
+    pub origin: nanatype_pkg::SkinOrigin,
     /// Relative paths of `.vue` files carrying `<script setup>` runtime modules.
     pub script_files: Vec<String>,
     /// Declared reactive `state.*` keys extracted statically for consent disclosure.
@@ -75,7 +74,7 @@ pub struct ActivationReview {
     /// Folders of the package and its dependencies, watched while it runs.
     pub roots: Vec<std::path::PathBuf>,
     /// Exactly the declared data the script may query, from this snapshot.
-    pub data: Arc<nanatype_theme::DataAccess>,
+    pub data: Arc<nanatype_pkg::DataAccess>,
     /// Optional per-package linear memory cap derived from `[script].memory_mb`.
     pub memory_limit_bytes: Option<usize>,
 }
@@ -85,7 +84,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         .package_files_unverified(id)
         .map_err(|e| e.to_string())?;
     let (project, integrity) =
-        nanatype_theme::PackageProject::capture_with_status(&*files).map_err(|e| e.to_string())?;
+        nanatype_pkg::PackageProject::capture_with_status(&*files).map_err(|e| e.to_string())?;
     let dep_seals = project
         .verify_dependency_seals()
         .map_err(|e| e.to_string())?;
@@ -116,7 +115,12 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         };
         let file_hash = *blake3::hash(bytes).as_bytes();
         let cached = cached_bundle
-            .and_then(|b| b.templates.get(tmpl_id).map(|s| s.as_ref()))
+            .and_then(|b| {
+                b.templates
+                    .get(&format!("{id}/{tmpl_id}"))
+                    .or_else(|| b.templates.get(tmpl_id))
+                    .map(|s| s.as_ref())
+            })
             .or_else(|| cached_skin.and_then(|s| s.templates.get(tmpl_id)))
             .filter(|spec| spec.sfc_hash == Some(file_hash));
         let script = if let Some(spec) = cached {
@@ -185,7 +189,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         .and_then(|s| s.memory_mb)
         .map(|mb| (mb as usize).clamp(4, 16) * 1024 * 1024);
 
-    let data = Arc::new(nanatype_theme::DataAccess::for_plugin_with_seals(
+    let data = Arc::new(nanatype_pkg::DataAccess::for_plugin_with_seals(
         &project,
         &manifest,
         integrity.clone(),
@@ -229,7 +233,7 @@ pub fn verify_digest(registry: &SkinRegistry, id: &str) -> Result<String, String
     let files = registry
         .package_files_unverified(id)
         .map_err(|e| e.to_string())?;
-    let project = nanatype_theme::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
+    let project = nanatype_pkg::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
     project
         .verify_dependency_seals()
         .map_err(|e| e.to_string())?;

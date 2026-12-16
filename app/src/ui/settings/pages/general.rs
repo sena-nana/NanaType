@@ -203,12 +203,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                 ti::ARROW_DOWN,
                 "general-character-down",
                 i + 1 < n,
-                move || {
-                    Msg::Settings(SettingsMsg::MoveCharacter {
-                        index: i,
-                        delta: 1,
-                    })
-                },
+                move || Msg::Settings(SettingsMsg::MoveCharacter { index: i, delta: 1 }),
             ),
             // The last character cannot go.
             (n > 1).then(|| {

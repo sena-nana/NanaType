@@ -1,6 +1,6 @@
 //! Persistent 2-worker shader compilation & rest-frame blit pipelines.
 use nana_ui::{GpuTextureFormat, wgpu};
-use nanatype_theme::ShaderProgram;
+use nanatype_wgsl::ShaderProgram;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -88,7 +88,7 @@ fn compile(
             ],
         });
         // `fx_mask` is uploaded as R8Unorm (1 byte/texel); `SHADER_WRAPPER` samples `.r`.
-        let source = format!("{}\n{}", program.source, nanatype_theme::SHADER_WRAPPER);
+        let source = format!("{}\n{}", program.source, nanatype_wgsl::SHADER_WRAPPER);
         let pipeline = create_premultiplied_pipeline(
             device,
             "validated skin shader",
@@ -177,12 +177,12 @@ mod tests {
     #[test]
     fn shader_wrapper_samples_r_channel_from_r8_mask() {
         assert!(
-            nanatype_theme::SHADER_WRAPPER
+            nanatype_wgsl::SHADER_WRAPPER
                 .contains("textureSampleLevel(fx_mask, fx_sampler, uv, 0.).r"),
             "SHADER_WRAPPER must sample `.r` from R8Unorm fx_mask"
         );
         assert!(
-            !nanatype_theme::SHADER_WRAPPER
+            !nanatype_wgsl::SHADER_WRAPPER
                 .contains("textureSampleLevel(fx_mask, fx_sampler, uv, 0.).a"),
             "SHADER_WRAPPER must not sample `.a` from R8Unorm fx_mask"
         );

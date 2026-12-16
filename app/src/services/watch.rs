@@ -103,8 +103,8 @@ pub struct ReloadGate {
 }
 
 pub struct PreparedSkins {
-    pub registry: nanatype_theme::SkinRegistry,
-    pub loaded: Result<nanatype_theme::LoadedSkin, Vec<nanatype_theme::SkinDiagnostic>>,
+    pub registry: nanatype_skin::SkinRegistry,
+    pub loaded: Result<nanatype_skin::LoadedSkin, Vec<nanatype_pkg::SkinDiagnostic>>,
     pub scanned: bool,
     pub image_urls: Option<std::collections::HashMap<String, String>>,
 }

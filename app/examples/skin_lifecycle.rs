@@ -16,7 +16,7 @@ use nanatype::{
     ui::{Ui, dialogue, effects, shader_effects, sweep},
 };
 use nanatype_core::Cmd;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -204,7 +204,9 @@ fn pixel(g: &GpuContext, texture: &GpuTexture, x: u32, y: u32) -> [u8; 4] {
 fn output_isolation(g: &GpuContext) {
     use nana_ui::runtime::{Stack, view::widget};
     use nana_ui_core::{LengthSpec, PositionSpec};
-    use nanatype_theme::{ShaderSpec, ShaderTarget, Skin, SweepSpec, validate_shader};
+    use nanatype_pkg::ShaderTarget;
+    use nanatype_skin::{Skin, SweepSpec};
+    use nanatype_wgsl::{ShaderSpec, validate_shader};
     for is_sweep in [false, true] {
         let mut skin = Skin::default();
         skin.shader_programs.insert(
@@ -440,14 +442,14 @@ fn main() {
     let skin_dir = out.parent().unwrap().join("hot-skins/user.lifecycle");
     std::fs::create_dir_all(&skin_dir).unwrap();
     std::fs::write(skin_dir.join("skin.toml"), "[meta]\nid='user.lifecycle'\nbase='nanatype.tidal'\n[shaders.artwork]\nsource='effect.wgsl'\n").unwrap();
-    let package = nanatype_theme::PackageManifest {
+    let package = nanatype_pkg::PackageManifest {
         format: 1,
-        meta: nanatype_theme::Meta {
+        meta: nanatype_pkg::Meta {
             id: "user.lifecycle".into(),
             base: Some("nanatype.tidal".into()),
             ..Default::default()
         },
-        capabilities: vec![nanatype_theme::PackageCapability::Skin],
+        capabilities: vec![nanatype_pkg::PackageCapability::Skin],
         dependencies: std::collections::BTreeMap::from([(
             "nanatype.tidal".into(),
             registry

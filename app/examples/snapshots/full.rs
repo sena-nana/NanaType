@@ -218,7 +218,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     ui.plugins
         .packages
         .set(Arc::new(nanatype::plugins::package_rows(
-            &nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION")),
+            &nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION")),
         )));
     for page in settings::Page::ALL {
         ui.settings_ui.page.set(page);

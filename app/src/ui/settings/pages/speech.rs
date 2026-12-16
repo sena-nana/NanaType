@@ -669,7 +669,12 @@ fn tts(ui: Ui) -> AnyView {
             percent(ui, |s| f64::from(s.tts.volume), SettingsMsg::SetTtsVolume),
         ),
         toggle_row!(ui, "tts-chat", tts.chat, SettingsMsg::SetTtsChat),
-        toggle_row!(ui, "tts-pace", tts.pace_typing, SettingsMsg::SetTtsPaceTyping),
+        toggle_row!(
+            ui,
+            "tts-pace",
+            tts.pace_typing,
+            SettingsMsg::SetTtsPaceTyping
+        ),
     ];
     let enabled = |s: &Settings| s.tts.enabled;
     section_tools(

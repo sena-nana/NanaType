@@ -13,7 +13,7 @@ use std::sync::Arc;
 #[test]
 fn about_page_offers_the_actions_of_each_update_state() {
     let registry = common::registry();
-    let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+    let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
     let states = [
         ("idle", State::Idle, vec!["update-check"]),
         ("checking", State::Checking, vec![]),

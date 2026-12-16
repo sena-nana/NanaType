@@ -105,12 +105,12 @@ def main() -> None:
         add(name, read(ROOT / name), "project")
     for name in ("QUICKJS-LICENSE",):
         add(name, read(ROOT / "crates/plugins/runtime" / name), "plugins")
-    for path in sorted((ROOT / "crates/theme/fonts").glob("*.LICENSE.txt")):
+    for path in sorted((ROOT / "crates/skin/fonts").glob("*.LICENSE.txt")):
         add(path.name, read(path), "fonts")
     # Built-in skin assets ship in the bundle resources (the default skin is
     # also embedded as a fallback), so their licences (and Love Letter's
     # modification notice) ship with the bundle.
-    builtin = ROOT / "crates/theme/builtin"
+    builtin = ROOT / "crates/skin/builtin"
     for pattern in ("love_letter/ARPHICPL.TXT", "love_letter/APL-*.txt", "love_letter/COPYING",
                     "love_letter/SOURCES.txt", "ink/ART-LICENSE.txt"):
         files = sorted(builtin.glob(pattern))

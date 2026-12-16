@@ -2112,7 +2112,7 @@ fn im_chat_collapse_expands_editor_above_default_cap_and_restores_cleanly() {
 fn inline_confirm_focuses_cancel_not_danger_when_armed() {
     use nana_ui::runtime::view::{IntoView, widget};
     use nanatype::ui::Stage;
-    let skin = common::skin(nanatype_theme::DEFAULT_SKIN);
+    let skin = common::skin(nanatype_skin::DEFAULT_SKIN);
     let stage = Stage::new(
         Arc::new(nanatype_settings::Settings::default()),
         skin,

@@ -29,7 +29,7 @@ foreach ($name in $project) {
 foreach ($name in @("QUICKJS-LICENSE")) {
     Add-LicenseSource $name (Join-Path $repoRoot "crates\plugins\runtime\$name") "plugins"
 }
-foreach ($file in (Get-ChildItem (Join-Path $repoRoot "crates\theme\fonts\*.LICENSE.txt") -File | Sort-Object Name)) {
+foreach ($file in (Get-ChildItem (Join-Path $repoRoot "crates\skin\fonts\*.LICENSE.txt") -File | Sort-Object Name)) {
     Add-LicenseSource $file.Name $file.FullName "fonts"
 }
 # Built-in skin assets ship in the runtime resources (the default skin is
@@ -44,7 +44,7 @@ function Get-RelativePathCompat([string]$BaseDir, [string]$TargetPath) {
     return ([Uri]::new($base)).MakeRelativeUri([Uri]::new($target)).ToString().Replace('\', '/')
 }
 
-$builtin = Join-Path $repoRoot "crates\theme\builtin"
+$builtin = Join-Path $repoRoot "crates\skin\builtin"
 $skinLicences = @(
     "love_letter\ARPHICPL.TXT", "love_letter\APL-*.txt", "love_letter\COPYING",
     "love_letter\SOURCES.txt", "ink\ART-LICENSE.txt"

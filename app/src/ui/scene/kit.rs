@@ -4,7 +4,7 @@
 //! skin's [`DesignSystem`], [`Surface`], and [`apply_text_style`] primitives,
 //! reusing host [`dialogue`], [`history`], [`avatar`], and [`shader_effects`] helpers.
 //!
-//! Unified onto `nanatype_theme::skin_kit` (`SKIN_KIT_VERSION = 1`).
+//! Unified onto `nanatype_template::skin_kit` (`SKIN_KIT_VERSION = 1`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -22,8 +22,9 @@ use nana_ui_core::{
 };
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
-use nanatype_theme::{
-    ColorRole, DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin,
+use nanatype_skin::Skin;
+use nanatype_template::{
+    ColorRole, DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec,
     SurfaceRole, SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
 };
 
@@ -35,7 +36,7 @@ use super::super::{Stage, c, restyle, tnum};
 use super::context::BindingValue;
 use super::renderer::{RingPainter, apply_node_layout};
 
-pub use nanatype_theme::{
+pub use nanatype_template::{
     KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
     KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
     density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
@@ -90,8 +91,12 @@ impl KitContext {
     }
 
     fn resolve_color(&self, color: ThemeColor) -> Rgba8 {
-        self.ds
-            .resolve_color_with_dynamic(color, self.dynamic_accent, Some(&self.skin))
+        nanatype_skin::resolve_color_with_skin(
+            &self.ds,
+            color,
+            self.dynamic_accent,
+            Some(&self.skin),
+        )
     }
 
     fn text_style(
@@ -131,7 +136,7 @@ pub struct KitSlots {
 }
 
 impl KitSlots {
-    /// Build [`KitSlots`] from a named slot map (`TemplateNode::KitComponent.slots`).
+    /// Build [`KitSlots`] from a named slot map (`TemplateNodeKind::KitComponent.slots`).
     pub fn from_map(mut map: BTreeMap<String, Vec<AnyView>>) -> Self {
         let take_first = |map: &mut BTreeMap<String, Vec<AnyView>>, name: &str| {
             map.remove(name).and_then(|mut v| {
@@ -429,10 +434,10 @@ fn shader_overlay_views(
         .filter(|fx| {
             // Artwork is laid out for the dialogue canvas (its padding, name
             // plate and portrait); scaled onto any other box it covers content.
-            if matches!(fx.target, nanatype_theme::ShaderTarget::Artwork) {
+            if matches!(fx.target, nanatype_pkg::ShaderTarget::Artwork) {
                 return false;
             }
-            let is_border = matches!(fx.target, nanatype_theme::ShaderTarget::Border);
+            let is_border = matches!(fx.target, nanatype_pkg::ShaderTarget::Border);
             is_border == border_layer
         })
         .filter_map(|fx| {
@@ -555,9 +560,7 @@ fn build_surface_container(
             let static_variant = props.variant.clone();
             let static_active = props.active;
             el = el.bind(move |s: &mut Stack| {
-                let variant = reader
-                    .text("variant")
-                    .or_else(|| static_variant.clone());
+                let variant = reader.text("variant").or_else(|| static_variant.clone());
                 let mut resolved = ctx.resolve_component(component, density, variant.as_deref());
                 if component == KitComponent::NanaListItem
                     && reader.bool("active").unwrap_or(static_active)
@@ -581,7 +584,7 @@ fn build_surface_container(
 const DECOR_GAP: f32 = 3.0;
 
 /// Whether `d` is drawn behind content on purpose: a faint backdrop below it.
-fn is_backdrop(d: &nanatype_theme::DecorSpec) -> bool {
+fn is_backdrop(d: &nanatype_template::DecorSpec) -> bool {
     d.layer == DecorLayer::Below && d.opacity < 0.5
 }
 
@@ -590,8 +593,8 @@ fn is_backdrop(d: &nanatype_theme::DecorSpec) -> bool {
 /// this, so edge ornaments, keylines and corner marks stay clear of content
 /// at every window size. Faint backdrops and decor sized in percent along an
 /// axis (which spans the box rather than hugging an edge) do not count.
-fn decor_clearance(decor: &[nanatype_theme::DecorSpec]) -> [f32; 4] {
-    use nanatype_theme::{Anchor, Len};
+fn decor_clearance(decor: &[nanatype_template::DecorSpec]) -> [f32; 4] {
+    use nanatype_template::{Anchor, Len};
     let mut clear = [0.0_f32; 4];
     for d in decor
         .iter()
@@ -746,9 +749,7 @@ fn reactive_text_leaf(
                 t.value = next;
             }
             if dynamic_variant || needs_accent {
-                let variant = reader
-                    .text("variant")
-                    .or_else(|| static_variant.clone());
+                let variant = reader.text("variant").or_else(|| static_variant.clone());
                 let r = ctx.resolve_component(component, density, variant.as_deref());
                 let spec = match role {
                     KitTextRole::Heading => &r.heading,
@@ -1026,11 +1027,10 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         ProgressVariant::Bar => {
             let track_surf = surface_from_spec(ctx, &resolved.surface);
             let build_fill_spec = |c: &KitContext, var: Option<&str>| {
-                let mut fill_spec = c
-                    .ds
-                    .resolve_surface(&SurfaceRole::Fill)
-                    .cloned()
-                    .unwrap_or_default();
+                let mut fill_spec =
+                    c.ds.resolve_surface(&SurfaceRole::Fill)
+                        .cloned()
+                        .unwrap_or_default();
                 if let Some(v) = var.and_then(KitVariant::parse) {
                     match v {
                         KitVariant::Warning => {
@@ -1057,8 +1057,9 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 l.width = Some(LengthSpec::Percent(frac * 100.0));
             }));
             if let Some(reader) = props.reactive.as_ref()
-                && (reader.has_dynamic(&["progress", "value", "max", "max_bind", "max-bind", "variant"])
-                    || reader.needs_accent())
+                && (reader.has_dynamic(&[
+                    "progress", "value", "max", "max_bind", "max-bind", "variant",
+                ]) || reader.needs_accent())
             {
                 let reader = reader.clone();
                 let ctx_fill = ctx.clone();
@@ -1122,8 +1123,11 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 let static_var = props.variant.clone();
                 track_el = track_el.bind(move |s: &mut Stack| {
                     let variant = reader.text("variant").or_else(|| static_var.clone());
-                    let resolved =
-                        ctx_track.resolve_component(KitComponent::NanaProgress, density, variant.as_deref());
+                    let resolved = ctx_track.resolve_component(
+                        KitComponent::NanaProgress,
+                        density,
+                        variant.as_deref(),
+                    );
                     let mut ctx_eval = ctx_track.clone();
                     if reader.needs_accent() {
                         ctx_eval.dynamic_accent = reader.accent();
@@ -1194,8 +1198,9 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 el = el.key(k.to_owned());
             }
             if let Some(reader) = props.reactive.as_ref()
-                && (reader.has_dynamic(&["progress", "value", "max", "max_bind", "max-bind", "variant"])
-                    || reader.needs_accent())
+                && (reader.has_dynamic(&[
+                    "progress", "value", "max", "max_bind", "max-bind", "variant",
+                ]) || reader.needs_accent())
             {
                 let reader = reader.clone();
                 let ctx_ring = ctx.clone();
@@ -1264,7 +1269,7 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
         // a vertical divider; keep only compact marks that stay near the rule.
         resolved.surface.decor.retain(|d| {
             let wide_text = !d.text.is_empty()
-                && matches!(d.size[0], nanatype_theme::Len::Px(w) if w > thickness * 4.0);
+                && matches!(d.size[0], nanatype_template::Len::Px(w) if w > thickness * 4.0);
             !wide_text
         });
     }
@@ -1341,19 +1346,23 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     let nl = props.layout.clone();
     let has_custom_bounds = nl.width.is_some()
         || nl.height.is_some()
-        || nl.position != nanatype_theme::PositionMode::Flow
+        || nl.position != nanatype_template::PositionMode::Flow
         || nl.margin.is_some();
 
     let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
     let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
     let has_decor = !below_decor.is_empty() || !above_decor.is_empty() || !slots.decor.is_empty();
-    let dynamic_avatar = props
-        .reactive
-        .as_ref()
-        .is_some_and(|r| {
-            r.has_dynamic(&["avatar", "avatar_url", "src", "avatar_name", "name", "title", "label"])
-                || r.needs_accent()
-        });
+    let dynamic_avatar = props.reactive.as_ref().is_some_and(|r| {
+        r.has_dynamic(&[
+            "avatar",
+            "avatar_url",
+            "src",
+            "avatar_name",
+            "name",
+            "title",
+            "label",
+        ]) || r.needs_accent()
+    });
     let ring = avatar_ring(ctx, &resolved.surface);
     let inner = if let Some(stage) = ctx.stage {
         if !dynamic_avatar
@@ -1398,20 +1407,19 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             )
             .bind(move |s: &mut Stack| {
                 let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
-                let url = raw
-                    .filter(|s| !s.is_empty())
-                    .and_then(|a| {
-                        stage.asset_urls.with(|u| u.get(&a).cloned()).or_else(|| {
-                            if a.starts_with("blob:") {
-                                None
-                            } else if a.contains("://") || a.starts_with("data:") {
-                                Some(a)
-                            } else {
-                                crate::media::url(std::path::Path::new(&a), None)
-                            }
-                        })
-                    });
-                let image = url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
+                let url = raw.filter(|s| !s.is_empty()).and_then(|a| {
+                    stage.asset_urls.with(|u| u.get(&a).cloned()).or_else(|| {
+                        if a.starts_with("blob:") {
+                            None
+                        } else if a.contains("://") || a.starts_with("data:") {
+                            Some(a)
+                        } else {
+                            crate::media::url(std::path::Path::new(&a), None)
+                        }
+                    })
+                });
+                let image =
+                    url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
                 s.layout_mut().paint.background_layers = image.into_iter().collect();
             })
             .into_any()
@@ -1475,7 +1483,11 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             let next_name = reader
                 .first_text(&["avatar_name", "name", "title", "label"])
                 .unwrap_or_default();
-            let next_initial: String = next_name.chars().next().map(String::from).unwrap_or_default();
+            let next_initial: String = next_name
+                .chars()
+                .next()
+                .map(String::from)
+                .unwrap_or_default();
             if t.value != next_initial {
                 t.value = next_initial;
             }
@@ -2402,7 +2414,7 @@ mod tests {
     use super::*;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::RuntimeAgentSession;
-    use nanatype_theme::SkinRegistry;
+    use nanatype_skin::SkinRegistry;
 
     #[test]
     fn kit_component_names_and_density_variants_parse_cleanly() {

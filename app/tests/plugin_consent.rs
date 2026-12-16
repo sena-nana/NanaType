@@ -176,17 +176,17 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
         assert!(activation.confirm(ui).is_none());
     }
     let files = registry.package_files("example.script").unwrap();
-    let mut project = nanatype_theme::PackageProject::capture(&*files).unwrap();
+    let mut project = nanatype_pkg::PackageProject::capture(&*files).unwrap();
     project
         .seal(
-            &nanatype_theme::SealIdentity::generate().unwrap(),
+            &nanatype_pkg::SealIdentity::generate().unwrap(),
             &["templates/widget.vue".into()].into(),
         )
         .unwrap();
     let script = dir.path().join("example.script");
     std::fs::write(
-        script.join(nanatype_theme::INTEGRITY_FILE),
-        &project.files[nanatype_theme::INTEGRITY_FILE],
+        script.join(nanatype_pkg::INTEGRITY_FILE),
+        &project.files[nanatype_pkg::INTEGRITY_FILE],
     )
     .unwrap();
     let before = Arc::new(review(&registry, "example.script").unwrap());
@@ -217,7 +217,7 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     assert!(!ui.plugins.activation_busy.get_untracked());
     assert!(!ui.plugins.source_trusted.get_untracked());
 }
-fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
+fn fixture(root: &std::path::Path) -> nanatype_skin::SkinRegistry {
     std::fs::create_dir_all(root.join("example.script/templates")).unwrap();
     std::fs::create_dir_all(root.join("example.assets")).unwrap();
     std::fs::write(
@@ -243,7 +243,7 @@ fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
         "<script setup>\nconst state = reactive({ bpm: 120 });\ndefineCommand(\"reset\", () => { state.bpm = 120; }, \"Reset\");\n</script>\n<template><NanaPanel id=\"p\"><Text role=\"body\">{{ state.bpm }}</Text></NanaPanel></template>\n",
     )
     .unwrap();
-    nanatype_theme::SkinRegistry::new(Some(root.into()), "1.0.0")
+    nanatype_skin::SkinRegistry::new(Some(root.into()), "1.0.0")
 }
 #[test]
 fn approval_requires_explicit_trust_and_exact_script_and_dependency_content() {
@@ -367,15 +367,15 @@ fn rollback_signature_removal_and_revocation_all_require_new_consent() {
     assert!(!approval_matches(&rolled_back, Some(&approval)));
     // Sign the package and approve the signed content.
     let files = registry.package_files("example.script").unwrap();
-    let mut project = nanatype_theme::PackageProject::capture(&*files).unwrap();
-    let identity = nanatype_theme::SealIdentity::generate().unwrap();
+    let mut project = nanatype_pkg::PackageProject::capture(&*files).unwrap();
+    let identity = nanatype_pkg::SealIdentity::generate().unwrap();
     let protected = ["package.toml", "templates/widget.vue"]
         .map(String::from)
         .into();
     project.seal(&identity, &protected).unwrap();
     std::fs::write(
-        script.join(nanatype_theme::INTEGRITY_FILE),
-        &project.files[nanatype_theme::INTEGRITY_FILE],
+        script.join(nanatype_pkg::INTEGRITY_FILE),
+        &project.files[nanatype_pkg::INTEGRITY_FILE],
     )
     .unwrap();
     let signed = review(&registry, "example.script").unwrap();
@@ -383,7 +383,7 @@ fn rollback_signature_removal_and_revocation_all_require_new_consent() {
     let approval = approve(&signed.digest);
     assert!(approval_matches(&signed, Some(&approval)));
     // Removing the signature changes the reviewed content.
-    std::fs::remove_file(script.join(nanatype_theme::INTEGRITY_FILE)).unwrap();
+    std::fs::remove_file(script.join(nanatype_pkg::INTEGRITY_FILE)).unwrap();
     let unsigned = review(&registry, "example.script").unwrap();
     assert!(unsigned.integrity.is_none());
     assert!(!approval_matches(&unsigned, Some(&approval)));
@@ -861,8 +861,8 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
         .join("\n");
     std::fs::write(script.join("package.toml"), manifest).unwrap();
     let files = registry.package_files("example.script").unwrap();
-    let mut project = nanatype_theme::PackageProject::capture(&*files).unwrap();
-    let key = nanatype_theme::SealIdentity::generate().unwrap();
+    let mut project = nanatype_pkg::PackageProject::capture(&*files).unwrap();
+    let key = nanatype_pkg::SealIdentity::generate().unwrap();
     let seal = project
         .seal(&key, &["templates/widget.vue".into()].into())
         .unwrap();
@@ -880,11 +880,11 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
     std::fs::create_dir_all(&captures).unwrap();
     for locale in Locale::ALL {
         for width in [900, 440, 300] {
-            let imported = nanatype_theme::SkinOrigin::Directory(script.clone());
+            let imported = nanatype_pkg::SkinOrigin::Directory(script.clone());
             for (name, origin, integrity, label) in [
                 (
                     "builtin",
-                    nanatype_theme::SkinOrigin::Builtin,
+                    nanatype_pkg::SkinOrigin::Builtin,
                     Ok(None),
                     "package-source-builtin",
                 ),

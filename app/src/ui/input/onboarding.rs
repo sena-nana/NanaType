@@ -128,7 +128,7 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
     let live_done = match step {
         0 => !ui.display.with(|d| d.empty),
         1 => ui.settings.with(|s| {
-            s.skin.id != nanatype_theme::DEFAULT_SKIN
+            s.skin.id != nanatype_skin::DEFAULT_SKIN
                 || !s.general.active_character().name.trim().is_empty()
                 || s.general.profile.is_some()
         }),
@@ -786,9 +786,9 @@ mod tests {
     use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
     use nanatype_settings::Settings;
 
-    fn test_skin() -> Arc<nanatype_theme::Skin> {
-        nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load(nanatype_theme::DEFAULT_SKIN)
+    fn test_skin() -> Arc<nanatype_skin::Skin> {
+        nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_skin::DEFAULT_SKIN)
             .unwrap()
             .skin
     }

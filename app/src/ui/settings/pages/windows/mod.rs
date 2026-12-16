@@ -210,7 +210,8 @@ mod tests {
     use super::*;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nanatype_settings::SceneOverlayConfig;
-    use nanatype_theme::{SkinRegistry, compile_sfc};
+    use nanatype_skin::SkinRegistry;
+    use nanatype_template::compile_sfc;
     use std::collections::BTreeMap;
 
     #[test]

@@ -1,7 +1,7 @@
 use nanatype_core::{Core, CoreConfig, DEFAULT_TYPING_VARIANTS, SkinCapabilities};
 use nanatype_model::Entrance;
 use nanatype_settings::Settings;
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 
 /// Brief post-lock glyph flash duration added to scramble entrances (`text_scramble.rs`).
 const SCRAMBLE_FLASH_MS: u16 = 45;
@@ -50,7 +50,7 @@ mod tests {
     use super::*;
     use nanatype_core::Cmd;
     use nanatype_playback::WakeReason;
-    use nanatype_theme::SkinRegistry;
+    use nanatype_skin::SkinRegistry;
 
     #[test]
     fn skin_capabilities_maps_scramble_flash_ms_and_core_builds() {

@@ -12,7 +12,8 @@ use nana_ui::runtime::view::{
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, Entrance, EntranceKind};
 use nanatype_settings::Settings;
-use nanatype_theme::{Skin, TemplateSpec};
+use nanatype_skin::Skin;
+use nanatype_template::TemplateSpec;
 
 use crate::canvas::Canvas;
 
@@ -522,18 +523,21 @@ impl SceneStage {
 
     pub fn script_package_for_resolved(
         skin: &Skin,
-        resolved: &nanatype_theme::ResolvedTemplate<'_>,
+        resolved: &nanatype_template::ResolvedTemplate<'_>,
         external_owners: &BTreeMap<String, String>,
     ) -> Option<String> {
         let owner = resolved.owner_package.as_ref()?;
-        if !matches!(resolved.spec.script, nanatype_theme::ScriptArtifact::None) {
+        if !matches!(
+            resolved.spec.script,
+            nanatype_template::ScriptArtifact::None
+        ) {
             return Some(owner.clone());
         }
         if owner == &skin.meta.id
             && skin
                 .templates
                 .values()
-                .any(|t| !matches!(t.script, nanatype_theme::ScriptArtifact::None))
+                .any(|t| !matches!(t.script, nanatype_template::ScriptArtifact::None))
         {
             return Some(owner.clone());
         }
@@ -545,7 +549,7 @@ impl SceneStage {
 
     pub fn script_package_for(self, skin: &Skin, template_id: &str) -> Option<String> {
         if let Some(spec) = skin.template_override(template_id) {
-            if !matches!(spec.script, nanatype_theme::ScriptArtifact::None) {
+            if !matches!(spec.script, nanatype_template::ScriptArtifact::None) {
                 return Some(skin.meta.id.clone());
             }
             return self

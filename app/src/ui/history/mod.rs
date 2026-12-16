@@ -23,7 +23,7 @@ mod tests {
     use nana_ui_core::LengthSpec;
     use nanatype_core::HistoryRow;
     use nanatype_model::{Document, HistoryItem, LineId, Rgba8, SourceKind};
-    use nanatype_theme::{HistoryEase, HistoryEntrance, Skin};
+    use nanatype_skin::{HistoryEase, HistoryEntrance, Skin};
 
     use super::super::surface::Surface;
     use super::super::{SceneFrameDemand, Stage, c};
@@ -35,11 +35,11 @@ mod tests {
     /// the name is cut to "…"; with room it keeps both.
     #[test]
     fn a_narrow_inline_log_gives_the_time_up_for_the_name() {
-        let mut h = nanatype_theme::History {
+        let mut h = nanatype_skin::History {
             name_size: 16.0,
             name_width: 120.0,
             time_seconds: true,
-            ..nanatype_theme::History::default()
+            ..nanatype_skin::History::default()
         };
         h.text.size = 20.0;
         let three = h.name_size * 3.0;
@@ -172,7 +172,7 @@ mod tests {
     fn translucent_bubble_artwork_keeps_its_content_opaque() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        use nanatype_theme::{ColorRef, ContourPreset, GradientSpec};
+        use nanatype_template::{ColorRef, ContourPreset, GradientSpec};
 
         for contour in [None, Some(ContourPreset::Rounded)] {
             for opacity in [0.0, 0.35, 0.7, 1.0] {
@@ -380,7 +380,7 @@ mod tests {
     fn a_long_name_ends_before_its_role_in_every_locale() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let name = "这是一位名字特别长的观众 A very long viewer name";
         for locale in crate::i18n::Locale::ALL {
             for skin_id in ["nanatype.pixel", "nanatype.vanilla"] {
@@ -440,7 +440,7 @@ mod tests {
         h: u32,
         rows: u64,
         visible: u32,
-        dress: impl FnOnce(&mut nanatype_theme::History),
+        dress: impl FnOnce(&mut nanatype_skin::History),
     ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
         motion_log_dir(
             w,
@@ -459,7 +459,7 @@ mod tests {
         rows: u64,
         visible: u32,
         direction: nanatype_settings::HistoryDirection,
-        dress: impl FnOnce(&mut nanatype_theme::History),
+        dress: impl FnOnce(&mut nanatype_skin::History),
     ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
@@ -671,7 +671,7 @@ mod tests {
             ),
         ] {
             let (ui, mut session) = motion_log_dir(300, 480, 2, 30, dir, |h| {
-                h.recede = Some(nanatype_theme::HistoryRecede {
+                h.recede = Some(nanatype_skin::HistoryRecede {
                     step: 0.3,
                     floor: 0.2,
                 });
@@ -695,8 +695,8 @@ mod tests {
     #[test]
     fn a_separator_is_ruled_between_rows_only() {
         let (_, mut session) = motion_log_with(300, 480, 3, 30, |h| {
-            h.separator = Some(nanatype_theme::HistorySeparator {
-                color: nanatype_theme::ColorRef::Rgba(Rgba8::rgb(0, 0, 200)),
+            h.separator = Some(nanatype_skin::HistorySeparator {
+                color: nanatype_template::ColorRef::Rgba(Rgba8::rgb(0, 0, 200)),
                 width: 2.0,
                 inset: 0.0,
                 fade: false,

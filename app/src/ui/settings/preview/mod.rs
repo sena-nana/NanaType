@@ -154,13 +154,13 @@ mod tests {
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
     use nanatype_settings::{Settings, SurfacePersonalization};
-    use nanatype_theme::Skin;
+    use nanatype_skin::Skin;
 
     use super::skin_editor::{follows_skin, line_marks};
     use super::*;
 
     fn fixture() -> (Ui, Arc<Skin>) {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
         let ui = Ui::new(
             Arc::new(Settings::default()),
@@ -556,12 +556,12 @@ mod tests {
     fn param_skin() -> Arc<Skin> {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join(nanatype_theme::PACKAGE_MANIFEST),
+            dir.path().join(nanatype_pkg::PACKAGE_MANIFEST),
             "format = 1\nschema = 5\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
         )
         .unwrap();
         std::fs::write(
-            dir.path().join(nanatype_theme::MANIFEST),
+            dir.path().join(nanatype_pkg::MANIFEST),
             r##"
 [meta]
 id = "test.params"
@@ -598,11 +598,11 @@ align = { param = "align" }
 "##,
         )
         .unwrap();
-        let files: Arc<dyn nanatype_theme::SkinFiles> =
-            Arc::new(nanatype_theme::DirFiles::new(dir.path()));
-        let loaded = nanatype_theme::load(
+        let files: Arc<dyn nanatype_pkg::SkinFiles> =
+            Arc::new(nanatype_pkg::DirFiles::new(dir.path()));
+        let loaded = nanatype_skin::load(
             files,
-            nanatype_theme::SkinOrigin::Directory(dir.path().into()),
+            nanatype_pkg::SkinOrigin::Directory(dir.path().into()),
             &(),
             env!("CARGO_PKG_VERSION"),
         )
@@ -827,7 +827,7 @@ align = { param = "align" }
     #[test]
     fn the_page_shows_before_its_stage_and_a_repeated_selection_keeps_it() {
         let (ui, _) = fixture();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let id = "nanatype.sakura";
         let doc_id = DocumentId::new(6).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
@@ -900,7 +900,7 @@ align = { param = "align" }
     fn tall_and_maximum_previews_scale_the_entire_logical_canvas() {
         let (ui, _) = fixture();
         let id = "nanatype.halo";
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         crate::ui::prepare_skin_preview(ui, &registry, id, false).unwrap();
         let doc_id = DocumentId::new(4).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
@@ -1039,7 +1039,7 @@ align = { param = "align" }
     #[test]
     fn both_surfaces_edit_their_own_pane_without_switching() {
         let (ui, _) = fixture();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let id = "nanatype.halo";
         crate::ui::prepare_skin_preview(ui, &registry, id, false).unwrap();
         let doc_id = DocumentId::new(8).unwrap();
@@ -1110,7 +1110,7 @@ align = { param = "align" }
     #[test]
     fn minimum_history_keeps_room_for_messages_and_restores_its_title_when_enlarged() {
         let (ui, _) = fixture();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let base = registry.load("nanatype.celestial").unwrap().skin;
         let edited = load_draft(&ui.settings.get_untracked(), "nanatype.celestial", ui);
         let doc_id = DocumentId::new(3).unwrap();

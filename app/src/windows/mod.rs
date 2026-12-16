@@ -15,7 +15,8 @@ use nanatype_settings::{
     CaptureBackground, GeometryStore, InputPresence, Lock, MonitorInfo, OverlaySettings,
     OverlayWindowConfig, Placement, Settings, SpoutOutput,
 };
-use nanatype_theme::{Skin, TemplateSpec};
+use nanatype_skin::Skin;
+use nanatype_template::TemplateSpec;
 
 mod descriptor;
 mod manager;
@@ -152,12 +153,7 @@ const TRAY_HINT_META: WindowMeta = WindowMeta {
 };
 
 impl WindowKind {
-    pub const OVERLAYS: [Self; 4] = [
-        Self::Display,
-        Self::Lyrics,
-        Self::History,
-        Self::Danmaku,
-    ];
+    pub const OVERLAYS: [Self; 4] = [Self::Display, Self::Lyrics, Self::History, Self::Danmaku];
 
     pub const fn meta(self) -> WindowMeta {
         match self {
@@ -692,7 +688,7 @@ mod tests {
     use super::*;
 
     fn skin() -> Skin {
-        nanatype_theme::SkinRegistry::new(None, "1.0.0")
+        nanatype_skin::SkinRegistry::new(None, "1.0.0")
             .load("nanatype.halo")
             .unwrap()
             .skin
@@ -1311,7 +1307,7 @@ mod tests {
         s.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Now Playing Card".into(),
-            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
             overlay: OverlayWindowConfig {
                 visible: true,
                 lock: Lock::Interactive,

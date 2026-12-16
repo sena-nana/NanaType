@@ -80,7 +80,7 @@ fn latin_defaults_preserve_words_explicit_fonts_and_editor_roundtrip() {
 
 #[test]
 fn personalized_body_font_disables_default_latin_face_per_surface() {
-    let mut skin = (*nanatype_theme::SkinRegistry::new(None, "1.0.0")
+    let mut skin = (*nanatype_skin::SkinRegistry::new(None, "1.0.0")
         .load("nanatype.sonnet")
         .unwrap()
         .skin)
@@ -305,7 +305,7 @@ fn documents_survive_the_editor() {
 
 #[test]
 fn mention_labels_read_on_every_builtin_skin() {
-    let reg = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let reg = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     for e in reg.entries() {
         let skin = reg.load(&e.id).unwrap().skin;
         let (fill, text) = mention_colors(&skin);
@@ -316,7 +316,7 @@ fn mention_labels_read_on_every_builtin_skin() {
 
 #[test]
 fn a_mention_keeps_the_skins_ink_and_deepens_a_light_fill() {
-    let reg = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let reg = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     for id in ["nanatype.rpg", "nanatype.night", "nanatype.pixel"] {
         let skin = reg.load(id).unwrap().skin;
         let (fill, text) = mention_colors(&skin);
@@ -405,7 +405,7 @@ fn a_mention_is_one_label_object_with_its_avatar() {
 
 #[test]
 fn editor_markers_are_readable_chips_with_a_glyph() {
-    let reg = nanatype_theme::SkinRegistry::new(None, "test");
+    let reg = nanatype_skin::SkinRegistry::new(None, "test");
     for e in reg.entries() {
         let skin = reg.load(&e.id).expect("skin loads").skin;
         let m = MarkerLook::from_skin(&skin);
@@ -496,8 +496,8 @@ fn reveal_offsets_follow_the_frame_anchor_not_a_later_sample() {
     );
 }
 
-fn builtin(id: &str) -> nanatype_theme::Skin {
-    let reg = nanatype_theme::SkinRegistry::new(None, "test");
+fn builtin(id: &str) -> nanatype_skin::Skin {
+    let reg = nanatype_skin::SkinRegistry::new(None, "test");
     (*reg
         .load(&format!("nanatype.{id}"))
         .expect("builtin skin loads")
@@ -505,7 +505,7 @@ fn builtin(id: &str) -> nanatype_theme::Skin {
         .clone()
 }
 
-fn display_spans(skin: &nanatype_theme::Skin, markup: &str) -> Vec<RichSpanStyle> {
+fn display_spans(skin: &nanatype_skin::Skin, markup: &str) -> Vec<RichSpanStyle> {
     let base = super::super::dialogue::Base::dialogue(
         skin,
         Entrance {

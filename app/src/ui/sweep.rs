@@ -11,7 +11,7 @@ use nana_ui::{
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
     ScenePresentationProfile, wgpu,
 };
-use nanatype_theme::SweepSpec;
+use nanatype_skin::SweepSpec;
 
 use super::effect_uniforms::f32_bytes;
 use super::effects::{
@@ -343,14 +343,14 @@ impl SceneGpuRenderer for SweepRenderer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::effects::coverage;
+    use super::*;
 
     #[test]
     fn motif_coverage_uses_stroke_ink_and_wins_over_contour_and_polygon() {
         let mut surface = Surface {
-            motif: Some(nanatype_theme::MotifPreset::Orbit),
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            motif: Some(nanatype_template::MotifPreset::Orbit),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
             polygon: Some(vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]),
             border: Some(super::super::surface::Border {
                 widths: [1.0; 4],
@@ -371,7 +371,7 @@ mod tests {
     fn invisible_sweeps_do_not_animate() {
         let ui = super::super::Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|d| Arc::make_mut(d).empty = false);
@@ -408,9 +408,9 @@ mod tests {
         use super::super::surface::nine_slice;
         let mut surface = Surface {
             fill: Some([1.0; 4]),
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
             frame: Some(nine_slice(
-                &nanatype_theme::NineSlice {
+                &nanatype_template::NineSlice {
                     image: "missing.png".into(),
                     slice: [4; 4],
                     scale: 1.0,

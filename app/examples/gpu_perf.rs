@@ -16,7 +16,7 @@ use nanatype::{
 };
 use nanatype_core::Cmd;
 use nanatype_settings::Settings;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -98,10 +98,10 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
             .set(Arc::new(core.history().iter().cloned().collect()));
         let doc = common::mount_doc((track + 1) as u64, Some(false), move || {
             if name == "plugin_heavy" {
-                let compiled = nanatype_theme::compile_sfc_with_policy(
+                let compiled = nanatype_template::compile_sfc_with_policy(
                     "heavy-plugin.vue",
                     include_str!("../tests/fixtures/heavy-plugin.vue"),
-                    nanatype_theme::ScriptPolicy::AllowRuntime,
+                    nanatype_template::ScriptPolicy::AllowRuntime,
                 )
                 .unwrap();
                 nanatype::ui::scene::render_scene(nanatype::ui::scene::SceneInput {
@@ -254,13 +254,13 @@ fn main() {
         }
         let multi = name == "multi_output" || name.ends_with("_multi_output");
         let mut plugin = (name == "plugin_heavy").then(|| {
-            let compiled = nanatype_theme::compile_sfc_with_policy(
+            let compiled = nanatype_template::compile_sfc_with_policy(
                 "heavy-plugin.vue",
                 include_str!("../tests/fixtures/heavy-plugin.vue"),
-                nanatype_theme::ScriptPolicy::AllowRuntime,
+                nanatype_template::ScriptPolicy::AllowRuntime,
             )
             .unwrap();
-            let nanatype_theme::ScriptArtifact::Module { source, .. } = compiled.script else {
+            let nanatype_template::ScriptArtifact::Module { source, .. } = compiled.script else {
                 panic!("expected runtime module");
             };
             nanatype_plugins::JsSandbox::new(&source).unwrap()

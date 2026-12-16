@@ -1,0 +1,797 @@
+//! Versioned package identity and explicit, read-only resource namespaces.
+use crate::{FileError, Meta, SkinFiles, clean_path};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+    sync::Arc,
+};
+
+pub const PACKAGE_MANIFEST: &str = "package.toml";
+pub const PACKAGE_FORMAT: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageCapability {
+    Skin,
+    Template,
+    Resources,
+    Script,
+    /// A sound pack: `sounds.toml` (see `crate::sound_pack`).
+    Sounds,
+}
+
+impl PackageCapability {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Skin => "skin",
+            Self::Template => "template",
+            Self::Resources => "resources",
+            Self::Script => "script",
+            Self::Sounds => "sounds",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackageManifest {
+    pub format: u32,
+    #[serde(flatten)]
+    pub meta: Meta,
+    pub capabilities: Vec<PackageCapability>,
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, String>,
+    #[serde(default)]
+    pub catalogue_order: u32,
+    /// Optional `[script]` policy for `capabilities = ["script"]` Vue SFC packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptSpec>,
+    /// Declared data resources, shared by skins, pipelines and scripts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub data: BTreeMap<String, crate::DataSpec>,
+    /// Author-declared creation date and license recipient, independent of capability.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub licensed_to: String,
+    /// `id@x.y.z` of the package an unsigned derived copy was made from.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub derived_from: String,
+}
+
+/// `[script]`: optional declared data reads and memory budget for Vue `<script setup>` packages.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptSpec {
+    /// Data references (`id` or `pkg:<dependency>/<id>`) scripts in `templates/*.vue` may query.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
+    /// Optional per-package Wasm linear memory cap in MiB (default 8, max 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
+}
+
+impl PackageManifest {
+    pub fn to_toml(&self) -> Result<String, FileError> {
+        self.validate()?;
+        toml::to_string_pretty(self).map_err(|e| FileError::Io(e.to_string()))
+    }
+    pub fn read(files: &dyn SkinFiles) -> Result<Self, FileError> {
+        if let Some(package) = files.cached_package_manifest() {
+            package.validate()?;
+            return Ok(package.clone());
+        }
+        let bytes = files.read(PACKAGE_MANIFEST)?;
+        if bytes.len() > 64 * 1024 {
+            return Err(FileError::TooLarge {
+                path: PACKAGE_MANIFEST.into(),
+                bytes: bytes.len() as u64,
+            });
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|e| FileError::Io(e.to_string()))?;
+        Self::parse(text)
+    }
+
+    /// Parse strictly: identity and permissions never silently drop a misspelt key.
+    pub fn parse(text: &str) -> Result<Self, FileError> {
+        let table: toml::Table = toml::from_str(text).map_err(|e| FileError::Io(e.to_string()))?;
+        if let Some(key) = table.keys().find(|k| !ROOT_KEYS.contains(&k.as_str())) {
+            return Err(FileError::Io(format!("package.toml: unknown key `{key}`")));
+        }
+        let package: Self = table
+            .try_into()
+            .map_err(|e: toml::de::Error| FileError::Io(e.to_string()))?;
+        package.validate()?;
+        Ok(package)
+    }
+
+    /// Declared capabilities must describe what the package actually ships.
+    pub fn validate_content(&self, files: &dyn SkinFiles) -> Result<(), FileError> {
+        let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
+        let has = |c| self.capabilities.contains(&c);
+        // Listing, not reading: payloads stay unread until budgets are checked.
+        let listed = (has(PackageCapability::Resources)
+            || has(PackageCapability::Template)
+            || has(PackageCapability::Script))
+        .then(|| files.list());
+        let listed_set: Option<HashSet<&str>> = listed
+            .as_deref()
+            .map(|paths| paths.iter().map(String::as_str).collect());
+        let exists = |path: &str| match &listed_set {
+            Some(set) => set.contains(path),
+            None => files.exists(path),
+        };
+        let has_vue_templates = listed
+            .as_deref()
+            .map(|paths| {
+                paths
+                    .iter()
+                    .any(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+            })
+            .unwrap_or_else(|| {
+                files
+                    .list()
+                    .iter()
+                    .any(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+            });
+        if has(PackageCapability::Skin) != exists(crate::MANIFEST) {
+            return Err(invalid(
+                "the skin capability and skin.toml must appear together",
+            ));
+        }
+        if has(PackageCapability::Sounds) != exists(crate::SOUNDS_MANIFEST) {
+            return Err(invalid(
+                "the sounds capability and sounds.toml must appear together",
+            ));
+        }
+        if (has(PackageCapability::Template) || has(PackageCapability::Script)) != has_vue_templates
+        {
+            return Err(invalid(
+                "the template/script capability and templates/*.vue must appear together",
+            ));
+        }
+        for (id, spec) in &self.data {
+            if !exists(&spec.path) {
+                return Err(invalid(&format!("data.{id} file does not exist")));
+            }
+            let bytes = files.file_len(&spec.path)?;
+            if bytes > spec.format.max_raw() {
+                return Err(FileError::TooLarge {
+                    path: spec.path.clone(),
+                    bytes,
+                });
+            }
+        }
+        if has(PackageCapability::Resources)
+            && let Some(listed) = &listed
+            && !listed.iter().any(|path| {
+                !path.starts_with("pkg:")
+                    && !path.starts_with("dependencies/")
+                    && ![
+                        PACKAGE_MANIFEST,
+                        crate::INTEGRITY_FILE,
+                        crate::MANIFEST,
+                        crate::SOUNDS_MANIFEST,
+                    ]
+                    .contains(&path.as_str())
+                    && !(path.starts_with("templates/") && path.ends_with(".vue"))
+            })
+        {
+            return Err(invalid("the resources capability needs resource files"));
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), FileError> {
+        let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
+        if self.meta.author.len() > 1024
+            || self.licensed_to.len() > 1024
+            || self.meta.license.len() > 1024
+            || !valid_date(&self.created_at)
+        {
+            return Err(invalid(
+                "author/license recipient too long or invalid YYYY-MM-DD creation date",
+            ));
+        }
+        if !self.derived_from.is_empty()
+            && !self
+                .derived_from
+                .split_once('@')
+                .is_some_and(|(id, version)| valid_id(id) && exact_version(version))
+        {
+            return Err(invalid("derived_from must be `package-id@x.y.z`"));
+        }
+        if version_tuple(&self.meta.min_app).is_none() {
+            return Err(invalid("invalid min_app version"));
+        }
+        if self.format != PACKAGE_FORMAT || self.meta.schema != crate::SKIN_SCHEMA {
+            return Err(invalid(
+                "unsupported package format/schema; legacy packages must be recreated",
+            ));
+        }
+        if !valid_id(&self.meta.id)
+            || !exact_version(&self.meta.version)
+            || self.capabilities.is_empty()
+            || self.capabilities.len() > 5
+            || self.dependencies.len() > 32
+        {
+            return Err(invalid(
+                "invalid package identity, exact version or capabilities",
+            ));
+        }
+        for (id, version) in &self.dependencies {
+            if !valid_id(id) || id == &self.meta.id || !exact_version(version) {
+                return Err(invalid(
+                    "dependencies require a different package ID and exact version",
+                ));
+            }
+        }
+        if self.data.len() > 64 {
+            return Err(invalid("at most 64 data resources"));
+        }
+        for (id, spec) in &self.data {
+            spec.validate(id).map_err(|e| invalid(&e))?;
+        }
+        if let Some(script) = &self.script {
+            if !self.capabilities.contains(&PackageCapability::Script) {
+                return Err(invalid("[script] requires the script capability"));
+            }
+            validate_reads(
+                &script.reads,
+                &self.meta.id,
+                &self.data,
+                &self.dependencies,
+                "script.reads",
+            )?;
+            if let Some(mb) = script.memory_mb
+                && !(2..=16).contains(&mb)
+            {
+                return Err(invalid("script.memory_mb must be between 2 and 16 MiB"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_reads(
+    reads: &[String],
+    package_id: &str,
+    data: &BTreeMap<String, crate::DataSpec>,
+    dependencies: &BTreeMap<String, String>,
+    field: &str,
+) -> Result<(), FileError> {
+    let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
+    if reads.len() > 32 {
+        return Err(invalid("a script may declare at most 32 reads"));
+    }
+    for (i, reference) in reads.iter().enumerate() {
+        let (package, id) = crate::data::split_reference(reference).map_err(|e| invalid(&e))?;
+        let declared = match package {
+            None => data.contains_key(id),
+            Some(pkg) if pkg == package_id => data.contains_key(id),
+            Some(pkg) => dependencies.contains_key(pkg),
+        };
+        if !declared || reads[..i].contains(reference) {
+            return Err(invalid(&format!(
+                "{field} `{reference}` must name declared data or a declared dependency, once"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Every accepted top-level key of `package.toml`, including flattened `Meta`.
+const ROOT_KEYS: &[&str] = &[
+    "format",
+    "capabilities",
+    "dependencies",
+    "catalogue_order",
+    "script",
+    "data",
+    "created_at",
+    "licensed_to",
+    "derived_from",
+    "schema",
+    "id",
+    "version",
+    "min_app",
+    "base",
+    "name",
+    "description",
+    "author",
+    "license",
+    "preview",
+    "tags",
+];
+
+fn valid_date(date: &str) -> bool {
+    if date.is_empty() {
+        return true;
+    }
+    if !date.is_ascii()
+        || date.len() != 10
+        || date.as_bytes()[4] != b'-'
+        || date.as_bytes()[7] != b'-'
+    {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        date[..4].parse::<u32>(),
+        date[5..7].parse::<u32>(),
+        date[8..].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    let days = match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100)) => {
+            29
+        }
+        2 => 28,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => 0,
+    };
+    year > 0 && day > 0 && day <= days
+}
+
+pub fn valid_id(id: &str) -> bool {
+    nanatype_model::valid_package_id(id) && clean_path(id).is_ok()
+}
+
+pub fn exact_version(version: &str) -> bool {
+    let parts: Vec<_> = version.split('.').collect();
+    version.len() <= 32
+        && parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+pub fn version_tuple(v: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = v.trim().split(['.', '-', '+']);
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().unwrap_or("0").parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    Some((major, minor, patch))
+}
+
+/// Validate a manifest resource reference; filesystem paths use `clean_path`.
+pub fn clean_resource_path(path: &str) -> Result<String, FileError> {
+    if let Some(rest) = path.strip_prefix("pkg:") {
+        let (id, rel) = rest
+            .split_once('/')
+            .ok_or_else(|| FileError::UnsafePath(path.into()))?;
+        if !valid_id(id) {
+            return Err(FileError::UnsafePath(path.into()));
+        }
+        Ok(format!("pkg:{id}/{}", clean_path(rel)?))
+    } else {
+        clean_path(path)
+    }
+}
+
+/// A view into a bundled dependency; callers never receive its physical path.
+#[derive(Debug)]
+pub struct PrefixFiles {
+    pub files: Arc<dyn SkinFiles>,
+    pub prefix: String,
+}
+impl SkinFiles for PrefixFiles {
+    fn file_len(&self, path: &str) -> Result<u64, FileError> {
+        self.files
+            .file_len(&format!("{}/{}", self.prefix, clean_path(path)?))
+    }
+    fn exists(&self, path: &str) -> bool {
+        clean_path(path).is_ok_and(|p| self.files.exists(&format!("{}/{p}", self.prefix)))
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, FileError> {
+        self.files
+            .read(&format!("{}/{}", self.prefix, clean_path(path)?))
+    }
+    fn list(&self) -> Vec<String> {
+        let prefix = format!("{}/", self.prefix);
+        self.files
+            .list()
+            .into_iter()
+            .filter_map(|p| p.strip_prefix(&prefix).map(str::to_owned))
+            .collect()
+    }
+    fn watch_roots(&self) -> Vec<std::path::PathBuf> {
+        self.files.watch_roots()
+    }
+}
+
+#[derive(Debug)]
+pub struct NamespaceFiles {
+    pub files: Arc<dyn SkinFiles>,
+    pub id: String,
+}
+impl SkinFiles for NamespaceFiles {
+    fn file_len(&self, path: &str) -> Result<u64, FileError> {
+        if path.starts_with("pkg:") {
+            self.files.file_len(path)
+        } else {
+            self.files
+                .file_len(&format!("pkg:{}/{}", self.id, clean_path(path)?))
+        }
+    }
+    fn exists(&self, path: &str) -> bool {
+        if path.starts_with("pkg:") {
+            self.files.exists(path)
+        } else {
+            clean_path(path).is_ok_and(|p| self.files.exists(&format!("pkg:{}/{p}", self.id)))
+        }
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, FileError> {
+        if path.starts_with("pkg:") {
+            self.files.read(path)
+        } else {
+            self.files
+                .read(&format!("pkg:{}/{}", self.id, clean_path(path)?))
+        }
+    }
+    fn list(&self) -> Vec<String> {
+        let prefix = format!("pkg:{}/", self.id);
+        self.files
+            .list()
+            .into_iter()
+            .filter_map(|p| p.strip_prefix(&prefix).map(str::to_owned))
+            .collect()
+    }
+    fn watch_roots(&self) -> Vec<std::path::PathBuf> {
+        self.files.watch_roots()
+    }
+}
+
+#[derive(Debug)]
+pub struct PackageFiles {
+    pub manifest: PackageManifest,
+    pub local: Arc<dyn SkinFiles>,
+    pub dependencies: BTreeMap<String, Arc<dyn SkinFiles>>,
+}
+impl PackageFiles {
+    fn route(&self, path: &str) -> Result<(&dyn SkinFiles, String), FileError> {
+        let clean = clean_resource_path(path)?;
+        if let Some(rest) = clean.strip_prefix("pkg:") {
+            let (id, rel) = rest
+                .split_once('/')
+                .ok_or_else(|| FileError::UnsafePath(path.into()))?;
+            if id == self.manifest.meta.id {
+                return Ok((&*self.local, rel.to_owned()));
+            }
+            let dep = self
+                .dependencies
+                .get(id)
+                .ok_or_else(|| FileError::Missing(format!("undeclared dependency {id}")))?;
+            Ok((&**dep, rel.to_owned()))
+        } else {
+            Ok((&*self.local, clean))
+        }
+    }
+}
+
+impl SkinFiles for PackageFiles {
+    fn cached_skin_manifest(&self) -> Option<&toml::Table> {
+        self.local.cached_skin_manifest()
+    }
+    fn cached_package_manifest(&self) -> Option<&PackageManifest> {
+        Some(&self.manifest)
+    }
+    fn file_len(&self, path: &str) -> Result<u64, FileError> {
+        let (target, rel) = self.route(path)?;
+        target.file_len(&rel)
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.route(path)
+            .is_ok_and(|(target, rel)| target.exists(&rel))
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, FileError> {
+        let (target, rel) = self.route(path)?;
+        target.read(&rel)
+    }
+    fn hash_file(&self, path: &str) -> Result<[u8; 32], FileError> {
+        let (target, rel) = self.route(path)?;
+        target.hash_file(&rel)
+    }
+    fn list(&self) -> Vec<String> {
+        let mut paths: Vec<_> = self
+            .local
+            .list()
+            .into_iter()
+            .filter(|p| !p.starts_with("dependencies/"))
+            .collect();
+        for (id, files) in &self.dependencies {
+            paths.extend(
+                files
+                    .list()
+                    .into_iter()
+                    .filter(|p| !p.starts_with("dependencies/") && !p.starts_with("pkg:"))
+                    .map(|p| format!("pkg:{id}/{p}")),
+            );
+        }
+        paths.sort();
+        paths.dedup();
+        paths
+    }
+    fn root(&self) -> Option<&Path> {
+        self.local.root()
+    }
+    fn watch_roots(&self) -> Vec<std::path::PathBuf> {
+        let mut roots = self.local.watch_roots();
+        roots.extend(self.dependencies.values().flat_map(|f| f.watch_roots()));
+        roots.sort();
+        roots.dedup();
+        roots
+    }
+}
+
+fn qualify_path(s: &mut String, owner: &str) {
+    if !s.is_empty() && !s.starts_with('#') && !s.starts_with("builtin:") && !s.starts_with("pkg:")
+    {
+        *s = format!("pkg:{owner}/{s}");
+    }
+}
+
+fn qualify_str_field(table: &mut toml::Table, key: &str, owner: &str) {
+    if let Some(toml::Value::String(s)) = table.get_mut(key) {
+        qualify_path(s, owner);
+    }
+}
+
+fn qualify_str_array(table: &mut toml::Table, key: &str, owner: &str) {
+    if let Some(toml::Value::Array(items)) = table.get_mut(key) {
+        for item in items {
+            if let toml::Value::String(s) = item {
+                qualify_path(s, owner);
+            }
+        }
+    }
+}
+
+fn qualify_str_map(table: &mut toml::Table, key: &str, owner: &str) {
+    if let Some(toml::Value::Table(map)) = table.get_mut(key) {
+        for (_, value) in map.iter_mut() {
+            if let toml::Value::String(s) = value {
+                qualify_path(s, owner);
+            }
+        }
+    }
+}
+
+fn qualify_frame(table: &mut toml::Table, key: &str, owner: &str) {
+    if let Some(toml::Value::Table(frame)) = table.get_mut(key) {
+        qualify_str_field(frame, "image", owner);
+    }
+}
+
+fn qualify_surface_spec(surface: &mut toml::Table, owner: &str) {
+    qualify_frame(surface, "frame", owner);
+    qualify_decor_array(surface, owner);
+}
+
+fn qualify_resources_skin_kit_and_ds(table: &mut toml::Table, owner: &str) {
+    if let Some(toml::Value::Table(ds)) = table.get_mut("design_system")
+        && let Some(toml::Value::Table(surfaces)) = ds.get_mut("surfaces")
+    {
+        for role in ["primary", "card", "pill", "panel", "track", "fill"] {
+            if let Some(toml::Value::Table(spec)) = surfaces.get_mut(role) {
+                qualify_surface_spec(spec, owner);
+            }
+        }
+        if let Some(toml::Value::Table(custom)) = surfaces.get_mut("custom") {
+            for (_, spec) in custom.iter_mut() {
+                if let Some(spec) = spec.as_table_mut() {
+                    qualify_surface_spec(spec, owner);
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(components)) = table.get_mut("components") {
+        for (_, comp) in components.iter_mut() {
+            if let Some(surface) = comp
+                .as_table_mut()
+                .and_then(|c| c.get_mut("surface"))
+                .and_then(toml::Value::as_table_mut)
+            {
+                qualify_surface_spec(surface, owner);
+            }
+        }
+    }
+}
+
+fn qualify_decor_array(table: &mut toml::Table, owner: &str) {
+    if let Some(toml::Value::Array(decor)) = table.get_mut("decor") {
+        for item in decor {
+            if let toml::Value::Table(entry) = item {
+                qualify_str_field(entry, "image", owner);
+            }
+        }
+    }
+}
+
+fn qualify_dialogue_layout(layout: &mut toml::Table, owner: &str) {
+    for part in ["box", "nameplate"] {
+        if let Some(toml::Value::Table(t)) = layout.get_mut(part) {
+            qualify_frame(t, "frame", owner);
+        }
+    }
+    if let Some(toml::Value::Table(portrait)) = layout.get_mut("portrait") {
+        qualify_str_field(portrait, "image", owner);
+        qualify_str_map(portrait, "variants", owner);
+    }
+    if let Some(toml::Value::Table(cont)) = layout.get_mut("continue") {
+        qualify_str_field(cont, "image", owner);
+    }
+    qualify_decor_array(layout, owner);
+}
+
+/// Qualify inherited file references with their original package owner using
+/// typed manifest paths rather than wildcard key tables.
+pub fn qualify_resources(table: &mut toml::Table, owner: &str) {
+    if let Some(toml::Value::Table(meta)) = table.get_mut("meta") {
+        qualify_str_field(meta, "preview", owner);
+    }
+    if let Some(toml::Value::Table(fonts)) = table.get_mut("fonts") {
+        for role in ["body", "name", "accent", "latin"] {
+            if let Some(toml::Value::Table(spec)) = fonts.get_mut(role) {
+                qualify_str_field(spec, "file", owner);
+            }
+        }
+    }
+    for group in ["shaders", "materials"] {
+        if let Some(toml::Value::Table(specs)) = table.get_mut(group) {
+            for (_, spec) in specs.iter_mut() {
+                if let Some(spec) = spec.as_table_mut() {
+                    qualify_str_field(spec, "source", owner);
+                    qualify_str_array(spec, "textures", owner);
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(pipelines)) = table.get_mut("pipelines") {
+        for (_, pipeline) in pipelines.iter_mut() {
+            if let Some(inputs) = pipeline
+                .as_table_mut()
+                .and_then(|p| p.get_mut("inputs"))
+                .and_then(toml::Value::as_table_mut)
+            {
+                for (_, port) in inputs.iter_mut() {
+                    if let Some(port) = port.as_table_mut() {
+                        qualify_str_field(port, "data", owner);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(dialogue)) = table.get_mut("dialogue") {
+        qualify_str_field(dialogue, "background", owner);
+        qualify_dialogue_layout(dialogue, owner);
+        if let Some(toml::Value::Table(responsive)) = dialogue.get_mut("responsive") {
+            for key in ["landscape", "portrait", "single_line"] {
+                if let Some(toml::Value::Table(layout)) = responsive.get_mut(key) {
+                    qualify_dialogue_layout(layout, owner);
+                }
+            }
+            if let Some(toml::Value::Array(rules)) = responsive.get_mut("rules") {
+                for rule in rules {
+                    if let Some(layout) = rule
+                        .as_table_mut()
+                        .and_then(|r| r.get_mut("layout"))
+                        .and_then(toml::Value::as_table_mut)
+                    {
+                        qualify_dialogue_layout(layout, owner);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(history)) = table.get_mut("history") {
+        qualify_frame(history, "bubble_frame", owner);
+        if let Some(toml::Value::Table(bubble)) = history.get_mut("bubble") {
+            qualify_frame(bubble, "frame", owner);
+        }
+        qualify_decor_array(history, owner);
+    }
+    if let Some(toml::Value::Table(sounds)) = table.get_mut("sounds") {
+        qualify_str_field(sounds, "open", owner);
+        qualify_str_field(sounds, "advance", owner);
+        qualify_str_map(sounds, "se", owner);
+        if let Some(toml::Value::Table(typing)) = sounds.get_mut("typing") {
+            qualify_str_array(typing, "files", owner);
+        }
+        if let Some(toml::Value::Table(keys)) = sounds.get_mut("keys") {
+            qualify_str_array(keys, "files", owner);
+            qualify_str_field(keys, "enter", owner);
+            qualify_str_field(keys, "backspace", owner);
+        }
+    }
+    qualify_resources_skin_kit_and_ds(table, owner);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn archives_reject_case_collisions_and_windows_device_aliases() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        for names in [
+            ["image.png", "IMAGE.PNG"],
+            ["CON.txt", "normal.txt"],
+            ["folder./a", "normal.txt"],
+        ] {
+            let archive = dir.path().join("bad.ntpkg");
+            let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+            for name in names {
+                zip.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(b"data").unwrap();
+            }
+            zip.finish().unwrap();
+            assert!(crate::ZipFiles::open(&archive).is_err());
+        }
+        for id in [".other.installing", "...", "nul", "con.example", "valid."] {
+            assert!(!valid_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn unknown_manifest_keys_are_rejected() {
+        let valid = "format=1\nschema=5\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
+        assert!(PackageManifest::parse(valid).is_ok());
+        for typo in [
+            "licenced_to='Someone'",
+            "capability=['script']",
+            "[dependency]\n'y'='1.0.0'",
+        ] {
+            let error = PackageManifest::parse(&format!("{valid}{typo}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("unknown key"), "{typo}: {error}");
+        }
+    }
+
+    #[test]
+    fn script_spec_reads_and_memory_mb_validate() {
+        let valid = "\
+format = 1
+schema = 5
+id = \"user.meter\"
+version = \"1.0.0\"
+capabilities = [\"resources\", \"template\", \"script\"]
+[data.notes]
+path = \"notes.txt\"
+format = \"text\"
+format_version = 1
+source = \"author\"
+license = \"MIT\"
+[script]
+reads = [\"notes\"]
+memory_mb = 4
+";
+        let manifest = PackageManifest::parse(valid).unwrap();
+        let script = manifest.script.unwrap();
+        assert_eq!(script.reads, vec!["notes"]);
+        assert_eq!(script.memory_mb, Some(4));
+
+        let bad_mem_zero = valid.replace("memory_mb = 4", "memory_mb = 0");
+        assert!(PackageManifest::parse(&bad_mem_zero).is_err());
+
+        let bad_mem_one = valid.replace("memory_mb = 4", "memory_mb = 1");
+        assert!(PackageManifest::parse(&bad_mem_one).is_err());
+
+        let bad_mem_high = valid.replace("memory_mb = 4", "memory_mb = 32");
+        assert!(PackageManifest::parse(&bad_mem_high).is_err());
+
+        let bad_read = valid.replace("reads = [\"notes\"]", "reads = [\"missing\"]");
+        assert!(PackageManifest::parse(&bad_read).is_err());
+
+        let no_script_cap = valid.replace(
+            "[\"resources\", \"template\", \"script\"]",
+            "[\"resources\", \"template\"]",
+        );
+        assert!(PackageManifest::parse(&no_script_cap).is_err());
+    }
+}

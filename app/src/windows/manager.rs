@@ -602,7 +602,7 @@ impl WindowManager {
         &mut self,
         skin: &Skin,
         lyrics_skin: &Skin,
-        external_templates: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+        external_templates: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
         custom_skins: &crate::ui::stage::CustomOverlaySkins,
         settings: &Settings,
         locale: crate::i18n::Locale,

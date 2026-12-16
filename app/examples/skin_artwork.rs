@@ -13,7 +13,7 @@ use nana_ui::runtime::view::widget;
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
-use nanatype_theme::{DirFiles, ShaderTarget, SkinOrigin};
+use nanatype_pkg::{DirFiles, ShaderTarget, SkinOrigin};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() {
@@ -21,7 +21,7 @@ fn main() {
         return bake_package();
     }
     let out = PathBuf::from(std::env::args().nth(1).expect("output directory"));
-    let sources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/theme/builtin");
+    let sources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/skin/builtin");
     let requested: Vec<String> = std::env::args().skip(2).collect();
     let defaults = [
         "gothic",
@@ -54,7 +54,7 @@ fn main() {
             }
             let manifest = manifest.into_bytes();
             let files = Arc::new(ArtworkFiles { files, manifest });
-            let skin = nanatype_theme::load(
+            let skin = nanatype_skin::load(
                 files,
                 SkinOrigin::Directory(sources.clone()),
                 &(),
@@ -101,8 +101,8 @@ struct ArtworkFiles {
     files: Arc<DirFiles>,
     manifest: Vec<u8>,
 }
-impl nanatype_theme::SkinFiles for ArtworkFiles {
-    fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_theme::FileError> {
+impl nanatype_pkg::SkinFiles for ArtworkFiles {
+    fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_pkg::FileError> {
         if path == "skin.toml" {
             Ok(self.manifest.clone())
         } else {
@@ -116,7 +116,7 @@ impl nanatype_theme::SkinFiles for ArtworkFiles {
 
 /// Render `skin`'s `artwork` shader at `w`×`h` into the PNG at `path`.
 fn bake(
-    skin: Arc<nanatype_theme::Skin>,
+    skin: Arc<nanatype_skin::Skin>,
     [w, h]: [u32; 2],
     scale: f32,
     path: &std::path::Path,
@@ -190,7 +190,7 @@ fn bake_package() {
         let files = Arc::new(PackageFiles {
             files: Arc::new(DirFiles::new(&dir)),
         });
-        let mut skin = nanatype_theme::load(
+        let mut skin = nanatype_skin::load(
             files,
             SkinOrigin::Directory(dir.clone()),
             &(),
@@ -208,7 +208,7 @@ fn bake_package() {
                 .map(|(k, v)| (k, v.to_value()))
                 .collect();
             let (resolved, warnings) =
-                nanatype_theme::resolve_params(&skin, &values, env!("CARGO_PKG_VERSION"));
+                nanatype_skin::resolve_params(&skin, &values, env!("CARGO_PKG_VERSION"));
             assert!(warnings.is_empty(), "{warnings:?}");
             skin = Arc::new(resolved);
         }
@@ -226,10 +226,10 @@ fn bake_package() {
 struct PackageFiles {
     files: Arc<DirFiles>,
 }
-impl nanatype_theme::SkinFiles for PackageFiles {
-    fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_theme::FileError> {
+impl nanatype_pkg::SkinFiles for PackageFiles {
+    fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_pkg::FileError> {
         match self.files.read(path) {
-            Err(nanatype_theme::FileError::Missing(_))
+            Err(nanatype_pkg::FileError::Missing(_))
                 if path == "still.png" || path == "preview.png" =>
             {
                 let mut png = Vec::new();

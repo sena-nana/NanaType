@@ -43,7 +43,7 @@ use nanatype_core::Cmd;
 use nanatype_markup::serialize;
 use nanatype_model::{AssetRef, Document, Inline};
 use nanatype_settings::{GeometryStore, InputKeys, InputPresence, LoadNote, Settings};
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 
 use crate::chat::{ChatMessage, ChatMessageUiExt as _};
 use crate::clock;
@@ -1100,10 +1100,10 @@ impl App {
         &mut self,
         result: Result<
             (
-                nanatype_theme::InstallOutcome,
-                Box<nanatype_theme::SkinRegistry>,
+                nanatype_skin::InstallOutcome,
+                Box<nanatype_skin::SkinRegistry>,
             ),
-            Vec<nanatype_theme::SkinDiagnostic>,
+            Vec<nanatype_pkg::SkinDiagnostic>,
         >,
     ) {
         match result {
@@ -1114,13 +1114,13 @@ impl App {
                 self.appearance.skin_reload.invalidate();
                 self.refresh_skin_rows();
                 let (id, text) = match outcome {
-                    nanatype_theme::InstallOutcome::Installed { id } => {
+                    nanatype_skin::InstallOutcome::Installed { id } => {
                         let t = self
                             .ui
                             .tr("skins-installed", &[("name", id.as_str().into())]);
                         (id, t)
                     }
-                    nanatype_theme::InstallOutcome::Replaced { id, previous } => {
+                    nanatype_skin::InstallOutcome::Replaced { id, previous } => {
                         let t = self.ui.tr(
                             "skins-replaced",
                             &[("name", id.as_str().into()), ("previous", previous.into())],
@@ -1195,7 +1195,7 @@ impl App {
                     .any(|(m, _)| {
                         m.meta.id == id
                             && m.capabilities
-                                .contains(&nanatype_theme::PackageCapability::Script)
+                                .contains(&nanatype_pkg::PackageCapability::Script)
                     });
                 if has_script && !self.settings.enabled_plugins.contains(&id) {
                     self.open_settings_target(crate::ui::settings::Page::StreamExtend, 2, false);
@@ -1560,7 +1560,10 @@ impl App {
         self.scene_tick();
     }
 
-    pub(crate) fn custom_overlay_template(&self, id: &str) -> Option<nanatype_theme::TemplateSpec> {
+    pub(crate) fn custom_overlay_template(
+        &self,
+        id: &str,
+    ) -> Option<nanatype_template::TemplateSpec> {
         let cfg = self.settings.overlays.custom.iter().find(|c| c.id == id)?;
         self.ui.external_templates.with_untracked(|ext| {
             Self::resolve_custom_overlay_template(
@@ -1576,10 +1579,10 @@ impl App {
     fn resolve_custom_overlay_template(
         cfg: &nanatype_settings::SceneOverlayConfig,
         settings: &nanatype_settings::Settings,
-        active_skin: &nanatype_theme::Skin,
+        active_skin: &nanatype_skin::Skin,
         overlay_skins: &HashMap<String, appearance::PreparedOverlaySkin>,
-        external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
-    ) -> Option<nanatype_theme::TemplateSpec> {
+        external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
+    ) -> Option<nanatype_template::TemplateSpec> {
         let eff_skin = cfg
             .overlay
             .skin
@@ -1626,7 +1629,7 @@ impl App {
             self.custom_overlay_active(&cfg.id)
                 && self.custom_overlay_template(&cfg.id).is_some_and(|spec| {
                     spec.used_namespaces
-                        .contains(&nanatype_theme::BindingNamespace::Clock)
+                        .contains(&nanatype_template::BindingNamespace::Clock)
                 })
         });
         let needed = clock_active
@@ -4989,18 +4992,18 @@ mod tests {
             },
             SettingsMsg::SetOverlayTemplate {
                 target: OverlayId::Lyrics,
-                template: Some(nanatype_theme::TEMPLATE_LYRICS.into()),
+                template: Some(nanatype_template::TEMPLATE_LYRICS.into()),
             },
             SettingsMsg::SetOverlayTemplate {
                 target: OverlayId::Custom("scene-1".into()),
-                template: Some(nanatype_theme::TEMPLATE_CLOCK.into()),
+                template: Some(nanatype_template::TEMPLATE_CLOCK.into()),
             },
             SettingsMsg::SetInputVisible(!base.overlays.input.visible),
             SettingsMsg::SetInputAlwaysOnTop(!base.overlays.input.always_on_top),
             SettingsMsg::ToggleInputAlwaysOnTop,
             SettingsMsg::SetDanmakuSeparateAndVisible(true),
             SettingsMsg::AddCustomOverlay {
-                template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+                template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
             },
             SettingsMsg::RemoveCustomOverlay("scene-1".into()),
             SettingsMsg::SetOutputEnabled {
@@ -5208,7 +5211,7 @@ mod tests {
         let mut settings = Settings::default();
         let cid = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         settings.overlays.display.lock = nanatype_settings::Lock::Locked;
         assert!(settings.overlays.any_locked());
@@ -5264,7 +5267,7 @@ mod tests {
         let mut settings = Settings::default();
         let cid = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         settings.overlays.custom[0].overlay.size = Some([480.0, 210.0]);
         let custom_target =
@@ -5273,7 +5276,7 @@ mod tests {
             crate::windows::ManagedWindow::from(crate::windows::WindowKind::Display);
         let custom_id = WindowId(crate::windows::CUSTOM_OVERLAY_WINDOW_ID_BASE);
         let display_id = crate::windows::WindowKind::Display.id();
-        let skin = nanatype_theme::Skin::default();
+        let skin = nanatype_skin::Skin::default();
         let ext = std::collections::BTreeMap::new();
         let custom_skins = std::collections::HashMap::new();
 
@@ -5331,7 +5334,7 @@ mod tests {
         let mut settings = Settings::default();
         let cid = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         // Pre-lock display so locking the custom overlay does not also set OVERLAY_LOCKED_NEWLY.
         settings.overlays.display.lock = Lock::Locked;
@@ -5385,18 +5388,18 @@ mod tests {
         let mut settings = Settings::default();
         let cid = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         settings.overlays.custom[0].overlay.skin = Some("skin.override".into());
 
-        let mut main_skin = nanatype_theme::Skin::default();
+        let mut main_skin = nanatype_skin::Skin::default();
         main_skin.meta.id = settings.skin.id.clone();
 
-        let mut override_skin = nanatype_theme::Skin::default();
+        let mut override_skin = nanatype_skin::Skin::default();
         override_skin.meta.id = "skin.override".into();
-        let custom_spec = nanatype_theme::TemplateSpec {
+        let custom_spec = nanatype_template::TemplateSpec {
             id: "override.now_playing".into(),
-            overrides: Some(nanatype_theme::TEMPLATE_NOW_PLAYING.into()),
+            overrides: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
             default_size: [777.0, 222.0],
             ..Default::default()
         };
@@ -5404,10 +5407,10 @@ mod tests {
             .templates
             .insert("override.now_playing".into(), custom_spec);
 
-        let mut bogus_by_overlay_id = nanatype_theme::Skin::default();
-        let bogus_spec = nanatype_theme::TemplateSpec {
+        let mut bogus_by_overlay_id = nanatype_skin::Skin::default();
+        let bogus_spec = nanatype_template::TemplateSpec {
             id: "bogus.now_playing".into(),
-            overrides: Some(nanatype_theme::TEMPLATE_NOW_PLAYING.into()),
+            overrides: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
             default_size: [999.0, 111.0],
             ..Default::default()
         };
@@ -5457,7 +5460,7 @@ mod tests {
             &ext,
         )
         .expect("fallback template resolves");
-        assert_eq!(fallback.id, nanatype_theme::TEMPLATE_NOW_PLAYING);
+        assert_eq!(fallback.id, nanatype_template::TEMPLATE_NOW_PLAYING);
     }
 
     #[test]
@@ -5486,7 +5489,7 @@ mod tests {
         let mut settings = Settings::default();
         let cid = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         settings.overlays.custom[0]
             .overlay
@@ -5497,13 +5500,13 @@ mod tests {
             &mut settings,
             SettingsMsg::SetOverlayTemplate {
                 target: OverlayId::Custom(cid),
-                template: Some(nanatype_theme::TEMPLATE_CLOCK.into()),
+                template: Some(nanatype_template::TEMPLATE_CLOCK.into()),
             },
         )
         .expect("custom template change must mutate");
         assert_eq!(
             settings.overlays.custom[0].template,
-            nanatype_theme::TEMPLATE_CLOCK
+            nanatype_template::TEMPLATE_CLOCK
         );
         assert!(
             settings.overlays.custom[0]

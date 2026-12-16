@@ -23,14 +23,14 @@ use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
 use nanatype_plugins::{CanvasBuffer, DrawCommand};
 use nanatype_settings::{CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig};
-use nanatype_theme::{
+use nanatype_skin::{Skin, SkinRegistry, resolve_template};
+use nanatype_template::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
-    NodeLayout, PositionMode, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE,
-    TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
-    TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER,
-    TEMPLATE_TODO, TEMPLATE_VOTE, TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate,
-    ThemeColor, resolve_template,
+    NodeLayout, PositionMode, RevealBindingMode, SizeSpec, SurfaceRole, TEMPLATE_CAPTIONS,
+    TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
+    TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE,
+    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE,
+    TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -118,7 +118,7 @@ fn ensure_builtin_fonts() {
                 .chain(skin.fonts.latin.as_ref())
             {
                 if let Some(file) = &spec.file
-                    && nanatype_theme::is_builtin_font(file)
+                    && nanatype_skin::is_builtin_font(file)
                 {
                     wanted.push(file.clone());
                 }
@@ -127,7 +127,7 @@ fn ensure_builtin_fonts() {
         let mut set = BuiltinFontSet::default();
         let errs = set.sync(
             wanted.iter().map(String::as_str),
-            nanatype_theme::builtin_font,
+            nanatype_skin::builtin_font,
             register_with_nana_ui,
         );
         assert!(errs.is_empty(), "builtin font errors: {errs:?}");
@@ -533,94 +533,111 @@ fn render_all_scenes_for_visual_review() {
         );
         let eq_widget = TemplateSpec {
             default_size: [420.0, 110.0],
-            root: TemplateNode::Column {
+            root: TemplateNode {
                 id: Some("eq-root".to_owned()),
                 when: None,
                 layout: NodeLayout::default(),
-                gap: 8.0,
-                align: AxisAlign::Start,
-                justify: JustifyContent::Start,
-                children: vec![
-                    TemplateNode::Row {
-                        id: Some("eq-head".to_owned()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        gap: 8.0,
-                        align: AxisAlign::Center,
-                        justify: JustifyContent::Start,
-                        wrap: false,
-                        children: vec![
-                            TemplateNode::Text {
-                                id: Some("eq-title".to_owned()),
-                                when: None,
-                                layout: NodeLayout::default(),
-                                text: TextTemplate::from("LIVE ANALYZER · {media.app_name}"),
-                                role: TextRole::Heading,
-                                color: None,
-                                size: None,
-                                align: None,
-                                max_lines: None,
-                                ellipsis: false,
+                kind: TemplateNodeKind::Column {
+                    gap: 8.0,
+                    align: AxisAlign::Start,
+                    justify: JustifyContent::Start,
+                    children: vec![
+                        TemplateNode {
+                            id: Some("eq-head".to_owned()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::Row {
+                                gap: 8.0,
+                                align: AxisAlign::Center,
+                                justify: JustifyContent::Start,
+                                wrap: false,
+                                children: vec![
+                                    TemplateNode {
+                                        id: Some("eq-title".to_owned()),
+                                        when: None,
+                                        layout: NodeLayout::default(),
+                                        kind: TemplateNodeKind::Text {
+                                            text: TextTemplate::from(
+                                                "LIVE ANALYZER · {media.app_name}",
+                                            ),
+                                            role: TextRole::Heading,
+                                            color: None,
+                                            size: None,
+                                            align: None,
+                                            max_lines: None,
+                                            ellipsis: false,
+                                        },
+                                    },
+                                    TemplateNode {
+                                        id: Some("eq-bpm-pill".to_owned()),
+                                        when: None,
+                                        layout: NodeLayout::default(),
+                                        kind: TemplateNodeKind::KitComponent {
+                                            component: KitComponent::NanaBadge,
+                                            variant: None,
+                                            density: None,
+                                            props: BTreeMap::from([(
+                                                "text".to_owned(),
+                                                KitPropValue::Text(TextTemplate::from("128 BPM")),
+                                            )]),
+                                            slots: BTreeMap::new(),
+                                            actions: BTreeMap::new(),
+                                        },
+                                    },
+                                ],
                             },
-                            TemplateNode::KitComponent {
-                                id: Some("eq-bpm-pill".to_owned()),
-                                when: None,
-                                layout: NodeLayout::default(),
-                                component: KitComponent::NanaBadge,
+                        },
+                        TemplateNode {
+                            id: Some("eq-peak".to_owned()),
+                            when: None,
+                            layout: NodeLayout {
+                                width: Some(SizeSpec::Px(396.0)),
+                                height: Some(SizeSpec::Px(8.0)),
+                                ..NodeLayout::default()
+                            },
+                            kind: TemplateNodeKind::KitComponent {
+                                component: KitComponent::NanaProgress,
                                 variant: None,
                                 density: None,
                                 props: BTreeMap::from([(
-                                    "text".to_owned(),
-                                    KitPropValue::Text(TextTemplate::from("128 BPM")),
+                                    "value".to_owned(),
+                                    KitPropValue::Number(0.72),
                                 )]),
                                 slots: BTreeMap::new(),
                                 actions: BTreeMap::new(),
                             },
-                        ],
-                    },
-                    TemplateNode::KitComponent {
-                        id: Some("eq-peak".to_owned()),
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Px(396.0)),
-                            height: Some(SizeSpec::Px(8.0)),
-                            ..NodeLayout::default()
                         },
-                        component: KitComponent::NanaProgress,
-                        variant: None,
-                        density: None,
-                        props: BTreeMap::from([("value".to_owned(), KitPropValue::Number(0.72))]),
-                        slots: BTreeMap::new(),
-                        actions: BTreeMap::new(),
-                    },
-                    TemplateNode::KitComponent {
-                        id: Some("eq-bars".to_owned()),
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Px(396.0)),
-                            height: Some(SizeSpec::Px(34.0)),
-                            ..NodeLayout::default()
+                        TemplateNode {
+                            id: Some("eq-bars".to_owned()),
+                            when: None,
+                            layout: NodeLayout {
+                                width: Some(SizeSpec::Px(396.0)),
+                                height: Some(SizeSpec::Px(34.0)),
+                                ..NodeLayout::default()
+                            },
+                            kind: TemplateNodeKind::KitComponent {
+                                component: KitComponent::NanaCanvas,
+                                variant: None,
+                                density: None,
+                                props: BTreeMap::new(),
+                                slots: BTreeMap::new(),
+                                actions: BTreeMap::new(),
+                            },
                         },
-                        component: KitComponent::NanaCanvas,
-                        variant: None,
-                        density: None,
-                        props: BTreeMap::new(),
-                        slots: BTreeMap::new(),
-                        actions: BTreeMap::new(),
-                    },
-                ],
+                    ],
+                },
             },
             ..TemplateSpec::default()
         };
         let eq_root = eq_widget.root.clone();
         ui.external_templates.set(Arc::new(BTreeMap::from([(
-            "studio.eq.eq_widget".to_owned(),
+            "studio.eq/eq_widget".to_owned(),
             eq_widget,
         )])));
 
         let template = Arc::new(TemplateSpec {
             default_size: [460.0, 256.0],
-            root: TemplateNode::Box {
+            root: TemplateNode {
                 id: Some("root".to_owned()),
                 when: None,
                 layout: NodeLayout {
@@ -629,112 +646,136 @@ fn render_all_scenes_for_visual_review() {
                     padding: Some([16.0; 4]),
                     ..NodeLayout::default()
                 },
-                surface: SurfaceRole::Primary,
-                children: vec![
-                    TemplateNode::Column {
-                        id: None,
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            height: Some(SizeSpec::Fill),
-                            ..NodeLayout::default()
-                        },
-                        gap: 10.0,
-                        align: AxisAlign::Stretch,
-                        justify: JustifyContent::Start,
-                        children: vec![
-                            TemplateNode::Box {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    height: Some(SizeSpec::Auto),
-                                    padding: Some([8.0, 12.0, 8.0, 12.0]),
-                                    ..NodeLayout::default()
-                                },
-                                surface: SurfaceRole::Panel,
-                                children: vec![TemplateNode::Column {
-                                    id: None,
-                                    when: None,
-                                    layout: NodeLayout {
-                                        width: Some(SizeSpec::Fill),
-                                        ..NodeLayout::default()
-                                    },
-                                    gap: 2.0,
-                                    align: AxisAlign::Start,
-                                    justify: JustifyContent::Start,
-                                    children: vec![
-                                        TemplateNode::Text {
-                                            id: None,
-                                            when: None,
-                                            layout: NodeLayout::default(),
-                                            text: TextTemplate::from(
-                                                "{dialogue.speaker.name}",
-                                            ),
-                                            role: TextRole::Heading,
-                                            color: Some(ThemeColor::Legacy(ColorRole::Accent)),
-                                            size: Some(14.0),
-                                            align: Some(TextAlign::Start),
-                                            max_lines: Some(1),
-                                            ellipsis: true,
-                                        },
-                                        TemplateNode::Text {
-                                            id: None,
-                                            when: None,
-                                            layout: NodeLayout::default(),
-                                            text: TextTemplate::from("{dialogue.text}"),
-                                            role: TextRole::Body,
-                                            color: Some(ThemeColor::Legacy(ColorRole::Text)),
-                                            size: Some(13.0),
-                                            align: Some(TextAlign::Start),
-                                            max_lines: Some(1),
-                                            ellipsis: true,
-                                        },
-                                    ],
-                                }],
+                kind: TemplateNodeKind::Box {
+                    surface: SurfaceRole::Primary,
+                    children: vec![
+                        TemplateNode {
+                            id: None,
+                            when: None,
+                            layout: NodeLayout {
+                                width: Some(SizeSpec::Fill),
+                                height: Some(SizeSpec::Fill),
+                                ..NodeLayout::default()
                             },
-                            eq_root,
-                            TemplateNode::KitComponent {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    height: Some(SizeSpec::Px(6.0)),
-                                    ..NodeLayout::default()
-                                },
-                                component: KitComponent::NanaProgress,
+                            kind: TemplateNodeKind::Column {
+                                gap: 10.0,
+                                align: AxisAlign::Stretch,
+                                justify: JustifyContent::Start,
+                                children: vec![
+                                    TemplateNode {
+                                        id: None,
+                                        when: None,
+                                        layout: NodeLayout {
+                                            width: Some(SizeSpec::Fill),
+                                            height: Some(SizeSpec::Auto),
+                                            padding: Some([8.0, 12.0, 8.0, 12.0]),
+                                            ..NodeLayout::default()
+                                        },
+                                        kind: TemplateNodeKind::Box {
+                                            surface: SurfaceRole::Panel,
+                                            children: vec![TemplateNode {
+                                                id: None,
+                                                when: None,
+                                                layout: NodeLayout {
+                                                    width: Some(SizeSpec::Fill),
+                                                    ..NodeLayout::default()
+                                                },
+                                                kind: TemplateNodeKind::Column {
+                                                    gap: 2.0,
+                                                    align: AxisAlign::Start,
+                                                    justify: JustifyContent::Start,
+                                                    children: vec![
+                                                        TemplateNode {
+                                                            id: None,
+                                                            when: None,
+                                                            layout: NodeLayout::default(),
+                                                            kind: TemplateNodeKind::Text {
+                                                                text: TextTemplate::from(
+                                                                    "{dialogue.speaker.name}",
+                                                                ),
+                                                                role: TextRole::Heading,
+                                                                color: Some(ThemeColor::Legacy(
+                                                                    ColorRole::Accent,
+                                                                )),
+                                                                size: Some(14.0),
+                                                                align: Some(TextAlign::Start),
+                                                                max_lines: Some(1),
+                                                                ellipsis: true,
+                                                            },
+                                                        },
+                                                        TemplateNode {
+                                                            id: None,
+                                                            when: None,
+                                                            layout: NodeLayout::default(),
+                                                            kind: TemplateNodeKind::Text {
+                                                                text: TextTemplate::from(
+                                                                    "{dialogue.text}",
+                                                                ),
+                                                                role: TextRole::Body,
+                                                                color: Some(ThemeColor::Legacy(
+                                                                    ColorRole::Text,
+                                                                )),
+                                                                size: Some(13.0),
+                                                                align: Some(TextAlign::Start),
+                                                                max_lines: Some(1),
+                                                                ellipsis: true,
+                                                            },
+                                                        },
+                                                    ],
+                                                },
+                                            }],
+                                        },
+                                    },
+                                    eq_root,
+                                    TemplateNode {
+                                        id: None,
+                                        when: None,
+                                        layout: NodeLayout {
+                                            width: Some(SizeSpec::Fill),
+                                            height: Some(SizeSpec::Px(6.0)),
+                                            ..NodeLayout::default()
+                                        },
+                                        kind: TemplateNodeKind::KitComponent {
+                                            component: KitComponent::NanaProgress,
+                                            variant: None,
+                                            density: None,
+                                            props: BTreeMap::from([(
+                                                "value".to_owned(),
+                                                KitPropValue::Bind(
+                                                    BindingPath::parse("state.peak").unwrap(),
+                                                ),
+                                            )]),
+                                            slots: BTreeMap::new(),
+                                            actions: BTreeMap::new(),
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                        TemplateNode {
+                            id: Some("live-badge".to_owned()),
+                            when: None,
+                            layout: NodeLayout {
+                                position: PositionMode::Absolute,
+                                anchor: Some(Anchor::BottomRight),
+                                offset: Some([-12.0, -12.0]),
+                                z_index: 5,
+                                ..NodeLayout::default()
+                            },
+                            kind: TemplateNodeKind::KitComponent {
+                                component: KitComponent::NanaBadge,
                                 variant: None,
                                 density: None,
                                 props: BTreeMap::from([(
-                                    "value".to_owned(),
-                                    KitPropValue::Bind(BindingPath::parse("state.peak").unwrap()),
+                                    "text".to_owned(),
+                                    KitPropValue::Text(TextTemplate::from("PLUGIN + SPEAKER")),
                                 )]),
                                 slots: BTreeMap::new(),
                                 actions: BTreeMap::new(),
                             },
-                        ],
-                    },
-                    TemplateNode::KitComponent {
-                        id: Some("live-badge".to_owned()),
-                        when: None,
-                        layout: NodeLayout {
-                            position: PositionMode::Absolute,
-                            anchor: Some(Anchor::BottomRight),
-                            offset: Some([-12.0, -12.0]),
-                            z_index: 5,
-                            ..NodeLayout::default()
                         },
-                        component: KitComponent::NanaBadge,
-                        variant: None,
-                        density: None,
-                        props: BTreeMap::from([(
-                            "text".to_owned(),
-                            KitPropValue::Text(TextTemplate::from("PLUGIN + SPEAKER")),
-                        )]),
-                        slots: BTreeMap::new(),
-                        actions: BTreeMap::new(),
-                    },
-                ],
+                    ],
+                },
             },
             ..TemplateSpec::default()
         });
@@ -1561,7 +1602,7 @@ fn render_all_scenes_for_visual_review() {
             TEMPLATE_DIALOGUE.to_owned(),
             TemplateSpec {
                 default_size: [540.0, 152.0],
-                root: TemplateNode::Box {
+                root: TemplateNode {
                     id: Some("dlg-root".to_owned()),
                     when: None,
                     layout: NodeLayout {
@@ -1570,50 +1611,58 @@ fn render_all_scenes_for_visual_review() {
                         padding: Some([16.0, 20.0, 16.0, 20.0]),
                         ..NodeLayout::default()
                     },
-                    surface: SurfaceRole::Primary,
-                    children: vec![TemplateNode::Column {
-                        id: None,
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            height: Some(SizeSpec::Fill),
-                            ..NodeLayout::default()
-                        },
-                        gap: 8.0,
-                        align: AxisAlign::Start,
-                        justify: JustifyContent::Start,
-                        children: vec![
-                            TemplateNode::KitComponent {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout::default(),
-                                component: KitComponent::NanaBadge,
-                                variant: None,
-                                density: None,
-                                props: BTreeMap::from([(
-                                    "text".to_owned(),
-                                    KitPropValue::Text(TextTemplate::from(
-                                        "{dialogue.speaker.name}",
-                                    )),
-                                )]),
-                                slots: BTreeMap::new(),
-                                actions: BTreeMap::new(),
+                    kind: TemplateNodeKind::Box {
+                        surface: SurfaceRole::Primary,
+                        children: vec![TemplateNode {
+                            id: None,
+                            when: None,
+                            layout: NodeLayout {
+                                width: Some(SizeSpec::Fill),
+                                height: Some(SizeSpec::Fill),
+                                ..NodeLayout::default()
                             },
-                            TemplateNode::RichText {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                bind: BindingPath::parse("dialogue.document").unwrap(),
-                                role: TextRole::Body,
-                                reveal_mode: RevealBindingMode::Dialogue,
-                                vertical_capable: false,
-                                max_lines: Some(3),
+                            kind: TemplateNodeKind::Column {
+                                gap: 8.0,
+                                align: AxisAlign::Start,
+                                justify: JustifyContent::Start,
+                                children: vec![
+                                    TemplateNode {
+                                        id: None,
+                                        when: None,
+                                        layout: NodeLayout::default(),
+                                        kind: TemplateNodeKind::KitComponent {
+                                            component: KitComponent::NanaBadge,
+                                            variant: None,
+                                            density: None,
+                                            props: BTreeMap::from([(
+                                                "text".to_owned(),
+                                                KitPropValue::Text(TextTemplate::from(
+                                                    "{dialogue.speaker.name}",
+                                                )),
+                                            )]),
+                                            slots: BTreeMap::new(),
+                                            actions: BTreeMap::new(),
+                                        },
+                                    },
+                                    TemplateNode {
+                                        id: None,
+                                        when: None,
+                                        layout: NodeLayout {
+                                            width: Some(SizeSpec::Fill),
+                                            ..NodeLayout::default()
+                                        },
+                                        kind: TemplateNodeKind::RichText {
+                                            bind: BindingPath::parse("dialogue.document").unwrap(),
+                                            role: TextRole::Body,
+                                            reveal_mode: RevealBindingMode::Dialogue,
+                                            vertical_capable: false,
+                                            max_lines: Some(3),
+                                        },
+                                    },
+                                ],
                             },
-                        ],
-                    }],
+                        }],
+                    },
                 },
                 ..TemplateSpec::default()
             },
@@ -2092,7 +2141,7 @@ fn render_skin_template_scaled(
         )
     } else if matches!(
         tmpl_id,
-        nanatype_theme::TEMPLATE_HISTORY | nanatype_theme::TEMPLATE_DANMAKU
+        nanatype_template::TEMPLATE_HISTORY | nanatype_template::TEMPLATE_DANMAKU
     ) {
         (
             skin.history.width.ceil().max(1.0) as u32,
@@ -2139,7 +2188,9 @@ fn render_skin_template_scaled(
 
 #[test]
 fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components() {
-    use nanatype_theme::{SKIN_SCHEMA, builtin_templates, check_skin_template_compat};
+    use nanatype_pkg::SKIN_SCHEMA;
+    use nanatype_skin::check_skin_template_compat;
+    use nanatype_template::builtin_templates;
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-all-28-skins")
@@ -2240,18 +2291,18 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
 }
 
 /// Whether `d` is a watermark meant to sit behind content (faint, below).
-fn is_backdrop_decor(d: &nanatype_theme::DecorSpec) -> bool {
-    d.layer == nanatype_theme::DecorLayer::Below && d.opacity < 0.5
+fn is_backdrop_decor(d: &nanatype_template::DecorSpec) -> bool {
+    d.layer == nanatype_template::DecorLayer::Below && d.opacity < 0.5
 }
 
 /// `skin` with its foreground decorations (everything but faint backdrops)
 /// painted invisible but kept in place, so layout is unchanged and a pixel
 /// diff against the real skin finds exactly what they paint.
 fn without_foreground_decor(skin: &Skin) -> Skin {
-    use nanatype_theme::ColorRef;
+    use nanatype_template::ColorRef;
     let mut s = skin.clone();
     let clear = ColorRef::Rgba(Rgba8::TRANSPARENT);
-    let ghost = |d: &mut nanatype_theme::DecorSpec| {
+    let ghost = |d: &mut nanatype_template::DecorSpec| {
         if is_backdrop_decor(d) {
             return;
         }
@@ -2262,7 +2313,7 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
         d.shape.gradient = None;
         d.shape.shadows.clear();
     };
-    let keep = |v: &mut Vec<nanatype_theme::DecorSpec>| v.iter_mut().for_each(ghost);
+    let keep = |v: &mut Vec<nanatype_template::DecorSpec>| v.iter_mut().for_each(ghost);
     if s.has_explicit_design_system() {
         let ds = s.design_system_mut();
         for surf in [
@@ -2277,7 +2328,7 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
         }
     }
     keep(&mut s.history.decor);
-    nanatype_theme::finalize_skin(&mut s);
+    nanatype_skin::finalize_skin(&mut s);
     for style in Arc::make_mut(&mut s.provided_components).values_mut() {
         keep(&mut style.surface.decor);
     }
@@ -2301,7 +2352,7 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
             surf.shader_effects.clear();
         }
     }
-    nanatype_theme::finalize_skin(&mut s);
+    nanatype_skin::finalize_skin(&mut s);
     for style in Arc::make_mut(&mut s.provided_components).values_mut() {
         style.surface.shader_effects.clear();
     }
@@ -2324,9 +2375,8 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
 /// writes each offending frame with the overlap marked in red.
 #[test]
 fn skin_decor_never_paints_over_template_text() {
-    use nanatype_theme::{
-        TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates, check_skin_template_compat,
-    };
+    use nanatype_skin::check_skin_template_compat;
+    use nanatype_template::{TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-decor-overlap")
@@ -2367,7 +2417,7 @@ fn skin_decor_never_paints_over_template_text() {
             let scales: &[(f32, f32)] =
                 if matches!(tmpl_id.as_str(), TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
                     &[(1.0, 1.0)]
-                } else if resolved.spec.fit == nanatype_theme::TemplateFit::Scale {
+                } else if resolved.spec.fit == nanatype_template::TemplateFit::Scale {
                     &[(0.8, 0.8), (1.0, 1.0), (1.4, 1.4), (0.7, 1.0)]
                 } else {
                     &[(0.8, 0.8), (1.0, 1.0), (1.4, 1.4)]
@@ -2558,7 +2608,7 @@ fn contrast_ratio(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 #[test]
 fn all_14_kit_components_render_cleanly_across_all_28_skins() {
-    use nanatype_theme::{Appearance, TEMPLATE_DANMAKU, TEMPLATE_HISTORY, compile_sfc};
+    use nanatype_template::{Appearance, TEMPLATE_DANMAKU, TEMPLATE_HISTORY, compile_sfc};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-all-14-kit")

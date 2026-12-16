@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use nanatype_audio::AudioHandle;
 use nanatype_core::Core;
-use nanatype_theme::LoadedSoundPack;
+use nanatype_pkg::LoadedSoundPack;
 
 use crate::chat::ChatMessage;
 use crate::scheduler::Scheduler;

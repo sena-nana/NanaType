@@ -4,7 +4,7 @@ use super::*;
 
 pub fn audit(
     ui: Ui,
-    skin: &nanatype_theme::Skin,
+    skin: &nanatype_skin::Skin,
     out: &std::path::Path,
     theme: Arc<nana_ui::CompiledTheme>,
 ) {
@@ -298,7 +298,7 @@ pub fn audit(
 /// the last typed line into view, or stop at the first full box and wait to
 /// turn the page. Without it a capture shows the start of the text cut off
 /// at the bottom edge, which the app never draws.
-fn follow_typing(ui: Ui, skin: &nanatype_theme::Skin, session: &RuntimeAgentSession) {
+fn follow_typing(ui: Ui, skin: &nanatype_skin::Skin, session: &RuntimeAgentSession) {
     use nanatype::ui::overflow::{self, Follow, Measure, PageKey};
     let view = ui.display.get_untracked();
     let key = PageKey::of(&view);

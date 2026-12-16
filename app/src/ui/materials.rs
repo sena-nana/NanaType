@@ -1,7 +1,7 @@
 //! Static skin materials. The framework owns their geometry and GPU resources.
 use super::Stage;
 use nana_ui_core::{MaterialInstance, MaterialProgram, MaterialRef, MaterialTexture};
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, Weak},
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
     #[test]
     fn static_materials_share_instances_and_survive_reduced_motion() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.crayon").unwrap().skin;
         let ui = Stage::new(
             Arc::new(Default::default()),

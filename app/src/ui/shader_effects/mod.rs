@@ -9,11 +9,13 @@ use super::{Stage, dialogue::Source, surface::Surface};
 use crate::canvas::{Canvas, resolve_overlay_template};
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nanatype_core::DisplayView;
-use nanatype_theme::{
-    BindingNamespace, DesignSystem, KitComponent, KitComponentStyle, ShaderActive, ShaderProgram,
-    ShaderSpec, ShaderTarget, Skin, TemplateNode, TemplateSpec, check_skin_template_compat,
+use nanatype_pkg::ShaderTarget;
+use nanatype_skin::{Skin, check_skin_template_compat};
+use nanatype_template::{
+    BindingNamespace, DesignSystem, KitComponent, KitComponentStyle, TemplateNode, TemplateSpec,
     resolve_base_kit_component, resolve_kit_style,
 };
+use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderSpec};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, LazyLock, Mutex, Weak,
@@ -31,7 +33,7 @@ pub use renderer::{cache_stats, collect_garbage, register, set_rest_frames};
 use policy::{stopped, throttled};
 
 pub(super) const RENDERER: &str = "nanatype.skin-shader-v1";
-pub(super) const SLOT_FLOATS: usize = nanatype_theme::MAX_SHADER_SLOTS * 4;
+pub(super) const SLOT_FLOATS: usize = nanatype_wgsl::MAX_SHADER_SLOTS * 4;
 pub(super) const SLOT_BYTES: usize = SLOT_FLOATS * 4;
 /// Events of a program at rest: settled, fully revealed, no continue mark.
 pub(super) const REST_EVENTS: [f32; 4] = [2., 2., 1., 0.];
@@ -308,10 +310,10 @@ fn eval_ids(
 }
 
 fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
-    tmpl_id == nanatype_theme::TEMPLATE_LYRICS
-        || tmpl_id == nanatype_theme::TEMPLATE_NOW_PLAYING
-        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_LYRICS)
-        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
+    tmpl_id == nanatype_template::TEMPLATE_LYRICS
+        || tmpl_id == nanatype_template::TEMPLATE_NOW_PLAYING
+        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_LYRICS)
+        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
         || spec.used_namespaces.contains(&BindingNamespace::Lyrics)
 }
 
@@ -323,19 +325,19 @@ fn collect_node_kit_shaders(
     uses_dialogue: &mut bool,
     kit_ids: &mut Vec<String>,
 ) {
-    match node {
-        TemplateNode::Box { children, .. }
-        | TemplateNode::Row { children, .. }
-        | TemplateNode::Column { children, .. }
-        | TemplateNode::Marquee { children, .. } => {
+    match &node.kind {
+        nanatype_template::TemplateNodeKind::Box { children, .. }
+        | nanatype_template::TemplateNodeKind::Row { children, .. }
+        | nanatype_template::TemplateNodeKind::Column { children, .. }
+        | nanatype_template::TemplateNodeKind::Marquee { children, .. } => {
             for child in children {
                 collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
             }
         }
-        TemplateNode::List { item, .. } => {
+        nanatype_template::TemplateNodeKind::List { item, .. } => {
             collect_node_kit_shaders(item, skin, ds, force_universal, uses_dialogue, kit_ids);
         }
-        TemplateNode::KitComponent {
+        nanatype_template::TemplateNodeKind::KitComponent {
             component,
             variant,
             density,
@@ -383,7 +385,9 @@ fn collect_node_kit_shaders(
                 }
             }
         }
-        TemplateNode::Text { .. } | TemplateNode::RichText { .. } | TemplateNode::Image { .. } => {}
+        nanatype_template::TemplateNodeKind::Text { .. }
+        | nanatype_template::TemplateNodeKind::RichText { .. }
+        | nanatype_template::TemplateNodeKind::Image { .. } => {}
     }
 }
 
@@ -393,7 +397,7 @@ fn resolve_template_shaders(
     size: [f32; 2],
     force_universal: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let is_builtin_dialogue = tmpl.id == nanatype_theme::TEMPLATE_DIALOGUE;
+    let is_builtin_dialogue = tmpl.id == nanatype_template::TEMPLATE_DIALOGUE;
     let compat = check_skin_template_compat(skin, &tmpl.used_components);
     let can_render_kit = compat.compatible || force_universal;
     if !can_render_kit && !is_builtin_dialogue {
@@ -567,7 +571,7 @@ pub(super) struct Material {
     /// `param(i)` slots packed from `spec.bindings` and the skin's params.
     pub slots: Box<[f32; SLOT_FLOATS]>,
     /// Optional runtime texture overrides (e.g. live album cover art) per slot `0..2`.
-    pub dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    pub dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
 }
 
 impl Material {
@@ -604,10 +608,11 @@ impl Drop for Material {
 /// Pack `bindings` one `vec4` each: scalars in `x`, colours as linear
 /// straight-alpha `rgba` (as the palette), lists component by component.
 fn pack_slots(
-    bindings: &[nanatype_theme::SlotBinding],
-    values: &std::collections::BTreeMap<String, nanatype_theme::Resolved>,
+    bindings: &[nanatype_wgsl::SlotBinding],
+    values: &std::collections::BTreeMap<String, nanatype_template::Resolved>,
 ) -> Box<[f32; SLOT_FLOATS]> {
-    use nanatype_theme::{Resolved, SlotBinding, SlotComponent};
+    use nanatype_template::Resolved;
+    use nanatype_wgsl::{SlotBinding, SlotComponent};
     let mut out = Box::new([0f32; SLOT_FLOATS]);
     let scalar = |id: &str| values.get(id).and_then(Resolved::scalar).unwrap_or(0.);
     for (slot, binding) in out.as_chunks_mut::<4>().0.iter_mut().zip(bindings) {
@@ -636,7 +641,7 @@ fn pack_slots(
 pub fn artwork_error(
     ui: Stage,
     skin: &Skin,
-    resolved: &nanatype_theme::ResolvedDialogue,
+    resolved: &nanatype_skin::ResolvedDialogue,
 ) -> Option<String> {
     let _ = ui.shader_epoch.get();
     for e in resolved
@@ -725,7 +730,7 @@ fn build_shader_view(
     mut surface: Surface,
     target: ShaderTarget,
     palette: [[f32; 4]; 4],
-    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
 ) -> Option<AnyView> {
     let program = skin.shader_programs.get(id)?.clone();
@@ -813,7 +818,7 @@ pub fn scene_shader_view(
     id: &str,
     surface: Surface,
     target: ShaderTarget,
-    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
 ) -> Option<AnyView> {
     let ds = skin.effective_design_system();
@@ -994,7 +999,7 @@ mod tests {
     use super::*;
 
     fn ui() -> Stage {
-        let skin = nanatype_theme::SkinRegistry::new(None, "0.1.0")
+        let skin = nanatype_skin::SkinRegistry::new(None, "0.1.0")
             .load("nanatype.tidal")
             .unwrap()
             .skin;
@@ -1132,7 +1137,8 @@ mod tests {
 
     #[test]
     fn slots_pack_params_as_vec4s_in_the_palette_colour_space() {
-        use nanatype_theme::{Resolved, SlotBinding, SlotComponent};
+        use nanatype_template::Resolved;
+        use nanatype_wgsl::{SlotBinding, SlotComponent};
         let values: std::collections::BTreeMap<String, Resolved> = [
             ("size".to_owned(), Resolved::Number(36.)),
             ("on".to_owned(), Resolved::Bool(true)),
@@ -1285,7 +1291,7 @@ mod tests {
     #[test]
     fn printed_classics_have_no_animation_frame_schedule() {
         let ui = ui();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         ui.display.update(|v| Arc::make_mut(v).empty = false);
         for name in [
             "halo",
@@ -1314,7 +1320,7 @@ mod tests {
     #[test]
     fn event_and_stepped_classics_never_loop_at_the_frame_rate() {
         let ui = ui();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         ui.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
@@ -1353,7 +1359,7 @@ mod tests {
     #[test]
     fn frozen_authored_artwork_does_not_request_an_animation_loop() {
         let ui = ui();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         ui.display.update(|v| Arc::make_mut(v).empty = false);
         for name in [
             "gothic",
@@ -1384,11 +1390,12 @@ mod tests {
     #[test]
     fn skinkit_card_and_custom_overlay_wake_when_display_empty_without_thrashing_display_and_lyrics()
      {
+        use nanatype_pkg::ShaderEffect;
         use nanatype_settings::SceneOverlayConfig;
-        use nanatype_theme::{ShaderEffect, TemplateSpec};
+        use nanatype_template::TemplateSpec;
 
         let ui = ui();
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.tidal").unwrap().skin).clone();
         // Pick an existing animated non-Artwork shader program from tidal, or synthesize one.
         let shader_id = skin
@@ -1403,7 +1410,7 @@ mod tests {
             shader: shader_id,
             target: ShaderTarget::Border,
         };
-        let mut card_style = nanatype_theme::resolve_base_kit_component(
+        let mut card_style = nanatype_template::resolve_base_kit_component(
             skin.effective_design_system(),
             KitComponent::NanaCard,
         );
@@ -1413,16 +1420,18 @@ mod tests {
         let custom_tmpl_id = "test.animated_card".to_owned();
         let custom_tmpl = TemplateSpec {
             id: custom_tmpl_id.clone(),
-            root: TemplateNode::KitComponent {
+            root: TemplateNode {
                 id: Some("card".into()),
                 when: None,
                 layout: Default::default(),
-                component: KitComponent::NanaCard,
-                variant: None,
-                density: None,
-                props: Default::default(),
-                slots: Default::default(),
-                actions: Default::default(),
+                kind: nanatype_template::TemplateNodeKind::KitComponent {
+                    component: KitComponent::NanaCard,
+                    variant: None,
+                    density: None,
+                    props: Default::default(),
+                    slots: Default::default(),
+                    actions: Default::default(),
+                },
             },
             used_components: vec![KitComponent::NanaCard],
             ..TemplateSpec::default()
@@ -1487,11 +1496,13 @@ mod tests {
         // Unfinalized Skin::default() (empty provided_components) on TEMPLATE_DIALOGUE still wakes
         // its dialogue shaders when display is non-empty (matches `shader_protection` test harness).
         let mut raw_skin = Skin::default();
-        let program = nanatype_theme::validate_shader(
+        let program = nanatype_wgsl::validate_shader(
             "fn effect(i: EffectInput) -> vec4<f32> { return vec4(1., 0., 0., 1.); }",
         )
         .unwrap();
-        raw_skin.shader_programs.insert("p".into(), Arc::new(program));
+        raw_skin
+            .shader_programs
+            .insert("p".into(), Arc::new(program));
         raw_skin.shaders.insert(
             "p".into(),
             ShaderSpec {

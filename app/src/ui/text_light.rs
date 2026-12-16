@@ -16,7 +16,7 @@ use nana_ui::{
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
     ScenePresentationProfile, wgpu,
 };
-use nanatype_theme::TextLightSpec;
+use nanatype_skin::TextLightSpec;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
 const RENDERER: &str = "nanatype.text-light";
@@ -546,7 +546,8 @@ impl State {
         let generation = c.gpu.generation();
         if let Some(retired) = self.generations.touch(generation) {
             self.pipelines.retain(|(g, _, _), _| *g != retired);
-            self.masks.retain(|((g, _, _), _, _, _, _), _| *g != retired);
+            self.masks
+                .retain(|((g, _, _), _, _, _, _), _| *g != retired);
             self.placements.retire_generation(retired);
         }
         let pk = (generation, c.target_format, c.presentation);

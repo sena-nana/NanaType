@@ -295,11 +295,7 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
             ui,
             "obs-captions",
             Some("obs-captions-hint"),
-            switch(
-                ui,
-                |s| s.output.obs.captions,
-                SettingsMsg::SetObsCaptions,
-            ),
+            switch(ui, |s| s.output.obs.captions, SettingsMsg::SetObsCaptions),
         ),
         row(
             ui,

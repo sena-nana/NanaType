@@ -1,6 +1,7 @@
 //! Configuration pipeline benchmark, separate from retained GPU frame timing.
 //! cargo run -p nanatype --example skin_load_perf -- <output.json>
-use nanatype_theme::{MANIFEST, SkinRegistry};
+use nanatype_pkg::MANIFEST;
+use nanatype_skin::SkinRegistry;
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
@@ -35,11 +36,11 @@ fn main() {
         let first_load_ms = start.elapsed().as_secs_f64() * 1000.;
         let b = registry.load(id).unwrap();
         manifest_bytes += a.files.read(MANIFEST).unwrap().len();
-        compact_export_bytes += nanatype_theme::standalone_manifest(&a.skin)
+        compact_export_bytes += nanatype_skin::standalone_manifest(&a.skin)
             .unwrap()
             .to_string()
             .len();
-        expanded_export_bytes += nanatype_theme::TomlTable::try_from(&*a.skin)
+        expanded_export_bytes += nanatype_skin::TomlTable::try_from(&*a.skin)
             .unwrap()
             .to_string()
             .len();

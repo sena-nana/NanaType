@@ -86,7 +86,7 @@ pub struct LyricsController {
     cached_cover_hash: Option<String>,
     cached_cover_url: Option<String>,
     cached_cover_accent: Option<Rgba8>,
-    cached_cover_texture: Option<Arc<nanatype_theme::ShaderTexture>>,
+    cached_cover_texture: Option<Arc<nanatype_wgsl::ShaderTexture>>,
     last_broadcast_media: Option<(Option<String>, PlaybackState, bool)>,
     last_broadcast_lyric: Option<(String, String, bool)>,
 }
@@ -537,13 +537,12 @@ impl App {
         };
 
         // The now-playing card draws a progress bar that moves while a track plays.
-        let custom_now_playing =
-            self.settings.overlays.custom.iter().any(|cfg| {
-                cfg.overlay.visible && cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
-            });
+        let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
+            cfg.overlay.visible && cfg.template == nanatype_template::TEMPLATE_NOW_PLAYING
+        });
         let lyrics_now_playing = !hidden_by_state
             && self.settings.overlays.lyrics.template.as_deref()
-                == Some(nanatype_theme::TEMPLATE_NOW_PLAYING);
+                == Some(nanatype_template::TEMPLATE_NOW_PLAYING);
         if (lyrics_now_playing || custom_now_playing)
             && snap.timeline.status == PlaybackState::Playing
             && snap.track.is_some()
@@ -567,7 +566,7 @@ impl App {
                         .and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
                     self.session.lyrics.cached_cover_accent = art.accent;
                     self.session.lyrics.cached_cover_texture = art.texture.as_ref().map(|t| {
-                        Arc::new(nanatype_theme::ShaderTexture {
+                        Arc::new(nanatype_wgsl::ShaderTexture {
                             size: t.size,
                             bytes: Arc::clone(&t.bytes),
                         })

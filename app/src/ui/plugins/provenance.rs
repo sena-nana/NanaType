@@ -3,7 +3,7 @@
 /// What a package's signature check found, as a line of copy.
 pub fn integrity_label(
     ui: crate::ui::Stage,
-    status: &Result<Option<nanatype_theme::SealStatus>, String>,
+    status: &Result<Option<nanatype_pkg::SealStatus>, String>,
 ) -> String {
     match status {
         Ok(Some(s)) => format!(
@@ -31,10 +31,10 @@ pub enum Provenance {
 
 impl Provenance {
     pub fn of(
-        origin: &nanatype_theme::SkinOrigin,
-        integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
+        origin: &nanatype_pkg::SkinOrigin,
+        integrity: &Result<Option<nanatype_pkg::SealStatus>, String>,
     ) -> Self {
-        use nanatype_theme::SkinOrigin;
+        use nanatype_pkg::SkinOrigin;
         match origin {
             SkinOrigin::Builtin => Self::Builtin,
             _ if integrity.is_err() => Self::Tampered,
@@ -47,7 +47,7 @@ impl Provenance {
 pub fn provenance_label(
     ui: crate::ui::Stage,
     provenance: Provenance,
-    integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
+    integrity: &Result<Option<nanatype_pkg::SealStatus>, String>,
 ) -> String {
     match provenance {
         Provenance::Builtin => ui.now_t("package-source-builtin"),

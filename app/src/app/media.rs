@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nanatype_model::{AssetRef, Document, HistoryItem};
-use nanatype_theme::LoadedSkin;
+use nanatype_skin::LoadedSkin;
 
 use super::draft::doc_assets;
 use crate::assets::AssetLibrary;

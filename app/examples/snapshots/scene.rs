@@ -7,14 +7,14 @@ use nanatype::ui::{Ui, dialogue};
 use nanatype_core::Cmd;
 use nanatype_markup::parse;
 use nanatype_settings::Settings;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The sample content, settings and fonts every mode captures.
 pub struct Scene {
     pub ui: Ui,
-    pub skin: Arc<nanatype_theme::Skin>,
+    pub skin: Arc<nanatype_skin::Skin>,
     pub settings: Settings,
     pub theme: Arc<nana_ui::CompiledTheme>,
     pub locale: Locale,
@@ -38,9 +38,9 @@ impl Scene {
         let loaded = match std::env::var_os("NANATYPE_SNAPSHOT_SKINS_DIR") {
             Some(dir) if skin_id.starts_with("nanatype.") => {
                 let folder = PathBuf::from(dir).join(skin_id);
-                nanatype_theme::load(
-                    Arc::new(nanatype_theme::DirFiles::new(folder.clone())),
-                    nanatype_theme::SkinOrigin::Directory(folder),
+                nanatype_skin::load(
+                    Arc::new(nanatype_pkg::DirFiles::new(folder.clone())),
+                    nanatype_pkg::SkinOrigin::Directory(folder),
                     &(),
                     env!("CARGO_PKG_VERSION"),
                 )
@@ -53,10 +53,8 @@ impl Scene {
         let mut builtin = nanatype::skin_fonts::BuiltinFontSet::default();
         let f = &loaded.skin.fonts;
         let roles = [&f.body, &f.name, &f.accent];
-        let builtin_ref = |s: &&nanatype_theme::FontSpec| {
-            s.file
-                .clone()
-                .filter(|p| nanatype_theme::is_builtin_font(p))
+        let builtin_ref = |s: &&nanatype_skin::FontSpec| {
+            s.file.clone().filter(|p| nanatype_skin::is_builtin_font(p))
         };
         let refs: Vec<String> = roles
             .iter()
@@ -66,7 +64,7 @@ impl Scene {
             .collect();
         for e in builtin.sync(
             refs.iter().map(String::as_str),
-            nanatype_theme::builtin_font,
+            nanatype_skin::builtin_font,
             nanatype::skin_fonts::register_with_nana_ui,
         ) {
             println!("font: {e}");
@@ -74,7 +72,7 @@ impl Scene {
         let mut packaged_fonts = nana_ui::HostFontScope::new();
         let families = roles.map(|s| {
             let path = s.file.as_ref()?;
-            if nanatype_theme::is_builtin_font(path) {
+            if nanatype_skin::is_builtin_font(path) {
                 return builtin.family(path);
             }
             packaged_fonts

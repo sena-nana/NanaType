@@ -1,7 +1,7 @@
 //! Isolated, scaled samples of a skin through the real dialogue, history and
 //! input renderers. Samples use private signals: no live draft, history or
 //! source is written.
-use nanatype_theme::ParamSet;
+use nanatype_template::ParamSet;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
@@ -17,7 +17,7 @@ use nanatype_model::{
     ChatRef, ChatUser, EventInfo, EventKind, HistoryItem, Rgba8, SourceId, SourceKind,
 };
 use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 
 use super::kit::{gap, hint, inset};
 use super::{
@@ -118,7 +118,7 @@ pub struct ParamDraft {
 
 impl ParamDraft {
     /// The value `id` currently shows: the draft's, else the default.
-    pub fn current(&self, set: ParamSet<'_>, id: &str) -> Option<nanatype_theme::Resolved> {
+    pub fn current(&self, set: ParamSet<'_>, id: &str) -> Option<nanatype_template::Resolved> {
         let spec = set.params.get(id)?;
         self.values
             .get(id)
@@ -130,7 +130,7 @@ impl ParamDraft {
     pub fn resolved(
         &self,
         set: ParamSet<'_>,
-    ) -> std::collections::BTreeMap<String, nanatype_theme::Resolved> {
+    ) -> std::collections::BTreeMap<String, nanatype_template::Resolved> {
         set.coerce(&self.values, &mut Vec::new())
     }
 
@@ -146,7 +146,7 @@ impl ParamDraft {
         set: ParamSet<'_>,
         id: &str,
         text: &str,
-    ) -> Result<(), nanatype_theme::ParamError> {
+    ) -> Result<(), nanatype_template::ParamError> {
         let Some(spec) = set.params.get(id) else {
             return Ok(());
         };
@@ -251,7 +251,7 @@ impl Draft {
                 .map_err(|()| InvalidProfile)?,
             params: {
                 let mut values = self.params.values.clone();
-                nanatype_theme::retain_valid_params(base, &mut values);
+                nanatype_skin::retain_valid_params(base, &mut values);
                 values
             },
             name_visible: self.name_visible,
@@ -280,7 +280,11 @@ fn draft_in(preview: PreviewStage, chrome: ChromeStage, id: &str) -> Draft {
     preview
         .skin_drafts
         .with(|map| map.get(id).cloned())
-        .unwrap_or_else(|| chrome.settings.with_untracked(|s| Draft::load_with(s, id, chrome)))
+        .unwrap_or_else(|| {
+            chrome
+                .settings
+                .with_untracked(|s| Draft::load_with(s, id, chrome))
+        })
 }
 
 pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {
@@ -324,7 +328,7 @@ fn display_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> AnyView
 
 fn history_scene_view(ready: &SampleStage) -> AnyView {
     let template =
-        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_HISTORY, &ready.skin, None)
+        nanatype_skin::resolve_template(nanatype_template::TEMPLATE_HISTORY, &ready.skin, None)
             .map(|resolved| Arc::new(resolved.spec.clone()))
             .expect("the history template is built in");
     super::scene::render_scene(super::scene::SceneInput {
@@ -885,11 +889,11 @@ impl StageAssets {
         language: &str,
     ) -> Self {
         let mut fonts = Vec::new();
-        let mut register = |role: &nanatype_theme::FontSpec| {
+        let mut register = |role: &nanatype_skin::FontSpec| {
             let file = role.file.as_deref()?;
-            let font = if nanatype_theme::is_builtin_font(file) {
+            let font = if nanatype_skin::is_builtin_font(file) {
                 preview_font((file.to_owned(), 0), || {
-                    nanatype_theme::builtin_font(file).map(<[u8]>::to_vec)
+                    nanatype_skin::builtin_font(file).map(<[u8]>::to_vec)
                 })
             } else {
                 let bytes = read_font(file)?;
@@ -952,8 +956,8 @@ impl StageAssets {
     }
 }
 
-pub(crate) fn builtin_font_by_family(family: &str) -> Option<&'static nanatype_theme::BuiltinFont> {
-    nanatype_theme::BuiltinFonts::shipped()
+pub(crate) fn builtin_font_by_family(family: &str) -> Option<&'static nanatype_skin::BuiltinFont> {
+    nanatype_skin::BuiltinFonts::shipped()
         .fonts()
         .iter()
         .find(|f| f.family().is_some_and(|g| g.eq_ignore_ascii_case(family)))
@@ -1001,7 +1005,7 @@ pub struct PreparedPreview {
     id: String,
     animate: bool,
     loaded: Option<LoadedPreview>,
-    errors: Vec<nanatype_theme::SkinDiagnostic>,
+    errors: Vec<nanatype_pkg::SkinDiagnostic>,
     preview: Option<SkinPreview>,
 }
 
@@ -1020,7 +1024,7 @@ impl PreviewJob {
         }
     }
 
-    pub fn run(self, registry: &nanatype_theme::SkinRegistry) -> PreparedPreview {
+    pub fn run(self, registry: &nanatype_skin::SkinRegistry) -> PreparedPreview {
         let id = self.id.as_str();
         let catalogued = registry.entry(id).and_then(|e| e.skin.as_ref());
         // Only effects, static shader fallbacks and materials need the
@@ -1091,7 +1095,7 @@ impl PreparedPreview {
 pub fn apply_skin_preview(
     ui: Ui,
     prepared: PreparedPreview,
-) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
+) -> Result<(), Vec<nanatype_pkg::SkinDiagnostic>> {
     let id = prepared.id.as_str();
     if let Some((skin, urls)) = prepared.loaded {
         // A built-in skin loads to the same model each time: leave the
@@ -1144,10 +1148,10 @@ pub fn apply_skin_preview(
 /// Prepare skin `id`'s preview on this thread; see [`PreviewJob`].
 pub fn prepare_skin_preview(
     ui: Ui,
-    registry: &nanatype_theme::SkinRegistry,
+    registry: &nanatype_skin::SkinRegistry,
     id: &str,
     play: bool,
-) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
+) -> Result<(), Vec<nanatype_pkg::SkinDiagnostic>> {
     apply_skin_preview(ui, PreviewJob::new(ui, id, play).run(registry))
 }
 
@@ -1436,7 +1440,7 @@ mod tests {
     use super::*;
 
     fn skin(id: &str) -> Skin {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         (*registry.load(id).unwrap().skin).clone()
     }
 
@@ -1465,7 +1469,7 @@ mod tests {
         a.pick_family(&own);
         a.pick_family("Arial");
         assert!(a.picked.lock().unwrap().is_empty());
-        if let Some(other) = nanatype_theme::BuiltinFonts::shipped()
+        if let Some(other) = nanatype_skin::BuiltinFonts::shipped()
             .fonts()
             .iter()
             .filter_map(|f| f.family())

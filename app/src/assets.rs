@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use nanatype_model::AssetRef;
-use nanatype_theme::LoadedSkin;
+use nanatype_skin::LoadedSkin;
 
 use crate::media;
 
@@ -34,8 +34,8 @@ pub fn decode_image(
 /// Static picker artwork only. GPU input textures are decoded by the effect
 /// loader and need not also be materialized into the UI's image cache.
 pub fn skin_preview_urls(
-    skin: &nanatype_theme::Skin,
-    files: &dyn nanatype_theme::SkinFiles,
+    skin: &nanatype_skin::Skin,
+    files: &dyn nanatype_pkg::SkinFiles,
 ) -> HashMap<String, String> {
     let mut paths: Vec<_> = skin
         .referenced_files()
@@ -43,7 +43,7 @@ pub fn skin_preview_urls(
         .filter(|(field, _, kind)| {
             matches!(
                 kind,
-                nanatype_theme::FileKind::Image | nanatype_theme::FileKind::NineSlice(_)
+                nanatype_template::FileKind::Image | nanatype_template::FileKind::NineSlice(_)
             ) && !matches!(*field, "shaders.textures" | "materials.textures")
         })
         .map(|(_, path, _)| path.to_owned())
@@ -54,7 +54,7 @@ pub fn skin_preview_urls(
 }
 
 pub fn skin_image_urls(
-    files: &dyn nanatype_theme::SkinFiles,
+    files: &dyn nanatype_pkg::SkinFiles,
     paths: Vec<String>,
 ) -> HashMap<String, String> {
     paths
@@ -72,7 +72,7 @@ pub fn skin_image_urls(
 
 /// URL of the skin file `path` (as the manifest names it) under `root`.
 pub fn skin_file_url(root: &Path, path: &str) -> Option<String> {
-    let clean = nanatype_theme::clean_path(path).ok()?;
+    let clean = nanatype_pkg::clean_path(path).ok()?;
     media::url(&root.join(clean), Some(root))
 }
 
@@ -176,7 +176,7 @@ impl AssetLibrary {
             AssetRef::Skin(path) => {
                 let skin = skin?;
                 let root = skin.files.root()?;
-                let clean = nanatype_theme::clean_path(path).ok()?;
+                let clean = nanatype_pkg::clean_path(path).ok()?;
                 let full = root.join(clean);
                 full.is_file().then(|| (full, Some(root.to_path_buf())))
             }

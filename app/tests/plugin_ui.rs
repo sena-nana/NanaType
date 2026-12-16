@@ -13,7 +13,7 @@ use nanatype_plugins::{
     CanvasBuffer, DrawCommand, HostEvent, JsSandbox, PluginBindingValue, PluginScalar,
     PluginScheduler, PluginSpec, PluginUpdate, ScriptResponse,
 };
-use nanatype_theme::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
+use nanatype_template::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 fn to_scene_value(val: PluginBindingValue) -> BindingValue {
@@ -62,7 +62,7 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
-    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let skin = registry.load("nanatype.halo").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
@@ -190,7 +190,7 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
     )
     .unwrap();
     let template = Arc::new(compiled.spec);
-    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let skin = registry.load("nanatype.halo").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let set_panel = |ui: Ui, caption: &str, filled: f32, extra: Option<&str>| {
@@ -277,7 +277,7 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
 fn example_archives_install_and_declared_data_flows_by_value() {
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/examples");
     let dir = tempfile::tempdir().unwrap();
-    let mut registry = nanatype_theme::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    let mut registry = nanatype_skin::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
     for name in ["counter-plugin", "phrase-plugin"] {
         registry
             .install(&examples.join(format!("{name}.ntpkg")))
@@ -286,7 +286,7 @@ fn example_archives_install_and_declared_data_flows_by_value() {
     let reviewed = nanatype::plugins::review(&registry, "example.phrases").unwrap();
     let reads: Vec<_> = reviewed.data.disclosures().collect();
     assert_eq!(reads.len(), 1);
-    assert_eq!(reads[0].format, nanatype_theme::DataFormat::Json);
+    assert_eq!(reads[0].format, nanatype_pkg::DataFormat::Json);
     // Change the installed file before starting: only the reviewed bytes may reach QuickJS.
     std::fs::write(
         dir.path().join("example.phrases/data/phrases.json"),
@@ -418,7 +418,7 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
-    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let skin = registry.load("nanatype.halo").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
@@ -495,7 +495,7 @@ fn use_data_synchronously_queries_text_json_and_nthz_via_host_data_query() {
     std::fs::write(pkg.join("data/items.json"), r#"{"items":[10,20,30]}"#).unwrap();
     std::fs::write(
         pkg.join("data/strokes.nthz"),
-        include_bytes!("../../crates/theme/builtin/love_letter/strokes.nthz"),
+        include_bytes!("../../crates/skin/builtin/love_letter/strokes.nthz"),
     )
     .unwrap();
     std::fs::write(
@@ -525,7 +525,7 @@ const state = reactive({
     )
     .unwrap();
 
-    let registry = nanatype_theme::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    let registry = nanatype_skin::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
     let reviewed = nanatype::plugins::review(&registry, "example.multidata").unwrap();
     let cfg = nanatype_plugins::SandboxConfig {
         data: Some(Arc::new(ThemeDataAccess(reviewed.data))),
@@ -579,10 +579,14 @@ fn cross_package_dotted_plugin_bindings_and_v_for_update_reactively() {
         ScriptPolicy::AllowRuntime,
     )
     .unwrap();
-    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let skin = registry.load("nanatype.halo").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin, Locale::EnUs);
-    apply_update(root, "com.example.counter", vm.take_initial_dispatch().unwrap().update);
+    apply_update(
+        root,
+        "com.example.counter",
+        vm.take_initial_dispatch().unwrap().update,
+    );
 
     let input = SceneInput {
         stage: *root,
@@ -629,11 +633,26 @@ fn cross_package_dotted_plugin_bindings_and_v_for_update_reactively() {
         .into_iter()
         .filter_map(|n| n.label)
         .collect();
-    assert!(labels_after.iter().any(|l| l == "Updated"), "{labels_after:?}");
-    assert!(labels_after.iter().any(|l| l == "Beta*"), "{labels_after:?}");
-    assert!(labels_after.iter().any(|l| l == "Gamma"), "{labels_after:?}");
-    assert!(!labels_after.iter().any(|l| l == "Initial"), "{labels_after:?}");
-    assert!(!labels_after.iter().any(|l| l == "Alpha"), "{labels_after:?}");
+    assert!(
+        labels_after.iter().any(|l| l == "Updated"),
+        "{labels_after:?}"
+    );
+    assert!(
+        labels_after.iter().any(|l| l == "Beta*"),
+        "{labels_after:?}"
+    );
+    assert!(
+        labels_after.iter().any(|l| l == "Gamma"),
+        "{labels_after:?}"
+    );
+    assert!(
+        !labels_after.iter().any(|l| l == "Initial"),
+        "{labels_after:?}"
+    );
+    assert!(
+        !labels_after.iter().any(|l| l == "Alpha"),
+        "{labels_after:?}"
+    );
 }
 
 #[test]
@@ -667,12 +686,12 @@ const state = reactive({ badge: "HYBRID_OK" });
     )
     .unwrap();
 
-    let registry = nanatype_theme::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    let registry = nanatype_skin::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
     let skin = registry.load("com.example.hybridskin").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin.clone(), Locale::EnUs);
     assert_eq!(
         root.scene_stage()
-            .script_package_for(&skin, nanatype_theme::TEMPLATE_DIALOGUE),
+            .script_package_for(&skin, nanatype_template::TEMPLATE_DIALOGUE),
         Some("com.example.hybridskin".to_owned())
     );
 

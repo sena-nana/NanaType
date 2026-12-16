@@ -6,7 +6,8 @@ use nana_ui::runtime::{
     StrokeStyle,
 };
 use nana_ui_core::{BackgroundImage, CssGradient, LengthSpec};
-use nanatype_theme::{BorderStyleSpec, ShapeCommand, ShapePath, motif_paths};
+use nanatype_skin::{ShapeCommand, ShapePath, motif_paths};
+use nanatype_template::BorderStyleSpec;
 use std::hash::{Hash, Hasher};
 
 pub struct SurfacePainter {
@@ -157,7 +158,9 @@ impl SurfacePainter {
             let width = b.widths.into_iter().fold(0.0_f32, f32::max);
             let join = if matches!(
                 s.contour,
-                Some(nanatype_theme::ContourPreset::Rpg | nanatype_theme::ContourPreset::Pixel)
+                Some(
+                    nanatype_template::ContourPreset::Rpg | nanatype_template::ContourPreset::Pixel
+                )
             ) {
                 LineJoin::Miter
             } else {

@@ -7,7 +7,8 @@ use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
 use nana_ui_core::{AlignSpec, LengthSpec};
 use nanatype_model::{ChatRef, Rgba8};
-use nanatype_theme::{ReplySpec, Skin, TextSpec, TextStrokeSpec};
+use nanatype_skin::{ReplySpec, Skin, TextSpec};
+use nanatype_template::TextStrokeSpec;
 
 use super::{Stage, c};
 use crate::skin_theme::{contrast, on};
@@ -319,7 +320,7 @@ mod tests {
     fn local_and_history_quotes_keep_independent_directions() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument, StableNodeId};
         use nana_ui_devtools::agent::RuntimeAgentSession;
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
         let ui = Stage::new(
             Arc::new(Default::default()),
@@ -407,7 +408,7 @@ mod tests {
 
     #[test]
     fn quotes_read_on_every_builtin_box() {
-        let reg = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let reg = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut bad = Vec::new();
         for e in reg.entries() {
             let skin = reg.load(&e.id).unwrap().skin;

@@ -10,7 +10,7 @@ use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue};
 use nanatype_core::Cmd;
 use nanatype_settings::Settings;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 
 fn main() {
     let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));

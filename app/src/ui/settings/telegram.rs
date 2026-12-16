@@ -283,7 +283,7 @@ mod tests {
             .join("../target/telegram-acceptance");
         std::fs::create_dir_all(&out).unwrap();
         for (index, token_saved) in [false, true].into_iter().enumerate() {
-            let skin = nanatype_theme::SkinRegistry::new(None, "test")
+            let skin = nanatype_skin::SkinRegistry::new(None, "test")
                 .load("nanatype.vanilla")
                 .unwrap()
                 .skin;

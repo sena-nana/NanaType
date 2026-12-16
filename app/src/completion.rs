@@ -151,7 +151,7 @@ fn effect_meaning(tool: &Tool, locale: Locale) -> Option<String> {
 /// by what they do); after a space come its arguments: the names on offer
 /// for a sound, an expression or a hotkey, or what the typed values make.
 pub fn commands(
-    skin: &nanatype_theme::Skin,
+    skin: &nanatype_skin::Skin,
     names: Names<'_>,
     needle: &str,
     locale: Locale,
@@ -295,8 +295,8 @@ mod tests {
         }
     }
 
-    fn skin() -> nanatype_theme::Skin {
-        let mut skin = nanatype_theme::Skin::default();
+    fn skin() -> nanatype_skin::Skin {
+        let mut skin = nanatype_skin::Skin::default();
         for name in ["laugh", "clap"] {
             skin.sounds.se.insert(name.into(), format!("{name}.ogg"));
         }

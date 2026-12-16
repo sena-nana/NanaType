@@ -9,7 +9,7 @@ use nanatype::{
     msg::{Msg, WindowMsg},
     ui::{InputPopupPanel, Ui},
 };
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 use std::{sync::Arc, time::Duration};
 
 /// The built-in skins, as this build loads them.
@@ -18,7 +18,7 @@ pub fn registry() -> SkinRegistry {
 }
 
 /// A built-in skin by id.
-pub fn skin(id: &str) -> Arc<nanatype_theme::Skin> {
+pub fn skin(id: &str) -> Arc<nanatype_skin::Skin> {
     registry().load(id).unwrap().skin
 }
 

@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::SystemTime;
 
-use nanatype_theme::ShapeCommand;
+use nanatype_skin::ShapeCommand;
 
 use super::surface::{Surface, SurfaceKind};
 
@@ -551,7 +551,7 @@ pub(super) fn coverage_for(
         }
     };
     if let SurfaceKind::Motif(motif) = surface.kind() {
-        for part in nanatype_theme::motif_paths(motif, logical) {
+        for part in nanatype_skin::motif_paths(motif, logical) {
             let mut builder = tiny_skia::PathBuilder::new();
             append_path(&mut builder, &part.path);
             if let Some(path) = builder.finish() {
@@ -647,7 +647,7 @@ fn fill_rule(even_odd: bool) -> tiny_skia::FillRule {
     }
 }
 
-fn append_path(builder: &mut tiny_skia::PathBuilder, shape: &nanatype_theme::ShapePath) {
+fn append_path(builder: &mut tiny_skia::PathBuilder, shape: &nanatype_skin::ShapePath) {
     for command in &shape.commands {
         match *command {
             ShapeCommand::Move([x, y]) => builder.move_to(x, y),
@@ -715,8 +715,8 @@ fn load_frame_alpha(path: &Path) -> AlphaLookup {
     let Ok(dimensions) = imagesize::size(path) else {
         return AlphaLookup::Missing;
     };
-    if dimensions.width > nanatype_theme::MAX_IMAGE_SIDE
-        || dimensions.height > nanatype_theme::MAX_IMAGE_SIDE
+    if dimensions.width > nanatype_skin::MAX_IMAGE_SIDE
+        || dimensions.height > nanatype_skin::MAX_IMAGE_SIDE
     {
         return AlphaLookup::Oversized;
     }

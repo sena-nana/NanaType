@@ -8,9 +8,9 @@ use nana_ui::runtime::{NodeStyle, RichTextView, TextHorizontalAlignment};
 use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::Reveal;
 use nanatype_model::{Document, Entrance, EntranceKind, Inline, Rgba8};
-use nanatype_theme::{
-    EffectDefaults, Skin, TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke,
-};
+use nanatype_pkg::EffectDefaults;
+use nanatype_skin::Skin;
+use nanatype_template::{TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke};
 
 use super::super::overflow;
 use super::super::rich::{Env, Look, RevealPlan, to_rich_with_palette};
@@ -41,8 +41,8 @@ pub struct Base {
     pub entrance: Entrance,
     pub reduced_motion: bool,
     pub masks: nana_ui_core::TextTransitions,
-    pub light: Option<nanatype_theme::TextLightSpec>,
-    pub scramble: Option<nanatype_theme::ScrambleSpec>,
+    pub light: Option<nanatype_skin::TextLightSpec>,
+    pub scramble: Option<nanatype_skin::ScrambleSpec>,
     /// The entrance material, when its inputs depend on the text layout.
     pub layout_material: Option<super::super::pipeline::LayoutMaterial>,
     pub light_exit: Option<(u64, u16)>,
@@ -57,14 +57,14 @@ pub struct Base {
 pub(super) fn skin_mask(
     skin: &Skin,
     name: Option<&str>,
-    scope: nanatype_theme::TransitionScope,
+    scope: nanatype_skin::TransitionScope,
     ms: u64,
 ) -> Option<nana_ui_core::PresentationMask> {
     Some(nana_ui_core::PresentationMask {
         material: super::super::materials::resolve(skin, name)?,
         space: match scope {
-            nanatype_theme::TransitionScope::Glyph => nana_ui_core::PresentationMaskSpace::Local,
-            nanatype_theme::TransitionScope::Text => nana_ui_core::PresentationMaskSpace::Target,
+            nanatype_skin::TransitionScope::Glyph => nana_ui_core::PresentationMaskSpace::Local,
+            nanatype_skin::TransitionScope::Text => nana_ui_core::PresentationMaskSpace::Target,
         },
         start: std::time::Duration::ZERO,
         duration: std::time::Duration::from_millis(ms),
@@ -74,7 +74,7 @@ pub(super) fn skin_mask(
 impl Base {
     fn from_text(
         skin: &Skin,
-        t: &nanatype_theme::TextSpec,
+        t: &nanatype_skin::TextSpec,
         fill: Rgba8,
         entrance: Entrance,
         reduced: bool,
@@ -247,12 +247,12 @@ enum TextPresentationMode {
     Plain,
     LayoutMaterial(super::super::pipeline::LayoutMaterial),
     TextLight {
-        spec: nanatype_theme::TextLightSpec,
+        spec: nanatype_skin::TextLightSpec,
         times: Vec<Option<u64>>,
         text: String,
     },
     TextScramble {
-        spec: nanatype_theme::ScrambleSpec,
+        spec: nanatype_skin::ScrambleSpec,
         times: Vec<Option<u64>>,
         text: String,
     },

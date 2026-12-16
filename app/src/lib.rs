@@ -87,8 +87,8 @@ pub fn run() -> ExitCode {
         accessibility: startup.accessibility,
         ..Default::default()
     };
-    let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-        .load(nanatype_theme::DEFAULT_SKIN)
+    let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        .load(nanatype_skin::DEFAULT_SKIN)
         .expect("built-in skin")
         .skin;
     let primary = windows::descriptor(WindowKind::Input, "NanaType", &skin, &defaults);

@@ -8,7 +8,7 @@ use nana_ui_core::{
 };
 use nanatype_core::HistoryRow;
 use nanatype_model::{Document, Entrance, Inline, Rgba8, SourceKind, Stroke};
-use nanatype_theme::{
+use nanatype_skin::{
     AvatarShape, HistoryAlign, HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout,
     Skin,
 };
@@ -57,13 +57,13 @@ const CARD_BODY_GAP: f32 = 4.0;
 const QUOTE_GAP: f32 = 2.0;
 
 /// Meta text (time, role) is a step below the name: 11px beside a 14px name.
-pub(super) fn time_size(h: &nanatype_theme::History) -> f32 {
+pub(super) fn time_size(h: &nanatype_skin::History) -> f32 {
     h.time_size.unwrap_or((h.name_size - 3.0).max(10.0))
 }
 
 /// Keep enough room for a short phrase and an @ label in narrow inline logs.
 /// At the skin's normal width this leaves its requested name column unchanged.
-pub(super) fn inline_name_width(h: &nanatype_theme::History, col_w: f32, show_time: bool) -> f32 {
+pub(super) fn inline_name_width(h: &nanatype_skin::History, col_w: f32, show_time: bool) -> f32 {
     let time = if show_time {
         time_size(h) * if h.time_seconds { 4.6 } else { 2.9 } + AVATAR_GAP
     } else {
@@ -77,7 +77,7 @@ pub(super) fn inline_name_width(h: &nanatype_theme::History, col_w: f32, show_ti
 /// Whether a narrow inline log still has room for the time: beside it the
 /// name must keep about three characters. Below that the time goes first,
 /// the least of the three; with it kept, the name was cut to "…".
-pub(super) fn inline_time_fits(h: &nanatype_theme::History, col_w: f32) -> bool {
+pub(super) fn inline_time_fits(h: &nanatype_skin::History, col_w: f32) -> bool {
     inline_name_width(h, col_w, true) >= (h.name_size * 3.0).min(h.name_width)
 }
 
@@ -123,7 +123,7 @@ fn avatar_gradient(from: Rgba8, to: Rgba8) -> BackgroundImage {
 
 /// Space the list loses to the window padding, or to the panel's margin,
 /// border and padding.
-fn list_inset(h: &nanatype_theme::History) -> f32 {
+fn list_inset(h: &nanatype_skin::History) -> f32 {
     match &h.panel {
         Some(p) => {
             let [_, right, _, left] = p.shape.border_widths(p.border_width);
@@ -143,7 +143,7 @@ fn initial(name: &str) -> String {
 /// Width available to a row's text column.
 pub(super) fn column_width(
     log: LogStage,
-    skin: &nanatype_theme::Skin,
+    skin: &nanatype_skin::Skin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
     let w = viewport_width(log, skin, settings);
@@ -200,7 +200,7 @@ pub(super) fn row_gap(skin: &Skin, follows: bool) -> f32 {
 /// How a new row arrives, as the skin asked: the transition, and the point
 /// its scale or turn is taken around.
 pub(super) fn entrance(
-    h: &nanatype_theme::History,
+    h: &nanatype_skin::History,
     reduced: bool,
 ) -> Option<(Transition, TransformOrigin)> {
     let ms = std::time::Duration::from_millis(u64::from(h.entrance_ms.min(2000)));
@@ -258,7 +258,7 @@ pub(super) fn entrance(
 
 /// The curve rows already on screen glide on: the skin's, without the
 /// overshoot a whole list would wobble with.
-pub(super) fn glide_ease(h: &nanatype_theme::History) -> Easing {
+pub(super) fn glide_ease(h: &nanatype_skin::History) -> Easing {
     match h.entrance_ease {
         HistoryEase::Gentle => ROW_GENTLE,
         HistoryEase::Linear => Easing::Linear,
@@ -392,7 +392,7 @@ struct RowData {
     row: Arc<HistoryRow>,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
-    h: nanatype_theme::History,
+    h: nanatype_skin::History,
 }
 
 struct RowMetrics {
@@ -537,7 +537,7 @@ impl RowScope {
             } else if exposed && h.name_plate.is_none() {
                 surface::text_stroke(
                     l,
-                    &nanatype_theme::TextStrokeSpec {
+                    &nanatype_template::TextStrokeSpec {
                         color: crate::skin_theme::on(h.name_color),
                         width: 1.0,
                     },
@@ -560,7 +560,7 @@ impl RowScope {
             if exposed {
                 surface::text_stroke(
                     l,
-                    &nanatype_theme::TextStrokeSpec {
+                    &nanatype_template::TextStrokeSpec {
                         color: crate::skin_theme::on(h.time_color),
                         width: 1.0,
                     },
@@ -721,8 +721,11 @@ impl RowScope {
     /// name and the time; the time's width is estimated from its digits.
     fn bubble_max(&self) -> impl Fn() -> f32 + Clone + Send + Sync + 'static {
         let h = self.data.h.clone();
-        let (inline, show_name, show_time) =
-            (self.inline(), self.metrics.show_name, self.metrics.show_time);
+        let (inline, show_name, show_time) = (
+            self.inline(),
+            self.metrics.show_name,
+            self.metrics.show_time,
+        );
         let col_w = self.metrics.col_w;
         move || {
             let cw = col_w.get();
@@ -965,8 +968,11 @@ impl RowScope {
                 .into_any()
             }),
             RowMode::Card | RowMode::Notice => self.data.settings.history.show_time.then(|| {
-                let (col_w, avatar_extra, pad) =
-                    (self.metrics.col_w, self.metrics.avatar_extra, self.metrics.pad);
+                let (col_w, avatar_extra, pad) = (
+                    self.metrics.col_w,
+                    self.metrics.avatar_extra,
+                    self.metrics.pad,
+                );
                 widget(Text::new(at).style(self.card_styles().1))
                     .visible(move || {
                         (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
@@ -1389,7 +1395,7 @@ fn row_frame(
     log: LogStage,
     chrome: ChromeStage,
     settings: &nanatype_settings::Settings,
-    h: &nanatype_theme::History,
+    h: &nanatype_skin::History,
     at: u64,
     children: Vec<AnyView>,
 ) -> AnyView {

@@ -25,7 +25,7 @@ use nanatype_model::{
     ContinuousKind, Document, Effects, Entrance, EntranceKind, FontSlot, Inline, Marker, Pace,
     Paragraph, Rgba8, RubyGroup, Shadow, Size, Stroke, Style, TextRun,
 };
-use nanatype_theme::EffectDefaults;
+use nanatype_pkg::EffectDefaults;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod convert;
@@ -86,7 +86,7 @@ pub struct BoxInk {
     pub light: Rgba8,
     /// The skin's base text shadow, which a run with its own colour takes in
     /// that colour instead when the shadow is a tinted glow.
-    pub shadow: Option<nanatype_theme::TextShadowSpec>,
+    pub shadow: Option<nanatype_template::TextShadowSpec>,
 }
 
 /// Width of the contrast guard's outline (logical px).
@@ -100,9 +100,9 @@ impl BoxInk {
     /// For text on a box filled `fill` in `skin`; `None` when the fill is too
     /// transparent to judge contrast against.
     pub fn new(
-        skin: &nanatype_theme::Skin,
+        skin: &nanatype_skin::Skin,
         fill: Rgba8,
-        base: &nanatype_theme::TextSpec,
+        base: &nanatype_skin::TextSpec,
     ) -> Option<Self> {
         if fill.a < 128 {
             return None;
@@ -203,7 +203,7 @@ pub struct MarkerLook {
 }
 
 impl MarkerLook {
-    pub fn from_skin(skin: &nanatype_theme::Skin) -> Self {
+    pub fn from_skin(skin: &nanatype_skin::Skin) -> Self {
         let c = &skin.chrome;
         let fill = c
             .surface
@@ -331,7 +331,7 @@ pub const MENTION_MIN: f32 = 4.5;
 /// under the line's drop shadow (rpg, night). When the ink does not reach
 /// [`MENTION_MIN`] on the fill, the fill is deepened instead, toward the ink
 /// that reads best on the label's own ink, just far enough that it does.
-pub fn mention_colors(skin: &nanatype_theme::Skin) -> (Rgba8, Rgba8) {
+pub fn mention_colors(skin: &nanatype_skin::Skin) -> (Rgba8, Rgba8) {
     use crate::skin_theme::{accent_fg, contrast, on};
     let m = &skin.mention;
     let fill = skin.color(m.fill);
@@ -347,7 +347,7 @@ pub fn mention_colors(skin: &nanatype_theme::Skin) -> (Rgba8, Rgba8) {
 
 impl Default for MentionLook {
     fn default() -> Self {
-        Self::from_skin(&nanatype_theme::Skin::default())
+        Self::from_skin(&nanatype_skin::Skin::default())
     }
 }
 
@@ -368,7 +368,7 @@ impl MentionLook {
         }
     }
 
-    pub fn from_skin(skin: &nanatype_theme::Skin) -> Self {
+    pub fn from_skin(skin: &nanatype_skin::Skin) -> Self {
         let m = &skin.mention;
         let (fill, text) = mention_colors(skin);
         Self {

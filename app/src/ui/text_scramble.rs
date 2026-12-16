@@ -19,7 +19,7 @@ use nana_ui::{
 use nana_ui_core::{
     MaterialProgram, MaterialRef, PresentationMask, PresentationMaskSpace, TextTransitions,
 };
-use nanatype_theme::ScrambleSpec;
+use nanatype_skin::ScrambleSpec;
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, Weak},
@@ -438,7 +438,7 @@ pub fn wrap(
             ui,
             text,
             node,
-            nanatype_theme::TextLightSpec {
+            nanatype_skin::TextLightSpec {
                 color,
                 intensity: 0.22,
                 radius: 1.,

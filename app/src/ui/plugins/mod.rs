@@ -4,8 +4,8 @@ mod list;
 mod provenance;
 
 pub use consent::{activation, activation_dialog};
-pub use list::{PackageFilter, actions, settings};
 pub(crate) use list::sticker_status;
+pub use list::{PackageFilter, actions, settings};
 pub use provenance::{Provenance, fingerprint, integrity_label, provenance_label};
 
 use crate::msg::Msg;

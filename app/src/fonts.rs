@@ -112,7 +112,7 @@ pub fn scan_installed() -> Vec<Family> {
 
 /// The families NanaType ships.
 fn builtin() -> Vec<Family> {
-    nanatype_theme::BuiltinFonts::shipped()
+    nanatype_skin::BuiltinFonts::shipped()
         .fonts()
         .iter()
         .filter_map(|f| f.family())

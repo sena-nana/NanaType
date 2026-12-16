@@ -92,7 +92,7 @@ fn rows() -> Vec<Arc<HistoryRow>> {
 }
 
 fn render(
-    skin: Arc<nanatype_theme::Skin>,
+    skin: Arc<nanatype_skin::Skin>,
     urls: Option<Arc<std::collections::HashMap<String, String>>>,
     name: &str,
 ) -> Vec<u8> {
@@ -170,7 +170,7 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
             .as_ref()
             .unwrap()
             .price_color,
-        Some(nanatype_theme::EventPriceColor::Fill)
+        Some(nanatype_skin::EventPriceColor::Fill)
     );
     assert!(price_pixels(&render(base.clone(), None, "livechat-designed")) > 2_000);
 

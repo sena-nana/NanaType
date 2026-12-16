@@ -112,7 +112,7 @@ fn forward<T>(
 pub(super) fn ui(
     ctx: &RuntimeProgramContext<Msg>,
     settings: &Settings,
-    skin: &Arc<nanatype_theme::Skin>,
+    skin: &Arc<nanatype_skin::Skin>,
     locale: Locale,
     geometry: &GeometryStore,
     system_dark: bool,

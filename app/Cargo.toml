@@ -21,10 +21,10 @@ required-features = ["updates"]
 
 [features]
 default = ["builtin-fonts", "updates"]
-# Use the fonts shipped beside the executable (crates/theme/fonts/) for the
+# Use the fonts shipped beside the executable (crates/skin/fonts/) for the
 # built-in skins (docs/fonts.md). Build with `--no-default-features` to
 # ignore them: those skins then fall back to installed fonts.
-builtin-fonts = ["nanatype-theme/builtin-fonts"]
+builtin-fonts = ["nanatype-skin/builtin-fonts"]
 # The GitHub Releases update check (docs/updates.md).
 updates = ["dep:nanatype-update"]
 
@@ -33,7 +33,10 @@ nanatype-model.workspace = true
 nanatype-net.workspace = true
 nanatype-markup.workspace = true
 nanatype-playback.workspace = true
-nanatype-theme.workspace = true
+nanatype-pkg.workspace = true
+nanatype-wgsl.workspace = true
+nanatype-template.workspace = true
+nanatype-skin.workspace = true
 nanatype-settings.workspace = true
 nanatype-audio.workspace = true
 nanatype-speech.workspace = true

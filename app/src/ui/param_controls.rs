@@ -15,10 +15,10 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
+use nanatype_pkg::localized;
 use nanatype_settings::OverlayWindowConfig;
-use nanatype_theme::{
-    ParamError, ParamSet, ParamSpec, ParamType, Resolved, Skin, TemplateSpec, localized,
-};
+use nanatype_skin::Skin;
+use nanatype_template::{ParamError, ParamSet, ParamSpec, ParamType, Resolved, TemplateSpec};
 
 use super::kit::{Type, field, gap};
 use super::preview::ParamDraft;
@@ -325,14 +325,10 @@ fn color(p: Param) -> AnyView {
     let (read, write) = (p.clone(), p);
     // `ColorField` fills its parent, so the row fixes its width to match
     // every other dense control and keeps the hex input inside the frame.
-    widget(
-        Stack::row(0.0)
-            .align(AlignSpec::Center)
-            .with_layout(|l| {
-                kit::dense_width(l);
-                super::mono(l);
-            }),
-    )
+    widget(Stack::row(0.0).align(AlignSpec::Center).with_layout(|l| {
+        kit::dense_width(l);
+        super::mono(l);
+    }))
     .children(
         kit::color_field(rgba(&read), Some(label), move || rgba(&read))
             .key(key)

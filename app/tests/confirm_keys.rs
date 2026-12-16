@@ -24,7 +24,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(page: Page) -> Self {
-        let skin = common::skin(nanatype_theme::DEFAULT_SKIN);
+        let skin = common::skin(nanatype_skin::DEFAULT_SKIN);
         let ui = Ui::new(Arc::new(common::compact_settings()), skin, Locale::EnUs);
         ui.settings_ui.page.set(page);
         if page == Page::DanmakuHistory {

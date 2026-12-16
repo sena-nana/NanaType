@@ -10,10 +10,11 @@ use nana_ui_core::{
     TextStrokeSpec,
 };
 use nanatype_model::Rgba8;
-use nanatype_theme::{
-    BorderStyleSpec, ColorRef, DecorSpec, DesignSystem, Dialogue, GradientKind, GradientSpec,
-    NameplateSpec, NineSlice, ShadowSpec, ShapeSpec, Skin, SurfaceSpec, TextAlign,
-    TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke, TextStyleSpec, ThemeColor,
+use nanatype_skin::{Dialogue, NameplateSpec, Skin};
+use nanatype_template::{
+    BorderStyleSpec, ColorRef, DecorSpec, DesignSystem, GradientKind, GradientSpec, NineSlice,
+    ShadowSpec, ShapeSpec, SurfaceSpec, TextAlign, TextShadowSpec as SkinShadow,
+    TextStrokeSpec as SkinStroke, TextStyleSpec, ThemeColor,
 };
 
 use super::c;
@@ -157,7 +158,7 @@ fn hash_background<H: Hasher>(bg: &BackgroundImage, state: &mut H) {
     }
 }
 
-fn hash_tail<H: Hasher>(t: &nanatype_theme::TailSpec, state: &mut H) {
+fn hash_tail<H: Hasher>(t: &nanatype_skin::TailSpec, state: &mut H) {
     std::mem::discriminant(&t.side).hash(state);
     hash_f32s(&[t.at, t.width, t.length, t.lean], state);
     t.color.is_some().hash(state);
@@ -185,9 +186,9 @@ impl Hash for Border {
 pub struct Surface {
     pub material: Option<nana_ui_core::MaterialRef>,
     pub border_material: Option<nana_ui_core::MaterialRef>,
-    pub contour: Option<nanatype_theme::ContourPreset>,
-    pub motif: Option<nanatype_theme::MotifPreset>,
-    pub tail: Option<nanatype_theme::TailSpec>,
+    pub contour: Option<nanatype_template::ContourPreset>,
+    pub motif: Option<nanatype_template::MotifPreset>,
+    pub tail: Option<nanatype_skin::TailSpec>,
     pub fill: Option<[f32; 4]>,
     pub gradient: Option<BackgroundImage>,
     /// `[top_left, top_right, bottom_right, bottom_left]`.
@@ -271,8 +272,8 @@ pub(super) enum SurfaceKind<'a> {
         spec: &'a BorderImageSpec,
         widths: [f32; 4],
     },
-    Motif(nanatype_theme::MotifPreset),
-    Contour(nanatype_theme::ContourPreset),
+    Motif(nanatype_template::MotifPreset),
+    Contour(nanatype_template::ContourPreset),
     StyledBox,
 }
 
@@ -442,7 +443,7 @@ struct SurfaceSpecInput<'a> {
     border_width: f32,
     shape: &'a ShapeSpec,
     radius: f32,
-    frame: Option<&'a nanatype_theme::NineSlice>,
+    frame: Option<&'a nanatype_template::NineSlice>,
     frame_url: Option<String>,
     gradient: Option<BackgroundImage>,
     shadows: Vec<BoxShadowSpec>,
@@ -451,7 +452,7 @@ struct SurfaceSpecInput<'a> {
 
 enum SurfaceBuildMode {
     Dialogue {
-        tail: Option<nanatype_theme::TailSpec>,
+        tail: Option<nanatype_skin::TailSpec>,
         has_artwork: bool,
     },
     Bubble,
@@ -459,11 +460,7 @@ enum SurfaceBuildMode {
 }
 
 impl Surface {
-    fn build_from_spec(
-        skin: &Skin,
-        input: SurfaceSpecInput<'_>,
-        mode: SurfaceBuildMode,
-    ) -> Self {
+    fn build_from_spec(skin: &Skin, input: SurfaceSpecInput<'_>, mode: SurfaceBuildMode) -> Self {
         let SurfaceSpecInput {
             fill_rgba,
             border_rgba,
@@ -504,9 +501,7 @@ impl Surface {
                 shadows,
                 ..Self::default()
             };
-            if matches!(mode, SurfaceBuildMode::Dialogue { .. })
-                && frame.is_some_and(|f| !f.fill)
-            {
+            if matches!(mode, SurfaceBuildMode::Dialogue { .. }) && frame.is_some_and(|f| !f.fill) {
                 surface.frame = frame.zip(frame_url).map(|(f, url)| nine_slice(f, url));
             } else if let Some(url) = frame_url {
                 surface.gradient = Some(BackgroundImage::url_with_fit(
@@ -695,7 +690,7 @@ impl Surface {
     /// message bubble.
     pub fn event(
         skin: &Skin,
-        event: &nanatype_theme::HistoryEventStyle,
+        event: &nanatype_skin::HistoryEventStyle,
         frame_url: Option<String>,
     ) -> Self {
         if !event.has_surface() {
@@ -751,11 +746,21 @@ impl Surface {
         materials_enabled: bool,
     ) -> Self {
         let resolve_ref = |cr: ColorRef| {
-            ds.resolve_color_with_dynamic(ThemeColor::from(cr), dynamic_accent, Some(skin))
+            nanatype_skin::resolve_color_with_skin(
+                ds,
+                ThemeColor::from(cr),
+                dynamic_accent,
+                Some(skin),
+            )
         };
-        let fill_rgba = ds.resolve_color_with_dynamic(spec.color, dynamic_accent, Some(skin));
-        let border_rgba =
-            ds.resolve_color_with_dynamic(spec.border_color, dynamic_accent, Some(skin));
+        let fill_rgba =
+            nanatype_skin::resolve_color_with_skin(ds, spec.color, dynamic_accent, Some(skin));
+        let border_rgba = nanatype_skin::resolve_color_with_skin(
+            ds,
+            spec.border_color,
+            dynamic_accent,
+            Some(skin),
+        );
 
         let mut all_shadows = Vec::new();
         if let Some(inner) = spec.inner_border_color {
@@ -764,7 +769,8 @@ impl Surface {
                 offset_y: 0.0,
                 blur_radius: 0.0,
                 spread_radius: spec.inner_border_width.max(1.0),
-                color: nana_ui_core::PaintColor::srgb(c(ds.resolve_color_with_dynamic(
+                color: nana_ui_core::PaintColor::srgb(c(nanatype_skin::resolve_color_with_skin(
+                    ds,
                     inner,
                     dynamic_accent,
                     Some(skin),
@@ -778,7 +784,8 @@ impl Surface {
                 offset_y: 0.0,
                 blur_radius: spec.glow_blur,
                 spread_radius: 0.0,
-                color: nana_ui_core::PaintColor::srgb(c(ds.resolve_color_with_dynamic(
+                color: nana_ui_core::PaintColor::srgb(c(nanatype_skin::resolve_color_with_skin(
+                    ds,
                     glow,
                     dynamic_accent,
                     Some(skin),
@@ -963,11 +970,11 @@ impl Surface {
             .map_or(0.0, |b| b.widths.into_iter().fold(0.0_f32, f32::max))
     }
 
-    pub(super) fn contour_path(&self, size: [f32; 2]) -> Option<nanatype_theme::ShapePath> {
+    pub(super) fn contour_path(&self, size: [f32; 2]) -> Option<nanatype_skin::ShapePath> {
         let SurfaceKind::Contour(contour) = self.kind() else {
             return None;
         };
-        Some(nanatype_theme::contour_path(
+        Some(nanatype_skin::contour_path(
             contour,
             size,
             self.contour_radius(),
@@ -1003,7 +1010,7 @@ impl Surface {
         match self.kind() {
             SurfaceKind::Frame { .. } | SurfaceKind::StyledBox => [0.0, 0.0, size[0], size[1]],
             SurfaceKind::Motif(motif) => {
-                let paths = nanatype_theme::motif_paths(motif, size);
+                let paths = nanatype_skin::motif_paths(motif, size);
                 let mut bounds = [0.0, 0.0, size[0], size[1]];
                 for p in paths {
                     if let Some([x, y, w, h]) = p.path.bounds() {
@@ -1080,7 +1087,8 @@ pub fn apply_text_style(
     l.paint.text_material = materials_enabled
         .then(|| super::materials::resolve(skin, style.material.as_deref()))
         .flatten();
-    let resolved_color = ds.resolve_color_with_dynamic(
+    let resolved_color = nanatype_skin::resolve_color_with_skin(
+        ds,
         override_color.unwrap_or(style.color),
         dynamic_accent,
         Some(skin),
@@ -1105,10 +1113,10 @@ pub fn apply_text_style(
     }
 }
 
-pub fn len(l: nanatype_theme::Len) -> LengthSpec {
+pub fn len(l: nanatype_template::Len) -> LengthSpec {
     match l {
-        nanatype_theme::Len::Px(v) => LengthSpec::Px(v),
-        nanatype_theme::Len::Percent(v) => LengthSpec::Percent(v),
+        nanatype_template::Len::Px(v) => LengthSpec::Px(v),
+        nanatype_template::Len::Percent(v) => LengthSpec::Percent(v),
     }
 }
 
@@ -1127,11 +1135,11 @@ pub fn restyle_surface(stack: &mut nana_ui::runtime::Stack, surf: &Surface) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_theme::{GradientSpec, NineSlice, ShadowSpec};
+    use nanatype_template::{GradientSpec, NineSlice, ShadowSpec};
 
     #[test]
     fn builtin_vector_frames_contain_their_text_viewports() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let skin = entry.skin.as_ref().unwrap();
             let d = &skin.dialogue;
@@ -1144,7 +1152,7 @@ mod tests {
                 (d.region[0] - ml - mr) * d.box_.width_fraction,
                 d.region[1] - mt - mb,
             ];
-            let path = painter::paint_path(&nanatype_theme::contour_path(
+            let path = painter::paint_path(&nanatype_skin::contour_path(
                 contour,
                 size,
                 surface.contour_radius(),
@@ -1172,7 +1180,7 @@ mod tests {
     fn painter_cache_tracks_the_entire_resolved_surface() {
         use nana_ui::runtime::Painter;
         let base = Surface {
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
             fill: Some([1.0, 0.8, 0.9, 0.95]),
             radii: [24.0; 4],
             ..Default::default()
@@ -1180,10 +1188,10 @@ mod tests {
         let key = SurfacePainter::new(base.clone()).paint_key();
         assert_eq!(key, SurfacePainter::new(base.clone()).paint_key());
         let mut changes = vec![base.clone(); 5];
-        changes[0].contour = Some(nanatype_theme::ContourPreset::Comic);
+        changes[0].contour = Some(nanatype_template::ContourPreset::Comic);
         changes[1].fill = Some([1.0, 0.7, 0.9, 0.95]);
-        changes[2].motif = Some(nanatype_theme::MotifPreset::Petal);
-        changes[3].tail = Some(nanatype_theme::TailSpec::default());
+        changes[2].motif = Some(nanatype_template::MotifPreset::Petal);
+        changes[3].tail = Some(nanatype_skin::TailSpec::default());
         changes[4].shadows = vec![shadow(
             &Skin::default(),
             &ShadowSpec {
@@ -1202,12 +1210,12 @@ mod tests {
 
     #[test]
     fn nine_slice_frames_keep_precedence_and_do_not_integrate_a_second_tail() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.bubble").unwrap().skin).clone();
         // Bubble now bakes its tail and offset shadow into the plate; give the
         // vector fallback both back so the precedence rules stay covered.
-        skin.dialogue.tail = Some(nanatype_theme::TailSpec::default());
-        skin.dialogue.box_.shape.contour = Some(nanatype_theme::ContourPreset::Rounded);
+        skin.dialogue.tail = Some(nanatype_skin::TailSpec::default());
+        skin.dialogue.box_.shape.contour = Some(nanatype_template::ContourPreset::Rounded);
         skin.dialogue.box_.color = Rgba8::rgb(255, 255, 255);
         skin.dialogue.box_.shape.shadows = vec![ShadowSpec {
             color: Rgba8::BLACK.into(),
@@ -1250,7 +1258,7 @@ mod tests {
 
     #[test]
     fn static_authored_plates_keep_layout_shadows_and_user_colour_without_a_shader() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for name in [
             "parchment",
             "adv",
@@ -1329,12 +1337,12 @@ mod tests {
         let s = crate::skin_theme::with_overrides(&skin, &overrides);
         assert!(s.dialogue.box_.shape.gradient.is_none());
         assert_eq!(
-            s.color(nanatype_theme::ColorRef::Role(
-                nanatype_theme::ColorRole::Box
+            s.color(nanatype_template::ColorRef::Role(
+                nanatype_template::ColorRole::Box
             )),
             Rgba8::rgb(1, 2, 3)
         );
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let original = registry.load("nanatype.halo").unwrap().skin;
         let personalised = crate::skin_theme::with_overrides(&original, &overrides);
         assert!(original.dialogue.box_.frame.is_some());
@@ -1361,10 +1369,15 @@ mod tests {
 
     #[test]
     fn responsive_paper_edges_do_not_stretch_the_illustrated_plate() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.crayon").unwrap().skin;
         let resolved = skin.resolve_dialogue((300., 1200.));
-        let surface = Surface::dialogue_box_for(&skin, &resolved.dialogue, Some("file:///paper.png".into()), true);
+        let surface = Surface::dialogue_box_for(
+            &skin,
+            &resolved.dialogue,
+            Some("file:///paper.png".into()),
+            true,
+        );
         let mut style = LayoutStyle::default();
         surface.materials(false).apply(&mut style);
         assert!(!style.paint.border_image.as_ref().unwrap().fill);
@@ -1395,8 +1408,8 @@ mod tests {
     #[test]
     fn route_precedence_and_reused_layout_do_not_retain_old_paint() {
         let mut surface = Surface {
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
-            motif: Some(nanatype_theme::MotifPreset::Petal),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
+            motif: Some(nanatype_template::MotifPreset::Petal),
             fill: Some([1.0; 4]),
             rotate_deg: 10.0,
             opacity: Some(0.5),
@@ -1445,7 +1458,7 @@ mod tests {
         assert!(stack.node_style().painter.is_none());
 
         let cloud_a = Surface {
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
             fill: Some([0.8, 0.1, 0.1, 1.0]),
             ..Default::default()
         };
@@ -1459,7 +1472,7 @@ mod tests {
             .paint_key();
 
         let cloud_b = Surface {
-            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            contour: Some(nanatype_template::ContourPreset::Cloud),
             fill: Some([0.1, 0.8, 0.2, 1.0]),
             ..Default::default()
         };

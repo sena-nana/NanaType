@@ -12,8 +12,8 @@ use nanatype_chat::blive::chat::Guard;
 use nanatype_core::{Cmd, Core};
 use nanatype_model::{AssetRef, ChatUser, Document};
 use nanatype_settings::{InputMode, Settings, SpeechMode};
+use nanatype_skin::SkinRegistry;
 use nanatype_speech::controller::Phase;
-use nanatype_theme::SkinRegistry;
 use std::path::Path;
 use std::sync::Arc;
 

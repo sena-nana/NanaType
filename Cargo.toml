@@ -6,7 +6,10 @@ members = [
     "crates/net",
     "crates/markup",
     "crates/playback",
-    "crates/theme",
+    "crates/pkg",
+    "crates/wgsl",
+    "crates/template",
+    "crates/skin",
     "crates/settings",
     "crates/audio",
     "crates/speech",
@@ -35,8 +38,10 @@ nanatype-model = { path = "crates/model" }
 nanatype-net = { path = "crates/net" }
 nanatype-markup = { path = "crates/markup" }
 nanatype-playback = { path = "crates/playback" }
-# Without default features: the app turns `builtin-fonts` on (or off).
-nanatype-theme = { path = "crates/theme", default-features = false }
+nanatype-pkg = { path = "crates/pkg" }
+nanatype-wgsl = { path = "crates/wgsl" }
+nanatype-template = { path = "crates/template" }
+nanatype-skin = { path = "crates/skin", default-features = false }
 nanatype-settings = { path = "crates/settings" }
 nanatype-audio = { path = "crates/audio" }
 nanatype-speech = { path = "crates/speech" }

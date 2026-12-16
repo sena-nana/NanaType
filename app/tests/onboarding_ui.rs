@@ -24,7 +24,7 @@ use nanatype_settings::{InputMode, ONBOARDING_STEPS, Settings};
 struct Harness {
     ui: Ui,
     session: RuntimeAgentSession,
-    registry: nanatype_theme::SkinRegistry,
+    registry: nanatype_skin::SkinRegistry,
 }
 
 impl Harness {
@@ -37,7 +37,7 @@ impl Harness {
         mount: impl FnOnce(Ui) -> V,
     ) -> Self {
         let registry = common::registry();
-        let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+        let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
         let mut settings = Settings::default();
         settings.general.onboarding_done = onboarding_done;
         let ui = Ui::new(Arc::new(settings), skin, locale);

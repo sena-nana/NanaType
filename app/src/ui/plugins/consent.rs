@@ -70,7 +70,7 @@ pub fn activation_dialog(ui: Ui) -> AnyView {
 }
 
 /// Every declared read with its owner, format, size, source, license and signature coverage.
-fn reads(chrome: ChromeStage, data: &nanatype_theme::DataAccess) -> String {
+fn reads(chrome: ChromeStage, data: &nanatype_pkg::DataAccess) -> String {
     let rows: Vec<_> = data
         .disclosures()
         .map(|d| {
@@ -205,8 +205,8 @@ pub fn activation(ui: Ui) -> AnyView {
                         }),
                         matches!(
                             review.origin,
-                            nanatype_theme::SkinOrigin::Directory(_)
-                                | nanatype_theme::SkinOrigin::Archive(_)
+                            nanatype_pkg::SkinOrigin::Directory(_)
+                                | nanatype_pkg::SkinOrigin::Archive(_)
                         )
                         .then(|| {
                             kit::callout(Tone::Warning, chrome.now_t("package-third-party-warning"))

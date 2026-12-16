@@ -5,7 +5,7 @@ use nana_ui::{
     SceneGpuPrepareContext, SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry,
     ScenePass, ScenePresentationProfile, wgpu,
 };
-use nanatype_theme::MAX_SHADER_CACHE_BYTES;
+use nanatype_wgsl::MAX_SHADER_CACHE_BYTES;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -489,11 +489,7 @@ impl State {
                 material: Arc::downgrade(material),
                 uniforms: Default::default(),
                 bake_uniforms: Default::default(),
-                textures: [
-                    mask_view,
-                    slot_views[0].clone(),
-                    slot_views[1].clone(),
-                ],
+                textures: [mask_view, slot_views[0].clone(), slot_views[1].clone()],
                 pipeline: pipeline.clone(),
                 slots,
                 bytes: mask_bytes + SLOT_BYTES + dynamic_bytes,
@@ -1000,7 +996,7 @@ mod tests {
         assert_eq!(budget_verdict(&spent, 100), Some(("huge", Verdict::Freeze)));
         // Every built-in, at its cost over a 3840×2160 canvas at 60 fps,
         // stays inside the budget.
-        let registry = nanatype_theme::SkinRegistry::new(None, "0.1.0");
+        let registry = nanatype_skin::SkinRegistry::new(None, "0.1.0");
         for entry in registry.entries() {
             let skin = registry.load(&entry.id).unwrap().skin;
             for program in skin

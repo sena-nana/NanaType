@@ -8,7 +8,9 @@ use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
-use nanatype_theme::{ShaderSpec, ShaderTarget, Skin, validate_shader};
+use nanatype_pkg::ShaderTarget;
+use nanatype_skin::Skin;
+use nanatype_wgsl::{ShaderSpec, validate_shader};
 use std::sync::Arc;
 
 const W: u32 = 260;

@@ -169,7 +169,8 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     } else {
         widget(
             crate::ui::kit::compact_switch(
-                ui.settings.with_untracked(|s| s.overlays.input.always_on_top),
+                ui.settings
+                    .with_untracked(|s| s.overlays.input.always_on_top),
             )
             .accessible_name(cell_name(ui, "windows-on-top", kind)),
         )

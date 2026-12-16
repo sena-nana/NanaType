@@ -1,4 +1,4 @@
-//! Universal Scene Engine: evaluates declarative [`nanatype_theme::TemplateSpec`]
+//! Universal Scene Engine: evaluates declarative [`nanatype_template::TemplateSpec`]
 //! trees against typed runtime data contexts and renders them via NanaUI.
 
 pub mod compat;

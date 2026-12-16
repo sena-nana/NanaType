@@ -3,7 +3,7 @@ use std::sync::Arc;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
 use nanatype_model::{Document, EventKind, HistoryItem, Inline, Rgba8, SourceKind};
-use nanatype_theme::{EventPriceColor, HistoryEventLayout, Skin};
+use nanatype_skin::{EventPriceColor, HistoryEventLayout, Skin};
 
 use super::super::c;
 use super::super::surface::{self, Surface};
@@ -13,7 +13,7 @@ use super::super::surface::{self, Surface};
 #[derive(Clone)]
 pub(super) struct EventLook {
     pub layout: HistoryEventLayout,
-    pub style: nanatype_theme::HistoryEventStyle,
+    pub style: nanatype_skin::HistoryEventStyle,
     /// The colour under the text; the bubble's when the row has no own fill.
     pub fill: Rgba8,
     pub text: Rgba8,
@@ -55,7 +55,7 @@ impl EventLook {
                 wanted
             }
         };
-        let pick = |col: Option<nanatype_theme::ColorRef>, default: Rgba8| {
+        let pick = |col: Option<nanatype_template::ColorRef>, default: Rgba8| {
             col.map_or(default, |col| skin.color(col))
         };
         let text = readable(

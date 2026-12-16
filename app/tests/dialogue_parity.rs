@@ -28,9 +28,9 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
             .into_iter()
             .chain(base.fonts.latin.as_ref())
             .filter_map(|spec| spec.file.as_deref())
-            .filter(|file| nanatype_theme::is_builtin_font(file))
+            .filter(|file| nanatype_skin::is_builtin_font(file))
             .collect();
-        fonts.sync(wanted, nanatype_theme::builtin_font, register_with_nana_ui);
+        fonts.sync(wanted, nanatype_skin::builtin_font, register_with_nana_ui);
         let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         let short = entry.id.trim_start_matches("nanatype.");
         let mut cases = vec![("wide", false, false), ("single", true, false)];

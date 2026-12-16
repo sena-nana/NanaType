@@ -13,7 +13,7 @@ fn capture(source: &str, progress: f32, scale: f32) -> Vec<u8> {
         "{}\nfn material(i:MaterialInput)->vec4<f32>{{var sample=i;sample.progress=material_param(0u).x;return brush(sample);}}",
         source.replace("fn material(", "fn brush(")
     );
-    nanatype_theme::validate_material(&source).unwrap();
+    nanatype_wgsl::validate_material(&source, nana_ui_core::MATERIAL_ABI).unwrap();
     let material = MaterialRef::new(MaterialProgram::new(source))
         .with_parameters(Arc::from([[progress, 0., 0., 0.]]));
     render(Some(material), scale)
@@ -91,11 +91,11 @@ fn materials_replace_the_native_fill_on_this_adapter() {
 fn brush_edge_slants_bottom_left_to_top_right_and_moves_down_right() {
     for (source, entering) in [
         (
-            include_str!("../../crates/theme/builtin/crayon/write.wgsl"),
+            include_str!("../../crates/skin/builtin/crayon/write.wgsl"),
             true,
         ),
         (
-            include_str!("../../crates/theme/builtin/crayon/erase.wgsl"),
+            include_str!("../../crates/skin/builtin/crayon/erase.wgsl"),
             false,
         ),
     ] {

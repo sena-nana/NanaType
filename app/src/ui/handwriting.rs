@@ -3,7 +3,7 @@
 //! by NanaUI; caching of whole maps lives in the pipeline view.
 use nana_ui::runtime::{StableNodeId, TextShaper, UiWorld};
 use nana_ui_core::MaterialTexture;
-use nanatype_theme::{StrokeCommand, StrokeData, StrokeGlyph};
+use nanatype_pkg::{StrokeCommand, StrokeData, StrokeGlyph};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use super::effects::{LruMap, walk_shaped_glyphs};
@@ -14,7 +14,7 @@ const PUBLISH_EVERY: std::time::Duration = std::time::Duration::from_millis(64);
 /// A stroke glyph whose cell is not stamped yet: hidden until the reveal ends,
 /// so a later partial map never takes back ink an earlier one showed.
 const PENDING: u8 = 255;
-const MAX_SIDE: f32 = nanatype_theme::MAX_PIPELINE_TEXTURE_SIDE as f32;
+const MAX_SIDE: f32 = nanatype_pkg::MAX_PIPELINE_TEXTURE_SIDE as f32;
 type CellKey = ([u8; 32], char);
 static CELLS: LazyLock<Mutex<LruMap<CellKey, Arc<[u8]>>>> =
     LazyLock::new(|| Mutex::new(LruMap::new(1024)));
@@ -322,7 +322,7 @@ mod tests {
     fn partial_maps_stamp_in_reveal_order_and_hide_pending_stroke_glyphs() {
         let bytes = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../crates/theme/builtin/love_letter/strokes.nthz"
+            "/../crates/skin/builtin/love_letter/strokes.nthz"
         ))
         .unwrap();
         let data = Arc::new(StrokeData::parse(&bytes).unwrap());

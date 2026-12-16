@@ -9,34 +9,38 @@ fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
         ui,
         move |s| OverlayId::Custom(cid_read.clone()).saved_size(s),
         "windows-size-skin",
-        move || Msg::Window(WindowMsg::ResetOverlay(OverlayId::Custom(custom_id.clone()))),
+        move || {
+            Msg::Window(WindowMsg::ResetOverlay(OverlayId::Custom(
+                custom_id.clone(),
+            )))
+        },
     )
 }
 
 pub(super) fn custom_overlay_template_options(
     ui: Ui,
-    skin: &nanatype_theme::Skin,
+    skin: &nanatype_skin::Skin,
     force_universal: bool,
     locale: Locale,
 ) -> Vec<SelectOption> {
     let mut ids = vec![
-        nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
-        nanatype_theme::TEMPLATE_LYRICS.to_owned(),
-        nanatype_theme::TEMPLATE_DIALOGUE.to_owned(),
-        nanatype_theme::TEMPLATE_HISTORY.to_owned(),
-        nanatype_theme::TEMPLATE_DANMAKU.to_owned(),
-        nanatype_theme::TEMPLATE_SUPERCHAT_BOARD.to_owned(),
-        nanatype_theme::TEMPLATE_GIFT_ALERT.to_owned(),
-        nanatype_theme::TEMPLATE_GOAL_BAR.to_owned(),
-        nanatype_theme::TEMPLATE_VOTE.to_owned(),
-        nanatype_theme::TEMPLATE_SONG_QUEUE.to_owned(),
-        nanatype_theme::TEMPLATE_SUPPORTERS.to_owned(),
-        nanatype_theme::TEMPLATE_TICKER.to_owned(),
-        nanatype_theme::TEMPLATE_COUNTER.to_owned(),
-        nanatype_theme::TEMPLATE_COUNTDOWN.to_owned(),
-        nanatype_theme::TEMPLATE_CLOCK.to_owned(),
-        nanatype_theme::TEMPLATE_TODO.to_owned(),
-        nanatype_theme::TEMPLATE_CAPTIONS.to_owned(),
+        nanatype_template::TEMPLATE_NOW_PLAYING.to_owned(),
+        nanatype_template::TEMPLATE_LYRICS.to_owned(),
+        nanatype_template::TEMPLATE_DIALOGUE.to_owned(),
+        nanatype_template::TEMPLATE_HISTORY.to_owned(),
+        nanatype_template::TEMPLATE_DANMAKU.to_owned(),
+        nanatype_template::TEMPLATE_SUPERCHAT_BOARD.to_owned(),
+        nanatype_template::TEMPLATE_GIFT_ALERT.to_owned(),
+        nanatype_template::TEMPLATE_GOAL_BAR.to_owned(),
+        nanatype_template::TEMPLATE_VOTE.to_owned(),
+        nanatype_template::TEMPLATE_SONG_QUEUE.to_owned(),
+        nanatype_template::TEMPLATE_SUPPORTERS.to_owned(),
+        nanatype_template::TEMPLATE_TICKER.to_owned(),
+        nanatype_template::TEMPLATE_COUNTER.to_owned(),
+        nanatype_template::TEMPLATE_COUNTDOWN.to_owned(),
+        nanatype_template::TEMPLATE_CLOCK.to_owned(),
+        nanatype_template::TEMPLATE_TODO.to_owned(),
+        nanatype_template::TEMPLATE_CAPTIONS.to_owned(),
     ];
     for id in skin.templates.keys() {
         if !ids.contains(id) {
@@ -62,7 +66,7 @@ pub(super) fn custom_overlay_template_options(
             );
             let label = resolved
                 .as_ref()
-                .map(|r| nanatype_theme::localized(&r.spec.name, tag, ""))
+                .map(|r| nanatype_pkg::localized(&r.spec.name, tag, ""))
                 .filter(|s| !s.is_empty())
                 .map(|n| format!("{n} ({id})"))
                 .unwrap_or_else(|| id.clone());
@@ -125,7 +129,7 @@ fn effective_custom_skin(
     ui: Ui,
     custom_id: &str,
     skin_override: Option<&str>,
-) -> Arc<nanatype_theme::Skin> {
+) -> Arc<nanatype_skin::Skin> {
     if let Some(override_id) = skin_override.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(row_skin) = ui.media.skins.with_untracked(|rows| {
             rows.iter()
@@ -670,7 +674,7 @@ pub(super) fn custom_overlays_section(ui: Ui) -> AnyView {
     })
     .on_cx(|_, _: &Activate, cx| {
         cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddCustomOverlay {
-            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
         }));
     })
     .into_any();

@@ -17,7 +17,7 @@ impl App {
         else {
             return;
         };
-        if origin == nanatype_theme::SkinOrigin::Builtin {
+        if origin == nanatype_pkg::SkinOrigin::Builtin {
             return;
         }
         if on {
@@ -37,7 +37,7 @@ impl App {
             next.disabled_packages.push(id.clone());
         }
         if next.skin.id == id {
-            next.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+            next.skin.id = nanatype_skin::DEFAULT_SKIN.into();
         }
         if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
             next.overlays.lyrics.skin = None;
@@ -66,7 +66,7 @@ impl App {
                 .any(|(m, _)| {
                     m.meta.id == id
                         && m.capabilities
-                            .contains(&nanatype_theme::PackageCapability::Script)
+                            .contains(&nanatype_pkg::PackageCapability::Script)
                 });
             if has_script {
                 self.package_msg(PackageMsg::RequestActivation(id));
@@ -262,7 +262,7 @@ impl App {
                         next.disabled_packages.retain(|p| p != &id);
                         next.plugin_approvals.remove(&id);
                         if next.skin.id == id {
-                            next.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+                            next.skin.id = nanatype_skin::DEFAULT_SKIN.into();
                         }
                         if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
                             next.overlays.lyrics.skin = None;

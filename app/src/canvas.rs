@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use nanatype_settings::{NameSide, OverlaySettings, Settings};
-use nanatype_theme::{
-    ResolvedTemplate, Skin, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
-    resolve_template_with_owners,
+use nanatype_skin::{Skin, resolve_template_with_owners};
+use nanatype_template::{
+    ResolvedTemplate, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
 };
 
 /// A surface the skin renderer lays out: the dialogue box, the history panel,
@@ -112,10 +112,12 @@ pub fn resolve_overlay_template_with_owners<'a>(
                 spec,
                 design_system: ds,
                 from_skin_override: false,
-                owner_package: external_owners.and_then(|owners| owners.get(id).cloned()),
+                owner_package: external_owners
+                    .and_then(|owners| owners.get(id).cloned())
+                    .or_else(|| nanatype_template::template_package_id(id).map(str::to_owned)),
             });
         }
-        nanatype_theme::builtin_templates()
+        nanatype_template::builtin_templates()
             .get(id)
             .map(|spec| ResolvedTemplate {
                 id: id.to_owned(),
@@ -240,13 +242,14 @@ pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_theme::{SkinRegistry, TEMPLATE_NOW_PLAYING};
+    use nanatype_skin::SkinRegistry;
+    use nanatype_template::TEMPLATE_NOW_PLAYING;
 
     #[test]
     fn force_universal_template_bypasses_skin_override_template() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let night = registry.load("nanatype.night").unwrap().skin;
-        let builtin_np = nanatype_theme::builtin_templates()
+        let builtin_np = nanatype_template::builtin_templates()
             .get(TEMPLATE_NOW_PLAYING)
             .expect("built-in now_playing exists");
 
@@ -327,15 +330,18 @@ mod tests {
         // Explicit external template chosen still carries its external owner.
         let mut ext_templates = BTreeMap::new();
         ext_templates.insert(
-            "ext.custom".to_owned(),
+            "com.example.plugin/custom".to_owned(),
             skin.template_override(TEMPLATE_NOW_PLAYING)
                 .unwrap()
                 .clone(),
         );
         let mut ext_owners = BTreeMap::new();
-        ext_owners.insert("ext.custom".to_owned(), "com.example.plugin".to_owned());
+        ext_owners.insert(
+            "com.example.plugin/custom".to_owned(),
+            "com.example.plugin".to_owned(),
+        );
         let ext_resolved = resolve_overlay_template_with_owners(
-            "ext.custom",
+            "com.example.plugin/custom",
             &skin,
             Some(&ext_templates),
             Some(&ext_owners),

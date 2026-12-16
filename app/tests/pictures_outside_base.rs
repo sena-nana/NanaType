@@ -18,7 +18,7 @@ use nana_ui_core::LengthSpec;
 use nanatype::assets::AssetLibrary;
 use nanatype::assets::base64;
 use nanatype_model::AssetRef;
-use nanatype_theme::SkinFiles;
+use nanatype_pkg::SkinFiles;
 
 const AVATAR: [u8; 3] = [255, 0, 255];
 const STICKER: [u8; 3] = [0, 200, 255];
@@ -115,7 +115,7 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
     let sticker = lib
         .url(&"lib:cats/hello".parse().unwrap(), None)
         .expect("sticker url");
-    let skin_files = nanatype_theme::DirFiles::new(&skin);
+    let skin_files = nanatype_pkg::DirFiles::new(&skin);
     let frame = nanatype::assets::skin_image_urls(&skin_files, skin_files.list())
         .remove("skin:frame.png")
         .expect("frame url");

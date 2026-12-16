@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex};
 use nana_ui::theme::SemanticColor;
 use nanatype_model::Rgba8;
 use nanatype_settings::{ChromeMode, SkinOverrides};
-use nanatype_theme::{FontSpec, Skin};
+use nanatype_skin::{FontSpec, Skin};
 
 /// The skin with what the user sets over every skin applied.
 pub fn with_overrides(skin: &Skin, o: &SkinOverrides) -> Skin {
@@ -39,7 +39,7 @@ fn personalize(
             s.dialogue.box_.frame = None;
             s.dialogue
                 .shader_effects
-                .retain(|e| e.target != nanatype_theme::ShaderTarget::Artwork);
+                .retain(|e| e.target != nanatype_pkg::ShaderTarget::Artwork);
         }
     }
     if let Some(c) = o.accent {
@@ -72,16 +72,16 @@ fn personalize(
     let parts = name_visible.is_some() || name_scale.is_some() || decor_scale.is_some();
     if !o.is_empty() || parts {
         override_design_system(&mut s, o);
-        nanatype_theme::finalize_skin(&mut s);
+        nanatype_skin::finalize_skin(&mut s);
     }
     s
 }
 
 /// The user's colours in a skin's explicit Schema 5 design
 /// system. One derived from the skin's sections is rebuilt from the personalised fields
-/// by [`nanatype_theme::finalize_skin`] instead.
+/// by [`nanatype_skin::finalize_skin`] instead.
 fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
-    use nanatype_theme::ThemeColor;
+    use nanatype_template::ThemeColor;
     if !s.has_explicit_design_system() {
         return;
     }
@@ -117,7 +117,7 @@ fn profile_design_system(s: &mut Skin, p: &nanatype_settings::SurfacePersonaliza
         body.line_height = v;
     }
     if let Some(v) = p.text_color {
-        body.color = nanatype_theme::ThemeColor::Rgba(v);
+        body.color = nanatype_template::ThemeColor::Rgba(v);
         ds.palette.text = v;
     }
 }
@@ -130,14 +130,14 @@ pub fn resolve_dialogue(
     skin: &Skin,
     size: (f32, f32),
     o: &SkinOverrides,
-) -> nanatype_theme::ResolvedDialogue {
+) -> nanatype_skin::ResolvedDialogue {
     let mut resolved = skin.resolve_dialogue(size);
     let single_line = skin.dialogue.overflow.unwrapped();
     let nameplate_from_responsive = skin.dialogue.responsive.as_ref().is_some_and(|spec| {
         if single_line {
             return spec.single_line.nameplate.is_some();
         }
-        let portrait = nanatype_theme::dialogue_is_portrait(skin, [size.0, size.1]);
+        let portrait = nanatype_skin::dialogue_is_portrait(skin, [size.0, size.1]);
         let variant = if portrait {
             &spec.portrait
         } else {
@@ -158,7 +158,7 @@ pub fn resolve_dialogue(
         d.box_.shape.material = None;
         d.box_.frame = None;
         d.shader_effects
-            .retain(|e| e.target != nanatype_theme::ShaderTarget::Artwork);
+            .retain(|e| e.target != nanatype_pkg::ShaderTarget::Artwork);
     }
     if let Some(c) = o.name_color {
         d.nameplate.color = c;
@@ -183,7 +183,7 @@ pub fn resolve_dialogue(
 
 /// The name plate `k` times its size: its text, padding, corners, borders,
 /// shadows, and its distance from the corner it hangs on.
-fn scale_nameplate(p: &mut nanatype_theme::NameplateSpec, k: f32) {
+fn scale_nameplate(p: &mut nanatype_skin::NameplateSpec, k: f32) {
     p.size *= k;
     p.radius *= k;
     p.border_width *= k;
@@ -210,14 +210,14 @@ fn scale_nameplate(p: &mut nanatype_theme::NameplateSpec, k: f32) {
 /// An ornament `k` times its size, about the point it is anchored by. One
 /// stretched along the box's edges (`inset`) keeps following the box; the
 /// responsive layout scales those it fits to the window.
-fn scale_decor(d: &mut nanatype_theme::DecorSpec, k: f32) {
+fn scale_decor(d: &mut nanatype_template::DecorSpec, k: f32) {
     if d.inset.is_some() {
         return;
     }
     for len in &mut d.size {
         *len = match *len {
-            nanatype_theme::Len::Px(v) => nanatype_theme::Len::Px(v * k),
-            nanatype_theme::Len::Percent(v) => nanatype_theme::Len::Percent(v * k),
+            nanatype_template::Len::Px(v) => nanatype_template::Len::Px(v * k),
+            nanatype_template::Len::Percent(v) => nanatype_template::Len::Percent(v * k),
         };
     }
     for v in &mut d.offset {
@@ -229,7 +229,7 @@ fn scale_decor(d: &mut nanatype_theme::DecorSpec, k: f32) {
     scale_shape(&mut d.shape, k);
 }
 
-fn scale_shape(shape: &mut nanatype_theme::ShapeSpec, k: f32) {
+fn scale_shape(shape: &mut nanatype_template::ShapeSpec, k: f32) {
     for v in shape.radii.iter_mut().flatten() {
         *v *= k;
     }
@@ -256,11 +256,11 @@ pub fn personalized_with_diagnostics(
     base: &Skin,
     settings: &nanatype_settings::Settings,
     id: &str,
-) -> (Skin, Vec<nanatype_theme::SkinDiagnostic>) {
+) -> (Skin, Vec<nanatype_pkg::SkinDiagnostic>) {
     let profile = settings.skin.personalizations.get(id);
     let (resolved, diagnostics) = match profile {
         Some(p) if !base.params.is_empty() => {
-            nanatype_theme::resolve_params(base, &p.params, env!("CARGO_PKG_VERSION"))
+            nanatype_skin::resolve_params(base, &p.params, env!("CARGO_PKG_VERSION"))
         }
         _ => (base.clone(), Vec::new()),
     };
@@ -285,7 +285,7 @@ pub fn personalized_with_diagnostics(
             }
         }
         profile_design_system(&mut skin, &profile.display);
-        nanatype_theme::finalize_skin(&mut skin);
+        nanatype_skin::finalize_skin(&mut skin);
     }
     (skin, diagnostics)
 }
@@ -307,8 +307,8 @@ pub fn prepare(
         if let Some(family) = latin
             .file
             .as_deref()
-            .and_then(nanatype_theme::builtin_font)
-            .and_then(nanatype_theme::font_family)
+            .and_then(nanatype_skin::builtin_font)
+            .and_then(nanatype_skin::font_family)
         {
             if latin.families.first() != Some(&family) {
                 latin.families.insert(0, family);
@@ -316,7 +316,7 @@ pub fn prepare(
         } else if latin
             .file
             .as_deref()
-            .is_none_or(nanatype_theme::is_builtin_font)
+            .is_none_or(nanatype_skin::is_builtin_font)
             && let Some(i) = latin.families.iter().position(|f| installed(f))
         {
             let family = latin.families.remove(i);
@@ -489,8 +489,8 @@ pub fn chroma(c: Rgba8) -> f32 {
 mod tests {
     #[test]
     fn name_plate_and_ornaments_scale_and_the_plate_hides() {
-        use nanatype_theme::{DecorSpec, Len};
-        let mut skin = nanatype_theme::Skin::default();
+        use nanatype_template::{DecorSpec, Len};
+        let mut skin = nanatype_skin::Skin::default();
         skin.dialogue.nameplate.offset = [8.0, -12.0];
         skin.dialogue.decor = vec![
             DecorSpec {
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn saved_body_settings_are_independent_per_skin() {
-        let skin = nanatype_theme::Skin::default();
+        let skin = nanatype_skin::Skin::default();
         let mut settings = nanatype_settings::Settings::default();
         let plain = super::personalized(&skin, &settings, "test");
         let mut p = nanatype_settings::SkinPersonalization::default();
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn each_skin_keeps_its_own_name_plate_and_ornament_settings() {
-        let mut skin = nanatype_theme::Skin::default();
+        let mut skin = nanatype_skin::Skin::default();
         skin.dialogue.nameplate.visible = true;
         let size = skin.dialogue.nameplate.size;
         let mut settings = nanatype_settings::Settings::default();
@@ -586,7 +586,8 @@ mod tests {
     }
 
     use super::*;
-    use nanatype_theme::{SkinOrigin, SkinRegistry};
+    use nanatype_pkg::SkinOrigin;
+    use nanatype_skin::SkinRegistry;
 
     #[test]
     fn a_skin_is_flagged_only_when_none_of_its_body_fonts_is_available() {
@@ -625,7 +626,7 @@ mod tests {
         // `night` declares a Schema 4 design system; `vanilla` lowers one
         // from the skin's sections. Scene templates read only the design system, so
         // personal colours must land there for both.
-        use nanatype_theme::ThemeColor;
+        use nanatype_template::ThemeColor;
         let reg = SkinRegistry::new(None, "test");
         let box_color = nanatype_model::Rgba8::rgb(12, 34, 56);
         let text_color = nanatype_model::Rgba8::rgb(200, 10, 20);
@@ -773,7 +774,7 @@ mod tests {
     fn override_and_profile_design_system_refresh_provided_components() {
         let reg = SkinRegistry::new(None, "test");
         let base = reg.load("nanatype.halo").unwrap().skin;
-        let base_pill_pad = base.provided_components[&nanatype_theme::KitComponent::NanaBadge]
+        let base_pill_pad = base.provided_components[&nanatype_template::KitComponent::NanaBadge]
             .surface
             .padding;
 
@@ -787,7 +788,7 @@ mod tests {
             override_accent
         );
         assert_eq!(
-            over.provided_components[&nanatype_theme::KitComponent::NanaCard].surface,
+            over.provided_components[&nanatype_template::KitComponent::NanaCard].surface,
             over.effective_design_system().surfaces.card
         );
 
@@ -804,7 +805,7 @@ mod tests {
             21.0
         );
         assert_eq!(
-            prof_skin.provided_components[&nanatype_theme::KitComponent::NanaBadge]
+            prof_skin.provided_components[&nanatype_template::KitComponent::NanaBadge]
                 .surface
                 .padding,
             base_pill_pad

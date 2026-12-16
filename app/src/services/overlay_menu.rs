@@ -68,9 +68,7 @@ impl Action {
                 },
                 advanced: false,
             }),
-            Self::VerticalText => {
-                Msg::Settings(SettingsMsg::ToggleOverlayVerticalText(target))
-            }
+            Self::VerticalText => Msg::Settings(SettingsMsg::ToggleOverlayVerticalText(target)),
             Self::OnTop => Msg::Settings(SettingsMsg::ToggleOverlayOnTop(target)),
             Self::Lock => Msg::Settings(SettingsMsg::SetOverlayLock {
                 target,
@@ -99,7 +97,7 @@ pub(crate) struct Snapshot {
     target: OverlayId,
     settings: Arc<Settings>,
     skins: Arc<Vec<SkinRow>>,
-    external_templates: Arc<std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>>,
+    external_templates: Arc<std::collections::BTreeMap<String, nanatype_template::TemplateSpec>>,
     locale: Locale,
     history_empty: bool,
     danmaku_empty: bool,
@@ -355,8 +353,8 @@ mod tests {
     const BUILTINS: [OverlayId; 4] = OverlayId::BUILTINS;
 
     fn fixture() -> Ui {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
         let mut settings = Settings::default();
         for id in &BUILTINS {
             id.window_config_mut(&mut settings).unwrap().visible = true;
@@ -572,7 +570,7 @@ mod tests {
                     if registered_action(item.id())
                         == Some(MenuAction::Overlay {
                             id: OverlayId::Lyrics,
-                            action: Action::Skin(nanatype_theme::DEFAULT_SKIN.into()),
+                            action: Action::Skin(nanatype_skin::DEFAULT_SKIN.into()),
                         })
                         && !item.is_checked()
             )));

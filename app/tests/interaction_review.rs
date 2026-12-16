@@ -31,7 +31,7 @@ use common::{compact_settings, settle};
 struct ReviewSession {
     ui: Ui,
     session: RuntimeAgentSession,
-    registry: nanatype_theme::SkinRegistry,
+    registry: nanatype_skin::SkinRegistry,
     width: u32,
     height: u32,
     scale: f32,
@@ -51,7 +51,7 @@ impl ReviewSession {
         settings.general.locale = Some(locale.tag().to_owned());
         let skin = registry
             .load(&settings.skin.id)
-            .unwrap_or_else(|_| registry.load(nanatype_theme::DEFAULT_SKIN).unwrap())
+            .unwrap_or_else(|_| registry.load(nanatype_skin::DEFAULT_SKIN).unwrap())
             .skin;
         let ui = Ui::new(Arc::new(settings), skin, locale);
         ui.chrome_dark.set(dark);

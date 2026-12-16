@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use nana_ui::CompiledTheme;
-use nanatype_theme::{LoadedSkin, Skin, SkinRegistry};
+use nanatype_skin::{LoadedSkin, Skin, SkinRegistry};
 
 pub struct PreparedOverlaySkin {
     pub skin: Arc<Skin>,
@@ -40,7 +40,8 @@ pub struct AppearanceState {
     /// life of the app whatever the skin.
     pub(super) user_fonts: nana_ui::HostFontScope,
     /// Each registered imported file and the families its faces name.
-    pub(super) user_font_files: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::fonts::Family>>,
+    pub(super) user_font_files:
+        std::collections::BTreeMap<std::path::PathBuf, Vec<crate::fonts::Family>>,
     /// The installed families, once the startup scan reports them.
     pub(super) installed_fonts: Arc<Vec<crate::fonts::Family>>,
     /// Where the font being picked for import is used.
@@ -132,7 +133,7 @@ impl super::App {
                 && packages.iter().any(|(m, _)| {
                     m.meta.id == id
                         && m.capabilities
-                            .contains(&nanatype_theme::PackageCapability::Script)
+                            .contains(&nanatype_pkg::PackageCapability::Script)
                 })
         };
         let mut register_skin_templates = |skin: &Skin| {
@@ -195,7 +196,7 @@ impl super::App {
 
     pub(super) fn apply_loaded_skin(
         &mut self,
-        result: Result<LoadedSkin, Vec<nanatype_theme::SkinDiagnostic>>,
+        result: Result<LoadedSkin, Vec<nanatype_pkg::SkinDiagnostic>>,
     ) {
         let (loaded, fallback) = match result {
             Ok(loaded) => (loaded, None),
@@ -214,7 +215,7 @@ impl super::App {
             Err(errors) => (
                 self.appearance
                     .registry
-                    .load(nanatype_theme::DEFAULT_SKIN)
+                    .load(nanatype_skin::DEFAULT_SKIN)
                     .expect("built-in default loads"),
                 Some(errors),
             ),
@@ -320,7 +321,8 @@ impl super::App {
             }
         }
         if let Some(pack) = &self.session.sound_pack {
-            personalized.sounds = nanatype_theme::layer_sounds(&personalized.sounds, &pack.sounds);
+            personalized.sounds =
+                nanatype_pkg::sound_pack::layer(&personalized.sounds, &pack.sounds);
         }
         if let (Some(role), Some(family)) = (
             &mut personalized.fonts.latin,
@@ -541,7 +543,7 @@ pub(super) fn saved_overlay_size_commands(
     windows: &crate::windows::WindowManager,
     skin: &Skin,
     lyrics_skin: &Skin,
-    external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+    external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
     custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
@@ -561,7 +563,7 @@ pub(super) fn saved_overlay_size_commands_with(
     ) -> Option<(nanatype_settings::Placement, nana_ui_platform::WindowId)>,
     skin: &Skin,
     lyrics_skin: &Skin,
-    external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+    external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
     custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
@@ -606,7 +608,7 @@ fn register_skin_fonts(
         .copied()
         .chain(f.latin.as_ref())
         .filter_map(|s| s.file.clone())
-        .filter(|p| nanatype_theme::is_builtin_font(p))
+        .filter(|p| nanatype_skin::is_builtin_font(p))
         .collect();
     if let Some(p) = personalization {
         for family in [&p.display.font_family, &p.history.font_family]
@@ -620,7 +622,7 @@ fn register_skin_fonts(
     }
     let mut errors = builtin_fonts.sync(
         wanted.iter().map(String::as_str),
-        nanatype_theme::builtin_font,
+        nanatype_skin::builtin_font,
         crate::skin_fonts::register_with_nana_ui,
     );
     let mut families = [None, None, None, None];
@@ -629,7 +631,7 @@ fn register_skin_fonts(
         let Some(file) = &spec.file else {
             continue;
         };
-        if nanatype_theme::is_builtin_font(file) {
+        if nanatype_skin::is_builtin_font(file) {
             families[i] = builtin_fonts.family(file);
             continue;
         }

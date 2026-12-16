@@ -15,7 +15,7 @@ use nanatype_core::script::LineState;
 use nanatype_core::{Cmd, DisplayView, Reveal, SegmentReveal};
 use nanatype_model::{Document, Entrance, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun};
 use nanatype_settings::InputMode;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 use serde_json::Value;
 
 use crate::rig::Rig;

@@ -296,11 +296,17 @@ impl OutputManager {
         let Some(out) = resolve(id, s).output().or(paused.as_ref()) else {
             return FrameReport::default();
         };
-        let outcome =
-            self.publish_frame(id, out, runtime_sizes.get(id), frame, gpu, locale, output_status);
+        let outcome = self.publish_frame(
+            id,
+            out,
+            runtime_sizes.get(id),
+            frame,
+            gpu,
+            locale,
+            output_status,
+        );
         let cleanup_schedule = self.take_cleanup_schedule();
-        let needs_cleanup_now =
-            paused.is_some() && self.transport.paused_output(id, now).is_none();
+        let needs_cleanup_now = paused.is_some() && self.transport.paused_output(id, now).is_none();
         FrameReport {
             active: true,
             outcome,

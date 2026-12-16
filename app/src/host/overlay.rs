@@ -352,8 +352,8 @@ mod tests {
             let lock = overlay.window_config(&settings).unwrap().lock;
             assert_eq!(lock, Lock::Interactive);
             settings.history.hide_latest = nanatype_settings::HideLatest::Never;
-            let skin = nanatype_theme::SkinRegistry::new(None, "0.1.0")
-                .load(nanatype_theme::DEFAULT_SKIN)
+            let skin = nanatype_skin::SkinRegistry::new(None, "0.1.0")
+                .load(nanatype_skin::DEFAULT_SKIN)
                 .unwrap()
                 .skin;
             let mut core = crate::core_bridge::core_from_settings(&settings, &skin);

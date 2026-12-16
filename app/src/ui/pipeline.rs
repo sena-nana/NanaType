@@ -15,7 +15,8 @@ use nana_ui::runtime::{
     ComponentView, MutationQueue, NodeKind, RichTextView, SizeChanged, StableNodeId, UiWorld,
 };
 use nana_ui_core::{MaterialRef, MaterialTexture};
-use nanatype_theme::{BoundInput, BoundNode, DataValue, MaterialBinding};
+use nanatype_pkg::DataValue;
+use nanatype_skin::{BoundInput, BoundNode, MaterialBinding};
 use std::{
     collections::{BTreeMap, HashMap},
     hash::{Hash, Hasher},
@@ -186,7 +187,7 @@ impl PartialEq for LayoutMaterial {
 }
 impl LayoutMaterial {
     /// The bound entrance material of a skin, when it needs the text layout.
-    pub fn entrance(skin: &nanatype_theme::Skin) -> Option<Self> {
+    pub fn entrance(skin: &nanatype_skin::Skin) -> Option<Self> {
         let name = skin.dialogue.reveal.entrance.material.as_deref()?;
         let binding = skin.material_bindings.get(name)?.clone();
         let static_vec4 = skin.materials.get(name)?.params.len().div_ceil(4);
@@ -529,7 +530,7 @@ mod tests {
 
     #[test]
     fn every_registered_processor_has_a_host_implementation() {
-        for p in nanatype_theme::PROCESSORS {
+        for p in nanatype_pkg::PROCESSORS {
             assert!(super::implemented(p.name, p.version), "{}", p.name);
         }
     }

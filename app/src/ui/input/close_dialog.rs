@@ -156,8 +156,8 @@ mod tests {
 
     #[test]
     fn close_dialog_makes_tray_the_primary_default_and_maps_quit_to_secondary() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load(nanatype_theme::DEFAULT_SKIN)
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_skin::DEFAULT_SKIN)
             .unwrap()
             .skin;
         let ui = Ui::new(Arc::new(Settings::default()), skin, Locale::ZhCn);

@@ -10,7 +10,8 @@ use std::{path::PathBuf, sync::Arc};
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let source = std::fs::read_to_string(&args[0]).unwrap();
-    nanatype_theme::validate_material(&source).expect("restricted material");
+    nanatype_wgsl::validate_material(&source, nana_ui_core::MATERIAL_ABI)
+        .expect("restricted material");
     let out = PathBuf::from(&args[1]);
     let w: u32 = args[2].parse().unwrap();
     let h: u32 = args[3].parse().unwrap();

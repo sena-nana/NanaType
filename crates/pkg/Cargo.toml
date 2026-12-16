@@ -1,0 +1,22 @@
+[package]
+name = "nanatype-pkg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "NanaType package container, manifests, cryptographic sealing, declared data, sound packs, and pipeline specs"
+
+[dependencies]
+nanatype-model.workspace = true
+nanatype-platform.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+toml = { workspace = true, features = ["parse", "serde", "display"] }
+flate2 = { workspace = true, default-features = false, features = ["zlib-rs"] }
+zip.workspace = true
+blake3.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -201,9 +201,9 @@ mod tests {
     use nanatype_chat::blive::chat::Guard;
     use nanatype_model::{ChatUser, Document, HistoryItem, SourceId, SourceKind};
     use nanatype_settings::Settings;
-    use nanatype_theme::SkinRegistry;
+    use nanatype_skin::SkinRegistry;
 
-    fn test_skin() -> Arc<nanatype_theme::Skin> {
+    fn test_skin() -> Arc<nanatype_skin::Skin> {
         SkinRegistry::new(None, "1.0.0")
             .load("nanatype.halo")
             .unwrap()

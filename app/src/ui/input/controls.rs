@@ -465,7 +465,7 @@ mod tests {
     use nanatype_settings::Settings;
 
     fn ui() -> Ui {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load("nanatype.halo")
             .unwrap()
             .skin;

@@ -7,9 +7,10 @@ use std::sync::Arc;
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, ParamValue, Rgba8};
-use nanatype_theme::{
-    BindingPath, Condition, ConditionLiteral, ShaderTexture, TextPart, TextTemplate, ValueFormatter,
+use nanatype_template::{
+    BindingPath, Condition, ConditionLiteral, TextPart, TextTemplate, ValueFormatter,
 };
+use nanatype_wgsl::ShaderTexture;
 
 use crate::domain::interact::{SongRequest, VoteScene};
 use crate::domain::live::{ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount};
@@ -851,11 +852,19 @@ mod tests {
         );
         assert!(eval_condition(
             &Condition::All(vec![
-                Condition::parse_shorthand("media.has_cover").unwrap(),
-                Condition::parse_shorthand("!media.paused").unwrap(),
-                Condition::parse_shorthand("media.status == playing").unwrap(),
-                Condition::parse_shorthand("param.mode != scroll").unwrap(),
-                Condition::parse_shorthand("state.items").unwrap(),
+                Condition::Truthy(BindingPath::parse("media.has_cover").unwrap()),
+                Condition::Not(Box::new(Condition::Truthy(
+                    BindingPath::parse("media.paused").unwrap(),
+                ))),
+                Condition::Eq(
+                    BindingPath::parse("media.status").unwrap(),
+                    ConditionLiteral::String("playing".into()),
+                ),
+                Condition::Ne(
+                    BindingPath::parse("param.mode").unwrap(),
+                    ConditionLiteral::String("scroll".into()),
+                ),
+                Condition::Truthy(BindingPath::parse("state.items").unwrap()),
             ]),
             &ctx
         ));
@@ -935,11 +944,11 @@ mod tests {
             "Mio: 小花花 ×10"
         );
         assert!(eval_condition(
-            &Condition::parse_shorthand("chat.gift.fresh").unwrap(),
+            &Condition::Truthy(BindingPath::parse("chat.gift.fresh").unwrap()),
             &ctx(None)
         ));
         assert!(!eval_condition(
-            &Condition::parse_shorthand("chat.member.fresh").unwrap(),
+            &Condition::Truthy(BindingPath::parse("chat.member.fresh").unwrap()),
             &ctx(None)
         ));
         assert_eq!(
@@ -1096,9 +1105,9 @@ mod tests {
             "42 ONLINE"
         );
 
-        // Every path registered in `nanatype_theme::HOST_BINDINGS` must parse cleanly
+        // Every path registered in `nanatype_template::HOST_BINDINGS` must parse cleanly
         // and resolve without panicking in `eval_binding`.
-        for spec in nanatype_theme::HOST_BINDINGS {
+        for spec in nanatype_template::HOST_BINDINGS {
             let bp = BindingPath::parse(spec.path)
                 .unwrap_or_else(|e| panic!("host binding `{}` failed to parse: {e}", spec.path));
             assert_eq!(bp.namespace(), spec.namespace);

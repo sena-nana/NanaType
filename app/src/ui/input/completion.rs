@@ -50,10 +50,7 @@ pub fn anchor(
     let (_, layout) = world.text_layout(editor)?;
     // A layout from before the last keystroke ends short of the word.
     let laid_out = layout.lines.last().map_or(0, |l| l.source.end);
-    let current = editor_stage
-        .value
-        .with_untracked(|v| v.text().len())
-        == laid_out;
+    let current = editor_stage.value.with_untracked(|v| v.text().len()) == laid_out;
     let (x, top, height) =
         nana_ui::runtime::internal::rich_editor_caret_box(layout, start.min(laid_out))?;
     // The preview may scale the editor: map its own space onto the window.
@@ -370,8 +367,8 @@ mod tests {
 
     #[test]
     fn popup_clears_and_repopulates_row_nodes_across_close_reopen_and_switch() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load(nanatype_theme::DEFAULT_SKIN)
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_skin::DEFAULT_SKIN)
             .unwrap()
             .skin;
         let ui = Ui::new(Arc::new(Settings::default()), skin, Locale::ZhCn);

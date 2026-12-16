@@ -21,9 +21,8 @@ use nana_ui_core::{
     AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
     PositionSpec, RadiusTier, TransformOrigin,
 };
-use nanatype_theme::{
-    ColorRef, ColorRole, DecorLayer, Edge, Len, Skin, TextAlign, place, tail_geometry,
-};
+use nanatype_skin::{Skin, place, tail_geometry};
+use nanatype_template::{ColorRef, ColorRole, DecorLayer, Edge, Len, TextAlign};
 
 use crate::ui::surface::{Surface, affine};
 use crate::ui::{SkinRow, c};
@@ -149,7 +148,7 @@ impl Thumb {
         let artwork = d
             .shader_effects
             .iter()
-            .any(|e| e.target == nanatype_theme::ShaderTarget::Artwork);
+            .any(|e| e.target == nanatype_pkg::ShaderTarget::Artwork);
         let bw = if artwork {
             native_width.max(bh)
         } else {
@@ -162,7 +161,7 @@ impl Thumb {
             && artwork
             && let Some(preview_url) = skin.meta.preview.as_deref().and_then(url)
         {
-            let preview_frame = nanatype_theme::NineSlice {
+            let preview_frame = nanatype_template::NineSlice {
                 fill: true,
                 image: String::new(),
                 layout_inset: true,
@@ -198,7 +197,7 @@ impl Thumb {
                 bar[0] + 2.0 * p.padding[0],
                 name * 1.25 + 2.0 * p.padding[1],
             );
-            let [fx, fy] = nanatype_theme::anchor_frac(p.anchor);
+            let [fx, fy] = nanatype_skin::anchor_frac(p.anchor);
             let [ox, oy] = p.offset;
             Plate {
                 rect: [
@@ -618,7 +617,7 @@ mod tests {
 
     #[test]
     fn miniature_cache_does_not_keep_a_removed_skin_or_its_programs_alive() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.id = "removed-test-skin".into();
         row.skin = Some(Arc::new((**row.skin.as_ref().unwrap()).clone()));
@@ -634,7 +633,7 @@ mod tests {
 
     #[test]
     fn every_builtin_miniature_fits_its_slot() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let rows = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs);
         assert!(rows.len() >= 18);
         for row in &rows {
@@ -653,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_skin_that_did_not_load_gets_a_plain_box() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.skin = None;
         row.error = Some("broken".into());
@@ -664,7 +663,7 @@ mod tests {
 
     #[test]
     fn ornaments_and_tails_fit_inside_the_thumbnail_and_no_fake_indicator_is_added() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let skin = entry.skin.as_ref().unwrap();
             let t = Thumb::of(skin, &HashMap::new());
@@ -697,7 +696,7 @@ mod tests {
 
     #[test]
     fn live_artwork_miniatures_render_preview_thumbnails_with_frame_surface() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for name in [
             "celestial",
             "citrus",

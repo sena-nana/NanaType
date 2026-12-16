@@ -52,8 +52,11 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| f64::from(1.0 / s.playback.speed_scale.max(0.01)),
         |v| SettingsMsg::SetPlaybackSpeedScale((1.0 / v.max(0.01)) as f32),
     );
-    let volume_slider =
-        controls::percent(ui, |s| f64::from(s.sound.master), SettingsMsg::SetSoundMaster);
+    let volume_slider = controls::percent(
+        ui,
+        |s| f64::from(s.sound.master),
+        SettingsMsg::SetSoundMaster,
+    );
     let keystroke_switch =
         controls::switch(ui, |s| s.sound.keystroke, SettingsMsg::SetSoundKeystroke);
     let opacity_slider = controls::percent_range(

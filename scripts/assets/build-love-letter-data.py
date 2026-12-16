@@ -140,6 +140,6 @@ def source_document(revision):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="bddc96d41bef78427ed0e034e9f7e31d71fd1b92")
-    parser.add_argument("--output", type=Path, default=ROOT / "crates/theme/builtin/love_letter")
+    parser.add_argument("--output", type=Path, default=ROOT / "crates/skin/builtin/love_letter")
     args = parser.parse_args()
     build(args.revision, args.output)

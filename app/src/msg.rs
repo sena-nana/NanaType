@@ -700,10 +700,10 @@ pub enum PackageMsg {
     Installed(
         Result<
             (
-                nanatype_theme::InstallOutcome,
-                Box<nanatype_theme::SkinRegistry>,
+                nanatype_skin::InstallOutcome,
+                Box<nanatype_skin::SkinRegistry>,
             ),
-            Vec<nanatype_theme::SkinDiagnostic>,
+            Vec<nanatype_pkg::SkinDiagnostic>,
         >,
     ),
     /// A package export finished off the UI thread.

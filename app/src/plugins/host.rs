@@ -5,8 +5,8 @@ use nanatype_plugins::{
 };
 use std::sync::{Arc, Mutex};
 
-/// Adapter exposing [`nanatype_theme::DataAccess`] synchronously to [`PluginScheduler`].
-pub struct ThemeDataAccess(pub Arc<nanatype_theme::DataAccess>);
+/// Adapter exposing [`nanatype_pkg::DataAccess`] synchronously to [`PluginScheduler`].
+pub struct ThemeDataAccess(pub Arc<nanatype_pkg::DataAccess>);
 
 impl DataAccess for ThemeDataAccess {
     fn answer_query(&self, id: &str, query_json: &[u8]) -> Result<Vec<u8>, String> {

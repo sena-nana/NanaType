@@ -13,7 +13,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
 use nanatype_model::Rgba8;
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 
 use super::preview_session::{change, draft};
 use super::{Draft, Pane, default_size};

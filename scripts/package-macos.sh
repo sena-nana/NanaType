@@ -45,12 +45,12 @@ python3 scripts/macos-licenses.py "$target" target/licenses/THIRD_PARTY_LICENSES
 # executable (which keeps only the default skin, as a fallback). The SVG design
 # masters and dotfiles stay in the repository: skins load only rendered PNGs.
 rm -rf target/skins
-cp -R crates/theme/builtin target/skins
+cp -R crates/skin/builtin target/skins
 find target/skins \( -name '.*' -o -name '*.svg' \) -type f -delete
 # Their fonts, each with its licence (docs/fonts.md).
 rm -rf target/fonts
 mkdir -p target/fonts
-find crates/theme/fonts -maxdepth 1 -type f \
+find crates/skin/fonts -maxdepth 1 -type f \
     \( -name '*.ttf' -o -name '*.otf' -o -name '*.LICENSE.txt' \) -exec cp {} target/fonts/ \;
 
 # Outside target/: NanaUI treats executables under a cargo target dir as dev builds.

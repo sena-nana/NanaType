@@ -31,7 +31,8 @@ mod decor_tests {
     use nana_ui_core::{LengthSpec, PositionSpec};
     use nanatype_core::Reveal;
     use nanatype_model::Overflow;
-    use nanatype_theme::{DecorLayer, anchor_frac};
+    use nanatype_skin::anchor_frac;
+    use nanatype_template::DecorLayer;
 
     use super::super::Stage;
     use super::super::overflow;
@@ -39,13 +40,13 @@ mod decor_tests {
 
     #[test]
     fn below_shader_decor_is_not_duplicated_across_decor_and_shader_art() {
-        let mut skin = nanatype_theme::Skin::default();
-        skin.dialogue.decor.push(nanatype_theme::DecorSpec {
+        let mut skin = nanatype_skin::Skin::default();
+        skin.dialogue.decor.push(nanatype_template::DecorSpec {
             layer: DecorLayer::Below,
             shader: Some("glow".into()),
             ..Default::default()
         });
-        skin.dialogue.decor.push(nanatype_theme::DecorSpec {
+        skin.dialogue.decor.push(nanatype_template::DecorSpec {
             layer: DecorLayer::Below,
             shader: None,
             ..Default::default()
@@ -72,7 +73,7 @@ mod decor_tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for theme in [
             "gothic",
             "celestial",
@@ -142,7 +143,7 @@ mod decor_tests {
     fn vertical_text_heads_its_first_column_with_the_name_plate() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut failures = Vec::new();
         for (entry, portrait) in registry
             .entries()
@@ -271,7 +272,7 @@ mod decor_tests {
     fn responsive_resize_keeps_the_text_node_schedule_and_track_independence() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
         skin.dialogue.overflow = Overflow::Scroll;
         let ui = Stage::new(
@@ -422,7 +423,7 @@ mod decor_tests {
     fn following_the_typing_scrolls_a_mention_label_fully_out_of_view() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
             registry.load("nanatype.bubble").unwrap().skin,
@@ -477,7 +478,7 @@ mod decor_tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         assert!(registry.entries().len() >= 25);
         for entry in registry.entries() {
             let mut skin = (*registry.load(&entry.id).unwrap().skin).clone();
@@ -554,7 +555,7 @@ mod decor_tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
         skin.dialogue.overflow = Overflow::Ticker;
         let ui = Stage::new(
@@ -678,7 +679,7 @@ mod decor_tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for skin_id in ["nanatype.machine_learning", "nanatype.sonnet"] {
             let mut skin = (*registry.load(skin_id).unwrap().skin).clone();
             skin.dialogue.overflow = Overflow::Ticker;
@@ -746,7 +747,7 @@ mod decor_tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for name in [
             "celestial",
             "citrus",
@@ -779,7 +780,7 @@ mod decor_tests {
         }
 
         let preview_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../crates/theme/builtin/lantern/preview.png");
+            .join("../crates/skin/builtin/lantern/preview.png");
         let preview_url = crate::assets::file_url(&preview_path);
         let urls = Arc::new(HashMap::from([(
             String::from("skin:preview.png"),
@@ -1020,7 +1021,7 @@ mod decor_tests {
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 
         let render_skin = |skin_id: &str, w: u32, h: u32, with_preview: bool| -> Vec<u8> {
-            let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+            let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
             let skin = registry.load(skin_id).unwrap().skin;
             let mut settings = nanatype_settings::Settings::default();
             settings.skin.advanced_effects = true;
@@ -1029,7 +1030,7 @@ mod decor_tests {
             if with_preview {
                 let short = skin_id.strip_prefix("nanatype.").unwrap_or(skin_id);
                 let preview_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../crates/theme/builtin/{short}/preview.png"));
+                    .join(format!("../crates/skin/builtin/{short}/preview.png"));
                 ui.asset_urls.set(Arc::new(HashMap::from([(
                     String::from("skin:preview.png"),
                     crate::assets::file_url(&preview_path),
@@ -1153,7 +1154,7 @@ mod sticker_reveal_tests {
     }
 
     fn sticker_seen(skin: &str, at: &[u64]) -> Vec<(f32, usize)> {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
             registry.load(skin).unwrap().skin,
@@ -1284,7 +1285,7 @@ mod reveal_end_tests {
     };
 
     fn left_on_screen(typed: bool, reduced: bool) -> Vec<u8> {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
             registry.load("nanatype.subtitle").unwrap().skin,
@@ -1388,7 +1389,7 @@ mod transition_override_tests {
 
     #[test]
     fn explicit_entrance_overrides_the_skin_mask_in_history_too() {
-        let skin = nanatype_theme::SkinRegistry::new(None, "1.0.0")
+        let skin = nanatype_skin::SkinRegistry::new(None, "1.0.0")
             .load("nanatype.crayon")
             .unwrap()
             .skin;
@@ -1426,7 +1427,7 @@ mod transition_override_tests {
         setting: Option<EntranceKind>,
         base_ms: u16,
     ) -> (nana_ui_core::GlyphIntro, bool) {
-        let skin = nanatype_theme::SkinRegistry::new(None, "1.0.0")
+        let skin = nanatype_skin::SkinRegistry::new(None, "1.0.0")
             .load("nanatype.crayon")
             .unwrap()
             .skin;

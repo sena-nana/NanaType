@@ -958,7 +958,7 @@ mod tests {
 
     #[test]
     fn toolbar_controls_share_the_compact_height_and_vertical_center() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load("nanatype.halo")
             .unwrap()
             .skin;
@@ -1152,7 +1152,7 @@ mod tests {
 
     #[test]
     fn more_tools_card_tracks_only_overflowed_tools_and_closes_when_widened() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load("nanatype.halo")
             .unwrap()
             .skin;

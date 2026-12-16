@@ -57,7 +57,7 @@ use crate::i18n::Locale;
 use nana_ui::runtime::view::Signal;
 use nanatype_chat::blive::BliveStatus;
 use nanatype_settings::CloseAction;
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 
 use crate::msg::{Msg, WindowMsg};
 
@@ -438,7 +438,7 @@ pub fn close_action_label_key(action: CloseAction) -> &'static str {
     }
 }
 
-fn picker_image_urls(entry: &nanatype_theme::SkinEntry) -> Arc<HashMap<String, String>> {
+fn picker_image_urls(entry: &nanatype_skin::SkinEntry) -> Arc<HashMap<String, String>> {
     type Cached = (Weak<Skin>, Arc<HashMap<String, String>>);
     static BUILTIN_IMAGES: LazyLock<Mutex<HashMap<String, Cached>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -463,7 +463,7 @@ fn picker_image_urls(entry: &nanatype_theme::SkinEntry) -> Arc<HashMap<String, S
 }
 
 /// The skin picker's static rows, built-ins first.
-pub fn skin_rows(registry: &nanatype_theme::SkinRegistry, locale: Locale) -> Vec<SkinRow> {
+pub fn skin_rows(registry: &nanatype_skin::SkinRegistry, locale: Locale) -> Vec<SkinRow> {
     registry
         .entries()
         .iter()
@@ -479,7 +479,7 @@ pub fn skin_rows(registry: &nanatype_theme::SkinRegistry, locale: Locale) -> Vec
                 builtin: e.is_builtin(),
                 error: e.errors.first().map(|d| d.to_string()),
                 folder: match &e.origin {
-                    nanatype_theme::SkinOrigin::Directory(p) => Some(p.clone()),
+                    nanatype_pkg::SkinOrigin::Directory(p) => Some(p.clone()),
                     _ => None,
                 },
                 image_urls: picker_image_urls(e),
@@ -493,9 +493,9 @@ pub fn skin_rows(registry: &nanatype_theme::SkinRegistry, locale: Locale) -> Vec
                 let b = &s.dialogue.box_;
                 row.name = s.display_name(locale.tag());
                 row.description = s.description(locale.tag());
-                row.dark = s.chrome.appearance == nanatype_theme::Appearance::Dark;
+                row.dark = s.chrome.appearance == nanatype_template::Appearance::Dark;
                 row.tags = (s.meta.tags.iter())
-                    .filter(|t| nanatype_theme::SKIN_TAGS.contains(&t.as_str()))
+                    .filter(|t| nanatype_skin::SKIN_TAGS.contains(&t.as_str()))
                     .cloned()
                     .collect();
                 row.accent = c(s.chrome.accent);
@@ -511,7 +511,7 @@ pub fn skin_rows(registry: &nanatype_theme::SkinRegistry, locale: Locale) -> Vec
 }
 
 pub fn sound_pack_rows(
-    registry: &nanatype_theme::SkinRegistry,
+    registry: &nanatype_skin::SkinRegistry,
     locale: Locale,
 ) -> Vec<SoundPackRow> {
     registry
@@ -519,11 +519,11 @@ pub fn sound_pack_rows(
         .iter()
         .map(|p| SoundPackRow {
             id: p.id.clone(),
-            name: nanatype_theme::localized(&p.name, locale.tag(), &p.id),
+            name: nanatype_pkg::localized(&p.name, locale.tag(), &p.id),
             author: p.author.clone(),
             error: p.errors.first().map(|d| d.to_string()),
             folder: match &p.origin {
-                nanatype_theme::SkinOrigin::Directory(path) => Some(path.clone()),
+                nanatype_pkg::SkinOrigin::Directory(path) => Some(path.clone()),
                 _ => None,
             },
         })

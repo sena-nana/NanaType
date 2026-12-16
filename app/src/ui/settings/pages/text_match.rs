@@ -8,7 +8,12 @@ pub(super) fn text_match(ui: Ui) -> AnyView {
     toggled_section(
         ui,
         "text-match",
-        toggle_row!(ui, "text-match-alert", text_match.alert, SettingsMsg::SetTextMatchAlert),
+        toggle_row!(
+            ui,
+            "text-match-alert",
+            text_match.alert,
+            SettingsMsg::SetTextMatchAlert
+        ),
         |s| s.text_match.alert,
         vec![
             row(

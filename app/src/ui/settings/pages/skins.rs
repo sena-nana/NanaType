@@ -817,7 +817,7 @@ pub(super) fn view_switch(ui: Ui, grid: Signal<bool>) -> AnyView {
     .into_any()
 }
 
-/// `light`, `dark` or a tag from [`nanatype_theme::SKIN_TAGS`], localized.
+/// `light`, `dark` or a tag from [`nanatype_skin::SKIN_TAGS`], localized.
 pub(super) fn tag_label(locale: Locale, tag: &str) -> String {
     I18N.t_in(locale, &format!("skins-tag-{tag}"))
 }
@@ -862,7 +862,7 @@ pub(super) fn skin_filters(ui: Ui, filter: Signal<Option<String>>, grid: Signal<
             let rows = ui.media.skins.get_untracked();
             let mut keys: Vec<Option<String>> =
                 vec![None, Some("light".into()), Some("dark".into())];
-            for tag in nanatype_theme::SKIN_TAGS {
+            for tag in nanatype_skin::SKIN_TAGS {
                 if rows.iter().any(|r| r.tags.iter().any(|t| t == tag)) {
                     keys.push(Some((*tag).to_owned()));
                 }

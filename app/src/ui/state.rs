@@ -10,7 +10,7 @@ use std::sync::Arc;
 use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, signal};
 use nanatype_model::ChatRef;
 use nanatype_settings::Settings;
-use nanatype_theme::Skin;
+use nanatype_skin::Skin;
 
 use crate::i18n::Locale;
 use crate::msg::{GlobalAction, Shortcut};

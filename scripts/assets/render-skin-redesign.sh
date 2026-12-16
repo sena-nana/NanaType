@@ -6,7 +6,7 @@
 #
 # Mockups reference existing ornaments as `ornament/<id>.png` and `ornament/ink-bamboo.png`;
 # librsvg only loads images beside the SVG, so everything is staged into <out-dir>/stage first.
-# Fonts resolve through a private fontconfig that adds crates/theme/fonts to the system fonts.
+# Fonts resolve through a private fontconfig that adds crates/skin/fonts to the system fonts.
 # Pango parses '12px' inside a family name as a size: quote it, font-family="'Fusion Pixel 12px Prop zh-Hans'".
 set -euo pipefail
 
@@ -16,7 +16,7 @@ shift
 stage="$out/stage"
 mkdir -p "$stage/ornament" "$out/png"
 
-builtin="$root/crates/theme/builtin"
+builtin="$root/crates/skin/builtin"
 for id in celestial citrus forest gothic lantern parchment sakura tidal; do
   cp "$builtin/$id/ornament.png" "$stage/ornament/$id.png"
 done
@@ -29,7 +29,7 @@ cat > "$out/fonts.conf" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
-  <dir>$root/crates/theme/fonts</dir>
+  <dir>$root/crates/skin/fonts</dir>
   <dir>/System/Library/Fonts</dir>
   <dir>/System/Library/AssetsV2/com_apple_MobileAsset_Font8</dir>
   <dir>/Library/Fonts</dir>

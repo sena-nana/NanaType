@@ -13,7 +13,6 @@ pub mod codec;
 mod color;
 mod document;
 mod events;
-mod fs;
 mod line;
 mod lyrics;
 pub mod outgoing;
@@ -33,7 +32,6 @@ pub use document::{
     ParagraphAlign, RubyGroup, TextRun, Unit, UnitKind, UnitSlice, VtsAction, VtsReset,
 };
 pub use events::BridgeEvent;
-pub use fs::{rename_atomic_part, write_atomic_to, write_atomic_with};
 pub use line::{AfterLine, Line, LineId, LineMeta, Speaker, unix_millis};
 pub use lyrics::LyricsProvider;
 pub use pacing::{PacingParams, PunctPauses, TypingSoundRule};

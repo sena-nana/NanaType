@@ -124,9 +124,18 @@ struct FramePolicy {
 }
 
 impl FramePolicy {
-    fn single(clock: nana_ui::runtime::view::Signal<u64>, tick_clock: bool, demand: FrameDemand) -> Self {
+    fn single(
+        clock: nana_ui::runtime::view::Signal<u64>,
+        tick_clock: bool,
+        demand: FrameDemand,
+    ) -> Self {
         Self {
-            clocks: [(Some(clock), tick_clock), (None, false), (None, false), (None, false)],
+            clocks: [
+                (Some(clock), tick_clock),
+                (None, false),
+                (None, false),
+                (None, false),
+            ],
             demand,
         }
     }
@@ -147,29 +156,27 @@ impl FramePolicy {
     }
 }
 
-fn template_has_marquee(node: &nanatype_theme::TemplateNode) -> bool {
-    use nanatype_theme::TemplateNode;
-    match node {
-        TemplateNode::Marquee { .. } => true,
-        TemplateNode::Box { children, .. }
-        | TemplateNode::Row { children, .. }
-        | TemplateNode::Column { children, .. } => {
-            children.iter().any(template_has_marquee)
-        }
-        TemplateNode::List { item, .. } => template_has_marquee(item),
-        TemplateNode::KitComponent { slots, .. } => slots
+fn template_has_marquee(node: &nanatype_template::TemplateNode) -> bool {
+    use nanatype_template::TemplateNodeKind;
+    match &node.kind {
+        TemplateNodeKind::Marquee { .. } => true,
+        TemplateNodeKind::Box { children, .. }
+        | TemplateNodeKind::Row { children, .. }
+        | TemplateNodeKind::Column { children, .. } => children.iter().any(template_has_marquee),
+        TemplateNodeKind::List { item, .. } => template_has_marquee(item),
+        TemplateNodeKind::KitComponent { slots, .. } => slots
             .values()
             .any(|children| children.iter().any(template_has_marquee)),
-        TemplateNode::Text { .. }
-        | TemplateNode::RichText { .. }
-        | TemplateNode::Image { .. } => false,
+        TemplateNodeKind::Text { .. }
+        | TemplateNodeKind::RichText { .. }
+        | TemplateNodeKind::Image { .. } => false,
     }
 }
 
 fn resolve_custom_template(
     ui: crate::ui::Ui,
     id: &str,
-) -> Option<(bool, nanatype_theme::TemplateSpec)> {
+) -> Option<(bool, nanatype_template::TemplateSpec)> {
     let (active, template_id, force_universal) = ui.settings.with_untracked(|s| {
         let cfg = s.overlays.custom.iter().find(|c| c.id == id)?;
         let out_enabled = s.output.custom.get(id).is_some_and(|o| o.enabled);
@@ -180,7 +187,7 @@ fn resolve_custom_template(
         ))
     })?;
     if !active {
-        return Some((false, nanatype_theme::TemplateSpec::default()));
+        return Some((false, nanatype_template::TemplateSpec::default()));
     }
     let custom_skin = ui
         .custom_overlay_skins
@@ -188,13 +195,8 @@ fn resolve_custom_template(
     let fallback_skin = ui.skin.get_untracked();
     let eff_skin = custom_skin.as_deref().unwrap_or(fallback_skin.as_ref());
     let spec = ui.external_templates.with_untracked(|ext| {
-        crate::canvas::resolve_overlay_template(
-            &template_id,
-            eff_skin,
-            Some(ext),
-            force_universal,
-        )
-        .map(|r| r.spec.clone())
+        crate::canvas::resolve_overlay_template(&template_id, eff_skin, Some(ext), force_universal)
+            .map(|r| r.spec.clone())
     })?;
     Some((true, spec))
 }
@@ -270,7 +272,7 @@ fn frame_policy(
             FramePolicy::single(stage.history_now, scene.tick_clock, demand)
         }
         Some(ManagedWindow::Overlay(OverlayId::Custom(custom_id))) => {
-            use nanatype_theme::{BindingNamespace, KitComponent};
+            use nanatype_template::{BindingNamespace, KitComponent};
 
             let Some((true, spec)) = resolve_custom_template(ui, custom_id) else {
                 return FramePolicy::default();
@@ -318,7 +320,10 @@ fn frame_policy(
                 .into_iter()
                 .flatten()
                 .min();
-            let fps = if (hist.tick_clock || hist.render_only || danmaku.tick_clock || danmaku.render_only)
+            let fps = if (hist.tick_clock
+                || hist.render_only
+                || danmaku.tick_clock
+                || danmaku.render_only)
                 && !(disp.tick_clock
                     || lyr.tick_clock
                     || marquee
@@ -338,7 +343,10 @@ fn frame_policy(
             };
             FramePolicy {
                 clocks: [
-                    ((uses_dialogue || marquee).then_some(ui.now), disp.tick_clock || marquee),
+                    (
+                        (uses_dialogue || marquee).then_some(ui.now),
+                        disp.tick_clock || marquee,
+                    ),
                     (
                         (uses_lyrics || marquee).then_some(ui.lyrics_now),
                         lyr.tick_clock || marquee,
@@ -356,10 +364,10 @@ fn frame_policy(
             let demand = if tick_clock || preview {
                 FrameDemand::Continuous(NonZeroU32::new(fps).expect("non-zero"))
             } else {
-                crate::ui::preview::playback_deadline(*ui, now).map_or(
-                    FrameDemand::OnDemand,
-                    |at| FrameDemand::At(clock::instant(at)),
-                )
+                crate::ui::preview::playback_deadline(*ui, now)
+                    .map_or(FrameDemand::OnDemand, |at| {
+                        FrameDemand::At(clock::instant(at))
+                    })
             };
             FramePolicy::single(ui.settings_ui.pulse_ms, tick_clock, demand)
         }
@@ -1478,7 +1486,7 @@ mod tests {
 
     #[test]
     fn gpu_only_frames_leave_application_clocks_idle() {
-        let mut skin = nanatype_theme::Skin::default();
+        let mut skin = nanatype_skin::Skin::default();
         skin.dialogue.sweep.enabled = true;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
@@ -1510,7 +1518,7 @@ mod tests {
 
     #[test]
     fn stepped_skin_programs_wake_the_display_once_per_step() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load("nanatype.pixel")
             .unwrap()
             .skin;
@@ -1541,7 +1549,7 @@ mod tests {
         let now = 10_000;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|view| {
@@ -1580,7 +1588,7 @@ mod tests {
         let now = 10_000;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let doc = nanatype_model::Document::plain("hi");
@@ -1626,7 +1634,7 @@ mod tests {
     fn completed_box_motion_sleeps_until_the_followers_next_line() {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let now = 1_000_000_000;
@@ -1714,7 +1722,7 @@ mod tests {
         settings.history.fade_after_s = None;
         let ui = crate::ui::Ui::new(
             Arc::new(settings.clone()),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let follow = overflow::Follow::default();
@@ -1761,7 +1769,10 @@ mod tests {
         let mut custom_id = String::new();
         ui.settings.update(|s| {
             let s = Arc::make_mut(s);
-            custom_id = s.overlays.add_custom(nanatype_theme::TEMPLATE_DANMAKU).unwrap();
+            custom_id = s
+                .overlays
+                .add_custom(nanatype_template::TEMPLATE_DANMAKU)
+                .unwrap();
             s.overlays.custom[0].overlay.visible = true;
         });
         let custom_win = ManagedWindow::Overlay(OverlayId::Custom(custom_id));
@@ -1778,7 +1789,7 @@ mod tests {
             settings.skin.frame_rate = setting;
             let ui = crate::ui::Ui::new(
                 Arc::new(settings),
-                Arc::new(nanatype_theme::Skin::default()),
+                Arc::new(nanatype_skin::Skin::default()),
                 crate::i18n::Locale::ZhCn,
             );
             assert_eq!(skin_fps(ui), fps, "{setting}");
@@ -1870,7 +1881,7 @@ mod tests {
         settings.general.onboarding_done = false;
         let ui = crate::ui::Ui::new(
             Arc::new(settings),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let now: u64 = 10_000;
@@ -1917,15 +1928,15 @@ mod tests {
         let mut settings = nanatype_settings::Settings::default();
         let id_np = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
             .unwrap();
         let id_chat = settings
             .overlays
-            .add_custom(nanatype_theme::TEMPLATE_DANMAKU)
+            .add_custom(nanatype_template::TEMPLATE_DANMAKU)
             .unwrap();
         let ui = crate::ui::Ui::new(
             Arc::new(settings),
-            Arc::new(nanatype_theme::Skin::default()),
+            Arc::new(nanatype_skin::Skin::default()),
             crate::i18n::Locale::EnUs,
         );
         let follow = overflow::Follow::default();

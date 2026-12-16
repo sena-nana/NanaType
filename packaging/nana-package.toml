@@ -34,7 +34,7 @@ info_plist_extra = "Info.extra.plist"
 resources = [
     { source = "../target/licenses/THIRD_PARTY_LICENSES.txt", platforms = ["macos"] },
     # The built-in skins, read from this folder at run time (not embedded in
-    # the executable); the package scripts stage it from crates/theme/builtin.
+    # the executable); the package scripts stage it from crates/skin/builtin.
     { source = "../target/skins" },
     # The fonts the built-in skins name as `builtin:fonts/...`, each with its
     # licence (docs/fonts.md).

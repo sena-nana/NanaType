@@ -287,7 +287,11 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     ui,
                     "playback-volume",
                     None,
-                    percent(ui, |s| f64::from(s.sound.master), SettingsMsg::SetSoundMaster),
+                    percent(
+                        ui,
+                        |s| f64::from(s.sound.master),
+                        SettingsMsg::SetSoundMaster,
+                    ),
                 ),
                 None,
             ),
@@ -336,7 +340,12 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                 None,
             ),
             (
-                toggle_row!(ui, "playback-sound", sound.typing, SettingsMsg::SetSoundTyping),
+                toggle_row!(
+                    ui,
+                    "playback-sound",
+                    sound.typing,
+                    SettingsMsg::SetSoundTyping
+                ),
                 None,
             ),
             when_on(

@@ -606,8 +606,9 @@ mod tests {
             if key == "schema" {
                 continue;
             }
-            let ftl_key = try_section_key(key)
-                .unwrap_or_else(|| panic!("Settings top-level key `{key}` missing from try_section_key"));
+            let ftl_key = try_section_key(key).unwrap_or_else(|| {
+                panic!("Settings top-level key `{key}` missing from try_section_key")
+            });
             for locale in crate::i18n::Locale::ALL {
                 let text = crate::ui::I18N.t_in(locale, ftl_key);
                 assert_ne!(

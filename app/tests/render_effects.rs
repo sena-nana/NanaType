@@ -6,7 +6,8 @@ use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::{surface::Surface, sweep};
 use nanatype_model::Rgba8;
-use nanatype_theme::{ContourPreset, SweepSpec};
+use nanatype_skin::SweepSpec;
+use nanatype_template::ContourPreset;
 use std::{sync::Arc, time::Duration};
 
 use common::pixel;
@@ -300,7 +301,7 @@ fn sweep_nine_slice_alpha_and_failed_reload_keep_the_surface_route() {
     image::RgbaImage::from_pixel(6, 6, image::Rgba([255, 255, 255, 128]))
         .save(&path)
         .unwrap();
-    let frame = nanatype_theme::NineSlice {
+    let frame = nanatype_template::NineSlice {
         image: "sweep-frame.png".into(),
         slice: [2; 4],
         scale: 1.0,

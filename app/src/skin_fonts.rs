@@ -1,7 +1,7 @@
 //! Built-in fonts registered with the text engine for the active skin.
 //!
 //! A built-in skin names an embedded font as `file = "builtin:fonts/X.ttf"`
-//! ([`nanatype_theme::builtin_font`]). Those are registered lazily, only
+//! ([`nanatype_skin::builtin_font`]). Those are registered lazily, only
 //! once a skin that uses them is selected, and once each: body, name and
 //! accent naming the same font, or switching between two skins that share
 //! it, keeps the one registration. A font the next skin does not use is

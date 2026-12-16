@@ -19,11 +19,11 @@ use nana_ui_core::{
 };
 use nanatype_core::{DisplayView, Reveal};
 use nanatype_model::{Document, Entrance, EntranceKind, Overflow, Rgba8};
-use nanatype_theme::{
-    Anchor, ColorRef, ColorRole, ContinueMotion, DecorLayer, DecorSpec, DecorWhen, Dialogue, Edge,
-    NameplateSpec, NameplateTypographySpec, ResolvedDialogue, Side, Skin, anchor_frac,
-    continue_motion, decor_motion, place, sprite_frame, tail_geometry,
+use nanatype_skin::{
+    ContinueMotion, Dialogue, NameplateSpec, NameplateTypographySpec, ResolvedDialogue, Side, Skin,
+    anchor_frac, continue_motion, decor_motion, place, sprite_frame, tail_geometry,
 };
+use nanatype_template::{Anchor, ColorRef, ColorRole, DecorLayer, DecorSpec, DecorWhen, Edge};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::overflow;
@@ -90,7 +90,7 @@ impl BoxCtx {
 fn place_decor_layout(
     l: &mut LayoutStyle,
     inset: Option<[f32; 4]>,
-    placement: nanatype_theme::Placement,
+    placement: nanatype_skin::Placement,
     width: LengthSpec,
     height: LengthSpec,
 ) {
@@ -629,7 +629,13 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
             placeholder_key,
             move || {
                 let view = drawn(display);
-                box_presence(display, &view, display.now.get(), chrome.reduced_motion.get()).0
+                box_presence(
+                    display,
+                    &view,
+                    display.now.get(),
+                    chrome.reduced_motion.get(),
+                )
+                .0
             },
         )
     });
@@ -1030,7 +1036,7 @@ fn shader_layers(
             &ctx.skin,
             id,
             shape,
-            nanatype_theme::ShaderTarget::Background,
+            nanatype_pkg::ShaderTarget::Background,
         ) else {
             continue;
         };
@@ -1599,7 +1605,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
                 dec.anchor == Anchor::TopRight && dec.offset[1] <= 24.0 && dec.opacity > 0.0
             })
             .filter_map(|dec| match dec.size[0] {
-                nanatype_theme::Len::Px(w) => Some((w - dec.offset[0]).max(0.0) + 8.0),
+                nanatype_template::Len::Px(w) => Some((w - dec.offset[0]).max(0.0) + 8.0),
                 _ => None,
             })
             .fold(artwork_clearance, f32::max)

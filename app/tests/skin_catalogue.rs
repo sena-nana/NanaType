@@ -4,7 +4,8 @@ mod common;
 
 use nanatype::i18n::Locale;
 use nanatype::{assets, ui};
-use nanatype_theme::{Localized, SkinRegistry, TomlTable};
+use nanatype_pkg::Localized;
+use nanatype_skin::{SkinRegistry, TomlTable};
 use std::sync::{Arc, Mutex};
 
 // These cases intentionally inspect the process-wide immutable image cache.
@@ -33,7 +34,8 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
                 !matches!(*field, "shaders.textures" | "materials.textures")
                     && matches!(
                         kind,
-                        nanatype_theme::FileKind::Image | nanatype_theme::FileKind::NineSlice(_)
+                        nanatype_template::FileKind::Image
+                            | nanatype_template::FileKind::NineSlice(_)
                     )
             })
             .map(|(_, path, _)| path)
@@ -125,7 +127,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
         .unwrap();
     std::fs::write(
         root.join("skins/user.forest/unlisted.png"),
-        include_bytes!("../../crates/theme/builtin/crayon/still.png"),
+        include_bytes!("../../crates/skin/builtin/crayon/still.png"),
     )
     .unwrap();
     let rows = ui::skin_rows(&registry, Locale::ZhCn);
@@ -202,20 +204,20 @@ fn material_input_textures_are_not_loaded_by_static_previews() {
         .join(std::process::id().to_string());
     std::fs::create_dir_all(&root).unwrap();
     nanatype::media::init(&root.join("media")).unwrap();
-    let png = include_bytes!("../../crates/theme/builtin/crayon/still.png");
+    let png = include_bytes!("../../crates/skin/builtin/crayon/still.png");
     std::fs::write(root.join("fallback.png"), png).unwrap();
     std::fs::write(root.join("input.png"), png).unwrap();
-    let mut skin = nanatype_theme::Skin::default();
+    let mut skin = nanatype_skin::Skin::default();
     skin.meta.preview = Some("fallback.png".into());
     skin.materials.insert(
         "test".into(),
-        nanatype_theme::MaterialSpec {
+        nanatype_wgsl::MaterialSpec {
             source: "input.wgsl".into(),
             textures: vec!["input.png".into()],
             ..Default::default()
         },
     );
-    let urls = assets::skin_preview_urls(&skin, &nanatype_theme::DirFiles::new(root));
+    let urls = assets::skin_preview_urls(&skin, &nanatype_pkg::DirFiles::new(root));
     assert!(urls.contains_key("skin:fallback.png"));
     assert!(!urls.contains_key("skin:input.png"));
 }
@@ -244,7 +246,7 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
                 .clone()
                 .unwrap()
         });
-        let portrait = nanatype_theme::responsive_dialogue(&preview, [300., 1200.]);
+        let portrait = nanatype_skin::responsive_dialogue(&preview, [300., 1200.]);
         let effect = &portrait.dialogue.shader_effects[0];
         assert!(portrait.shader_programs.contains_key(&effect.shader));
         assert!(Arc::ptr_eq(&ui.skin.get_untracked(), &active));

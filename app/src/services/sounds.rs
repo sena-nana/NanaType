@@ -9,10 +9,9 @@ use nanatype_audio::bank::{
     self, BuiltinSoundPack, KeysSpec, SoundFileSource, SoundSet, SoundSource, TypingSpec,
 };
 use nanatype_core::DEFAULT_TYPING_VARIANTS;
+use nanatype_pkg::{KeystrokeSounds, LoadedSoundPack, MemoryFiles, SkinFiles, Sounds, TypingSound};
 use nanatype_playback::CueKind;
-use nanatype_theme::{
-    KeystrokeSounds, LoadedSkin, LoadedSoundPack, MemoryFiles, SkinFiles, Sounds, TypingSound,
-};
+use nanatype_skin::LoadedSkin;
 
 pub use bank::{
     ADVANCE, Bank, KEY_BACKSPACE, KEY_ENTER, Keys, Keystroke, KeystrokeProfile, OPEN,
@@ -164,7 +163,7 @@ pub fn voice(cue: &CueKind, sounds: &Sounds) -> Option<Voice> {
 mod tests {
     use super::*;
     use nanatype_settings::{BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL};
-    use nanatype_theme::{DEFAULT_SKIN, SkinRegistry};
+    use nanatype_skin::{DEFAULT_SKIN, SkinRegistry};
 
     #[test]
     fn builtin_rows_localize_and_match_manifest_adapter() {

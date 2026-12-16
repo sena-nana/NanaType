@@ -19,11 +19,7 @@ pub(super) struct Selection {
     pub hidden: Option<LineId>,
 }
 
-pub(super) fn selection(
-    log: LogStage,
-    chrome: ChromeStage,
-    display: DisplayStage,
-) -> Selection {
+pub(super) fn selection(log: LogStage, chrome: ChromeStage, display: DisplayStage) -> Selection {
     let (visible, hide) = chrome
         .settings
         .with(|s| (s.history.visible_items as usize, s.history.hide_latest));
@@ -73,11 +69,7 @@ pub(super) fn query(log: LogStage, chrome: ChromeStage) -> Option<String> {
     let q = log
         .search
         .with(|q| q.as_deref().map(|q| q.trim().to_lowercase()))?;
-    (!q.is_empty()
-        && chrome
-            .settings
-            .with(|s| search_allowed_for(log.canvas, s)))
-    .then_some(q)
+    (!q.is_empty() && chrome.settings.with(|s| search_allowed_for(log.canvas, s))).then_some(q)
 }
 
 /// A row whose text or speaker contains `q` (already lowercased).
@@ -221,10 +213,12 @@ fn history_compositor_needs_tick_in(
     let (setting, skin_entrance, reduced) = chrome.settings.with_untracked(|s| {
         (
             s.playback.entrance,
-            display.skin.with_untracked(|skin| nanatype_model::Entrance {
-                kind: skin.dialogue.reveal.entrance.kind,
-                ms: skin.dialogue.reveal.entrance.ms,
-            }),
+            display
+                .skin
+                .with_untracked(|skin| nanatype_model::Entrance {
+                    kind: skin.dialogue.reveal.entrance.kind,
+                    ms: skin.dialogue.reveal.entrance.ms,
+                }),
             chrome.reduced_motion.get_untracked(),
         )
     });

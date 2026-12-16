@@ -31,7 +31,7 @@ fn editor_base(ui: Stage) -> Base {
     base.stroke = None;
     base.weight = kit::Type::Chat.weight();
     base.letter_spacing = 0.0;
-    base.align = nanatype_theme::TextAlign::Start;
+    base.align = nanatype_template::TextAlign::Start;
     base.family = Some(crate::skin_theme::NANA_UI_FAMILIES[0].into());
     base
 }

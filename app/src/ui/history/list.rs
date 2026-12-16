@@ -13,7 +13,8 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::HistoryRow;
-use nanatype_theme::{DecorLayer, HistoryLayout, HistoryTitle, Skin};
+use nanatype_skin::{HistoryLayout, HistoryTitle, Skin};
+use nanatype_template::DecorLayer;
 
 use super::super::dialogue;
 use super::super::surface::{Surface, affine};
@@ -526,13 +527,13 @@ fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
                             .size
                             .iter()
                             .filter_map(|v| match v {
-                                nanatype_theme::Len::Px(v) => Some(*v),
+                                nanatype_template::Len::Px(v) => Some(*v),
                                 _ => None,
                             })
                             .fold(1.0_f32, f32::max);
                         let scale = (height * 0.25 / extent).min(1.0);
                         for v in &mut decor.size {
-                            if let nanatype_theme::Len::Px(v) = v {
+                            if let nanatype_template::Len::Px(v) = v {
                                 *v *= scale;
                             }
                         }

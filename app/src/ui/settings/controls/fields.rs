@@ -25,11 +25,9 @@ pub fn chat_filter_chips(
     type Kind = (&'static str, ChatFilterField, fn(&ChatFilter) -> bool);
     const KINDS: [Kind; 4] = [
         ("chat-filter-text", ChatFilterField::Text, |f| f.text),
-        (
-            "chat-filter-super-chat",
-            ChatFilterField::SuperChat,
-            |f| f.super_chat,
-        ),
+        ("chat-filter-super-chat", ChatFilterField::SuperChat, |f| {
+            f.super_chat
+        }),
         ("chat-filter-gift", ChatFilterField::Gift, |f| f.gift),
         ("chat-filter-member", ChatFilterField::Member, |f| f.member),
     ];
@@ -298,11 +296,7 @@ pub fn slider(
     value_slider(ui, range, unit, 1.0, get, msg)
 }
 
-pub fn percent(
-    ui: Ui,
-    get: fn(&Settings) -> f64,
-    msg: fn(f32) -> SettingsMsg,
-) -> AnyView {
+pub fn percent(ui: Ui, get: fn(&Settings) -> f64, msg: fn(f32) -> SettingsMsg) -> AnyView {
     value_slider(ui, (0.0, 100.0, 1.0), "%", 100.0, get, move |v| {
         msg(v as f32)
     })
@@ -546,7 +540,7 @@ fn text_field(
 
 pub fn color(
     ui: Ui,
-    fallback: impl Fn(&nanatype_theme::Skin) -> Rgba8 + Send + Sync + Copy + 'static,
+    fallback: impl Fn(&nanatype_skin::Skin) -> Rgba8 + Send + Sync + Copy + 'static,
     get: fn(&Settings) -> Option<Rgba8>,
     msg: fn(Option<Rgba8>) -> SettingsMsg,
 ) -> AnyView {

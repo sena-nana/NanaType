@@ -2,11 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use nanatype_pkg::SkinDiagnostic;
 use nanatype_settings::Settings;
-use nanatype_theme::{
-    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TemplateSpec,
-    check_skin_template_compat,
-};
+use nanatype_skin::{Skin, SkinRegistry, check_skin_template_compat};
+use nanatype_template::{SkinTemplateCompat, TemplateSpec};
 
 use crate::canvas::resolve_overlay_template;
 use crate::i18n::Locale;
@@ -157,7 +156,7 @@ pub fn check_skin_against_active_overlays(
     let mut issues = Vec::new();
     let mut seen = HashSet::new();
 
-    let mut push_resolved = |resolved: nanatype_theme::ResolvedTemplate<'_>| {
+    let mut push_resolved = |resolved: nanatype_template::ResolvedTemplate<'_>| {
         let compat = check_skin_template(skin, resolved.spec);
         if !compat.compatible && seen.insert(resolved.id.clone()) {
             issues.push(TemplateCompatIssue {
@@ -376,7 +375,7 @@ pub fn check_package_diagnostics(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_theme::{KitComponent, TEMPLATE_NOW_PLAYING, compile_sfc};
+    use nanatype_template::{KitComponent, TEMPLATE_NOW_PLAYING, compile_sfc};
     use std::collections::BTreeMap;
 
     #[test]
@@ -448,7 +447,7 @@ defineMeta({
         let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
         let history_issue = issues
             .iter()
-            .find(|i| i.template_id == nanatype_theme::TEMPLATE_HISTORY)
+            .find(|i| i.template_id == nanatype_template::TEMPLATE_HISTORY)
             .expect("subtitle omits NanaLog required by history template");
         assert!(
             history_issue

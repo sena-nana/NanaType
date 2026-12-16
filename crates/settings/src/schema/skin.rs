@@ -426,7 +426,7 @@ fn valid_overlay_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-fn valid_template_id(id: &str) -> bool {
+fn valid_template_segment(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id.split('.').all(|seg| {
             !seg.is_empty()
@@ -434,6 +434,14 @@ fn valid_template_id(id: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
         })
+}
+
+fn valid_template_id(id: &str) -> bool {
+    if let Some((pkg, stem)) = id.split_once('/') {
+        !stem.contains('/') && valid_template_segment(pkg) && valid_template_segment(stem)
+    } else {
+        valid_template_segment(id)
+    }
 }
 
 fn sanitize_overlay_window(o: &mut OverlayWindowConfig, dirty: &mut bool) {
@@ -521,7 +529,6 @@ impl Overlays {
                 visible: true,
                 ..Default::default()
             },
-            ..Default::default()
         });
         Some(id)
     }
@@ -745,5 +752,3 @@ impl OutputSettings {
         dirty
     }
 }
-
-

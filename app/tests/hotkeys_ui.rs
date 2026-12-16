@@ -12,7 +12,7 @@ const CAPTURES: &str = "NANATYPE_HOTKEYS_CAPTURES";
 #[test]
 fn hotkeys_page_gathers_every_shortcut() {
     let registry = common::registry();
-    let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+    let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
     for locale in Locale::ALL {
         let mut s = Settings::default();
         s.hotkeys.input.send = Some(Hotkey::ctrl("Enter"));

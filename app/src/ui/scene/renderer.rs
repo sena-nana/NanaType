@@ -21,10 +21,11 @@ use nana_ui_core::{
 };
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
-use nanatype_theme::{
+use nanatype_skin::Skin;
+use nanatype_template::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
-    KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, Skin, SurfaceSpec,
-    TemplateFit, TemplateNode, TemplateSpec, TextStyleSpec, ThemeColor,
+    KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec, TemplateFit,
+    TemplateNode, TemplateNodeKind, TemplateSpec, TextStyleSpec, ThemeColor,
     resolve_base_kit_component,
 };
 
@@ -92,12 +93,12 @@ fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
     spec.color == ThemeColor::DynamicCoverAccent
 }
 
-fn slot_uses_dynamic_accent(slot: Option<&nanatype_theme::KitTextSlot>) -> bool {
+fn slot_uses_dynamic_accent(slot: Option<&nanatype_template::KitTextSlot>) -> bool {
     slot.and_then(|s| s.style.as_ref())
         .is_some_and(text_style_uses_dynamic_accent)
 }
 
-fn kit_style_uses_dynamic_accent(style: &nanatype_theme::KitComponentStyle) -> bool {
+fn kit_style_uses_dynamic_accent(style: &nanatype_template::KitComponentStyle) -> bool {
     surface_uses_dynamic_accent(&style.surface)
         || slot_uses_dynamic_accent(style.heading.as_ref())
         || slot_uses_dynamic_accent(style.body.as_ref())
@@ -189,9 +190,8 @@ impl RenderCtx {
                 plugins.state_signal(pkg, key).get()
             })
         };
-        let plugin_lookup = |pkg: &str, key: &str| -> BindingValue {
-            plugins.state_signal(pkg, key).get()
-        };
+        let plugin_lookup =
+            |pkg: &str, key: &str| -> BindingValue { plugins.state_signal(pkg, key).get() };
 
         let eval_ctx = SceneEvalCtx {
             media: LazyScene::new(&media),
@@ -362,7 +362,7 @@ fn resolve_template_id(spec: &TemplateSpec) -> &str {
 
 fn render_compat_placeholder(
     template_id: &str,
-    compat: &nanatype_theme::SkinTemplateCompat,
+    compat: &nanatype_template::SkinTemplateCompat,
     ds: &DesignSystem,
     locale: crate::i18n::Locale,
 ) -> AnyView {
@@ -450,12 +450,8 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
 
     let chrome = input.stage.chrome_stage();
     if !compat.compatible && !force_universal {
-        let placeholder = render_compat_placeholder(
-            &template_id,
-            &compat,
-            &ds,
-            chrome.locale.get_untracked(),
-        );
+        let placeholder =
+            render_compat_placeholder(&template_id, &compat, &ds, chrome.locale.get_untracked());
         return outer.children(placeholder).into_any();
     }
 
@@ -571,7 +567,7 @@ pub(crate) fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
             l.offset_bottom = Some(LengthSpec::Px(b));
             l.offset_left = Some(LengthSpec::Px(left));
         } else if let Some(anchor) = nl.anchor {
-            use nanatype_theme::Anchor;
+            use nanatype_template::Anchor;
             let [ox, oy] = nl.offset.unwrap_or([0.0, 0.0]);
             match anchor {
                 Anchor::TopLeft | Anchor::Left | Anchor::BottomLeft => {
@@ -804,28 +800,26 @@ fn render_marquee(
 }
 
 fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    match node {
-        TemplateNode::Box { .. } => render_box_node(node, ctx),
-        TemplateNode::Row { .. } => render_row_node(node, ctx),
-        TemplateNode::Column { .. } => render_column_node(node, ctx),
-        TemplateNode::Marquee { .. } => render_marquee_node(node, ctx),
-        TemplateNode::Text { .. } => render_text_node(node, ctx),
-        TemplateNode::RichText { .. } => render_rich_text_node(node, ctx),
-        TemplateNode::Image { .. } => render_image_node(node, ctx),
-        TemplateNode::List { .. } => render_list_node(node, ctx),
-        TemplateNode::KitComponent { .. } => render_kit_component_node(node, ctx),
+    match &node.kind {
+        TemplateNodeKind::Box { .. } => render_box_node(node, ctx),
+        TemplateNodeKind::Row { .. } => render_row_node(node, ctx),
+        TemplateNodeKind::Column { .. } => render_column_node(node, ctx),
+        TemplateNodeKind::Marquee { .. } => render_marquee_node(node, ctx),
+        TemplateNodeKind::Text { .. } => render_text_node(node, ctx),
+        TemplateNodeKind::RichText { .. } => render_rich_text_node(node, ctx),
+        TemplateNodeKind::Image { .. } => render_image_node(node, ctx),
+        TemplateNodeKind::List { .. } => render_list_node(node, ctx),
+        TemplateNodeKind::KitComponent { .. } => render_kit_component_node(node, ctx),
     }
 }
 
 #[inline(never)]
 fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Box {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Box {
         surface: role,
         children,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -901,16 +895,14 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_row_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Row {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Row {
         gap,
         align,
         justify,
         wrap,
         children,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -935,15 +927,13 @@ fn render_row_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_column_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Column {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Column {
         gap,
         align,
         justify,
         children,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -967,15 +957,13 @@ fn render_column_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_marquee_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Marquee {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Marquee {
         speed,
         gap,
         reverse,
         children,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -993,10 +981,8 @@ fn render_marquee_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Text {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Text {
         text,
         role,
         color,
@@ -1004,7 +990,7 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         align,
         max_lines,
         ellipsis,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -1012,9 +998,9 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let inherit = color.is_none()
         && matches!(
             role,
-            nanatype_theme::TextRole::Body
-                | nanatype_theme::TextRole::Caption
-                | nanatype_theme::TextRole::Meta
+            nanatype_template::TextRole::Body
+                | nanatype_template::TextRole::Caption
+                | nanatype_template::TextRole::Meta
         );
     let style_spec = match &ctx.slot_text {
         Some(slot) if inherit => (**slot).clone(),
@@ -1103,20 +1089,18 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::RichText {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::RichText {
         bind,
         role,
         reveal_mode,
         vertical_capable,
         max_lines,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
-    use nanatype_theme::RevealBindingMode;
+    use nanatype_template::RevealBindingMode;
 
     let nl = layout.clone();
     let style_spec = ctx
@@ -1186,7 +1170,8 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         let ds = ctx.design_system.clone();
         let style_spec = style_spec.clone();
         Arc::new(move |accent: Option<Rgba8>| {
-            let resolved_col = ds.resolve_color_with_dynamic(style_spec.color, accent, Some(&skin));
+            let resolved_col =
+                nanatype_skin::resolve_color_with_skin(&ds, style_spec.color, accent, Some(&skin));
             Look {
                 size: style_spec.size,
                 color: resolved_col,
@@ -1392,16 +1377,14 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_image_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::Image {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::Image {
         source,
         fit,
         radius,
         fallback,
         tint,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -1463,7 +1446,7 @@ fn render_image_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 l.paint.background_layers.push(bg);
             }
             if let Some(tc) = tint {
-                let col = ds.resolve_color_with_dynamic(tc, accent, Some(&skin));
+                let col = nanatype_skin::resolve_color_with_skin(&ds, tc, accent, Some(&skin));
                 l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(col)));
             }
         });
@@ -1473,10 +1456,8 @@ fn render_image_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::List {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::List {
         bind,
         gap,
         direction,
@@ -1484,7 +1465,7 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         max_items,
         key_expr,
         item,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -1683,17 +1664,15 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let TemplateNode::KitComponent {
-        id,
-        when,
-        layout,
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::KitComponent {
         component,
         variant,
         density,
         props,
         slots,
         actions,
-    } = node
+    } = &node.kind
     else {
         unreachable!()
     };
@@ -1706,7 +1685,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let slots = slots.clone();
     let click_command = actions.get("click").cloned();
     let click_pkg = ctx.input.script_package.clone();
-    let canvas_sig = if component == nanatype_theme::KitComponent::NanaCanvas {
+    let canvas_sig = if component == nanatype_template::KitComponent::NanaCanvas {
         match (ctx.input.script_package.as_deref(), id.as_deref()) {
             (Some(pkg), Some(cid)) => Some(ctx.plugins.canvas_signal(pkg, cid)),
             _ => None,
@@ -1726,7 +1705,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             if ctx.force_universal {
                 resolve_base_kit_component(&ctx.design_system, component)
             } else {
-                nanatype_theme::KitComponentStyle::default()
+                nanatype_template::KitComponentStyle::default()
             }
         });
     let needs_accent = kit_style_uses_dynamic_accent(&style_spec);
@@ -1815,7 +1794,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         // A badge or variant container draws its own fill/surface, so
         // untinted slot text inherits the component's resolved body style.
         let slot_ctx =
-            if component == nanatype_theme::KitComponent::NanaBadge || kp.variant.is_some() {
+            if component == nanatype_template::KitComponent::NanaBadge || kp.variant.is_some() {
                 let body = kit_ctx
                     .resolve_component(component, kp.density, kp.variant.as_deref())
                     .body;
@@ -1926,7 +1905,8 @@ mod tests {
     use nanatype_lyrics::PlaybackState;
     use nanatype_model::{Entrance, EntranceKind};
     use nanatype_settings::Settings;
-    use nanatype_theme::{SkinRegistry, SurfaceRole, TEMPLATE_NOW_PLAYING, builtin_templates};
+    use nanatype_skin::SkinRegistry;
+    use nanatype_template::{SurfaceRole, TEMPLATE_NOW_PLAYING, builtin_templates};
 
     #[test]
     fn now_playing_renders_headlessly_across_skins_with_metadata_and_times() {
@@ -2023,7 +2003,7 @@ mod tests {
     #[test]
     fn plugin_bindings_lists_and_components_render_and_update_reactively() {
         use nanatype_plugins::{JsSandbox, PluginBindingValue, PluginScalar};
-        use nanatype_theme::{BindingPath, KitComponent, KitPropValue, TextRole, TextTemplate};
+        use nanatype_template::{BindingPath, KitComponent, KitPropValue, TextRole, TextTemplate};
 
         let mut vm = JsSandbox::new(
             r#"
@@ -2107,7 +2087,7 @@ mod tests {
         let template = Arc::new(TemplateSpec {
             default_size: [460.0, 140.0],
             overscan: 8.0,
-            root: TemplateNode::Box {
+            root: TemplateNode {
                 id: Some("card".into()),
                 when: None,
                 layout: NodeLayout {
@@ -2115,81 +2095,97 @@ mod tests {
                     height: Some(SizeSpec::Fill),
                     ..NodeLayout::default()
                 },
-                surface: SurfaceRole::Primary,
-                children: vec![TemplateNode::Column {
-                    id: Some("col".into()),
-                    when: None,
-                    layout: NodeLayout::default(),
-                    gap: 6.0,
-                    align: AxisAlign::Start,
-                    justify: JustifyContent::Start,
-                    children: vec![
-                        TemplateNode::Text {
-                            id: Some("tag_txt".into()),
-                            when: None,
-                            layout: NodeLayout::default(),
-                            text: TextTemplate::from("TAG:{state.tag}"),
-                            role: TextRole::Body,
-                            color: None,
-                            size: None,
-                            align: None,
-                            max_lines: None,
-                            ellipsis: false,
+                kind: TemplateNodeKind::Box {
+                    surface: SurfaceRole::Primary,
+                    children: vec![TemplateNode {
+                        id: Some("col".into()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        kind: TemplateNodeKind::Column {
+                            gap: 6.0,
+                            align: AxisAlign::Start,
+                            justify: JustifyContent::Start,
+                            children: vec![
+                                TemplateNode {
+                                    id: Some("tag_txt".into()),
+                                    when: None,
+                                    layout: NodeLayout::default(),
+                                    kind: TemplateNodeKind::Text {
+                                        text: TextTemplate::from("TAG:{state.tag}"),
+                                        role: TextRole::Body,
+                                        color: None,
+                                        size: None,
+                                        align: None,
+                                        max_lines: None,
+                                        ellipsis: false,
+                                    },
+                                },
+                                TemplateNode {
+                                    id: Some("item_list".into()),
+                                    when: None,
+                                    layout: NodeLayout::default(),
+                                    kind: TemplateNodeKind::List {
+                                        direction: Default::default(),
+                                        bind: BindingPath::parse("state.items").unwrap(),
+                                        gap: 4.0,
+                                        reverse: false,
+                                        max_items: None,
+                                        key_expr: None,
+                                        item: Box::new(TemplateNode {
+                                            id: None,
+                                            when: None,
+                                            layout: NodeLayout::default(),
+                                            kind: TemplateNodeKind::Text {
+                                                text: TextTemplate::from("{item.label}"),
+                                                role: TextRole::Caption,
+                                                color: None,
+                                                size: None,
+                                                align: None,
+                                                max_lines: None,
+                                                ellipsis: false,
+                                            },
+                                        }),
+                                    },
+                                },
+                                TemplateNode {
+                                    id: Some("comp_badge".into()),
+                                    when: None,
+                                    layout: NodeLayout::default(),
+                                    kind: TemplateNodeKind::KitComponent {
+                                        component: KitComponent::NanaBadge,
+                                        variant: Some("accent".into()),
+                                        density: None,
+                                        props: BTreeMap::from([(
+                                            "text".into(),
+                                            KitPropValue::Text(TextTemplate::from(
+                                                "COMP:{state.tag}",
+                                            )),
+                                        )]),
+                                        slots: BTreeMap::new(),
+                                        actions: BTreeMap::new(),
+                                    },
+                                },
+                                TemplateNode {
+                                    id: Some("comp_canvas".into()),
+                                    when: None,
+                                    layout: NodeLayout {
+                                        width: Some(SizeSpec::Px(20.0)),
+                                        height: Some(SizeSpec::Px(12.0)),
+                                        ..NodeLayout::default()
+                                    },
+                                    kind: TemplateNodeKind::KitComponent {
+                                        component: KitComponent::NanaCanvas,
+                                        variant: None,
+                                        density: None,
+                                        props: BTreeMap::new(),
+                                        slots: BTreeMap::new(),
+                                        actions: BTreeMap::new(),
+                                    },
+                                },
+                            ],
                         },
-                        TemplateNode::List {
-                            direction: Default::default(),
-                            id: Some("item_list".into()),
-                            when: None,
-                            layout: NodeLayout::default(),
-                            bind: BindingPath::parse("state.items").unwrap(),
-                            gap: 4.0,
-                            reverse: false,
-                            max_items: None,
-                            key_expr: None,
-                            item: Box::new(TemplateNode::Text {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout::default(),
-                                text: TextTemplate::from("{item.label}"),
-                                role: TextRole::Caption,
-                                color: None,
-                                size: None,
-                                align: None,
-                                max_lines: None,
-                                ellipsis: false,
-                            }),
-                        },
-                        TemplateNode::KitComponent {
-                            id: Some("comp_badge".into()),
-                            when: None,
-                            layout: NodeLayout::default(),
-                            component: KitComponent::NanaBadge,
-                            variant: Some("accent".into()),
-                            density: None,
-                            props: BTreeMap::from([(
-                                "text".into(),
-                                KitPropValue::Text(TextTemplate::from("COMP:{state.tag}")),
-                            )]),
-                            slots: BTreeMap::new(),
-                            actions: BTreeMap::new(),
-                        },
-                        TemplateNode::KitComponent {
-                            id: Some("comp_canvas".into()),
-                            when: None,
-                            layout: NodeLayout {
-                                width: Some(SizeSpec::Px(20.0)),
-                                height: Some(SizeSpec::Px(12.0)),
-                                ..NodeLayout::default()
-                            },
-                            component: KitComponent::NanaCanvas,
-                            variant: None,
-                            density: None,
-                            props: BTreeMap::new(),
-                            slots: BTreeMap::new(),
-                            actions: BTreeMap::new(),
-                        },
-                    ],
-                }],
+                    }],
+                },
             },
             ..Default::default()
         });
@@ -2258,7 +2254,7 @@ mod tests {
     #[test]
     fn rich_text_reveal_vertical_anchor_and_component_props_render_cleanly() {
         use nanatype_model::{Document, Rgba8};
-        use nanatype_theme::{
+        use nanatype_template::{
             Anchor, BindingPath, KitComponent, KitPropValue, NodeLayout, PositionMode,
             RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate,
         };
@@ -2291,7 +2287,7 @@ mod tests {
         let template = Arc::new(TemplateSpec {
             default_size: [480.0, 180.0],
             overscan: 0.0,
-            root: TemplateNode::Box {
+            root: TemplateNode {
                 id: Some("root".into()),
                 when: None,
                 layout: NodeLayout {
@@ -2299,53 +2295,61 @@ mod tests {
                     height: Some(SizeSpec::Fill),
                     ..NodeLayout::default()
                 },
-                surface: nanatype_theme::SurfaceRole::Primary,
-                children: vec![
-                    TemplateNode::RichText {
-                        id: Some("rt".into()),
-                        when: Some(nanatype_theme::Condition::Truthy(
-                            BindingPath::parse("media.has_track").unwrap(),
-                        )),
-                        layout: NodeLayout {
-                            position: PositionMode::Absolute,
-                            anchor: Some(Anchor::Center),
-                            width: Some(SizeSpec::Px(220.0)),
-                            height: Some(SizeSpec::Px(100.0)),
-                            ..NodeLayout::default()
+                kind: TemplateNodeKind::Box {
+                    surface: nanatype_template::SurfaceRole::Primary,
+                    children: vec![
+                        TemplateNode {
+                            id: Some("rt".into()),
+                            when: Some(nanatype_template::Condition::Truthy(
+                                BindingPath::parse("media.has_track").unwrap(),
+                            )),
+                            layout: NodeLayout {
+                                position: PositionMode::Absolute,
+                                anchor: Some(Anchor::Center),
+                                width: Some(SizeSpec::Px(220.0)),
+                                height: Some(SizeSpec::Px(100.0)),
+                                ..NodeLayout::default()
+                            },
+                            kind: TemplateNodeKind::RichText {
+                                bind: BindingPath::parse("dialogue.document").unwrap(),
+                                role: TextRole::Body,
+                                reveal_mode: RevealBindingMode::Dialogue,
+                                vertical_capable: true,
+                                max_lines: None,
+                            },
                         },
-                        bind: BindingPath::parse("dialogue.document").unwrap(),
-                        role: TextRole::Body,
-                        reveal_mode: RevealBindingMode::Dialogue,
-                        vertical_capable: true,
-                        max_lines: None,
-                    },
-                    TemplateNode::Text {
-                        id: Some("scene_lbl".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{lyrics.current}:{media.artist}"),
-                        role: TextRole::Heading,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: None,
-                        ellipsis: false,
-                    },
-                    TemplateNode::KitComponent {
-                        id: Some("comp".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        component: KitComponent::NanaBadge,
-                        variant: Some("pill".into()),
-                        density: None,
-                        props: BTreeMap::from([(
-                            "text".into(),
-                            KitPropValue::Text(TextTemplate::from("PROP:{media.title}")),
-                        )]),
-                        slots: BTreeMap::new(),
-                        actions: BTreeMap::new(),
-                    },
-                ],
+                        TemplateNode {
+                            id: Some("scene_lbl".into()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::Text {
+                                text: TextTemplate::from("{lyrics.current}:{media.artist}"),
+                                role: TextRole::Heading,
+                                color: None,
+                                size: None,
+                                align: None,
+                                max_lines: None,
+                                ellipsis: false,
+                            },
+                        },
+                        TemplateNode {
+                            id: Some("comp".into()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::KitComponent {
+                                component: KitComponent::NanaBadge,
+                                variant: Some("pill".into()),
+                                density: None,
+                                props: BTreeMap::from([(
+                                    "text".into(),
+                                    KitPropValue::Text(TextTemplate::from("PROP:{media.title}")),
+                                )]),
+                                slots: BTreeMap::new(),
+                                actions: BTreeMap::new(),
+                            },
+                        },
+                    ],
+                },
             },
             ..Default::default()
         });
@@ -2429,7 +2433,7 @@ mod tests {
     #[test]
     fn keyed_list_retains_existing_siblings_when_item_added_or_updated() {
         use super::super::context::LyricLineItem;
-        use nanatype_theme::{
+        use nanatype_template::{
             BindingPath, NodeLayout, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate,
         };
 
@@ -2464,7 +2468,7 @@ mod tests {
         let template = Arc::new(TemplateSpec {
             default_size: [400.0, 200.0],
             overscan: 0.0,
-            root: TemplateNode::Box {
+            root: TemplateNode {
                 id: Some("root".into()),
                 when: None,
                 layout: NodeLayout {
@@ -2472,46 +2476,54 @@ mod tests {
                     height: Some(SizeSpec::Fill),
                     ..NodeLayout::default()
                 },
-                surface: nanatype_theme::SurfaceRole::Primary,
-                children: vec![
-                    TemplateNode::List {
-                        id: Some("lyric_list".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        bind: BindingPath::parse("lyrics.lines").unwrap(),
-                        gap: 4.0,
-                        direction: ListDirection::Column,
-                        reverse: false,
-                        max_items: None,
-                        key_expr: None,
-                        item: Box::new(TemplateNode::Text {
-                            id: Some("row_txt".into()),
+                kind: TemplateNodeKind::Box {
+                    surface: nanatype_template::SurfaceRole::Primary,
+                    children: vec![
+                        TemplateNode {
+                            id: Some("lyric_list".into()),
                             when: None,
                             layout: NodeLayout::default(),
-                            text: TextTemplate::from("{item.text}"),
-                            role: TextRole::Body,
-                            color: None,
-                            size: None,
-                            align: None,
-                            max_lines: None,
-                            ellipsis: false,
-                        }),
-                    },
-                    TemplateNode::Text {
-                        id: Some("empty_txt".into()),
-                        when: Some(Condition::Not(Box::new(Condition::Truthy(
-                            BindingPath::parse("lyrics.has_lyrics").unwrap(),
-                        )))),
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("EMPTY"),
-                        role: TextRole::Meta,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: None,
-                        ellipsis: false,
-                    },
-                ],
+                            kind: TemplateNodeKind::List {
+                                bind: BindingPath::parse("lyrics.lines").unwrap(),
+                                gap: 4.0,
+                                direction: ListDirection::Column,
+                                reverse: false,
+                                max_items: None,
+                                key_expr: None,
+                                item: Box::new(TemplateNode {
+                                    id: Some("row_txt".into()),
+                                    when: None,
+                                    layout: NodeLayout::default(),
+                                    kind: TemplateNodeKind::Text {
+                                        text: TextTemplate::from("{item.text}"),
+                                        role: TextRole::Body,
+                                        color: None,
+                                        size: None,
+                                        align: None,
+                                        max_lines: None,
+                                        ellipsis: false,
+                                    },
+                                }),
+                            },
+                        },
+                        TemplateNode {
+                            id: Some("empty_txt".into()),
+                            when: Some(Condition::Not(Box::new(Condition::Truthy(
+                                BindingPath::parse("lyrics.has_lyrics").unwrap(),
+                            )))),
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::Text {
+                                text: TextTemplate::from("EMPTY"),
+                                role: TextRole::Meta,
+                                color: None,
+                                size: None,
+                                align: None,
+                                max_lines: None,
+                                ellipsis: false,
+                            },
+                        },
+                    ],
+                },
             },
             ..Default::default()
         });
@@ -2611,7 +2623,7 @@ mod tests {
     #[test]
     fn lazy_signal_subscription_skips_unaffected_namespaces_in_render_scene() {
         use crate::domain::live::ClockSceneState;
-        use nanatype_theme::{
+        use nanatype_template::{
             BindingPath, NodeLayout, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate,
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2632,7 +2644,7 @@ mod tests {
         let template = Arc::new(TemplateSpec {
             default_size: [360.0, 120.0],
             overscan: 0.0,
-            root: TemplateNode::Column {
+            root: TemplateNode {
                 id: Some("col".into()),
                 when: None,
                 layout: NodeLayout {
@@ -2640,35 +2652,41 @@ mod tests {
                     height: Some(SizeSpec::Fill),
                     ..NodeLayout::default()
                 },
-                gap: 4.0,
-                align: AxisAlign::Start,
-                justify: JustifyContent::Start,
-                children: vec![
-                    TemplateNode::Text {
-                        id: Some("media_txt".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{media.title}"),
-                        role: TextRole::Body,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: None,
-                        ellipsis: false,
-                    },
-                    TemplateNode::Text {
-                        id: Some("speaker_txt".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{dialogue.speaker.name}"),
-                        role: TextRole::Meta,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: None,
-                        ellipsis: false,
-                    },
-                ],
+                kind: TemplateNodeKind::Column {
+                    gap: 4.0,
+                    align: AxisAlign::Start,
+                    justify: JustifyContent::Start,
+                    children: vec![
+                        TemplateNode {
+                            id: Some("media_txt".into()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::Text {
+                                text: TextTemplate::from("{media.title}"),
+                                role: TextRole::Body,
+                                color: None,
+                                size: None,
+                                align: None,
+                                max_lines: None,
+                                ellipsis: false,
+                            },
+                        },
+                        TemplateNode {
+                            id: Some("speaker_txt".into()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            kind: TemplateNodeKind::Text {
+                                text: TextTemplate::from("{dialogue.speaker.name}"),
+                                role: TextRole::Meta,
+                                color: None,
+                                size: None,
+                                align: None,
+                                max_lines: None,
+                                ellipsis: false,
+                            },
+                        },
+                    ],
+                },
             },
             ..Default::default()
         });
@@ -2803,7 +2821,7 @@ defineMeta({
   </NanaFrame>
 </template>
 "#;
-        let compiled = nanatype_theme::compile_sfc("card.vue", sfc).unwrap();
+        let compiled = nanatype_template::compile_sfc("card.vue", sfc).unwrap();
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
         let stage = Stage::new(
@@ -2879,7 +2897,7 @@ defineMeta({
 
     #[test]
     fn state_signals_update_per_field_without_invalidating_unrelated_bindings() {
-        use nanatype_theme::{ScriptPolicy, compile_sfc_with_policy};
+        use nanatype_template::{ScriptPolicy, compile_sfc_with_policy};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
@@ -2993,7 +3011,8 @@ const state = reactive({ count: 0, label: "Ready" });
         restricted_skin.components.clear();
         let skin = Arc::new(restricted_skin);
 
-        let template = Arc::new(nanatype_theme::builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
+        let template =
+            Arc::new(nanatype_template::builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
 
         // Strict contract: without force_universal_template, show localized compat placeholder.
         let stage = Stage::new(
@@ -3113,7 +3132,7 @@ const state = reactive({ count: 0, label: "Ready" });
             .plugin_state_signal("acme.feed", "badge_txt")
             .set(BindingValue::String("NEW".into()));
 
-        let compiled = nanatype_theme::compile_sfc(
+        let compiled = nanatype_template::compile_sfc(
             "test.plugin.leaf",
             r#"
 <template>
@@ -3180,8 +3199,9 @@ const state = reactive({ count: 0, label: "Ready" });
         stage
             .plugin_state_signal("acme.feed", "badge_txt")
             .set(BindingValue::String("LIVE".into()));
-        stage.plugin_state_signal("acme.feed", "entries").set(
-            BindingValue::List(Arc::new(vec![
+        stage
+            .plugin_state_signal("acme.feed", "entries")
+            .set(BindingValue::List(Arc::new(vec![
                 BTreeMap::from([
                     ("id".to_owned(), BindingValue::String("b".into())),
                     ("name".to_owned(), BindingValue::String("Beta".into())),
@@ -3190,8 +3210,7 @@ const state = reactive({ count: 0, label: "Ready" });
                     ("id".to_owned(), BindingValue::String("c".into())),
                     ("name".to_owned(), BindingValue::String("Gamma".into())),
                 ]),
-            ])),
-        );
+            ])));
         session.screenshot_rgba().unwrap();
 
         assert_eq!(
@@ -3214,7 +3233,13 @@ const state = reactive({ count: 0, label: "Ready" });
             Some(beta_id_before),
             "plugin.<pkg>.<list> keyed row should keep StableNodeId"
         );
-        assert!(find_id(&session, "Gamma").is_some(), "new row Gamma mounted");
-        assert!(find_id(&session, "Alpha").is_none(), "removed row Alpha unmounted");
+        assert!(
+            find_id(&session, "Gamma").is_some(),
+            "new row Gamma mounted"
+        );
+        assert!(
+            find_id(&session, "Alpha").is_none(),
+            "removed row Alpha unmounted"
+        );
     }
 }

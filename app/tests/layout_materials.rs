@@ -55,8 +55,8 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
         .collect();
     warm_ms.sort_by(f64::total_cmp);
     // One immutable output may feed more than one material slot.
-    let mut project = nanatype_theme::PackageProject::capture(&*loaded.files).unwrap();
-    let mut manifest: nanatype_theme::TomlTable = std::str::from_utf8(&project.files["skin.toml"])
+    let mut project = nanatype_pkg::PackageProject::capture(&*loaded.files).unwrap();
+    let mut manifest: nanatype_skin::TomlTable = std::str::from_utf8(&project.files["skin.toml"])
         .unwrap()
         .parse()
         .unwrap();
@@ -73,7 +73,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     let mut fonts = nana_ui::HostFontScope::new();
     let family = fonts
         .add_bytes(
-            nanatype_theme::builtin_font(loaded.skin.fonts.body.file.as_ref().unwrap()).unwrap(),
+            nanatype_skin::builtin_font(loaded.skin.fonts.body.file.as_ref().unwrap()).unwrap(),
         )
         .unwrap()
         .families()
@@ -221,7 +221,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
         size.is_some_and(|s| {
             s != [1, 1]
                 && s.into_iter()
-                    .all(|v| v <= nanatype_theme::MAX_PIPELINE_TEXTURE_SIDE)
+                    .all(|v| v <= nanatype_pkg::MAX_PIPELINE_TEXTURE_SIDE)
         }),
         "resized map: {size:?}"
     );

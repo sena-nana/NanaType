@@ -26,7 +26,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
         fonts
             .sync(
                 wanted,
-                nanatype_theme::builtin_font,
+                nanatype_skin::builtin_font,
                 nanatype::skin_fonts::register_with_nana_ui
             )
             .is_empty()

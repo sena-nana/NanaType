@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use nanatype_core::DisplayView;
 use nanatype_settings::CaptureBackground;
-use nanatype_theme::{BindingNamespace, TemplateSpec};
+use nanatype_template::{BindingNamespace, TemplateSpec};
 
 use crate::canvas::Canvas;
 use crate::ui::{ChromeStage, SceneStage, Stage, Ui};
@@ -40,7 +40,7 @@ fn with_capture_background(
 
 /// Merge template defaults, the lyrics window's flags, and per-overlay overrides.
 fn scene_params(
-    spec: &nanatype_theme::TemplateSpec,
+    spec: &nanatype_template::TemplateSpec,
     show_secondary: Option<bool>,
     single_line: Option<bool>,
     overrides: &std::collections::BTreeMap<String, nanatype_model::ParamValue>,
@@ -236,7 +236,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             });
 
             // Only the lyrics list reads the window's single-line switch as its mode.
-            let mode_opt = (resolved.id == nanatype_theme::TEMPLATE_LYRICS)
+            let mode_opt = (resolved.id == nanatype_template::TEMPLATE_LYRICS)
                 .then_some(single_line_sig.get_untracked());
             let params = scene_params(
                 resolved.spec,
@@ -538,10 +538,10 @@ fn log_window(
 }
 
 fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
-    tmpl_id == nanatype_theme::TEMPLATE_LYRICS
-        || tmpl_id == nanatype_theme::TEMPLATE_NOW_PLAYING
-        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_LYRICS)
-        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
+    tmpl_id == nanatype_template::TEMPLATE_LYRICS
+        || tmpl_id == nanatype_template::TEMPLATE_NOW_PLAYING
+        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_LYRICS)
+        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
         || spec.used_namespaces.contains(&BindingNamespace::Lyrics)
 }
 
@@ -571,7 +571,7 @@ fn custom_overlay_scene_bindings(
 mod tests {
     use super::*;
     use nanatype_model::{Document, Entrance, EntranceKind};
-    use nanatype_theme::Skin;
+    use nanatype_skin::Skin;
 
     #[test]
     fn custom_overlay_lyrics_templates_bind_lyrics_display_and_now() {
@@ -590,12 +590,12 @@ mod tests {
         stage.lyrics_now.set(987_654);
         stage.now.set(111_222);
 
-        let builtin = nanatype_theme::builtin_templates();
-        let lyrics_spec = builtin.get(nanatype_theme::TEMPLATE_LYRICS).unwrap();
+        let builtin = nanatype_template::builtin_templates();
+        let lyrics_spec = builtin.get(nanatype_template::TEMPLATE_LYRICS).unwrap();
         let (bound_stage, bound_display) = custom_overlay_scene_bindings(
             &stage,
             mirror,
-            nanatype_theme::TEMPLATE_LYRICS,
+            nanatype_template::TEMPLATE_LYRICS,
             lyrics_spec,
         );
         assert_eq!(bound_stage.now.get_untracked(), 987_654);
@@ -621,7 +621,7 @@ mod tests {
         use nanatype_core::Reveal;
         use nanatype_model::Overflow;
 
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
         skin.dialogue.overflow = Overflow::Scroll;
         let ui = Ui::new(
@@ -712,23 +712,27 @@ mod tests {
         use nana_ui_devtools::agent::RuntimeAgentSession;
         use nanatype_model::{ParamValue, Rgba8};
         use nanatype_settings::{Lock, SceneOverlayConfig};
-        use nanatype_theme::{NodeLayout, TemplateNode, TextRole, TextTemplate};
+        use nanatype_template::{
+            NodeLayout, TemplateNode, TemplateNodeKind, TextRole, TextTemplate,
+        };
 
         let mut skin = Skin::default();
         let tmpl_id = "test.custom_overlay".to_owned();
         let spec = TemplateSpec {
             id: tmpl_id.clone(),
-            root: TemplateNode::Text {
+            root: TemplateNode {
                 id: Some("custom-label".into()),
                 when: None,
                 layout: NodeLayout::default(),
-                text: TextTemplate::new("Custom Overlay Node"),
-                role: TextRole::Body,
-                color: None,
-                size: None,
-                align: None,
-                max_lines: None,
-                ellipsis: false,
+                kind: TemplateNodeKind::Text {
+                    text: TextTemplate::new("Custom Overlay Node"),
+                    role: TextRole::Body,
+                    color: None,
+                    size: None,
+                    align: None,
+                    max_lines: None,
+                    ellipsis: false,
+                },
             },
             ..TemplateSpec::default()
         };

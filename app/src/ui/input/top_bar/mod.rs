@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn title_bar_fits_at_360px_for_both_windows_and_macos_chrome() {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load("nanatype.halo")
             .unwrap()
             .skin;

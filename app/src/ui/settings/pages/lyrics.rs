@@ -300,11 +300,11 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         &[
             ("classic", "lyrics-display-mode-classic"),
             (
-                nanatype_theme::TEMPLATE_NOW_PLAYING,
+                nanatype_template::TEMPLATE_NOW_PLAYING,
                 "lyrics-display-mode-now-playing",
             ),
             (
-                nanatype_theme::TEMPLATE_LYRICS,
+                nanatype_template::TEMPLATE_LYRICS,
                 "lyrics-display-mode-lyrics",
             ),
         ],
@@ -419,7 +419,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         move |&(_, _, _, _, _, locale)| {
             let external = ui.external_templates.get_untracked();
             let global_skin = ui.skin.get_untracked();
-            let check_for_skin = |sk: &nanatype_theme::Skin| -> Option<String> {
+            let check_for_skin = |sk: &nanatype_skin::Skin| -> Option<String> {
                 let resolved = ui.settings.with_untracked(|s| {
                     crate::canvas::Canvas::Lyrics.template(s, sk, Some(&*external))
                 });
@@ -754,7 +754,9 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 |s| s.lyrics.pinned_app.clone().unwrap_or_default(),
                 |v| {
                     let trimmed = v.trim();
-                    SettingsMsg::SetLyricsPinnedApp((!trimmed.is_empty()).then(|| trimmed.to_owned()))
+                    SettingsMsg::SetLyricsPinnedApp(
+                        (!trimmed.is_empty()).then(|| trimmed.to_owned()),
+                    )
                 },
             ),
         ),

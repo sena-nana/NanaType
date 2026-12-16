@@ -50,7 +50,7 @@ use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::Cmd;
 use nanatype_markup::parse;
 use nanatype_model::Document;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 
 /// The locale this run captures in.
 static LOCALE: std::sync::OnceLock<Locale> = std::sync::OnceLock::new();

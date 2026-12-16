@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 root = Path(__file__).resolve().parents[2]
-sources = root / "crates/theme/builtin"
+sources = root / "crates/skin/builtin"
 package = sources / "celestial"
 metadata = (package / "package.toml").read_text(encoding="utf-8")
 metadata = metadata.replace('id = "nanatype.celestial"', 'id = "example.lunar_atlas"')

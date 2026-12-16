@@ -82,7 +82,7 @@ if ($env:DXC_DLL) {
 # masters and dotfiles stay in the repository: skins load only rendered PNGs.
 $skins = Join-Path $root "target\skins"
 Remove-Item -Recurse -Force $skins -ErrorAction SilentlyContinue
-Copy-Item (Join-Path $root "crates\theme\builtin") $skins -Recurse
+Copy-Item (Join-Path $root "crates\skin\builtin") $skins -Recurse
 Get-ChildItem $skins -Recurse -Force -File |
     Where-Object { $_.Name.StartsWith(".") -or $_.Extension -eq ".svg" } |
     Remove-Item -Force
@@ -90,7 +90,7 @@ Get-ChildItem $skins -Recurse -Force -File |
 $fonts = Join-Path $root "target\fonts"
 Remove-Item -Recurse -Force $fonts -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $fonts | Out-Null
-Copy-Item (Join-Path $root "crates\theme\fonts\*") $fonts -Include *.ttf, *.otf, *.LICENSE.txt
+Copy-Item (Join-Path $root "crates\skin\fonts\*") $fonts -Include *.ttf, *.otf, *.LICENSE.txt
 # Outside target/: NanaUI treats executables under a cargo target dir as dev builds.
 $out = Join-Path $root "dist"
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue

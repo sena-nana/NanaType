@@ -13,9 +13,9 @@ use nanatype::{
     clock,
     ui::{Ui, dialogue::Source, materials, shader_effects, surface::Surface, sweep},
 };
-use nanatype_theme::{
-    MaterialSpec, ShaderEffect, ShaderSpec, ShaderTarget, Skin, validate_material, validate_shader,
-};
+use nanatype_pkg::{ShaderEffect, ShaderTarget};
+use nanatype_skin::Skin;
+use nanatype_wgsl::{MaterialSpec, ShaderSpec, validate_material, validate_shader};
 use std::{sync::Arc, time::Duration};
 
 /// A skin with one animated program that paints `rgb` opaquely, with a
@@ -83,7 +83,7 @@ fn material_skin(rgb: &str) -> Arc<Skin> {
     let mut skin = Skin::default();
     let source =
         format!("fn material(i: MaterialInput) -> vec4<f32> {{ return vec4({rgb}, 1.); }}");
-    let program = validate_material(&source).unwrap();
+    let program = validate_material(&source, nana_ui_core::MATERIAL_ABI).unwrap();
     skin.material_programs.insert("m".into(), Arc::new(program));
     skin.materials.insert(
         "m".into(),

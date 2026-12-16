@@ -7,7 +7,8 @@ use nana_ui::runtime::view::widget;
 use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::surface::Surface;
-use nanatype_theme::{Localized, SkinRegistry, TomlTable};
+use nanatype_pkg::Localized;
+use nanatype_skin::{SkinRegistry, TomlTable};
 
 #[test]
 fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
@@ -38,7 +39,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
             for (_, path, kind) in row.skin.as_ref().unwrap().referenced_files() {
                 if matches!(
                     kind,
-                    nanatype_theme::FileKind::Image | nanatype_theme::FileKind::NineSlice(_)
+                    nanatype_template::FileKind::Image | nanatype_template::FileKind::NineSlice(_)
                 ) {
                     let key = format!("skin:{path}");
                     assert!(

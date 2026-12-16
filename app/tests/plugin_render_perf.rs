@@ -8,7 +8,8 @@ use nanatype::i18n::Locale;
 use nanatype::ui::Ui;
 use nanatype::ui::scene::{BindingValue, SceneInput, render_scene};
 use nanatype_plugins::{HostEvent, JsSandbox, PluginBindingValue, PluginScalar, PluginUpdate};
-use nanatype_theme::{ScriptArtifact, ScriptPolicy, SkinRegistry, compile_sfc_with_policy};
+use nanatype_skin::SkinRegistry;
+use nanatype_template::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 /// A canvas near the draw budget plus 60 text rows, shared with gpu_perf.

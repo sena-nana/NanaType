@@ -330,7 +330,7 @@ fn licences(ui: Ui) -> Vec<(Row, Shown)> {
             },
         ));
     }
-    if !nanatype_theme::BuiltinFonts::shipped().fonts().is_empty() {
+    if !nanatype_skin::BuiltinFonts::shipped().fonts().is_empty() {
         let open = signal(false);
         rows.push((row(ui, "about-fonts", None, fold_toggle(ui, open)), None));
         rows.push(lazy_shown_if(
@@ -400,7 +400,7 @@ fn licence_panel(lines: Vec<AnyView>) -> Row {
 /// licence's full text, in a scrolling panel. Shown under About's
 /// "Open-source fonts" row.
 pub fn font_licence_panel(ui: Ui) -> Row {
-    let fonts = nanatype_theme::BuiltinFonts::shipped().fonts();
+    let fonts = nanatype_skin::BuiltinFonts::shipped().fonts();
     let locale = ui.locale.get_untracked();
     let entries: Vec<AnyView> = fonts
         .iter()

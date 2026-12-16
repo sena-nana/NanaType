@@ -422,7 +422,7 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
     })
     .on_cx(|_, _: &Activate, cx| {
         cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddCustomOverlay {
-            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
         }));
     });
 

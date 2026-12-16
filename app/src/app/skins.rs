@@ -1,7 +1,7 @@
 use super::App;
 use crate::msg::{FileTarget, Msg, SkinMsg};
 use crate::services::sounds;
-use nanatype_theme::TomlTable;
+use nanatype_skin::TomlTable;
 
 impl App {
     /// Skin files, previews, personalization and the skin catalogue.
@@ -17,7 +17,7 @@ impl App {
                 self.refresh_skin_rows();
                 if id == self.settings.skin.id {
                     self.settings_msg(crate::msg::SettingsMsg::SetSkin(
-                        nanatype_theme::DEFAULT_SKIN.into(),
+                        nanatype_skin::DEFAULT_SKIN.into(),
                     ));
                 }
             }
@@ -92,7 +92,7 @@ impl App {
                     // differ from their defaults.
                     match self.appearance.registry.load(&id) {
                         Ok(loaded) => {
-                            nanatype_theme::retain_valid_params(&loaded.skin, &mut profile.params)
+                            nanatype_skin::retain_valid_params(&loaded.skin, &mut profile.params)
                         }
                         Err(_) => profile.params.clear(),
                     }
@@ -164,7 +164,7 @@ impl App {
             .find(|r| r.id == base)
             .map(|r| r.name.clone())
             .unwrap_or_else(|| base.to_owned());
-        let mut name = nanatype_theme::Localized::new();
+        let mut name = nanatype_pkg::Localized::new();
         name.insert(locale.tag().to_owned(), format!("{base_name} *"));
         // Bake the current personalisation into the copy.
         let mut over = TomlTable::new();

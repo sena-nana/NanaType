@@ -21,7 +21,7 @@ mod skin_lines;
 use std::path::PathBuf;
 
 use nanatype::i18n::Locale;
-use nanatype_theme::SkinRegistry;
+use nanatype_skin::SkinRegistry;
 
 fn main() {
     // The rich views nest deeply; the default main-thread stack is too small.

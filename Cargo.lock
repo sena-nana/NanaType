@@ -3256,15 +3256,18 @@ dependencies = [
  "nanatype-markup",
  "nanatype-model",
  "nanatype-net",
+ "nanatype-pkg",
  "nanatype-platform",
  "nanatype-playback",
  "nanatype-plugins",
  "nanatype-settings",
+ "nanatype-skin",
  "nanatype-speech",
  "nanatype-stickers",
- "nanatype-theme",
+ "nanatype-template",
  "nanatype-tts",
  "nanatype-update",
+ "nanatype-wgsl",
  "notify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -3409,6 +3412,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanatype-pkg"
+version = "1.0.0-pre1"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "flate2",
+ "getrandom 0.4.3",
+ "nanatype-model",
+ "nanatype-platform",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "zip",
+]
+
+[[package]]
 name = "nanatype-platform"
 version = "1.0.0-pre1"
 dependencies = [
@@ -3451,6 +3471,29 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "nanatype-skin"
+version = "1.0.0-pre1"
+dependencies = [
+ "blake3",
+ "flate2",
+ "image",
+ "imagesize",
+ "nana-ui-core",
+ "nanatype-model",
+ "nanatype-pkg",
+ "nanatype-template",
+ "nanatype-wgsl",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ttf-parser",
+ "unicode-segmentation",
+ "zip",
 ]
 
 [[package]]
@@ -3500,30 +3543,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "nanatype-theme"
+name = "nanatype-template"
 version = "1.0.0-pre1"
 dependencies = [
  "blake3",
- "ed25519-dalek",
- "flate2",
- "getrandom 0.4.3",
- "image",
- "imagesize",
- "nana-naga",
- "nana-ui-core",
  "nanatype-model",
+ "nanatype-pkg",
  "oxc_allocator",
  "oxc_ast",
  "oxc_parser",
  "oxc_span",
- "proptest",
  "serde",
  "serde_json",
  "tempfile",
  "toml",
- "ttf-parser",
  "unicode-segmentation",
- "zip",
 ]
 
 [[package]]
@@ -3558,6 +3592,19 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "nanatype-wgsl"
+version = "1.0.0-pre1"
+dependencies = [
+ "blake3",
+ "image",
+ "imagesize",
+ "nana-naga",
+ "nanatype-pkg",
+ "serde",
+ "toml",
 ]
 
 [[package]]
