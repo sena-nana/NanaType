@@ -7,9 +7,7 @@ padding = [28.0, 26.0, 24.0, 14.0]
 region = [760.0, 200.0]
 
 [dialogue.box]
-border_color = "#ffffff"
-border_width = 1.0
-color = "#fffffff2"
+surface = "primary"
 contour = "rounded"
 radius = 30.0
 
@@ -224,11 +222,6 @@ scale = 0.72
 text_color = "#0b5fa8"
 
 [history]
-bubble_border_width = 1.0
-bubble_color = "#ffffffeb"
-bubble_contour = "rounded"
-bubble_radii = [18.0, 18.0, 18.0, 18.0]
-bubble_radius = 14.0
 column_inset = 10.0
 entrance = "pop"
 entrance_ease = "smooth"
@@ -240,33 +233,19 @@ padding = [6.0, 16.0, 6.0, 16.0]
 row_padding = 8.0
 time_color = "#8aa0b4"
 
+
+[history.bubble]
+surface = "card"
+color = "#ffffffeb"
+contour = "rounded"
+radii = [18.0, 18.0, 18.0, 18.0]
+gradient = { angle = 160.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#fffffff5"], [1.0, "#eef6fdf0"]] }
+shadows = [{ blur = 10.0, color = "#1b2f4b1a", dx = 0.0, dy = 3.0, inset = false, spread = 0.0 }, { blur = 0.0, color = "#b7def580", dx = 0.0, dy = 1.0, inset = true, spread = 0.0 }]
+
 [history.avatar]
 ring_color = "#ffffff"
 ring_width = 2.0
 size = 36.0
-
-[history.bubble_gradient]
-angle = 160.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#fffffff5"], [1.0, "#eef6fdf0"]]
-
-[[history.bubble_shadows]]
-blur = 10.0
-color = "#1b2f4b1a"
-dx = 0.0
-dy = 3.0
-inset = false
-spread = 0.0
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#b7def580"
-dx = 0.0
-dy = 1.0
-inset = true
-spread = 0.0
 
 [history.name_plate]
 border_color = "#d7efff"

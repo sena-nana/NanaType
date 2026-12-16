@@ -9,10 +9,7 @@ padding = [56.0, 70.0, 180.0, 28.0]
 region = [920.0, 230.0]
 
 [dialogue.box]
-border_color = "#7cc4ae"
-border_width = 1.0
-color = "#fff6d6"
-radius = 14.0
+surface = "primary"
 
 [dialogue.continue]
 bob_px = 3.0
@@ -321,16 +318,15 @@ size = 26.0
 weight = 800
 
 [history]
-bubble_border = "#7cc4ae"
-bubble_border_width = 1.0
-bubble_color = "#fff6d6"
-bubble_contour = "slant"
-bubble_radius = 3.0
 entrance = "slide_up"
 entrance_ease = "overshoot"
 entrance_ms = 340
 name_color = "#2f6e5c"
 time_color = "#7a6243"
+
+
+[history.bubble]
+surface = "card"
 
 [history.avatar]
 color = "#ffc93c"
@@ -339,21 +335,6 @@ ring_color = "#fff8dd"
 ring_width = 1.0
 shape = "square"
 size = 36.0
-
-[history.bubble_gradient]
-angle = 135.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#fffced"], [1.0, "#fff1c4"]]
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#7cc4ae70"
-dx = 2.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#fffdf2"
@@ -380,13 +361,9 @@ inset = false
 spread = 0.0
 
 [history.panel]
-border_color = "#7cc4ae"
-border_style = "solid"
-border_width = 1.0
-color = "#fff6d6fa"
+surface = "panel"
 margin = [8.0, 10.0, 10.0, 8.0]
 padding = [14.0, 14.0, 14.0, 18.0]
-radius = 4.0
 
 [[history.panel.shadows]]
 blur = 0.0
@@ -540,13 +517,9 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
-border_color = "#7cc4ae"
-border_style = "solid"
-border_width = 1.0
-color = "#fff6d6"
+inherits = "primary"
 contour = "slant"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 3.0
 gradient = { angle = 135.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#fffced"], [1.0, "#fff1c4"]] }
@@ -580,13 +553,9 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffb21c"], [1.0, "#ffd96a"]] }
 
 [design_system.surfaces.panel]
-border_color = "#7cc4ae"
-border_style = "solid"
-border_width = 1.0
+inherits = "primary"
 color = "#fff6d6fa"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
 radius = 4.0
 
 [[design_system.surfaces.panel.shadows]]

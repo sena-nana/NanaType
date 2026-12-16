@@ -246,10 +246,9 @@ time_color = "#b8bcc6"
 shape = "none"
 
 [history.panel]
-color = "#0d0d12d9"
+surface = "panel"
 margin = [0.0, 0.0, 0.0, 0.0]
 padding = [24.0, 14.0, 24.0, 20.0]
-radius = 0.0
 
 [history.panel.gradient]
 angle = 180.0
@@ -410,15 +409,10 @@ radius = 0.0
 shadows = []
 
 [design_system.surfaces.panel]
+inherits = "primary"
+decor = []
 border_color = "border"
-border_style = "solid"
-border_width = 0.0
-color = "#0d0d12d9"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 0.0
-shadows = []
 gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#0d0d12b8"], [1.0, "#050507f0"]] }
 
 [design_system.surfaces.pill]

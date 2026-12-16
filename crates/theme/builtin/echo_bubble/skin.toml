@@ -6,11 +6,9 @@ padding = [66.0, 50.0, 54.0, 40.0]
 region = [1280.0, 210.0]
 
 [dialogue.box]
-border_color = "#888888"
+surface = "primary"
 border_width = 5.0
-color = "#ffffff"
 margin = [0.0, 11.0, 11.0, 0.0]
-radius = 20.0
 
 [dialogue.box.frame]
 fill = true
@@ -477,13 +475,9 @@ width = 640.0
 shape = "none"
 
 [history.panel]
-border_color = "#888888"
-border_style = "solid"
-border_width = 4.0
-color = "#ffffff"
+surface = "panel"
 margin = [0.0, 8.0, 8.0, 0.0]
 padding = [18.0, 18.0, 18.0, 18.0]
-radius = 15.0
 
 [[history.panel.shadows]]
 blur = 0.0
@@ -592,12 +586,10 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#d4d8e0"
-border_style = "solid"
 border_width = 1.0
-color = "#ffffff"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 8.0
 shadows = []
@@ -622,13 +614,9 @@ radius = 999.0
 shadows = []
 
 [design_system.surfaces.panel]
-border_color = "#888888"
-border_style = "solid"
+inherits = "primary"
 border_width = 4.0
-color = "#ffffff"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
 radius = 15.0
 
 [[design_system.surfaces.panel.shadows]]

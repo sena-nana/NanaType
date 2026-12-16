@@ -28,10 +28,7 @@ text_color = "#a88536"
 text_size = 12.0
 
 [dialogue.box]
-border_color = "#ffb00052"
-border_width = 1.5
-color = "#0d0a05f2"
-radius = 6.0
+surface = "primary"
 
 [[dialogue.box.shadows]]
 blur = 8.0
@@ -257,14 +254,9 @@ time_size = 12.0
 shape = "none"
 
 [history.panel]
-border_color = "#ffb00052"
-border_style = "solid"
-border_width = 1.0
-color = "#0d0a05f5"
+surface = "panel"
 margin = [8.0, 8.0, 8.0, 8.0]
 padding = [12.0, 12.0, 12.0, 12.0]
-radius = 2.0
-shadows = []
 
 [history.reply]
 color = "#a88536"
@@ -422,12 +414,11 @@ xl = 33.6
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#ffb00066"
-border_style = "solid"
 border_width = 1.0
 color = "#141008f2"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 2.0
 shadows = []
@@ -453,13 +444,10 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#cc8a00"], [1.0, "#ffc547"]] }
 
 [design_system.surfaces.panel]
-border_color = "#ffb00052"
-border_style = "solid"
+inherits = "primary"
 border_width = 1.0
 color = "#0d0a05f5"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
 radius = 2.0
 shadows = []
 

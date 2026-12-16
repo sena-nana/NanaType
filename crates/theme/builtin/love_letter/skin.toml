@@ -9,12 +9,8 @@ padding = [48.0, 58.0, 120.0, 30.0]
 region = [900.0, 240.0]
 
 [dialogue.box]
-border_color = "#e4c9c9"
-border_width = 1.0
-color = "#fffbf2"
+surface = "primary"
 margin = [6.0, 6.0, 8.0, 6.0]
-material = "paper"
-radius = 2.0
 
 [[dialogue.box.shadows]]
 blur = 8.0
@@ -180,12 +176,6 @@ file = "builtin:fonts/LXGWWenKai-Regular.ttf"
 weight = 400
 
 [history]
-bubble_border = "#e4c9c9"
-bubble_border_width = 1.0
-bubble_color = "#fffbf2"
-bubble_material = "sheet"
-bubble_padding = [20.0, 14.0]
-bubble_radius = 2.0
 entrance = "unfold"
 entrance_ease = "gentle"
 entrance_ms = 460
@@ -193,19 +183,17 @@ name_color = "#7e1f35"
 name_weight = 400
 time_color = "#7e5f68"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 shape = "none"
 
 [history.panel]
-border_color = "#e4c9c9"
-border_style = "solid"
-border_width = 1.0
-color = "#fffbf2"
+surface = "panel"
 margin = [8.0, 8.0, 8.0, 8.0]
-material = "sheet"
 padding = [16.0, 14.0, 16.0, 14.0]
-radius = 2.0
-shadows = []
 
 [history.reply]
 color = "#7e5f68"
@@ -347,15 +335,10 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
-border_color = "#e4c9c9"
-border_style = "solid"
-border_width = 1.0
-color = "#fffbf2"
+inherits = "primary"
 glow_blur = 0.0
-inner_border_width = 0.0
 material = "sheet"
 padding = [20.0, 14.0, 20.0, 14.0]
-radius = 2.0
 shadows = []
 
 [[design_system.surfaces.card.decor]]
@@ -379,15 +362,9 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#7e1f35"], [1.0, "#b8475f"]] }
 
 [design_system.surfaces.panel]
-border_color = "#e4c9c9"
-border_style = "solid"
-border_width = 1.0
-color = "#fffbf2"
+inherits = "primary"
 glow_blur = 0.0
-inner_border_width = 0.0
 material = "sheet"
-padding = [18.0, 14.0, 18.0, 14.0]
-radius = 2.0
 shadows = []
 
 [[design_system.surfaces.panel.decor]]

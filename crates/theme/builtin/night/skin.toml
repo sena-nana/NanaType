@@ -208,10 +208,6 @@ families = ["Source Han Sans SC", "思源黑体", "Noto Sans CJK SC", "Microsoft
 weight = 800
 
 [history]
-bubble_border = "#ff4fb859"
-bubble_border_width = 1.0
-bubble_color = "#1b1128e6"
-bubble_radius = 12.0
 entrance = "slide_left"
 entrance_ease = "smooth"
 entrance_ms = 220
@@ -219,18 +215,18 @@ name_color = "#ff4fb8"
 name_format = "// {name}"
 time_color = "#9b6bff"
 
+
+[history.bubble]
+surface = "card"
+border = "#ff4fb859"
+color = "#1b1128e6"
+radius = 12.0
+shadows = [{ blur = 10.0, color = "#ff4fb833", dx = 0.0, dy = 0.0, inset = false, spread = 0.0 }]
+
 [history.avatar]
 color = "#9b6bff"
 ring_color = "#ff4fb8"
 ring_width = 1.5
-
-[[history.bubble_shadows]]
-blur = 10.0
-color = "#ff4fb833"
-dx = 0.0
-dy = 0.0
-inset = false
-spread = 0.0
 
 [history.reply]
 color = "#9b6bff"
@@ -437,13 +433,11 @@ padding = [0.0, 0.0, 0.0, 0.0]
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ff4fb8"], [1.0, "#7d5cff"]] }
 
 [design_system.surfaces.panel]
-color = "#120b1cf2"
+inherits = "primary"
 border_color = "#ff4fb888"
 border_width = 1.0
 glow = "#ff4fb866"
-glow_blur = 10.0
 radius = 18.0
-padding = [16.0, 12.0, 16.0, 12.0]
 
 [[design_system.surfaces.panel.shader_effects]]
 shader = "artwork"
@@ -492,6 +486,8 @@ text_size = 12.0
 font = "accent"
 
 [design_system.surfaces.card]
+inherits = "primary"
+shader_effects = []
 color = "#1b122be8"
 border_color = "#7d5cff88"
 border_width = 1.0

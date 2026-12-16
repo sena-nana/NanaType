@@ -215,29 +215,19 @@ weight = 600
 weight = 800
 
 [history]
-bubble_border = "#7a2e59"
-bubble_border_width = 3.0
-bubble_color = "#fff4f8"
-bubble_contour = "rounded"
-bubble_radii = [5.0, 18.0, 18.0, 18.0]
-bubble_radius = 18.0
 entrance = "pop"
 entrance_ease = "overshoot"
 entrance_ms = 280
 name_color = "#7a2e59"
 time_color = "#86566f"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 ring_color = "#7a2e59"
 ring_width = 3.0
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#ffb3cf"
-dx = 4.0
-dy = 4.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#7a2e59"
@@ -417,16 +407,7 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ff7aa8"], [1.0, "#ffb3cf"]] }
 
 [design_system.surfaces.panel]
-border_color = "#7a2e59"
-border_style = "solid"
-border_width = 2.0
-color = "#fff0f6"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 20.0
-gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#fff7fa"], [1.0, "#ffe2ee"]] }
-
+inherits = "primary"
 [[design_system.surfaces.panel.shadows]]
 color = "#ff7aa8"
 dx = 0.0

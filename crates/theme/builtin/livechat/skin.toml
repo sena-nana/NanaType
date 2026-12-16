@@ -7,12 +7,8 @@ padding = [20.0, 42.0, 22.0, 14.0]
 region = [800.0, 184.0]
 
 [dialogue.box]
-border_color = "#cbe0ef"
-color = "#ffffff"
-contour = "rounded"
+surface = "primary"
 margin = [0.0, 0.0, 0.0, 60.0]
-radii = [4.0, 18.0, 18.0, 18.0]
-radius = 18.0
 width_fraction = 0.8999999761581421
 
 [[dialogue.box.shadows]]
@@ -579,10 +575,6 @@ scale = 0.72
 text_color = "#106f8a"
 
 [history]
-bubble_color = "#ffffff"
-bubble_contour = "rounded"
-bubble_radii = [4.0, 14.0, 14.0, 14.0]
-bubble_radius = 14.0
 entrance = "slide_up"
 entrance_ease = "smooth"
 entrance_ms = 180
@@ -590,17 +582,13 @@ name_color = "#137c9a"
 name_size = 13.0
 time_color = "#8aa0b4"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 ring_color = "#ffffff"
 ring_width = 2.0
-
-[[history.bubble_shadows]]
-blur = 8.0
-color = "#1f2a361f"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.text]
 color = "#1f2a36"
@@ -719,13 +707,8 @@ xl = 28.0
 xs = 4.0
 
 [design_system.surfaces.card]
-border_color = "#cbe0ef"
-border_style = "solid"
-border_width = 0.0
-color = "#ffffff"
-contour = "rounded"
+inherits = "primary"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radii = [4.0, 14.0, 14.0, 14.0]
 radius = 14.0
@@ -759,16 +742,7 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#23ade5"], [1.0, "#7fd6f5"]] }
 
 [design_system.surfaces.panel]
-border_color = "#cbe0ef"
-border_style = "solid"
-border_width = 0.0
-color = "#ffffff"
-contour = "rounded"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radii = [4.0, 18.0, 18.0, 18.0]
-radius = 18.0
+inherits = "primary"
 
 [[design_system.surfaces.panel.shadows]]
 blur = 14.0

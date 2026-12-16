@@ -259,34 +259,24 @@ families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"]
 weight = 700
 
 [history]
-bubble_border = "#7a543099"
-bubble_border_width = 1.0
-bubble_color = "#f4e4c4f0"
-bubble_radius = 6.0
 entrance = "unfold"
 entrance_ease = "gentle"
 entrance_ms = 380
 name_color = "#7a4824"
 time_color = "#967e66"
 
+
+[history.bubble]
+surface = "card"
+border = "#7a543099"
+color = "#f4e4c4f0"
+radius = 6.0
+gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "radial", stops = [[0.0, "#fbf1dcf5"], [1.0, "#ecd6aef0"]] }
+shadows = [{ blur = 6.0, color = "#3c1e0a26", dx = 0.0, dy = 2.0, inset = false, spread = 0.0 }]
+
 [history.avatar]
 ring_color = "#7a5430"
 ring_width = 2.0
-
-[history.bubble_gradient]
-angle = 180.0
-center = [50.0, 50.0]
-circle = false
-kind = "radial"
-stops = [[0.0, "#fbf1dcf5"], [1.0, "#ecd6aef0"]]
-
-[[history.bubble_shadows]]
-blur = 6.0
-color = "#3c1e0a26"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#d9b26a"
@@ -313,6 +303,7 @@ inset = false
 spread = 0.0
 
 [history.panel]
+surface = "panel"
 border_color = "#7a5430"
 border_style = "solid"
 border_width = 1.0
@@ -516,13 +507,8 @@ padding = [0.0, 0.0, 0.0, 0.0]
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#7a4824"], [1.0, "#b07a3e"]] }
 
 [design_system.surfaces.panel]
-color = "#f1dfbc"
-border_color = "#8a5a2b"
+inherits = "primary"
 border_width = 1.5
-inner_border_color = "#d9b26a"
-inner_border_width = 1.0
-radius = 6.0
-padding = [18.0, 14.0, 18.0, 14.0]
 gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#f8ebd1"], [1.0, "#e9d1a4"]] }
 
 [[design_system.surfaces.panel.decor]]

@@ -9,9 +9,9 @@ padding = [40.0, 66.0, 126.0, 34.0]
 region = [860.0, 236.0]
 
 [dialogue.box]
+surface = "primary"
+border_width = 0.0
 border_color = "#c29477"
-color = "#fffbef"
-material = "paper"
 radius = 7.0
 
 [dialogue.box.frame]
@@ -262,10 +262,6 @@ scale = 0.72
 text_color = "#8a4a3c"
 
 [history]
-bubble_color = "#fffbef"
-bubble_material = "bubble"
-bubble_padding = [20.0, 17.0]
-bubble_radius = 7.0
 entrance = "tilt"
 entrance_ease = "gentle"
 entrance_ms = 320
@@ -273,28 +269,28 @@ name_color = "#a65b49"
 name_weight = 400
 time_color = "#8b8070"
 
+
+[history.bubble]
+surface = "card"
+color = "#fffbef"
+material = "bubble"
+padding = [20.0, 17.0]
+radius = 7.0
+frame = { fill = true, image = "bubble.png", layout_inset = true, repeat = false, scale = 1.0, slice = [18, 18, 18, 18] }
+border_width = 0.0
+
 [history.avatar]
 color = "#ebe9da"
 ring_color = "#91aa92"
 ring_width = 1.5
 size = 36.0
 
-[history.bubble_frame]
-fill = true
-image = "bubble.png"
-layout_inset = true
-repeat = false
-scale = 1.0
-slice = [18, 18, 18, 18]
-
 [history.panel]
-border_style = "solid"
+surface = "panel"
 border_width = 0.0
-color = "#faf5e9f8"
 margin = [8.0, 8.0, 8.0, 8.0]
 padding = [14.0, 14.0, 12.0, 16.0]
 radius = 10.0
-shadows = []
 
 [history.text]
 color = "#51413a"

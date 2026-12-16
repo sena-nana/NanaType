@@ -2,7 +2,7 @@ format = 1
 capabilities = ["skin", "template"]
 catalogue_order = 12
 
-schema = 4
+schema = 5
 id = "nanatype.parchment"
 version = "2.1.0"
 min_app = "0.1.0"

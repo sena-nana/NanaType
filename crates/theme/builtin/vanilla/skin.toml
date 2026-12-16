@@ -16,9 +16,8 @@ size = [24.0, 2.0]
 when = "speaker"
 
 [dialogue.box]
-border_color = "#3b2a20"
-border_widths = [0.0, 0.0, 0.0, 6.0]
-color = "#fbf8f1"
+surface = "primary"
+border_width = 0.0
 radius = 2.0
 
 [dialogue.box.frame]
@@ -226,38 +225,21 @@ families = ["Source Han Sans SC", "思源黑体", "Noto Sans CJK SC", "Microsoft
 weight = 700
 
 [history]
-bubble_border = "#24201b1a"
-bubble_border_width = 1.0
-bubble_color = "#fffdf8f2"
-bubble_contour = "rounded"
-bubble_radii = [0.0, 2.0, 2.0, 0.0]
 entrance = "fade"
 entrance_ease = "smooth"
 entrance_ms = 200
 name_color = "#8a6a3a"
 time_color = "#6e655a"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 color = "#c9a86a"
 radius = 2.0
 shape = "square"
 size = 36.0
-
-[[history.bubble_shadows]]
-blur = 8.0
-color = "#24201b14"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#3b2a20"
-dx = 4.0
-dy = 0.0
-inset = true
-spread = 0.0
 
 [history.reply]
 color = "#6e655a"
@@ -418,15 +400,7 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#8a6a3a"], [1.0, "#c2a06a"]] }
 
 [design_system.surfaces.panel]
-border_color = "#3b2a20"
-border_style = "solid"
-border_width = 1.0
-border_widths = [0.0, 0.0, 0.0, 6.0]
-color = "#fbf8f1"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 10.0
+inherits = "primary"
 
 [[design_system.surfaces.panel.shadows]]
 blur = 10.0

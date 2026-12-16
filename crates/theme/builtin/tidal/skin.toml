@@ -10,10 +10,7 @@ padding = [40.0, 72.0, 170.0, 30.0]
 region = [920.0, 244.0]
 
 [dialogue.box]
-border_color = "#79d4ce"
-border_width = 1.0
-color = "#0e3a44"
-radius = 18.0
+surface = "primary"
 
 [dialogue.continue]
 bob_px = 3.0
@@ -355,45 +352,21 @@ scale = 0.72
 text_color = "#bdf0eb"
 
 [history]
-bubble_border = "#eef9f690"
-bubble_border_width = 1.0
-bubble_color = "#0e3a44"
-bubble_contour = "chat"
-bubble_radius = 16.0
 entrance = "slide_up"
 entrance_ease = "gentle"
 entrance_ms = 560
 name_color = "#79d4ce"
 time_color = "#8fc1bd"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 color = "#3e8f93"
 ring_color = "#79d4ce"
 ring_width = 1.0
 size = 36.0
-
-[history.bubble_gradient]
-angle = 160.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#1d5560"], [0.4, "#12434e"], [1.0, "#0e3a44"]]
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#eef9f633"
-dx = 0.0
-dy = 0.0
-inset = true
-spread = 2.0
-
-[[history.bubble_shadows]]
-blur = 6.0
-color = "#001e2926"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#79d4ce"
@@ -413,13 +386,9 @@ kind = "linear"
 stops = [[0.0, "#ffffff"], [0.44999998807907104, "#eef9f6"], [1.0, "#cbe6df"]]
 
 [history.panel]
-border_color = "#79d4ce"
-border_style = "solid"
-border_width = 1.0
-color = "#072630f5"
+surface = "panel"
 margin = [8.0, 8.0, 8.0, 8.0]
 padding = [14.0, 14.0, 14.0, 18.0]
-radius = 20.0
 
 [[history.panel.shadows]]
 blur = 0.0
@@ -584,13 +553,10 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#eef9f690"
-border_style = "solid"
-border_width = 1.0
-color = "#0e3a44"
 contour = "chat"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 16.0
 gradient = { angle = 160.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#1d5560"], [0.4, "#12434e"], [1.0, "#0e3a44"]] }
@@ -632,13 +598,9 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#3fb3ac"], [1.0, "#a5eee8"]] }
 
 [design_system.surfaces.panel]
-border_color = "#79d4ce"
-border_style = "solid"
-border_width = 1.0
+inherits = "primary"
 color = "#072630f5"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [18.0, 14.0, 18.0, 14.0]
 radius = 20.0
 
 [[design_system.surfaces.panel.shadows]]

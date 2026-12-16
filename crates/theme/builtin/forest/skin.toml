@@ -9,10 +9,7 @@ padding = [44.0, 64.0, 150.0, 28.0]
 region = [920.0, 216.0]
 
 [dialogue.box]
-border_color = "#536957"
-border_width = 0.0
-color = "#c9d3b6"
-radius = 4.0
+surface = "primary"
 
 [dialogue.continue]
 bob_px = 3.0
@@ -341,15 +338,16 @@ families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"]
 weight = 700
 
 [history]
-bubble_border = "#a9b997"
-bubble_border_width = 0.800000011920929
-bubble_color = "#eef0e2"
-bubble_radius = 2.0
 entrance = "unfold"
 entrance_ease = "gentle"
 entrance_ms = 340
 name_color = "#2e4a36"
 time_color = "#536957"
+
+
+[history.bubble]
+surface = "card"
+border_width = 0.800000011920929
 
 [history.avatar]
 color = "#dde5cf"
@@ -358,21 +356,6 @@ ring_color = "#88a68a"
 ring_width = 1.0
 shape = "square"
 size = 36.0
-
-[history.bubble_gradient]
-angle = 180.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#f4f5ea"], [1.0, "#eef0e2"]]
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#22382b1a"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#88a68a"
@@ -386,13 +369,9 @@ shadows = []
 text_color = "#2e4a36"
 
 [history.panel]
-border_color = "#88a68a"
-border_style = "solid"
-border_width = 1.0
-color = "#c9d3b6fa"
+surface = "panel"
 margin = [8.0, 8.0, 8.0, 8.0]
 padding = [20.0, 14.0, 12.0, 18.0]
-radius = 2.0
 
 [[history.panel.shadows]]
 blur = 0.0
@@ -556,12 +535,11 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#a9b997"
-border_style = "solid"
 border_width = 0.8
 color = "#eef0e2"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 2.0
 gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#f4f5ea"], [1.0, "#eef0e2"]] }
@@ -595,13 +573,11 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#2e4a36"], [1.0, "#6d8f6a"]] }
 
 [design_system.surfaces.panel]
+inherits = "primary"
 border_color = "#88a68a"
-border_style = "solid"
 border_width = 1.0
 color = "#c9d3b6fa"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [18.0, 14.0, 18.0, 14.0]
 radius = 2.0
 
 [[design_system.surfaces.panel.shadows]]

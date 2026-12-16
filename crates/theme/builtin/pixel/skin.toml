@@ -9,10 +9,7 @@ padding = [24.0, 32.0, 24.0, 20.0]
 region = [768.0, 168.0]
 
 [dialogue.box]
-border_color = "#0f380f"
-border_width = 4.0
-color = "#9bbc0f"
-contour = "pixel"
+surface = "primary"
 margin = [12.0, 0.0, 0.0, 0.0]
 
 [[dialogue.box.shadows]]
@@ -231,10 +228,6 @@ file = "builtin:fonts/FusionPixel12pxProportionalSC.ttf"
 weight = 400
 
 [history]
-bubble_border = "#0f380f"
-bubble_border_width = 3.0
-bubble_color = "#9bbc0f"
-bubble_contour = "pixel"
 entrance = "slide_up"
 entrance_ease = "linear"
 entrance_ms = 80
@@ -245,6 +238,10 @@ name_weight = 400
 time_color = "#306230"
 time_size = 12.0
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 color = "#9bbc0f"
 radius = 0.0
@@ -253,27 +250,14 @@ ring_width = 2.0
 shape = "square"
 size = 36.0
 
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#0f380f"
-dx = 2.0
-dy = 2.0
-inset = false
-spread = 0.0
-
 [history.chat]
 bubble_opacity = 1.0
 text_scale = 1.0
 
 [history.panel]
-border_color = "#0f380f"
-border_style = "solid"
-border_width = 3.0
-color = "#c4d7a0"
-contour = "pixel"
+surface = "panel"
 margin = [8.0, 8.0, 10.0, 8.0]
 padding = [12.0, 12.0, 12.0, 12.0]
-radius = 0.0
 
 [[history.panel.shadows]]
 blur = 0.0
@@ -432,15 +416,10 @@ xl = 33.6
 xs = 4.0
 
 [design_system.surfaces.card]
-border_color = "#0f380f"
-border_style = "solid"
+inherits = "primary"
 border_width = 3.0
-color = "#9bbc0f"
-contour = "pixel"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
-radius = 0.0
 
 [[design_system.surfaces.card.shadows]]
 blur = 0.0
@@ -470,15 +449,10 @@ radius = 0.0
 shadows = []
 
 [design_system.surfaces.panel]
-border_color = "#0f380f"
-border_style = "solid"
+inherits = "primary"
 border_width = 3.0
 color = "#c4d7a0"
-contour = "pixel"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 0.0
 
 [[design_system.surfaces.panel.shadows]]
 blur = 0.0

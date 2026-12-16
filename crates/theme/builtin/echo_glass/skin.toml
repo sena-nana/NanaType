@@ -655,13 +655,12 @@ color = "#000000"
 width = 1.5
 
 [history.panel]
-border_style = "solid"
+surface = "panel"
 border_width = 0.0
 color = "#00000000"
 margin = [0.0, 0.0, 0.0, 0.0]
 padding = [18.0, 18.0, 18.0, 18.0]
 radius = 0.0
-shadows = []
 
 [history.panel.gradient]
 angle = 0.0
@@ -788,17 +787,8 @@ radius = 0.0
 shadows = []
 
 [design_system.surfaces.panel]
-border_color = "#ffffff33"
-border_style = "solid"
-border_width = 1.0
-color = "#14161ce0"
+inherits = "primary"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 12.0
-shadows = []
-gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#1c202ad8"], [1.0, "#0d0f14eb"]] }
-
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
 offset = [0.0, 0.0]

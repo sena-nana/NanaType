@@ -10,10 +10,7 @@ padding = [108.0, 84.0, 108.0, 28.0]
 region = [920.0, 244.0]
 
 [dialogue.box]
-border_color = "#a8a9b4"
-border_width = 1.0
-color = "#17111a"
-radius = 18.0
+surface = "primary"
 
 [dialogue.continue]
 bob_px = 3.0
@@ -352,16 +349,16 @@ scale = 0.72
 text_color = "#f3c6d3"
 
 [history]
-bubble_border = "#a8a9b480"
-bubble_border_width = 1.0
-bubble_color = "#2a1420"
-bubble_contour = "terminal"
-bubble_radius = 3.0
 entrance = "fade"
 entrance_ease = "gentle"
 entrance_ms = 420
 name_color = "#f3e6ec"
 time_color = "#b79aa8"
+
+
+[history.bubble]
+surface = "card"
+contour = "terminal"
 
 [history.avatar]
 color = "#b3224a"
@@ -370,21 +367,6 @@ ring_color = "#a8a9b4"
 ring_width = 1.0
 shape = "square"
 size = 36.0
-
-[history.bubble_gradient]
-angle = 180.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#2a1420"], [1.0, "#17111a"]]
-
-[[history.bubble_shadows]]
-blur = 0.0
-color = "#b3224a40"
-dx = 3.0
-dy = 0.0
-inset = true
-spread = 0.0
 
 [history.name_plate]
 border_color = "#a8a9b4"
@@ -405,14 +387,9 @@ kind = "linear"
 stops = [[0.0, "#c22d57"], [1.0, "#8e1a3b"]]
 
 [history.panel]
-border_color = "#a8a9b4"
-border_style = "solid"
-border_width = 1.0
-color = "#17111af5"
+surface = "panel"
 margin = [8.0, 8.0, 8.0, 8.0]
 padding = [14.0, 14.0, 14.0, 18.0]
-radius = 3.0
-shadows = []
 
 [history.text]
 color = "#f3e6ec"
@@ -545,12 +522,11 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
+decor = []
 border_color = "#a8a9b480"
-border_style = "solid"
-border_width = 1.0
 color = "#2a1420"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 3.0
 gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#2a1420"], [1.0, "#17111a"]] }
@@ -576,15 +552,10 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#8e1a3b"], [1.0, "#e0527a"]] }
 
 [design_system.surfaces.panel]
-border_color = "#a8a9b4"
-border_style = "solid"
-border_width = 1.0
+inherits = "primary"
 color = "#17111af5"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [18.0, 14.0, 18.0, 14.0]
 radius = 3.0
-shadows = []
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"

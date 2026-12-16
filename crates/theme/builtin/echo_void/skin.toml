@@ -426,13 +426,9 @@ width = 640.0
 shape = "none"
 
 [history.panel]
-border_style = "solid"
-border_width = 0.0
-color = "#00000000"
+surface = "panel"
 margin = [0.0, 0.0, 0.0, 0.0]
 padding = [12.0, 12.0, 12.0, 12.0]
-radius = 0.0
-shadows = []
 
 [history.recede]
 floor = 0.55
@@ -500,15 +496,13 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#d4d8e0"
-border_style = "solid"
 border_width = 1.0
 color = "#fafbfd"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 4.0
-shadows = []
 
 [design_system.surfaces.fill]
 border_color = "#00000000"
@@ -522,15 +516,8 @@ radius = 0.0
 shadows = []
 
 [design_system.surfaces.panel]
-border_color = "border"
-border_style = "solid"
-border_width = 0.0
-color = "#00000000"
+inherits = "primary"
 glow_blur = 0.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 0.0
-shadows = []
 
 [design_system.surfaces.pill]
 border_color = "border"

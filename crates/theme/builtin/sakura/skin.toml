@@ -8,10 +8,7 @@ padding = [38.0, 74.0, 106.0, 32.0]
 region = [780.0, 210.0]
 
 [dialogue.box]
-border_color = "#e7a3bc"
-border_width = 0.0
-color = "#fff0f5d9"
-radius = 18.0
+surface = "primary"
 
 [dialogue.continue]
 bob_px = 3.0
@@ -252,35 +249,19 @@ file = "builtin:fonts/LXGWWenKai-Regular.ttf"
 weight = 400
 
 [history]
-bubble_border = "#f2c4d5"
-bubble_border_width = 1.5
-bubble_color = "#fff0f5f2"
-bubble_contour = "rounded"
-bubble_radius = 16.0
 entrance = "drop"
 entrance_ease = "gentle"
 entrance_ms = 440
 name_color = "#c2416f"
 time_color = "#8e4c68"
 
+
+[history.bubble]
+surface = "card"
+
 [history.avatar]
 ring_color = "#f7b8ce"
 ring_width = 2.0
-
-[history.bubble_gradient]
-angle = 135.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#fff7faf2"], [1.0, "#fdeaf1ee"]]
-
-[[history.bubble_shadows]]
-blur = 10.0
-color = "#c2416f1f"
-dx = 0.0
-dy = 3.0
-inset = false
-spread = 0.0
 
 [history.name_plate]
 border_color = "#f2c4d5"
@@ -412,13 +393,12 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
+inherits = "primary"
 border_color = "#f2c4d5"
-border_style = "solid"
 border_width = 1.5
 color = "#fff0f5f2"
 contour = "rounded"
 glow_blur = 0.0
-inner_border_width = 0.0
 padding = [12.0, 8.0, 12.0, 8.0]
 radius = 16.0
 gradient = { angle = 135.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#fff7faf2"], [1.0, "#fdeaf1ee"]] }
@@ -452,15 +432,7 @@ shadows = []
 gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#c2416f"], [1.0, "#ef8fb0"]] }
 
 [design_system.surfaces.panel]
-border_color = "#e7a3bc"
-border_style = "solid"
-border_width = 0.0
-color = "#fff0f5d9"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
-radius = 18.0
-shadows = []
+inherits = "primary"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
