@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use nanatype_platform::cache::DiskCache;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{LyricCandidate, TrackKey};
 
 const CACHE_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1_000;
+const LYRICS_CACHE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TRACK_OVERRIDES: usize = 2_000;
 const OVERRIDES_FILE: &str = "lyrics-tracks.json";
 
@@ -39,21 +41,25 @@ pub fn now_unix_ms() -> u64 {
 }
 
 pub struct LyricsStore {
-    cache_dir: PathBuf,
+    cache: DiskCache,
     overrides_path: PathBuf,
     overrides: OverrideStore,
 }
 
 impl LyricsStore {
     pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
-        let lyrics_cache = cache_dir.join("lyrics");
+        let lyrics_cache = DiskCache::new(
+            cache_dir.join("lyrics"),
+            LYRICS_CACHE_MAX_BYTES,
+            Some(Duration::from_millis(CACHE_TTL_MS)),
+        );
         let overrides_path = config_dir.join(OVERRIDES_FILE);
         let overrides = fs::read(&overrides_path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<OverrideStore>(&bytes).ok())
             .unwrap_or_default();
         Self {
-            cache_dir: lyrics_cache,
+            cache: lyrics_cache,
             overrides_path,
             overrides,
         }
@@ -101,28 +107,22 @@ impl LyricsStore {
     }
 
     fn save_overrides(&self) {
-        if let Some(parent) = self.overrides_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         let Ok(bytes) = serde_json::to_vec_pretty(&self.overrides) else {
             return;
         };
-        let tmp = self.overrides_path.with_extension("json.tmp");
-        if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &self.overrides_path).is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
+        let _ = nanatype_platform::fs::write_atomic_to(&self.overrides_path, &bytes);
     }
 
-    fn cache_path(&self, key: &TrackKey) -> PathBuf {
-        self.cache_dir.join(format!("{}.json", key.hash))
+    fn cache_key(key: &TrackKey) -> String {
+        format!("{}.json", key.hash)
     }
 
     pub fn load_cached(&self, key: &TrackKey) -> Option<Vec<LyricCandidate>> {
-        let path = self.cache_path(key);
-        let bytes = fs::read(&path).ok()?;
+        let cache_key = Self::cache_key(key);
+        let bytes = self.cache.get(&cache_key).ok()??;
         let cached: CachedTrackLyrics = serde_json::from_slice(&bytes).ok()?;
         if now_unix_ms().saturating_sub(cached.saved_at_ms) > CACHE_TTL_MS {
-            let _ = fs::remove_file(&path);
+            let _ = self.cache.remove(&cache_key);
             return None;
         }
         Some(cached.candidates)
@@ -132,10 +132,6 @@ impl LyricsStore {
         if candidates.is_empty() {
             return;
         }
-        if let Err(e) = fs::create_dir_all(&self.cache_dir) {
-            nanatype_diag::report!(crate::diag::CACHE_FAILED; "mkdir: {e}");
-            return;
-        }
         let payload = CachedTrackLyrics {
             saved_at_ms: now_unix_ms(),
             candidates: candidates.to_vec(),
@@ -143,27 +139,13 @@ impl LyricsStore {
         let Ok(bytes) = serde_json::to_vec(&payload) else {
             return;
         };
-        let path = self.cache_path(key);
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &path).is_err() {
-            let _ = fs::remove_file(&tmp);
+        if let Err(e) = self.cache.put(&Self::cache_key(key), &bytes) {
+            nanatype_diag::report!(crate::diag::CACHE_FAILED; "cache write: {e}");
         }
     }
 
     pub fn clear_cache(&self) -> Result<(), String> {
-        if !self.cache_dir.exists() {
-            return Ok(());
-        }
-        for entry in fs::read_dir(&self.cache_dir)
-            .map_err(|e| e.to_string())?
-            .flatten()
-        {
-            let p = entry.path();
-            if p.is_file() {
-                let _ = fs::remove_file(p);
-            }
-        }
-        Ok(())
+        self.cache.clear().map_err(|e| e.to_string())
     }
 }
 

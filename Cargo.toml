@@ -16,7 +16,7 @@ members = [
     "crates/twitch",
     "crates/core",
     "crates/plugins",
-    "crates/secrets",
+    "crates/platform",
     "crates/update",
     "crates/stickers",
     "crates/lyrics",
@@ -47,7 +47,7 @@ nanatype-blive = { path = "crates/blive" }
 nanatype-twitch = { path = "crates/twitch" }
 nanatype-core = { path = "crates/core" }
 nanatype-plugins = { path = "crates/plugins" }
-nanatype-secrets = { path = "crates/secrets" }
+nanatype-platform = { path = "crates/platform", default-features = false }
 nanatype-update = { path = "crates/update" }
 nanatype-stickers = { path = "crates/stickers" }
 nanatype-lyrics = { path = "crates/lyrics" }
@@ -116,7 +116,6 @@ url = "2"
 wasmtime = { version = "=49.0.5", default-features = false }
 # Match NanaUI's Windows bindings (including its locked patch versions).
 windows = "0.62.2"
-windows-sys = "0.61.2"
 zip = { version = "9.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Keep full debugger support for workspace code, but avoid generating third-party

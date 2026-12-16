@@ -3,7 +3,7 @@
 //! and forwards interim/final transcripts back to NanaType.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering},
@@ -11,6 +11,7 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use polling::{Events, Poller};
 use serde::Deserialize;
 
 use crate::{
@@ -58,17 +59,28 @@ struct BridgeState {
 struct BridgeShared {
     token: String,
     html: String,
-    addr: SocketAddr,
+    poller: Arc<Poller>,
     cancel: Arc<AtomicBool>,
     state: Mutex<BridgeState>,
     fatal: Mutex<Option<Error>>,
 }
 
-struct WakeGuard<'a>(&'a Arc<Mutex<Option<SocketAddr>>>);
+struct WakeGuard<'a>(&'a Arc<Mutex<Option<Arc<Poller>>>>);
 
 impl Drop for WakeGuard<'_> {
     fn drop(&mut self) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+struct ListenerGuard<'a> {
+    listener: &'a TcpListener,
+    poller: &'a Poller,
+}
+
+impl Drop for ListenerGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.poller.delete(self.listener);
     }
 }
 
@@ -197,7 +209,7 @@ pub(crate) fn run(
     generation: u64,
     cancel: &Arc<AtomicBool>,
     activity: &Arc<Mutex<Activity>>,
-    wake_slot: &Arc<Mutex<Option<SocketAddr>>>,
+    wake_slot: &Arc<Mutex<Option<Arc<Poller>>>>,
     deliver: &Deliver,
 ) -> Result<()> {
     let mut token_bytes = [0u8; 16];
@@ -210,16 +222,27 @@ pub(crate) fn run(
 
     let listener =
         TcpListener::bind("127.0.0.1:0").map_err(|e| Error::detail("speech-system-error", e))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| Error::detail("speech-system-error", e))?;
     let addr = listener
         .local_addr()
         .map_err(|e| Error::detail("speech-system-error", e))?;
-    *wake_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(addr);
+    let poller = Arc::new(Poller::new().map_err(|e| Error::detail("speech-system-error", e))?);
+    // SAFETY: `listener_guard` deletes `listener` from `poller` before returning.
+    unsafe { poller.add(&listener, polling::Event::readable(0)) }
+        .map_err(|e| Error::detail("speech-system-error", e))?;
+    let _listener_guard = ListenerGuard {
+        listener: &listener,
+        poller: &poller,
+    };
+    *wake_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&poller));
     let _wake_guard = WakeGuard(wake_slot);
 
     let shared = Arc::new(BridgeShared {
         token: token.clone(),
         html: render_bridge_html(language),
-        addr,
+        poller: Arc::clone(&poller),
         cancel: Arc::clone(cancel),
         state: Mutex::new(BridgeState {
             generation,
@@ -238,41 +261,58 @@ pub(crate) fn run(
     deliver(generation, Event::WebBridge(url));
 
     let mut handles: Vec<JoinHandle<()>> = Vec::new();
+    let mut events = Events::new();
     let mut accept_err = None;
-    while !cancel.load(Ordering::Acquire) {
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                if cancel.load(Ordering::Acquire) {
-                    break;
+    'outer: while !cancel.load(Ordering::Acquire) {
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    if cancel.load(Ordering::Acquire) {
+                        break 'outer;
+                    }
+                    let _ = stream.set_nonblocking(false);
+                    handles.retain(|h| !h.is_finished());
+                    if handles.len() >= MAX_BRIDGE_CONNECTIONS {
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+                        let _ = write_response(
+                            &mut stream,
+                            "503 Service Unavailable",
+                            "text/plain; charset=utf-8",
+                            b"busy",
+                        );
+                        continue;
+                    }
+                    let shared = Arc::clone(&shared);
+                    if let Ok(handle) = std::thread::Builder::new()
+                        .name("nanatype-web-bridge-conn".into())
+                        .spawn(move || {
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                            handle_connection_shared(&mut stream, &shared);
+                        })
+                    {
+                        handles.push(handle);
+                    }
                 }
-                handles.retain(|h| !h.is_finished());
-                if handles.len() >= MAX_BRIDGE_CONNECTIONS {
-                    let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
-                    let _ = write_response(
-                        &mut stream,
-                        "503 Service Unavailable",
-                        "text/plain; charset=utf-8",
-                        b"busy",
-                    );
-                    continue;
-                }
-                let shared = Arc::clone(&shared);
-                if let Ok(handle) = std::thread::Builder::new()
-                    .name("nanatype-web-bridge-conn".into())
-                    .spawn(move || {
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-                        handle_connection_shared(&mut stream, &shared);
-                    })
-                {
-                    handles.push(handle);
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    accept_err = Some(Error::detail("speech-system-error", e));
+                    break 'outer;
                 }
             }
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => {
-                accept_err = Some(Error::detail("speech-system-error", e));
-                break;
-            }
+        }
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
+        if let Err(e) = poller.modify(&listener, polling::Event::readable(0)) {
+            accept_err = Some(Error::detail("speech-system-error", e));
+            break;
+        }
+        events.clear();
+        if let Err(e) = poller.wait(&mut events, None) {
+            accept_err = Some(Error::detail("speech-system-error", e));
+            break;
         }
     }
     for handle in handles {
@@ -290,10 +330,6 @@ pub(crate) fn run(
         return Err(err);
     }
     Ok(())
-}
-
-fn wake_accept(addr: SocketAddr) {
-    let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(50));
 }
 
 fn handle_connection_shared(stream: &mut TcpStream, shared: &BridgeShared) {
@@ -357,7 +393,7 @@ fn handle_connection_shared(stream: &mut TcpStream, shared: &BridgeShared) {
                         );
                         if !keep_running {
                             shared.cancel.store(true, Ordering::Release);
-                            wake_accept(shared.addr);
+                            let _ = shared.poller.notify();
                         }
                     }
                     Err(err) => {
@@ -372,7 +408,7 @@ fn handle_connection_shared(stream: &mut TcpStream, shared: &BridgeShared) {
                             *fatal = Some(err);
                         }
                         shared.cancel.store(true, Ordering::Release);
-                        wake_accept(shared.addr);
+                        let _ = shared.poller.notify();
                     }
                 }
             }
@@ -708,14 +744,12 @@ mod tests {
         (state, rx)
     }
 
-    fn test_shared(
-        addr: SocketAddr,
-    ) -> (Arc<BridgeShared>, crossbeam_channel::Receiver<(u64, Event)>) {
+    fn test_shared() -> (Arc<BridgeShared>, crossbeam_channel::Receiver<(u64, Event)>) {
         let (state, rx) = test_state();
         let shared = Arc::new(BridgeShared {
             token: "secret123".into(),
             html: render_bridge_html("zh-CN"),
-            addr,
+            poller: Arc::new(Poller::new().unwrap()),
             cancel: Arc::new(AtomicBool::new(false)),
             state: Mutex::new(state),
             fatal: Mutex::new(None),
@@ -761,7 +795,7 @@ mod tests {
     fn http_rejects_bad_token_and_serves_valid_token() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let (shared, _rx) = test_shared(addr);
+        let (shared, _rx) = test_shared();
 
         let t = std::thread::spawn({
             let shared = Arc::clone(&shared);
@@ -792,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn blocking_accept_wakes_immediately_on_self_connect_stop() {
+    fn nonblocking_accept_wakes_immediately_on_poller_stop() {
         let cancel = Arc::new(AtomicBool::new(false));
         let activity = Arc::new(Mutex::new(Activity::default()));
         let wake_slot = Arc::new(Mutex::new(None));
@@ -825,8 +859,14 @@ mod tests {
 
         let started = Instant::now();
         cancel.store(true, Ordering::Release);
-        let addr = wake_slot.lock().unwrap().expect("wake addr registered");
-        wake_accept(addr);
+        let poller = wake_slot
+            .lock()
+            .unwrap()
+            .as_ref()
+            .cloned()
+            .expect("wake poller registered");
+        let _ = poller.notify();
+        drop(poller);
         t.join().unwrap().unwrap();
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(wake_slot.lock().unwrap().is_none());
@@ -905,8 +945,14 @@ mod tests {
             }
         });
 
-        let _ = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        let addr = wake_slot.lock().unwrap().expect("wake addr registered");
+        let (_, Event::WebBridge(url)) = rx.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("expected WebBridge URL event");
+        };
+        let host_port = url
+            .strip_prefix("http://")
+            .and_then(|s| s.split('/').next())
+            .expect("bridge URL host:port");
+        let addr: std::net::SocketAddr = host_port.parse().expect("parse loopback bridge addr");
 
         let mut held = Vec::with_capacity(MAX_BRIDGE_CONNECTIONS);
         for _ in 0..MAX_BRIDGE_CONNECTIONS {
@@ -916,7 +962,9 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
 
         let mut extra = TcpStream::connect(addr).unwrap();
-        extra.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        extra
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let mut resp = String::new();
         extra.read_to_string(&mut resp).unwrap();
         assert!(
@@ -926,7 +974,9 @@ mod tests {
 
         drop(held);
         cancel.store(true, Ordering::Release);
-        wake_accept(addr);
+        if let Some(poller) = wake_slot.lock().unwrap().as_ref().cloned() {
+            let _ = poller.notify();
+        }
         t.join().unwrap().unwrap();
     }
 }

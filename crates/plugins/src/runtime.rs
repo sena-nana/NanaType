@@ -10,15 +10,19 @@ use crate::{
     decode_canvas_buffers, validate_binding_entry, validate_commands, validate_logs,
 };
 use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 use std::{
     collections::BTreeMap,
     fmt,
-    sync::{Arc, Condvar, Mutex, OnceLock},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use wasmtime::{
-    Caller, Config, Engine, Instance, InstancePre, Linker, Memory, Module, Store, StoreLimits,
-    StoreLimitsBuilder, Trap, TypedFunc, bail, format_err,
+    Caller, Config, Engine, Instance, InstancePre, Linker, Memory, Module, ResourceLimiter, Store,
+    StoreLimits, StoreLimitsBuilder, Trap, TypedFunc, bail, format_err,
 };
 
 const COMPILED_VM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quickjs-ng.cwasm"));
@@ -39,7 +43,7 @@ const MAX_DATA_WIRE_REQ_BYTES: usize = 2048;
 
 #[derive(Clone)]
 pub struct SandboxConfig {
-    /// Linear memory limit in bytes (2 MiB..=16 MiB, default 8 MiB).
+    /// Linear memory limit in bytes (4 MiB..=16 MiB, default 8 MiB).
     pub memory_limit_bytes: usize,
     /// Fuel budget per event dispatch.
     pub fuel_limit: u64,
@@ -51,8 +55,8 @@ pub struct SandboxConfig {
     pub init_epoch_deadline_ticks: u64,
     /// Optional read-only data provider queried synchronously by `useData(id, query?)`.
     pub data: Option<Arc<dyn DataAccess>>,
-    /// Host UI locale tag used for resolving localized `defineCommand` labels.
-    pub locale: String,
+    /// Optional statically declared command allowlist enforced at runtime.
+    pub allowed_commands: Option<Vec<String>>,
 }
 
 impl fmt::Debug for SandboxConfig {
@@ -64,7 +68,7 @@ impl fmt::Debug for SandboxConfig {
             .field("epoch_deadline_ticks", &self.epoch_deadline_ticks)
             .field("init_epoch_deadline_ticks", &self.init_epoch_deadline_ticks)
             .field("has_data", &self.data.is_some())
-            .field("locale", &self.locale)
+            .field("allowed_commands", &self.allowed_commands)
             .finish()
     }
 }
@@ -78,10 +82,47 @@ impl Default for SandboxConfig {
             epoch_deadline_ticks: DEFAULT_EPOCH_DEADLINE_TICKS,
             init_epoch_deadline_ticks: DEFAULT_INIT_EPOCH_DEADLINE_TICKS,
             data: None,
-            locale: "en-US".to_owned(),
+            allowed_commands: None,
         }
     }
 }
+
+/// Typed runtime/sandbox error returned by [`JsSandbox`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxError {
+    WasmTrap(Trap),
+    HostMemoryLimit,
+    JsOom(String),
+    JsException(String),
+    ProtocolViolation(String),
+}
+
+impl SandboxError {
+    /// Map this typed error to its [`FailureKind`] without string inspection.
+    pub const fn failure_kind(&self) -> FailureKind {
+        match self {
+            Self::WasmTrap(Trap::OutOfFuel) => FailureKind::FuelExhausted,
+            Self::WasmTrap(Trap::Interrupt) => FailureKind::EpochTimeout,
+            Self::WasmTrap(_) => FailureKind::RuntimeTrap,
+            Self::HostMemoryLimit | Self::JsOom(_) => FailureKind::OutOfMemory,
+            Self::JsException(_) | Self::ProtocolViolation(_) => FailureKind::ScriptError,
+        }
+    }
+}
+
+impl fmt::Display for SandboxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WasmTrap(trap) => write!(f, "Wasm trap: {trap}"),
+            Self::HostMemoryLimit => f.write_str("plugin host memory limit exceeded"),
+            Self::JsOom(msg) => write!(f, "JS out of memory: {msg}"),
+            Self::JsException(msg) => write!(f, "JS error: {msg}"),
+            Self::ProtocolViolation(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for SandboxError {}
 
 /// Classification of a sandbox failure for circuit breaker decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,35 +153,6 @@ impl FailureKind {
     }
 }
 
-/// Classify a runtime error returned by [`JsSandbox`].
-pub fn classify_error(err: &wasmtime::Error) -> FailureKind {
-    if let Some(trap) = err.downcast_ref::<Trap>() {
-        return match trap {
-            Trap::OutOfFuel => FailureKind::FuelExhausted,
-            Trap::Interrupt => FailureKind::EpochTimeout,
-            _ => FailureKind::RuntimeTrap,
-        };
-    }
-    let msg = format!("{err:#}");
-    let lower = msg.to_ascii_lowercase();
-    if lower.contains("out of fuel") || lower.contains("fuel") {
-        FailureKind::FuelExhausted
-    } else if lower.contains("interrupt") || lower.contains("epoch") {
-        FailureKind::EpochTimeout
-    } else if lower.contains("out of memory")
-        || lower.contains("memory exhausted")
-        || lower.contains("allocation failed")
-        || lower.contains("failed to grow memory")
-        || lower.contains("memory limit")
-    {
-        FailureKind::OutOfMemory
-    } else if lower.contains("wasm trap") || lower.contains("unreachable") {
-        FailureKind::RuntimeTrap
-    } else {
-        FailureKind::ScriptError
-    }
-}
-
 /// What one dispatch produced: incremental state diff, packed canvas draws,
 /// commands, and log lines.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -166,61 +178,8 @@ struct MetaEnvelope {
 #[serde(deny_unknown_fields)]
 struct HostDataQueryReq<'a> {
     id: &'a str,
-    #[serde(default = "default_whole_query")]
-    query: serde_json::Value,
-}
-
-fn default_whole_query() -> serde_json::Value {
-    serde_json::json!({ "kind": "whole" })
-}
-
-fn json_fits_budget(val: &serde_json::Value, remaining: &mut usize) -> bool {
-    let cost = match val {
-        serde_json::Value::Null => 4,
-        serde_json::Value::Bool(b) => if *b { 4 } else { 5 },
-        serde_json::Value::Number(_) => 8,
-        serde_json::Value::String(s) => 2 + s.len(),
-        serde_json::Value::Array(arr) => {
-            if *remaining < 2 {
-                return false;
-            }
-            *remaining -= 2;
-            for (i, item) in arr.iter().enumerate() {
-                if i > 0 {
-                    if *remaining == 0 {
-                        return false;
-                    }
-                    *remaining -= 1;
-                }
-                if !json_fits_budget(item, remaining) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        serde_json::Value::Object(map) => {
-            if *remaining < 2 {
-                return false;
-            }
-            *remaining -= 2;
-            for (i, (k, v)) in map.iter().enumerate() {
-                let overhead = 3 + k.len() + usize::from(i > 0);
-                if *remaining < overhead {
-                    return false;
-                }
-                *remaining -= overhead;
-                if !json_fits_budget(v, remaining) {
-                    return false;
-                }
-            }
-            return true;
-        }
-    };
-    if *remaining < cost {
-        return false;
-    }
-    *remaining -= cost;
-    true
+    #[serde(borrow)]
+    query: Option<&'a RawValue>,
 }
 
 struct ValidatedStateDiff(BTreeMap<String, Option<PluginBindingValue>>);
@@ -242,11 +201,11 @@ impl<'de> Deserialize<'de> for ValidatedStateDiff {
             ) -> Result<Self::Value, A::Error> {
                 let mut state_diff = BTreeMap::new();
                 let mut bindings_bytes = 0usize;
-                while let Some((k, v)) =
-                    map.next_entry::<String, Option<PluginBindingValue>>()?
-                {
+                while let Some((k, v)) = map.next_entry::<String, Option<PluginBindingValue>>()? {
                     if state_diff.len() >= MAX_PLUGIN_BINDINGS {
-                        return Err(serde::de::Error::custom("too many plugin state diff entries"));
+                        return Err(serde::de::Error::custom(
+                            "too many plugin state diff entries",
+                        ));
                     }
                     validate_binding_entry(&k, v.as_ref(), &mut bindings_bytes)
                         .map_err(serde::de::Error::custom)?;
@@ -260,15 +219,70 @@ impl<'de> Deserialize<'de> for ValidatedStateDiff {
     }
 }
 
+struct SandboxLimiter {
+    inner: StoreLimits,
+    hit_limit: bool,
+}
+
+impl SandboxLimiter {
+    fn new(memory_limit_bytes: usize) -> Self {
+        Self {
+            inner: StoreLimitsBuilder::new()
+                .memory_size(memory_limit_bytes)
+                .instances(1)
+                .tables(1)
+                .memories(1)
+                .build(),
+            hit_limit: false,
+        }
+    }
+}
+
+impl ResourceLimiter for SandboxLimiter {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let allowed = self.inner.memory_growing(current, desired, maximum)?;
+        if !allowed {
+            self.hit_limit = true;
+        }
+        Ok(allowed)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        self.inner.table_growing(current, desired, maximum)
+    }
+
+    fn instances(&self) -> usize {
+        self.inner.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.inner.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.inner.memories()
+    }
+}
+
 struct SandboxStore {
-    limits: StoreLimits,
+    limits: SandboxLimiter,
     data: Option<Arc<dyn DataAccess>>,
     data_calls_remaining: usize,
     data_bytes_remaining: usize,
 }
 
 impl SandboxStore {
-    fn new(limits: StoreLimits, data: Option<Arc<dyn DataAccess>>) -> Self {
+    fn new(limits: SandboxLimiter, data: Option<Arc<dyn DataAccess>>) -> Self {
         Self {
             limits,
             data,
@@ -286,11 +300,12 @@ impl SandboxStore {
 struct Api {
     instance: Instance,
     qjs_eval: TypedFunc<(u32, u32, u32, i32), i32>,
+    qjs_set_clock: TypedFunc<(f64, f64), ()>,
     qjs_clear_outputs: TypedFunc<(), ()>,
     qjs_set_memory_limit: Option<TypedFunc<u32, ()>>,
     qjs_alloc: Option<TypedFunc<u32, u32>>,
     qjs_free: Option<TypedFunc<u32, ()>>,
-    qjs_dispatch: Option<TypedFunc<(u32, u32, f64), i32>>,
+    qjs_dispatch: Option<TypedFunc<(u32, u32), i32>>,
     qjs_run_gc: Option<TypedFunc<(), ()>>,
     qjs_mem_used: Option<TypedFunc<(), u32>>,
 }
@@ -314,6 +329,7 @@ impl Api {
         Ok(Self {
             instance: *instance,
             qjs_eval: instance.get_typed_func(&mut *store, "qjs_eval")?,
+            qjs_set_clock: instance.get_typed_func(&mut *store, "qjs_set_clock")?,
             qjs_clear_outputs: instance.get_typed_func(&mut *store, "qjs_clear_outputs")?,
             qjs_set_memory_limit: None,
             qjs_alloc: None,
@@ -347,7 +363,7 @@ impl Api {
     fn dispatch(
         &mut self,
         store: &mut Store<SandboxStore>,
-    ) -> wasmtime::Result<TypedFunc<(u32, u32, f64), i32>> {
+    ) -> wasmtime::Result<TypedFunc<(u32, u32), i32>> {
         lazy_func(
             &mut self.qjs_dispatch,
             &self.instance,
@@ -373,9 +389,95 @@ impl Api {
     }
 }
 
+const EPOCH_TICK_INTERVAL: Duration = Duration::from_millis(2);
+static LIVE_SCHEDULERS: AtomicUsize = AtomicUsize::new(0);
+
+struct EpochGateState {
+    active_calls: usize,
+    shutdown: bool,
+    watchdog_running: bool,
+}
+
 pub(crate) struct EpochGate {
-    active_calls: Mutex<usize>,
+    engine: Engine,
+    state: Mutex<EpochGateState>,
     wake: Condvar,
+}
+
+impl EpochGate {
+    fn new(engine: Engine) -> Self {
+        Self {
+            engine,
+            state: Mutex::new(EpochGateState {
+                active_calls: 0,
+                shutdown: false,
+                watchdog_running: false,
+            }),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn request_idle_shutdown(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.shutdown = true;
+        if state.active_calls == 0 && LIVE_SCHEDULERS.load(Ordering::Acquire) == 0 {
+            self.wake.notify_all();
+        }
+    }
+}
+
+pub(crate) fn notify_scheduler_started() {
+    LIVE_SCHEDULERS.fetch_add(1, Ordering::AcqRel);
+    if let Some(gate) = shared_epoch_gate() {
+        let mut state = gate.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.shutdown = false;
+    }
+}
+
+pub(crate) fn notify_scheduler_stopped() {
+    let prev = LIVE_SCHEDULERS.fetch_sub(1, Ordering::AcqRel);
+    if prev == 1
+        && let Some(gate) = shared_epoch_gate()
+    {
+        gate.request_idle_shutdown();
+    }
+}
+
+fn spawn_epoch_watchdog(gate: &Arc<EpochGate>) -> std::io::Result<()> {
+    let gate = gate.clone();
+    std::thread::Builder::new()
+        .name("plugin-epoch-watchdog".into())
+        .spawn(move || {
+            let mut next_tick: Option<Instant> = None;
+            let mut state = gate.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if state.active_calls == 0 {
+                    next_tick = None;
+                    if state.shutdown && LIVE_SCHEDULERS.load(Ordering::Acquire) == 0 {
+                        state.watchdog_running = false;
+                        break;
+                    }
+                    state = gate.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                let now = Instant::now();
+                let deadline = *next_tick.get_or_insert(now + EPOCH_TICK_INTERVAL);
+                if now >= deadline {
+                    next_tick = Some(now + EPOCH_TICK_INTERVAL);
+                    drop(state);
+                    gate.engine.increment_epoch();
+                    state = gate.state.lock().unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                let wait_for = deadline.saturating_duration_since(now);
+                let (next_state, _) = gate
+                    .wake
+                    .wait_timeout(state, wait_for)
+                    .unwrap_or_else(|e| e.into_inner());
+                state = next_state;
+            }
+        })
+        .map(|_| ())
 }
 
 struct EpochGuard(Arc<EpochGate>);
@@ -383,9 +485,14 @@ struct EpochGuard(Arc<EpochGate>);
 impl EpochGuard {
     fn enter(gate: Arc<EpochGate>) -> Self {
         {
-            let mut active = gate.active_calls.lock().unwrap_or_else(|e| e.into_inner());
-            *active += 1;
-            if *active == 1 {
+            let mut state = gate.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.active_calls += 1;
+            state.shutdown = false;
+            if !state.watchdog_running {
+                if spawn_epoch_watchdog(&gate).is_ok() {
+                    state.watchdog_running = true;
+                }
+            } else if state.active_calls == 1 {
                 gate.wake.notify_one();
             }
         }
@@ -395,12 +502,12 @@ impl EpochGuard {
 
 impl Drop for EpochGuard {
     fn drop(&mut self) {
-        let mut active = self
-            .0
-            .active_calls
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        *active = active.saturating_sub(1);
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.active_calls = state.active_calls.saturating_sub(1);
+        if state.active_calls == 0 && state.shutdown && LIVE_SCHEDULERS.load(Ordering::Acquire) == 0
+        {
+            self.0.wake.notify_all();
+        }
     }
 }
 
@@ -422,12 +529,7 @@ fn build_pre_init_snapshot(
     engine: &Engine,
     instance_pre: &InstancePre<SandboxStore>,
 ) -> wasmtime::Result<PreInitSnapshot> {
-    let limits = StoreLimitsBuilder::new()
-        .memory_size(DEFAULT_MEMORY_LIMIT_BYTES)
-        .instances(1)
-        .tables(1)
-        .memories(1)
-        .build();
+    let limits = SandboxLimiter::new(DEFAULT_MEMORY_LIMIT_BYTES);
     let mut store = Store::new(engine, SandboxStore::new(limits, None));
     store.limiter(|s| &mut s.limits);
     store.set_fuel(DEFAULT_INIT_FUEL)?;
@@ -494,9 +596,17 @@ fn build_pre_init_snapshot(
     })
 }
 
-fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
-    static RUNTIME: OnceLock<std::result::Result<SharedRuntime, String>> = OnceLock::new();
-    RUNTIME
+static SHARED_RUNTIME: OnceLock<std::result::Result<SharedRuntime, String>> = OnceLock::new();
+
+fn shared_epoch_gate() -> Option<Arc<EpochGate>> {
+    SHARED_RUNTIME
+        .get()
+        .and_then(|r| r.as_ref().ok())
+        .map(|r| r.epoch_gate.clone())
+}
+
+fn shared_runtime() -> Result<&'static SharedRuntime, SandboxError> {
+    SHARED_RUNTIME
         .get_or_init(|| {
             let build = || -> wasmtime::Result<SharedRuntime> {
                 let mut config = Config::new();
@@ -543,7 +653,7 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
                         if req_len as usize > MAX_DATA_WIRE_REQ_BYTES {
                             return write_err(&mut caller, "data query exceeds budget");
                         }
-                        let (req_id, query_val) = {
+                        let (req_id, query_bytes) = {
                             let mem = memory.data(&caller);
                             let start = req_ptr as usize;
                             let Some(end) = start.checked_add(req_len as usize) else {
@@ -557,17 +667,20 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
                                 Ok(r) => r,
                                 Err(_) => return write_err(&mut caller, "invalid data query"),
                             };
-                            if req.id.is_empty() || req.id.len() > 128 || !req.query.is_object() {
+                            let raw = req.query.map_or(r#"{"kind":"whole"}"#, |r| r.get());
+                            if req.id.is_empty()
+                                || req.id.len() > 128
+                                || !raw.trim_start().starts_with('{')
+                            {
                                 return write_err(
                                     &mut caller,
                                     "data queries need a short ID and a query object",
                                 );
                             }
-                            let mut budget = MAX_DATA_QUERY_BYTES;
-                            if !json_fits_budget(&req.query, &mut budget) {
+                            if raw.len() > MAX_DATA_QUERY_BYTES {
                                 return write_err(&mut caller, "data query exceeds budget");
                             }
-                            (req.id.to_owned(), req.query)
+                            (req.id.to_owned(), raw.as_bytes().to_vec())
                         };
 
                         if caller.data().data_calls_remaining == 0 {
@@ -578,7 +691,7 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
                         };
                         caller.data_mut().data_calls_remaining -= 1;
 
-                        let json_bytes = match provider.answer_bytes(&req_id, &query_val) {
+                        let json_bytes = match provider.answer_query(&req_id, &query_bytes) {
                             Ok(bytes) => bytes,
                             Err(msg) => return write_err(&mut caller, &msg),
                         };
@@ -602,32 +715,7 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
 
                 let instance_pre = linker.instantiate_pre(&module)?;
                 let snapshot = build_pre_init_snapshot(&engine, &instance_pre)?;
-                let epoch_gate = Arc::new(EpochGate {
-                    active_calls: Mutex::new(0),
-                    wake: Condvar::new(),
-                });
-                let clock = engine.clone();
-                let gate = epoch_gate.clone();
-                std::thread::Builder::new()
-                    .name("plugin-epoch-watchdog".into())
-                    .spawn(move || {
-                        loop {
-                            let mut active =
-                                gate.active_calls.lock().unwrap_or_else(|e| e.into_inner());
-                            while *active == 0 {
-                                active = gate.wake.wait(active).unwrap_or_else(|e| e.into_inner());
-                            }
-                            let (next, _) = gate
-                                .wake
-                                .wait_timeout(active, Duration::from_millis(2))
-                                .unwrap_or_else(|e| e.into_inner());
-                            let tick = *next > 0;
-                            drop(next);
-                            if tick {
-                                clock.increment_epoch();
-                            }
-                        }
-                    })?;
+                let epoch_gate = Arc::new(EpochGate::new(engine.clone()));
                 Ok(SharedRuntime {
                     engine,
                     instance_pre,
@@ -638,7 +726,7 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
             build().map_err(|e| e.to_string())
         })
         .as_ref()
-        .map_err(|e| format_err!("{e}"))
+        .map_err(|e| SandboxError::ProtocolViolation(e.clone()))
 }
 
 #[allow(unsafe_code)]
@@ -650,10 +738,15 @@ fn fixed_module(engine: &Engine) -> wasmtime::Result<Module> {
     unsafe { Module::deserialize(engine, COMPILED_VM) }
 }
 
-pub(crate) fn host_now_ms() -> f64 {
+pub(crate) fn host_wall_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+pub(crate) fn host_mono_ms() -> f64 {
+    static MONO_START: OnceLock<Instant> = OnceLock::new();
+    MONO_START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
 /// Isolated QuickJS-NG sandbox backed by a single Wasmtime `Store`.
@@ -673,52 +766,67 @@ pub struct JsSandbox {
 
 impl JsSandbox {
     /// Instantiate a QuickJS-NG sandbox with default 8 MiB memory cap and evaluate `source`.
-    pub fn new(source: &str) -> wasmtime::Result<Self> {
+    pub fn new(source: &str) -> Result<Self, SandboxError> {
         Self::with_config(source, SandboxConfig::default())
     }
 
     /// Instantiate a QuickJS-NG sandbox with explicit [`SandboxConfig`].
-    pub fn with_config(source: &str, mut config: SandboxConfig) -> wasmtime::Result<Self> {
+    pub fn with_config(source: &str, config: SandboxConfig) -> Result<Self, SandboxError> {
+        Self::with_clocks(source, config, host_wall_ms(), host_mono_ms())
+    }
+
+    /// Instantiate a QuickJS-NG sandbox with explicit [`SandboxConfig`] and initial host clocks.
+    pub fn with_clocks(
+        source: &str,
+        mut config: SandboxConfig,
+        wall_ms: f64,
+        mono_ms: f64,
+    ) -> Result<Self, SandboxError> {
         if source.len() > MAX_SCRIPT_BYTES {
-            bail!("plugin source exceeds {} byte budget", MAX_SCRIPT_BYTES);
+            return Err(SandboxError::ProtocolViolation(format!(
+                "plugin source exceeds {MAX_SCRIPT_BYTES} byte budget"
+            )));
         }
         if config.memory_limit_bytes > MAX_MEMORY_LIMIT_BYTES {
-            bail!(
+            return Err(SandboxError::ProtocolViolation(format!(
                 "plugin memory limit {} exceeds maximum {} bytes",
-                config.memory_limit_bytes,
-                MAX_MEMORY_LIMIT_BYTES
-            );
+                config.memory_limit_bytes, MAX_MEMORY_LIMIT_BYTES
+            )));
         }
-        config.memory_limit_bytes = config.memory_limit_bytes.max(MIN_MEMORY_LIMIT_BYTES);
+        config.memory_limit_bytes = config
+            .memory_limit_bytes
+            .clamp(MIN_MEMORY_LIMIT_BYTES, MAX_MEMORY_LIMIT_BYTES);
 
         let runtime = shared_runtime()?;
         let _epoch = EpochGuard::enter(runtime.epoch_gate.clone());
-        let limits = StoreLimitsBuilder::new()
-            .memory_size(config.memory_limit_bytes)
-            .instances(1)
-            .tables(1)
-            .memories(1)
-            .build();
+        let limits = SandboxLimiter::new(config.memory_limit_bytes);
         let mut store = Store::new(
             &runtime.engine,
             SandboxStore::new(limits, config.data.clone()),
         );
         store.limiter(|s| &mut s.limits);
-        store.set_fuel(config.init_fuel_limit)?;
+        store
+            .set_fuel(config.init_fuel_limit)
+            .map_err(|e| map_store_err(&store, e))?;
         store.set_epoch_deadline(config.init_epoch_deadline_ticks);
 
-        let instance = runtime.instance_pre.instantiate(&mut store)?;
+        let instance = runtime
+            .instance_pre
+            .instantiate(&mut store)
+            .map_err(|e| map_store_err(&store, e))?;
         let memory = instance
             .get_memory(&mut store, "memory")
-            .ok_or_else(|| format_err!("missing interpreter memory"))?;
-        let mut api = Api::new(&instance, &mut store)?;
+            .ok_or_else(|| SandboxError::ProtocolViolation("missing interpreter memory".into()))?;
+        let mut api = Api::new(&instance, &mut store).map_err(|e| map_store_err(&store, e))?;
 
         // Restore clean pre-initialized QuickJS-NG + prelude snapshot (< 1 ms).
         let snap = &runtime.snapshot;
         let current_pages = memory.size(&store);
         let target_pages = (snap.memory.len() / 65536) as u64;
         if target_pages > current_pages {
-            memory.grow(&mut store, target_pages - current_pages)?;
+            memory
+                .grow(&mut store, target_pages - current_pages)
+                .map_err(|e| map_store_err(&store, e))?;
         }
         memory.data_mut(&mut store)[..snap.memory.len()].copy_from_slice(&snap.memory);
         if config.memory_limit_bytes != DEFAULT_MEMORY_LIMIT_BYTES {
@@ -726,8 +834,10 @@ impl JsSandbox {
                 .memory_limit_bytes
                 .saturating_sub(1536 * 1024)
                 .max(512 * 1024) as u32;
-            api.set_memory_limit(&mut store)?
-                .call(&mut store, js_heap_limit)?;
+            api.set_memory_limit(&mut store)
+                .map_err(|e| map_store_err(&store, e))?
+                .call(&mut store, js_heap_limit)
+                .map_err(|e| map_store_err(&store, e))?;
         }
 
         let mut vm = Self {
@@ -744,16 +854,8 @@ impl JsSandbox {
             initial_dispatch: None,
         };
 
-        if !vm.config.locale.is_empty() && vm.config.locale != "en-US" {
-            let loc = serde_json::json!({
-                "type": "__set_locale",
-                "locale": vm.config.locale,
-            });
-            let bytes = serde_json::to_vec(&loc)?;
-            vm.dispatch_raw(&bytes, 0.0)?;
-        }
-
         vm.store.data_mut().reset_data_budget();
+        vm.set_clock(wall_ms, mono_ms)?;
         vm.eval_cstr(source.as_bytes(), JS_EVAL_TYPE_GLOBAL)?;
         let initial = vm.read_host_result()?;
         vm.initial_dispatch = Some(initial);
@@ -776,76 +878,148 @@ impl JsSandbox {
     }
 
     /// Current QuickJS-NG allocated JS heap bytes.
-    pub fn js_heap_bytes(&mut self) -> wasmtime::Result<usize> {
+    pub fn js_heap_bytes(&mut self) -> Result<usize, SandboxError> {
         let _epoch = EpochGuard::enter(self.epoch_gate.clone());
-        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_fuel(self.config.fuel_limit)
+            .map_err(|e| self.map_err(e))?;
         self.store
             .set_epoch_deadline(self.config.epoch_deadline_ticks);
-        let f = self.api.mem_used(&mut self.store)?;
-        Ok(f.call(&mut self.store, ())? as usize)
+        let f = self
+            .api
+            .mem_used(&mut self.store)
+            .map_err(|e| self.map_err(e))?;
+        Ok(f.call(&mut self.store, ()).map_err(|e| self.map_err(e))? as usize)
     }
 
     /// Trigger QuickJS-NG cycle-collecting GC (`JS_RunGC`) during idle periods.
-    pub fn run_gc(&mut self) -> wasmtime::Result<()> {
+    pub fn run_gc(&mut self) -> Result<(), SandboxError> {
         let _epoch = EpochGuard::enter(self.epoch_gate.clone());
-        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_fuel(self.config.fuel_limit)
+            .map_err(|e| self.map_err(e))?;
         self.store
             .set_epoch_deadline(self.config.epoch_deadline_ticks);
-        let f = self.api.run_gc(&mut self.store)?;
-        f.call(&mut self.store, ())?;
+        let f = self
+            .api
+            .run_gc(&mut self.store)
+            .map_err(|e| self.map_err(e))?;
+        f.call(&mut self.store, ()).map_err(|e| self.map_err(e))?;
         Ok(())
     }
 
     /// Dispatch a [`HostEvent`] and return only the [`PluginUpdate`].
-    pub fn event(&mut self, event: &HostEvent) -> wasmtime::Result<PluginUpdate> {
+    pub fn event(&mut self, event: &HostEvent) -> Result<PluginUpdate, SandboxError> {
         self.dispatch(event).map(|d| d.update)
     }
 
     /// Dispatch a [`HostEvent`].
-    pub fn dispatch(&mut self, event: &HostEvent) -> wasmtime::Result<Dispatch> {
-        let bytes = serde_json::to_vec(event)?;
-        if bytes.len() > MAX_EVENT_BYTES {
-            bail!("event exceeds size budget");
-        }
-        let now = match event {
+    pub fn dispatch(&mut self, event: &HostEvent) -> Result<Dispatch, SandboxError> {
+        let mono_ms = match event {
             HostEvent::Tick { now_ms } => *now_ms,
-            _ => host_now_ms(),
+            _ => host_mono_ms(),
         };
-        self.dispatch_serialized(&bytes, now)
+        self.dispatch_with_clocks(event, host_wall_ms(), mono_ms)
+    }
+
+    /// Dispatch a [`HostEvent`] with explicit wall and monotonic clock values (in ms).
+    pub fn dispatch_with_clocks(
+        &mut self,
+        event: &HostEvent,
+        wall_ms: f64,
+        mono_ms: f64,
+    ) -> Result<Dispatch, SandboxError> {
+        if let HostEvent::Command { id, .. } = event
+            && !self.is_command_allowed(id)
+        {
+            return Err(SandboxError::ProtocolViolation(format!(
+                "command `{id}` is not declared by this plugin"
+            )));
+        }
+        let bytes = serde_json::to_vec(event)
+            .map_err(|e| SandboxError::ProtocolViolation(e.to_string()))?;
+        self.dispatch_serialized_with_clocks(&bytes, wall_ms, mono_ms)
     }
 
     /// Dispatch pre-serialized JSON event bytes without re-encoding on the scheduler thread.
     pub fn dispatch_serialized(
         &mut self,
         json_bytes: &[u8],
-        now_ms: f64,
-    ) -> wasmtime::Result<Dispatch> {
+        mono_ms: f64,
+    ) -> Result<Dispatch, SandboxError> {
+        self.dispatch_serialized_with_clocks(json_bytes, host_wall_ms(), mono_ms)
+    }
+
+    fn dispatch_serialized_with_clocks(
+        &mut self,
+        json_bytes: &[u8],
+        wall_ms: f64,
+        mono_ms: f64,
+    ) -> Result<Dispatch, SandboxError> {
         if json_bytes.len() > MAX_EVENT_BYTES {
-            bail!("event exceeds size budget");
+            return Err(SandboxError::ProtocolViolation(
+                "event exceeds size budget".into(),
+            ));
         }
         let _epoch = EpochGuard::enter(self.epoch_gate.clone());
-        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_fuel(self.config.fuel_limit)
+            .map_err(|e| self.map_err(e))?;
         self.store
             .set_epoch_deadline(self.config.epoch_deadline_ticks);
         self.store.data_mut().reset_data_budget();
-        self.dispatch_raw(json_bytes, now_ms)?;
+        self.set_clock(wall_ms, mono_ms)?;
+        self.dispatch_raw(json_bytes)?;
         self.read_host_result()
     }
 
-    fn write_scratch_nul(&mut self, bytes: &[u8]) -> wasmtime::Result<(u32, u32)> {
+    fn is_command_allowed(&self, id: &str) -> bool {
+        self.config
+            .allowed_commands
+            .as_ref()
+            .is_none_or(|allowed| allowed.iter().any(|cmd| cmd == id))
+    }
+
+    fn map_err(&self, err: wasmtime::Error) -> SandboxError {
+        map_store_err(&self.store, err)
+    }
+
+    fn set_clock(&mut self, wall_ms: f64, mono_ms: f64) -> Result<(), SandboxError> {
+        self.api
+            .qjs_set_clock
+            .call(&mut self.store, (wall_ms, mono_ms))
+            .map_err(|e| self.map_err(e))
+    }
+
+    fn write_scratch_nul(&mut self, bytes: &[u8]) -> Result<(u32, u32), SandboxError> {
         let needed = bytes.len() + 1;
         if needed > MAX_MESSAGE_BYTES + 1 {
-            bail!("input payload exceeds {} byte budget", MAX_MESSAGE_BYTES);
+            return Err(SandboxError::ProtocolViolation(format!(
+                "input payload exceeds {MAX_MESSAGE_BYTES} byte budget"
+            )));
         }
         if needed > self.scratch_cap {
             let new_cap = needed.next_power_of_two().min(MAX_MESSAGE_BYTES + 1);
-            let alloc = self.api.alloc(&mut self.store)?;
-            let new_ptr = alloc.call(&mut self.store, new_cap as u32)?;
+            let alloc = self
+                .api
+                .alloc(&mut self.store)
+                .map_err(|e| self.map_err(e))?;
+            let new_ptr = alloc
+                .call(&mut self.store, new_cap as u32)
+                .map_err(|e| self.map_err(e))?;
             if new_ptr == 0 {
-                bail!("QuickJS-NG scratch allocation failed (out of memory)");
+                return Err(if self.store.data().limits.hit_limit {
+                    SandboxError::HostMemoryLimit
+                } else {
+                    SandboxError::JsOom("QuickJS-NG scratch allocation failed".into())
+                });
             }
-            let free = self.api.free(&mut self.store)?;
-            free.call(&mut self.store, self.scratch_ptr)?;
+            let free = self
+                .api
+                .free(&mut self.store)
+                .map_err(|e| self.map_err(e))?;
+            free.call(&mut self.store, self.scratch_ptr)
+                .map_err(|e| self.map_err(e))?;
             self.scratch_ptr = new_ptr;
             self.scratch_cap = new_cap;
         }
@@ -856,49 +1030,59 @@ impl JsSandbox {
         Ok((self.scratch_ptr, bytes.len() as u32))
     }
 
-    fn eval_cstr(&mut self, code: &[u8], flags: i32) -> wasmtime::Result<()> {
+    fn check_c_rc(&mut self, rc: i32) -> Result<(), SandboxError> {
+        if rc == 0 {
+            return Ok(());
+        }
+        let err = self.read_last_error()?;
+        let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
+        if self.store.data().limits.hit_limit {
+            Err(SandboxError::HostMemoryLimit)
+        } else if rc == -2 {
+            Err(SandboxError::JsOom(err))
+        } else {
+            Err(SandboxError::JsException(err))
+        }
+    }
+
+    fn eval_cstr(&mut self, code: &[u8], flags: i32) -> Result<(), SandboxError> {
         let (ptr, len) = self.write_scratch_nul(code)?;
         let rc = self
             .api
             .qjs_eval
-            .call(&mut self.store, (ptr, len, self.name_ptr, flags))?;
-        if rc != 0 {
-            let err = self.read_last_error()?;
-            let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
-            bail!("JS error: {err}");
-        }
-        Ok(())
+            .call(&mut self.store, (ptr, len, self.name_ptr, flags))
+            .map_err(|e| self.map_err(e))?;
+        self.check_c_rc(rc)
     }
 
-    fn dispatch_raw(&mut self, json_bytes: &[u8], now_ms: f64) -> wasmtime::Result<()> {
+    fn dispatch_raw(&mut self, json_bytes: &[u8]) -> Result<(), SandboxError> {
         let (ptr, len) = self.write_scratch_nul(json_bytes)?;
-        let dispatch = self.api.dispatch(&mut self.store)?;
-        let rc = dispatch.call(&mut self.store, (ptr, len, now_ms))?;
-        if rc != 0 {
-            let err = self.read_last_error()?;
-            let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
-            bail!("JS dispatch error: {err}");
-        }
-        Ok(())
+        let dispatch = self
+            .api
+            .dispatch(&mut self.store)
+            .map_err(|e| self.map_err(e))?;
+        let rc = dispatch
+            .call(&mut self.store, (ptr, len))
+            .map_err(|e| self.map_err(e))?;
+        self.check_c_rc(rc)
     }
 
-    fn read_header(&self) -> wasmtime::Result<[u32; 10]> {
+    fn read_header(&self) -> Result<[u32; 10], SandboxError> {
         let mem = self.memory.data(&self.store);
-        let end = self
-            .res_ptr
-            .checked_add(HOST_RESULT_BYTES)
-            .ok_or_else(|| format_err!("host result header out of bounds"))?;
-        let raw = mem
-            .get(self.res_ptr..end)
-            .ok_or_else(|| format_err!("host result header out of bounds"))?;
+        let end = self.res_ptr.checked_add(HOST_RESULT_BYTES).ok_or_else(|| {
+            SandboxError::ProtocolViolation("host result header out of bounds".into())
+        })?;
+        let raw = mem.get(self.res_ptr..end).ok_or_else(|| {
+            SandboxError::ProtocolViolation("host result header out of bounds".into())
+        })?;
         let mut words = [0u32; 10];
-        for (i, chunk) in raw.chunks_exact(4).enumerate() {
-            words[i] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, &chunk) in raw.as_chunks::<4>().0.iter().enumerate() {
+            words[i] = u32::from_le_bytes(chunk);
         }
         Ok(words)
     }
 
-    fn read_last_error(&self) -> wasmtime::Result<String> {
+    fn read_last_error(&self) -> Result<String, SandboxError> {
         let [_, _, _, _, _, _, err_ptr, err_len, _, _] = self.read_header()?;
         if err_ptr == 0 || err_len == 0 {
             return Ok("unknown QuickJS-NG error".into());
@@ -908,14 +1092,14 @@ impl JsSandbox {
         let start = err_ptr as usize;
         let end = start
             .checked_add(len)
-            .ok_or_else(|| format_err!("error string out of bounds"))?;
+            .ok_or_else(|| SandboxError::ProtocolViolation("error string out of bounds".into()))?;
         let slice = mem
             .get(start..end)
-            .ok_or_else(|| format_err!("error string out of bounds"))?;
+            .ok_or_else(|| SandboxError::ProtocolViolation("error string out of bounds".into()))?;
         Ok(String::from_utf8_lossy(slice).into_owned())
     }
 
-    fn read_host_result(&mut self) -> wasmtime::Result<Dispatch> {
+    fn read_host_result(&mut self) -> Result<Dispatch, SandboxError> {
         let [
             diff_ptr,
             diff_len,
@@ -937,26 +1121,31 @@ impl JsSandbox {
             ptr: u32,
             len: u32,
             over_budget_msg: &str,
-        ) -> wasmtime::Result<Option<&'a [u8]>> {
+        ) -> Result<Option<&'a [u8]>, SandboxError> {
             if len == 0 {
                 return Ok(None);
             }
             let len = len as usize;
             if len > MAX_MESSAGE_BYTES {
-                bail!("{over_budget_msg}");
+                return Err(SandboxError::ProtocolViolation(over_budget_msg.to_owned()));
             }
             let start = ptr as usize;
-            let end = start
-                .checked_add(len)
-                .ok_or_else(|| format_err!("plugin output slice out of bounds"))?;
-            let slice = mem
-                .get(start..end)
-                .ok_or_else(|| format_err!("plugin output slice out of bounds"))?;
+            let end = start.checked_add(len).ok_or_else(|| {
+                SandboxError::ProtocolViolation("plugin output slice out of bounds".into())
+            })?;
+            let slice = mem.get(start..end).ok_or_else(|| {
+                SandboxError::ProtocolViolation("plugin output slice out of bounds".into())
+            })?;
             Ok(Some(slice))
         }
 
+        type DispatchOutputs = (
+            BTreeMap<String, Option<PluginBindingValue>>,
+            Vec<crate::CanvasBuffer>,
+            MetaEnvelope,
+        );
         // Borrow linear memory slices directly for single-pass decoding, then release C buffers.
-        let decoded = (|| -> wasmtime::Result<(BTreeMap<String, Option<PluginBindingValue>>, Vec<crate::CanvasBuffer>, MetaEnvelope)> {
+        let decoded = (|| -> Result<DispatchOutputs, SandboxError> {
             let mem = self.memory.data(&self.store);
             let diff_slice = mem_slice(
                 mem,
@@ -979,19 +1168,26 @@ impl JsSandbox {
 
             // 1. State diff decoded and validated directly from borrowed slice (no Value AST).
             let state_diff = match diff_slice {
-                Some(slice) => serde_json::from_slice::<ValidatedStateDiff>(slice)?.0,
+                Some(slice) => {
+                    serde_json::from_slice::<ValidatedStateDiff>(slice)
+                        .map_err(|e| SandboxError::ProtocolViolation(e.to_string()))?
+                        .0
+                }
                 None => BTreeMap::new(),
             };
 
             // 2. Packed binary DrawCommand canvas buffers decoded & validated in one pass.
             let canvases = match canvas_slice {
-                Some(slice) => decode_canvas_buffers(slice).map_err(|e| format_err!("{e}"))?,
+                Some(slice) => {
+                    decode_canvas_buffers(slice).map_err(SandboxError::ProtocolViolation)?
+                }
                 None => Vec::new(),
             };
 
             // 3. Meta (commands, logs) decoded and validated in one pass.
             let meta = match meta_slice {
-                Some(slice) => serde_json::from_slice::<MetaEnvelope>(slice)?,
+                Some(slice) => serde_json::from_slice::<MetaEnvelope>(slice)
+                    .map_err(|e| SandboxError::ProtocolViolation(e.to_string()))?,
                 None => MetaEnvelope::default(),
             };
             Ok((state_diff, canvases, meta))
@@ -1001,16 +1197,25 @@ impl JsSandbox {
             if decoded.is_err() {
                 let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
             } else {
-                self.api.qjs_clear_outputs.call(&mut self.store, ())?;
+                self.api
+                    .qjs_clear_outputs
+                    .call(&mut self.store, ())
+                    .map_err(|e| self.map_err(e))?;
             }
         }
 
         let (state_diff, canvases, meta) = decoded?;
 
         if let Some(commands) = &meta.commands {
-            validate_commands(commands).map_err(|e| format_err!("{e}"))?;
+            validate_commands(commands).map_err(SandboxError::ProtocolViolation)?;
+            if let Some(cmd) = commands.iter().find(|c| !self.is_command_allowed(&c.id)) {
+                return Err(SandboxError::ProtocolViolation(format!(
+                    "undeclared command `{}`",
+                    cmd.id
+                )));
+            }
         }
-        validate_logs(&meta.logs).map_err(|e| format_err!("{e}"))?;
+        validate_logs(&meta.logs).map_err(SandboxError::ProtocolViolation)?;
 
         let update = PluginUpdate {
             state_diff,
@@ -1025,4 +1230,14 @@ impl JsSandbox {
             dropped_logs: meta.dropped_logs,
         })
     }
+}
+
+fn map_store_err(store: &Store<SandboxStore>, err: wasmtime::Error) -> SandboxError {
+    if store.data().limits.hit_limit {
+        return SandboxError::HostMemoryLimit;
+    }
+    if let Some(&trap) = err.downcast_ref::<Trap>() {
+        return SandboxError::WasmTrap(trap);
+    }
+    SandboxError::ProtocolViolation(format!("{err:#}"))
 }

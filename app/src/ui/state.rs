@@ -372,7 +372,7 @@ fn draft_alerts(
     settings: Signal<Arc<Settings>>,
     draft: Signal<Arc<nanatype_model::Document>>,
 ) -> Computed<Arc<Vec<String>>> {
-    use nanatype_model::textmatch::{Matcher, Options};
+    use nanatype_speech::textmatch::{Matcher, Options};
     // Settings change often (every slider step); the list itself rarely.
     let list = computed(move || {
         settings.with(|s| {

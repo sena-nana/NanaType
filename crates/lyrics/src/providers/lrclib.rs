@@ -1,3 +1,4 @@
+use nanatype_net::http::{HttpClient, UrlPolicy};
 use serde::Deserialize;
 use url::Url;
 
@@ -24,7 +25,7 @@ struct LrclibRecord {
     plain_lyrics: Option<String>,
 }
 
-pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
+pub fn search(http: &HttpClient, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
     let title = normalize_query_text(&track.title);
     let artist = normalize_query_text(&track.artist);
     if title.is_empty() {
@@ -51,7 +52,7 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
                 }
             }
         }
-        if let Ok(rec) = get_json::<LrclibRecord>(agent, url.as_str())
+        if let Ok(rec) = get_json::<LrclibRecord>(http, url.as_str())
             && let Some(c) = into_candidate(rec)
         {
             candidates.push(c);
@@ -67,7 +68,7 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
                 pairs.append_pair("artist_name", &artist);
             }
         }
-        match get_json::<Vec<LrclibRecord>>(agent, url.as_str()) {
+        match get_json::<Vec<LrclibRecord>>(http, url.as_str()) {
             Ok(records) => {
                 for rec in records.into_iter().take(6) {
                     if let Some(c) = into_candidate(rec)
@@ -85,15 +86,9 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
     Ok(candidates)
 }
 
-fn get_json<T: serde::de::DeserializeOwned>(agent: &ureq::Agent, url: &str) -> Result<T, String> {
-    let mut resp = agent.get(url).call().map_err(|e| e.to_string())?;
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+fn get_json<T: serde::de::DeserializeOwned>(http: &HttpClient, url: &str) -> Result<T, String> {
+    http.get_json(url, MAX_BODY_BYTES, &[], UrlPolicy::PublicHttpsOnly)
+        .map_err(|e| e.to_string())
 }
 
 fn into_candidate(rec: LrclibRecord) -> Option<LyricCandidate> {

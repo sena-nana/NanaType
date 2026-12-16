@@ -7,13 +7,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use nanatype_model::LyricsProvider;
+use nanatype_net::http::{HttpClient, HttpClientOptions};
 
 use crate::model::{LyricCandidate, TrackMeta, normalize_query_text};
 
 pub use local::load_manual_file;
 
-pub fn build_http_agent() -> ureq::Agent {
-    nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+pub fn build_http_client() -> HttpClient {
+    HttpClient::new(HttpClientOptions {
         timeout_connect: Some(Duration::from_secs(4)),
         timeout_global: Some(Duration::from_secs(7)),
         ..Default::default()
@@ -27,7 +28,7 @@ pub fn search_local(local_dir: Option<&Path>, track: &TrackMeta) -> Vec<LyricCan
 }
 
 pub fn fetch_online(
-    agent: &ureq::Agent,
+    http: &HttpClient,
     track: &TrackMeta,
     providers: &[LyricsProvider],
 ) -> (Vec<LyricCandidate>, Option<String>) {
@@ -36,9 +37,9 @@ pub fn fetch_online(
 
     for (order_idx, provider) in providers.iter().enumerate() {
         let res = match provider {
-            LyricsProvider::Lrclib => lrclib::search(agent, track),
-            LyricsProvider::Netease => netease::search(agent, track),
-            LyricsProvider::QqMusic => qqmusic::search(agent, track),
+            LyricsProvider::Lrclib => lrclib::search(http, track),
+            LyricsProvider::Netease => netease::search(http, track),
+            LyricsProvider::QqMusic => qqmusic::search(http, track),
         };
         match res {
             Ok(items) => {

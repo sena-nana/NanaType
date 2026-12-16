@@ -1,21 +1,25 @@
 //! Localhost WebSocket broadcast. Every event goes to every client as JSON:
 //! `{"type":"expression","name":"smile","intensity":null}`.
 
+use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, after, never, select, unbounded};
+use crossbeam_channel::{Receiver, Sender, unbounded};
 use nanatype_model::LinkFault;
-use nanatype_net::AdaptiveIdle;
 use nanatype_net::ws::{Message, WebSocket, tungstenite, ws_idle};
+use polling::{Event, Events, Poller};
+use tungstenite::HandshakeError;
+use tungstenite::handshake::MidHandshake;
+use tungstenite::handshake::server::{NoCallback, ServerHandshake};
 
 use crate::{BridgeEvent, BridgeStatus, Sink, StatusFn};
 
-const CLIENT_POLL_MIN: Duration = Duration::from_millis(50);
-const CLIENT_POLL_MAX: Duration = Duration::from_millis(500);
+const LISTENER_KEY: usize = 0;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WsConfig {
@@ -26,33 +30,33 @@ pub(crate) struct WsServer {
     config: WsConfig,
     tx: Sender<String>,
     stopped: Arc<AtomicBool>,
-    _stop: Sender<()>,
+    poller: Arc<Poller>,
 }
 
 impl Drop for WsServer {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
-        let addr = SocketAddr::from(([127, 0, 0, 1], self.config.port));
-        let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(50));
+        let _ = self.poller.notify();
     }
 }
 
 impl WsServer {
     pub fn start(config: WsConfig, status: StatusFn) -> Self {
         let (tx, rx) = unbounded::<String>();
-        let (stop_tx, stop_rx) = unbounded::<()>();
         let stopped = Arc::new(AtomicBool::new(false));
+        let poller = Arc::new(Poller::new().expect("create ws poller"));
         let worker_stopped = Arc::clone(&stopped);
+        let worker_poller = Arc::clone(&poller);
         let port = config.port;
         thread::Builder::new()
             .name("nanatype-ws".into())
-            .spawn(move || run(port, rx, stop_rx, worker_stopped, status))
+            .spawn(move || run(port, rx, worker_stopped, worker_poller, status))
             .expect("spawn ws thread");
         Self {
             config,
             tx,
             stopped,
-            _stop: stop_tx,
+            poller,
         }
     }
 
@@ -63,6 +67,130 @@ impl WsServer {
     pub fn emit(&self, event: &BridgeEvent) {
         if let Ok(json) = serde_json::to_string(event) {
             let _ = self.tx.send(json);
+            let _ = self.poller.notify();
+        }
+    }
+}
+
+enum ClientStage {
+    Handshake {
+        mid: Option<MidHandshake<ServerHandshake<TcpStream, NoCallback>>>,
+        deadline: Instant,
+    },
+    Ready {
+        ws: WebSocket<TcpStream>,
+        write_pending: bool,
+    },
+}
+
+struct ClientSlot {
+    key: usize,
+    stage: ClientStage,
+    poller: Arc<Poller>,
+}
+
+impl ClientSlot {
+    fn stream_ref(&self) -> &TcpStream {
+        match &self.stage {
+            ClientStage::Handshake { mid, .. } => {
+                mid.as_ref().expect("mid handshake").get_ref().get_ref()
+            }
+            ClientStage::Ready { ws, .. } => ws.get_ref(),
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        matches!(self.stage, ClientStage::Ready { .. })
+    }
+
+    fn wants_all(&self) -> bool {
+        matches!(
+            self.stage,
+            ClientStage::Handshake { .. }
+                | ClientStage::Ready {
+                    write_pending: true,
+                    ..
+                }
+        )
+    }
+
+    fn rearm(&self) -> io::Result<()> {
+        let event = if self.wants_all() {
+            Event::all(self.key)
+        } else {
+            Event::readable(self.key)
+        };
+        self.poller.modify(self.stream_ref(), event)
+    }
+}
+
+impl Drop for ClientSlot {
+    fn drop(&mut self) {
+        if let ClientStage::Ready { ws, .. } = &mut self.stage {
+            let _ = ws.close(None);
+        }
+        if !matches!(self.stage, ClientStage::Handshake { mid: None, .. }) {
+            let _ = self.poller.delete(self.stream_ref());
+        }
+    }
+}
+
+struct ListenerGuard {
+    listener: TcpListener,
+    poller: Arc<Poller>,
+}
+
+impl Drop for ListenerGuard {
+    fn drop(&mut self) {
+        let _ = self.poller.delete(&self.listener);
+    }
+}
+
+fn accept_pending(
+    listener: &TcpListener,
+    poller: &Arc<Poller>,
+    next_key: &mut usize,
+    clients: &mut Vec<ClientSlot>,
+) {
+    loop {
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+            Err(_) => break,
+        };
+        if stream.set_nonblocking(true).is_err() {
+            continue;
+        }
+        let key = *next_key;
+        *next_key = (*next_key).wrapping_add(1).max(1);
+        match tungstenite::accept(stream) {
+            Ok(ws) => {
+                // SAFETY: `ClientSlot` owns `ws` and deletes its `TcpStream` from `poller` in `Drop`.
+                if unsafe { poller.add(ws.get_ref(), Event::readable(key)) }.is_ok() {
+                    clients.push(ClientSlot {
+                        key,
+                        stage: ClientStage::Ready {
+                            ws,
+                            write_pending: false,
+                        },
+                        poller: Arc::clone(poller),
+                    });
+                }
+            }
+            Err(HandshakeError::Interrupted(mid)) => {
+                // SAFETY: `ClientSlot` owns `mid` and deletes its `TcpStream` from `poller` in `Drop`.
+                if unsafe { poller.add(mid.get_ref().get_ref(), Event::all(key)) }.is_ok() {
+                    clients.push(ClientSlot {
+                        key,
+                        stage: ClientStage::Handshake {
+                            mid: Some(mid),
+                            deadline: Instant::now() + HANDSHAKE_TIMEOUT,
+                        },
+                        poller: Arc::clone(poller),
+                    });
+                }
+            }
+            Err(HandshakeError::Failure(_)) => {}
         }
     }
 }
@@ -70,15 +198,15 @@ impl WsServer {
 fn run(
     port: u16,
     rx: Receiver<String>,
-    stop: Receiver<()>,
     stopped: Arc<AtomicBool>,
+    poller: Arc<Poller>,
     status: StatusFn,
 ) {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = match TcpListener::bind(addr) {
         Ok(l) => l,
         Err(e) => {
-            let fault = if e.kind() == std::io::ErrorKind::AddrInUse {
+            let fault = if e.kind() == io::ErrorKind::AddrInUse {
                 LinkFault::PortInUse(port)
             } else {
                 LinkFault::from_io(&e)
@@ -87,106 +215,143 @@ fn run(
             return;
         }
     };
-    let (client_tx, client_rx) = unbounded::<WebSocket<TcpStream>>();
-    let accept_stopped = Arc::clone(&stopped);
-    let _ = thread::Builder::new()
-        .name("nanatype-ws-accept".into())
-        .spawn(move || {
-            while let Ok((stream, _)) = listener.accept() {
-                if accept_stopped.load(Ordering::Acquire) {
-                    break;
+    if let Err(e) = listener.set_nonblocking(true) {
+        status(BridgeStatus::Error(Sink::WebSocket, LinkFault::from_io(&e)));
+        return;
+    }
+    // SAFETY: `listener_guard` deletes `listener` from `poller` before it drops.
+    if let Err(e) = unsafe { poller.add(&listener, Event::readable(LISTENER_KEY)) } {
+        status(BridgeStatus::Error(Sink::WebSocket, LinkFault::from_io(&e)));
+        return;
+    }
+    let listener_guard = ListenerGuard {
+        listener,
+        poller: Arc::clone(&poller),
+    };
+
+    status(BridgeStatus::Connected(Sink::WebSocket));
+    let mut clients: Vec<ClientSlot> = Vec::new();
+    let mut next_key: usize = 1;
+    let mut reported = usize::MAX;
+    let mut events = Events::new();
+
+    loop {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+
+        // Advance handshakes and drain/flush active clients.
+        let now = Instant::now();
+        clients.retain_mut(|slot| match &mut slot.stage {
+            ClientStage::Handshake { mid, deadline } => {
+                if now >= *deadline {
+                    return false;
                 }
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                if let Ok(ws) = tungstenite::accept(stream) {
-                    let _ = ws.get_ref().set_nonblocking(true);
-                    if client_tx.send(ws).is_err() {
-                        break;
+                let Some(pending) = mid.take() else {
+                    return false;
+                };
+                match pending.handshake() {
+                    Ok(ws) => {
+                        slot.stage = ClientStage::Ready {
+                            ws,
+                            write_pending: false,
+                        };
+                        true
                     }
+                    Err(HandshakeError::Interrupted(next)) => {
+                        *mid = Some(next);
+                        true
+                    }
+                    Err(HandshakeError::Failure(_)) => false,
                 }
             }
+            ClientStage::Ready { ws, write_pending } => {
+                match ws.flush() {
+                    Ok(()) => *write_pending = false,
+                    Err(e) if ws_idle(&e) => *write_pending = true,
+                    Err(_) => return false,
+                }
+                loop {
+                    match ws.read() {
+                        Ok(Message::Close(_)) => return false,
+                        Ok(_) => {}
+                        Err(e) if ws_idle(&e) => break,
+                        Err(_) => return false,
+                    }
+                }
+                match ws.flush() {
+                    Ok(()) => *write_pending = false,
+                    Err(e) if ws_idle(&e) => *write_pending = true,
+                    Err(_) => return false,
+                }
+                true
+            }
         });
-    status(BridgeStatus::Connected(Sink::WebSocket));
-    let mut clients: Vec<WebSocket<TcpStream>> = Vec::new();
-    let mut reported = usize::MAX;
-    let mut poll_idle = AdaptiveIdle::new(CLIENT_POLL_MIN, CLIENT_POLL_MAX);
-    loop {
-        if clients.len() != reported {
-            reported = clients.len();
+
+        let batch: Vec<String> = rx.try_iter().collect();
+        if !batch.is_empty() {
+            clients.retain_mut(|slot| {
+                let ClientStage::Ready { ws, write_pending } = &mut slot.stage else {
+                    return true;
+                };
+                for m in &batch {
+                    match ws.write(Message::text(m.clone())) {
+                        Ok(()) => {}
+                        Err(e) if ws_idle(&e) => *write_pending = true,
+                        Err(_) => return false,
+                    }
+                }
+                match ws.flush() {
+                    Ok(()) => {
+                        *write_pending = false;
+                        true
+                    }
+                    Err(e) if ws_idle(&e) => {
+                        *write_pending = true;
+                        true
+                    }
+                    Err(_) => false,
+                }
+            });
+        }
+
+        let ready_count = clients.iter().filter(|c| c.is_ready()).count();
+        if ready_count != reported {
+            reported = ready_count;
             status(BridgeStatus::Clients(reported));
         }
-        let timer = if clients.is_empty() {
-            never()
-        } else {
-            after(poll_idle.current())
-        };
-        select! {
-            recv(stop) -> _ => {
-                for mut c in clients {
-                    let _ = c.close(None);
-                }
-                return;
-            }
-            recv(client_rx) -> res => match res {
-                Ok(ws) => {
-                    clients.push(ws);
-                    while let Ok(ws) = client_rx.try_recv() {
-                        clients.push(ws);
-                    }
-                    poll_idle.reset();
-                }
-                Err(_) => return,
-            },
-            recv(rx) -> res => match res {
-                Ok(first) => {
-                    if clients.is_empty() {
-                        while rx.try_recv().is_ok() {}
-                        continue;
-                    }
-                    let mut batch = vec![first];
-                    batch.extend(rx.try_iter());
-                    clients.retain_mut(|c| {
-                        for m in &batch {
-                            match c.write(Message::text(m.clone())) {
-                                Ok(()) => {}
-                                Err(e) if ws_idle(&e) => {}
-                                Err(_) => return false,
-                            }
-                        }
-                        match c.flush() {
-                            Ok(()) => true,
-                            Err(e) if ws_idle(&e) => true,
-                            Err(_) => false,
-                        }
-                    });
-                    poll_idle.reset();
-                }
-                Err(_) => return,
-            },
-            recv(timer) -> _ => {}
+
+        if stopped.load(Ordering::Acquire) {
+            return;
         }
-        // Flush any buffered writes and read/discard client frames non-blockingly
-        // so pings are answered and closes noticed without dropping slow clients.
-        let mut saw_frame = false;
-        clients.retain_mut(|c| {
-            match c.flush() {
-                Ok(()) => {}
-                Err(e) if ws_idle(&e) => {}
-                Err(_) => return false,
+
+        let _ = poller.modify(&listener_guard.listener, Event::readable(LISTENER_KEY));
+        let mut timeout = None;
+        let now = Instant::now();
+        clients.retain(|slot| {
+            if let ClientStage::Handshake { deadline, .. } = slot.stage {
+                let left = deadline
+                    .saturating_duration_since(now)
+                    .max(Duration::from_millis(1));
+                timeout = Some(timeout.map_or(left, |cur: Duration| cur.min(left)));
             }
-            match c.read() {
-                Ok(Message::Close(_)) => false,
-                Ok(_) => {
-                    saw_frame = true;
-                    true
-                }
-                Err(e) if ws_idle(&e) => true,
-                Err(_) => false,
-            }
+            slot.rearm().is_ok()
         });
-        if saw_frame {
-            poll_idle.reset();
-        } else {
-            poll_idle.backoff();
+
+        events.clear();
+        if poller.wait(&mut events, timeout).is_err() {
+            return;
+        }
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+        if events.iter().any(|ev| ev.key == LISTENER_KEY) {
+            accept_pending(
+                &listener_guard.listener,
+                &poller,
+                &mut next_key,
+                &mut clients,
+            );
         }
     }
 }
@@ -230,5 +395,6 @@ mod tests {
         }
         let text = got.expect("event delivered");
         assert_eq!(text, r#"{"type":"speaking","speaking":true}"#);
+        drop(server);
     }
 }

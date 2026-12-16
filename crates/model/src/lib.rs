@@ -12,7 +12,6 @@ mod chars;
 pub mod codec;
 mod color;
 mod document;
-mod envelope;
 mod events;
 mod fs;
 mod line;
@@ -21,8 +20,8 @@ pub mod outgoing;
 mod pacing;
 mod skin_param;
 mod source;
+pub mod speech;
 mod style;
-pub mod textmatch;
 
 #[cfg(test)]
 mod tests;
@@ -33,7 +32,6 @@ pub use document::{
     AssetRef, Atom, AtomKind, Document, Inline, Item, MAX_UNITS, Marker, Mention, Paragraph,
     ParagraphAlign, RubyGroup, TextRun, Unit, UnitKind, UnitSlice, VtsAction, VtsReset,
 };
-pub use envelope::{DOCUMENT_FORMAT, DOCUMENT_VERSION, DocumentEnvelope, EnvelopeError};
 pub use events::BridgeEvent;
 pub use fs::{rename_atomic_part, write_atomic_to, write_atomic_with};
 pub use line::{AfterLine, Line, LineId, LineMeta, Speaker, unix_millis};
@@ -43,6 +41,7 @@ pub use skin_param::{ParamValue, valid_package_id, valid_param_id};
 pub use source::{
     ChatRef, ChatRun, ChatUser, EventInfo, EventKind, HistoryItem, SourceId, SourceKind,
 };
+pub use speech::*;
 pub use style::{
     Continuous, ContinuousKind, Effects, Emphasis, Entrance, EntranceKind, FontSlot, Overflow,
     Pace, Shadow, Size, Stroke, Style,

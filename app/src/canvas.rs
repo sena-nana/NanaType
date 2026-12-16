@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use nanatype_settings::{NameSide, OverlaySettings, Settings};
 use nanatype_theme::{
     ResolvedTemplate, Skin, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
-    resolve_template,
+    resolve_template_with_owners,
 };
 
 /// A surface the skin renderer lays out: the dialogue box, the history panel,
@@ -48,12 +48,23 @@ impl Canvas {
         skin: &'a Skin,
         external: Option<&'a BTreeMap<String, TemplateSpec>>,
     ) -> ResolvedTemplate<'a> {
+        self.template_with_owners(s, skin, external, None)
+    }
+
+    pub fn template_with_owners<'a>(
+        self,
+        s: &Settings,
+        skin: &'a Skin,
+        external: Option<&'a BTreeMap<String, TemplateSpec>>,
+        external_owners: Option<&'a BTreeMap<String, String>>,
+    ) -> ResolvedTemplate<'a> {
         let overlay = self.overlay(s);
-        resolve_window_template(
+        resolve_window_template_with_owners(
             overlay.template.as_deref(),
             self.standard_template(),
             skin,
             external,
+            external_owners,
             overlay.force_universal_template,
         )
     }
@@ -80,19 +91,38 @@ pub fn resolve_overlay_template<'a>(
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
     force_universal: bool,
 ) -> Option<ResolvedTemplate<'a>> {
+    resolve_overlay_template_with_owners(template_id, skin, external, None, force_universal)
+}
+
+pub fn resolve_overlay_template_with_owners<'a>(
+    template_id: &str,
+    skin: &'a Skin,
+    external: Option<&'a BTreeMap<String, TemplateSpec>>,
+    external_owners: Option<&'a BTreeMap<String, String>>,
+    force_universal: bool,
+) -> Option<ResolvedTemplate<'a>> {
     if !force_universal {
-        return resolve_template(template_id, skin, external);
+        return resolve_template_with_owners(template_id, skin, external, external_owners);
     }
     let ds = skin.effective_design_system();
     let lookup_universal = |id: &str| {
-        external
-            .and_then(|map| map.get(id))
-            .or_else(|| nanatype_theme::builtin_templates().get(id))
+        if let Some(spec) = external.and_then(|map| map.get(id)) {
+            return Some(ResolvedTemplate {
+                id: id.to_owned(),
+                spec,
+                design_system: ds,
+                from_skin_override: false,
+                owner_package: external_owners.and_then(|owners| owners.get(id).cloned()),
+            });
+        }
+        nanatype_theme::builtin_templates()
+            .get(id)
             .map(|spec| ResolvedTemplate {
                 id: id.to_owned(),
                 spec,
                 design_system: ds,
                 from_skin_override: false,
+                owner_package: None,
             })
     };
     if let Some(resolved) = lookup_universal(template_id) {
@@ -109,6 +139,7 @@ pub fn resolve_overlay_template<'a>(
             spec,
             design_system: ds,
             from_skin_override: false,
+            owner_package: Some(skin.meta.id.clone()),
         });
     }
     None
@@ -118,17 +149,34 @@ pub fn resolve_overlay_template<'a>(
 /// chosen one is not installed, honoring `force_universal` to bypass skin
 /// override templates when requested. Standard templates are built in, so this
 /// always resolves.
-pub fn resolve_window_template<'a>(
+pub fn resolve_window_template_with_owners<'a>(
     chosen: Option<&str>,
     standard: &str,
     skin: &'a Skin,
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
+    external_owners: Option<&'a BTreeMap<String, String>>,
     force_universal: bool,
 ) -> ResolvedTemplate<'a> {
     chosen
         .filter(|id| !id.is_empty())
-        .and_then(|id| resolve_overlay_template(id, skin, external, force_universal))
-        .or_else(|| resolve_overlay_template(standard, skin, external, force_universal))
+        .and_then(|id| {
+            resolve_overlay_template_with_owners(
+                id,
+                skin,
+                external,
+                external_owners,
+                force_universal,
+            )
+        })
+        .or_else(|| {
+            resolve_overlay_template_with_owners(
+                standard,
+                skin,
+                external,
+                external_owners,
+                force_universal,
+            )
+        })
         .expect("standard templates are built in")
 }
 
@@ -223,5 +271,80 @@ mod tests {
         let forced_lyrics = Canvas::Lyrics.template(&settings, &night, None);
         assert!(!forced_lyrics.from_skin_override);
         assert_eq!(forced_lyrics.spec, builtin_np);
+    }
+
+    #[test]
+    fn force_universal_clears_owner_package_even_when_skin_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg_dir = dir.path().join("com.example.overrideskin");
+        std::fs::create_dir_all(pkg_dir.join("templates")).unwrap();
+        std::fs::write(
+            pkg_dir.join("package.toml"),
+            "format=1\nschema=5\nid='com.example.overrideskin'\nversion='1.0.0'\ncapabilities=['skin','script']\n",
+        )
+        .unwrap();
+        std::fs::write(pkg_dir.join("skin.toml"), "[chrome]\naccent='#0876d0'\n").unwrap();
+        std::fs::write(
+            pkg_dir.join("templates/nanatype.now_playing.vue"),
+            "<script setup>\nconst state = reactive({ title: 'override' });\n</script><template><Text id=\"t\">{{ state.title }}</Text></template>\n",
+        )
+        .unwrap();
+
+        let ext_reg = SkinRegistry::new(Some(dir.path().to_path_buf()), env!("CARGO_PKG_VERSION"));
+        let skin = ext_reg.load("com.example.overrideskin").unwrap().skin;
+
+        let normal =
+            resolve_overlay_template_with_owners(TEMPLATE_NOW_PLAYING, &skin, None, None, false)
+                .unwrap();
+        assert!(normal.from_skin_override);
+        assert_eq!(
+            normal.owner_package.as_deref(),
+            Some("com.example.overrideskin")
+        );
+
+        let universal =
+            resolve_overlay_template_with_owners(TEMPLATE_NOW_PLAYING, &skin, None, None, true)
+                .unwrap();
+        assert!(!universal.from_skin_override);
+        assert_eq!(universal.owner_package, None);
+
+        let win_universal = resolve_window_template_with_owners(
+            Some(TEMPLATE_NOW_PLAYING),
+            TEMPLATE_NOW_PLAYING,
+            &skin,
+            None,
+            None,
+            true,
+        );
+        assert_eq!(win_universal.owner_package, None);
+
+        let mut settings = Settings::default();
+        settings.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
+        settings.overlays.lyrics.force_universal_template = true;
+        let lyrics_universal = Canvas::Lyrics.template_with_owners(&settings, &skin, None, None);
+        assert_eq!(lyrics_universal.owner_package, None);
+
+        // Explicit external template chosen still carries its external owner.
+        let mut ext_templates = BTreeMap::new();
+        ext_templates.insert(
+            "ext.custom".to_owned(),
+            skin.template_override(TEMPLATE_NOW_PLAYING)
+                .unwrap()
+                .clone(),
+        );
+        let mut ext_owners = BTreeMap::new();
+        ext_owners.insert("ext.custom".to_owned(), "com.example.plugin".to_owned());
+        let ext_resolved = resolve_overlay_template_with_owners(
+            "ext.custom",
+            &skin,
+            Some(&ext_templates),
+            Some(&ext_owners),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            ext_resolved.owner_package.as_deref(),
+            Some("com.example.plugin")
+        );
     }
 }

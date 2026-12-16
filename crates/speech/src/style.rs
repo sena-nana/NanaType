@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use nanatype_model::textmatch::{Matcher, Options as MatchOptions};
+use crate::textmatch::{Matcher, Options as MatchOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -78,7 +78,7 @@ impl SpeechStyleProfile {
         let path = profile_path(data_dir);
         let bytes =
             serde_json::to_vec_pretty(self).map_err(|e| Error::detail("speech-system-error", e))?;
-        nanatype_model::write_atomic_to(&path, &bytes)
+        nanatype_platform::fs::write_atomic_to(&path, &bytes)
             .map_err(|e| Error::detail("speech-system-error", e))
     }
 

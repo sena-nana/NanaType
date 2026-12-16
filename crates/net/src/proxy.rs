@@ -25,6 +25,37 @@ pub fn resolve_network_proxy(inputs: &[&str]) -> NetworkProxy {
     })
 }
 
+/// Resolve both the canonical proxy key (for agent hot-reloading) and the
+/// parsed transport proxy from explicit `inputs`, environment variables, and
+/// optionally OS system proxy settings.
+pub(crate) fn resolve_proxy_with_key(
+    inputs: &[&str],
+    use_system_proxy: bool,
+) -> (Option<String>, Option<ureq::Proxy>) {
+    for raw in inputs {
+        if let Some(ProxyInput::Transport(url)) = classify_proxy_or_mirror(raw)
+            && let Ok(proxy) = ureq::Proxy::new(&url)
+        {
+            return (Some(format!("explicit:{url}")), Some(proxy));
+        }
+    }
+    if let Some(env_proxy) = ureq::Proxy::try_from_env() {
+        return (Some(format!("env:{env_proxy:?}")), Some(env_proxy));
+    }
+    if use_system_proxy
+        && let Some(sys_url) = detect_system_proxy()
+        && let Ok(proxy) = ureq::Proxy::new(&sys_url)
+    {
+        return (Some(format!("system:{sys_url}")), Some(proxy));
+    }
+    (None, None)
+}
+
+/// Returns `true` when `raw` parses as a supported `ureq` transport proxy URL.
+pub fn is_valid_transport_proxy(raw: &str) -> bool {
+    ureq::Proxy::new(raw).is_ok()
+}
+
 fn resolve_network_proxy_with(
     inputs: &[&str],
     env_proxy: impl FnOnce() -> Option<ureq::Proxy>,

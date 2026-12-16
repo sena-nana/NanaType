@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CharClass, Pace, PunctKind};
-
 /// Extra pause after punctuation, on top of the base delay.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -49,41 +47,6 @@ impl Default for PacingParams {
             speed_scale: 1.0,
             typing: true,
         }
-    }
-}
-
-impl PacingParams {
-    /// Delay after revealing a unit of `class` inside a span paced by `pace`.
-    pub fn delay_ms(&self, class: CharClass, pace: Pace) -> u32 {
-        if !self.typing {
-            return 0;
-        }
-        let base = f32::from(self.base_ms.max(1));
-        let beat = match class {
-            CharClass::Cjk => base * self.cjk_factor.max(0.0),
-            CharClass::Latin | CharClass::Atom => base,
-            CharClass::Space => f32::from(self.space_ms),
-            CharClass::Punct(kind) => {
-                let extra = if self.punctuation_pauses {
-                    match kind {
-                        PunctKind::Comma => self.punct.comma_ms,
-                        PunctKind::Stop => self.punct.stop_ms,
-                        PunctKind::Ellipsis => self.punct.ellipsis_ms,
-                        PunctKind::Other => 0,
-                    }
-                } else {
-                    0
-                };
-                base + f32::from(extra)
-            }
-        };
-        let ms = match pace {
-            Pace::Inherit => beat * self.speed_scale.max(0.0),
-            Pace::Scale(scale) => beat * scale.max(0.0) * self.speed_scale.max(0.0),
-            Pace::FixedMs(ms) => f32::from(ms),
-            Pace::Instant => 0.0,
-        };
-        ms.round().clamp(0.0, 60_000.0) as u32
     }
 }
 

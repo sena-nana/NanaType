@@ -209,10 +209,41 @@ impl PackageProject {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
     }
-    pub fn capture(files: &dyn SkinFiles) -> Result<Self, FileError> {
+    pub fn capture_with_status(
+        files: &dyn SkinFiles,
+    ) -> Result<(Self, Option<SealStatus>), FileError> {
         let project = Self::read_all(files)?;
-        verify_integrity(&project)?;
-        Ok(project)
+        let status = verify_integrity(&project)?;
+        Ok((project, status))
+    }
+
+    pub fn verify_dependency_seals(
+        &self,
+    ) -> Result<BTreeMap<String, Option<SealStatus>>, FileError> {
+        let mut dep_ids = BTreeSet::new();
+        for path in self.files.keys() {
+            if let Some(rest) = path.strip_prefix("dependencies/")
+                && let Some((id, _)) = rest.split_once('/')
+            {
+                dep_ids.insert(id.to_owned());
+            }
+        }
+        let mut seals = BTreeMap::new();
+        for id in dep_ids {
+            let prefix = format!("dependencies/{id}/");
+            let mut dep_files = Self::default();
+            for (path, bytes) in &self.files {
+                if let Some(rel) = path.strip_prefix(&prefix) {
+                    dep_files.files.insert(rel.to_owned(), bytes.clone());
+                }
+            }
+            seals.insert(id, verify_integrity(&dep_files)?);
+        }
+        Ok(seals)
+    }
+
+    pub fn capture(files: &dyn SkinFiles) -> Result<Self, FileError> {
+        Self::capture_with_status(files).map(|(project, _)| project)
     }
     /// Every file within budget, without requiring a valid seal: the editor
     /// opens broken packages to repair them.

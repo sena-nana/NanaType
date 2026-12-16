@@ -142,7 +142,7 @@ pub fn ensure_preset_downloaded(
                 cancel,
                 &on_progress,
             )?;
-            nanatype_model::rename_atomic_part(&vad_part, &vad_dest)
+            nanatype_platform::fs::rename_atomic_part(&vad_part, &vad_dest)
                 .map_err(|e| Error::detail("speech-download-failed", e))?;
         }
     }

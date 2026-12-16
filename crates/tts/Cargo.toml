@@ -9,6 +9,7 @@ description = "Spoken lines through the operating system's own voices"
 [dependencies]
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
+nanatype-platform = { workspace = true, features = ["com"] }
 nanatype-audio.workspace = true
 crossbeam-channel.workspace = true
 unicode-segmentation.workspace = true

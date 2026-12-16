@@ -10,7 +10,7 @@ description = "NanaType sticker packs, frame cache and Telegram import"
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-net.workspace = true
-nanatype-secrets.workspace = true
+nanatype-platform = { workspace = true, features = ["secrets", "media"] }
 blake3.workspace = true
 crossbeam-channel.workspace = true
 flate2 = { workspace = true, features = ["zlib-rs"] }
@@ -20,7 +20,6 @@ rasterlottie = { version = "=0.2.4", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 shiguredo_libvpx.workspace = true
-ureq.workspace = true
 url.workspace = true
 webm-iterable = "0.7.1"
 

@@ -32,8 +32,8 @@ pub const MAX_PLUGIN_BINDING_ITEM_FIELDS: usize = 16;
 /// Maximum combined serialized bytes across all plugin bindings in an update.
 pub const MAX_PLUGIN_BINDINGS_BYTES: usize = 32 * 1024;
 
-/// Minimum configurable per-package linear memory cap (2 MiB, matching snapshot baseline).
-pub const MIN_MEMORY_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+/// Minimum configurable per-package linear memory cap (4 MiB).
+pub const MIN_MEMORY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 /// Default per-package linear memory cap (8 MiB).
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum configurable per-package linear memory cap when declared (16 MiB).
@@ -54,20 +54,15 @@ const OP_TEXT: u32 = 6;
 
 /// Read-only synchronous data provider exposed to Wasm scripts via `nanatype::host_data_query`.
 pub trait DataAccess: Send + Sync {
-    fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String>;
-
-    fn answer_bytes(&self, id: &str, query: &serde_json::Value) -> Result<Vec<u8>, String> {
-        let value = self.answer(id, query)?;
-        serde_json::to_vec(&value).map_err(|e| e.to_string())
-    }
+    fn answer_query(&self, id: &str, query_json: &[u8]) -> Result<Vec<u8>, String>;
 }
 
 impl<F> DataAccess for F
 where
-    F: Fn(&str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
+    F: Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync,
 {
-    fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String> {
-        (self)(id, query)
+    fn answer_query(&self, id: &str, query_json: &[u8]) -> Result<Vec<u8>, String> {
+        (self)(id, query_json)
     }
 }
 
@@ -522,10 +517,16 @@ impl<'de> Deserialize<'de> for PluginBindingValue {
                 self,
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
-                let mut rows = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_PLUGIN_BINDING_LIST_ITEMS));
+                let mut rows = Vec::with_capacity(
+                    seq.size_hint()
+                        .unwrap_or(0)
+                        .min(MAX_PLUGIN_BINDING_LIST_ITEMS),
+                );
                 while let Some(row) = seq.next_element::<BTreeMap<String, PluginScalar>>()? {
                     if rows.len() >= MAX_PLUGIN_BINDING_LIST_ITEMS {
-                        return Err(serde::de::Error::custom("plugin binding list exceeds item limit"));
+                        return Err(serde::de::Error::custom(
+                            "plugin binding list exceeds item limit",
+                        ));
                     }
                     rows.push(row);
                 }
@@ -534,49 +535,6 @@ impl<'de> Deserialize<'de> for PluginBindingValue {
         }
 
         deserializer.deserialize_any(BindingValueVisitor)
-    }
-}
-
-impl PluginBindingValue {
-    pub fn from_json(value: serde_json::Value) -> Result<Self, String> {
-        match value {
-            serde_json::Value::Bool(b) => Ok(Self::Bool(b)),
-            serde_json::Value::Number(n) => {
-                let f = n
-                    .as_f64()
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| "non-finite plugin binding number".to_owned())?;
-                Ok(Self::Number(f))
-            }
-            serde_json::Value::String(s) => Ok(Self::String(s)),
-            serde_json::Value::Array(arr) => {
-                let mut rows = Vec::with_capacity(arr.len());
-                for item in arr {
-                    let obj = item
-                        .as_object()
-                        .ok_or_else(|| "plugin binding list items must be objects".to_owned())?;
-                    let mut row = BTreeMap::new();
-                    for (k, v) in obj {
-                        let scalar = match v {
-                            serde_json::Value::Bool(b) => PluginScalar::Bool(*b),
-                            serde_json::Value::Number(n) => PluginScalar::Number(
-                                n.as_f64()
-                                    .filter(|f| f.is_finite())
-                                    .ok_or_else(|| "non-finite plugin binding number".to_owned())?,
-                            ),
-                            serde_json::Value::String(s) => PluginScalar::String(s.clone()),
-                            _ => return Err("plugin binding list values must be bool, number, or string".into()),
-                        };
-                        row.insert(k.clone(), scalar);
-                    }
-                    rows.push(row);
-                }
-                Ok(Self::List(rows))
-            }
-            _ => {
-                Err("plugin binding value must be bool, number, string, or list of objects".into())
-            }
-        }
     }
 }
 
@@ -602,11 +560,11 @@ pub fn validate_logs(logs: &[PluginLog]) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginCommand {
     pub id: String,
-    pub label: String,
+    pub label: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -703,7 +661,15 @@ pub(crate) fn validate_commands(commands: &[PluginCommand]) -> Result<(), String
     }
     let mut seen = BTreeSet::new();
     for command in commands {
-        if !valid_id(&command.id) || command.label.len() > 256 || !seen.insert(&command.id) {
+        if !valid_id(&command.id)
+            || command.label.is_empty()
+            || command.label.len() > 32
+            || command
+                .label
+                .iter()
+                .any(|(tag, text)| tag.is_empty() || tag.len() > 32 || text.len() > 256)
+            || !seen.insert(&command.id)
+        {
             return Err("invalid command".into());
         }
     }

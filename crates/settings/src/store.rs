@@ -51,12 +51,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if path.exists() {
         let _ = fs::copy(path, sibling_path(path, ".bak"));
     }
-    nanatype_model::write_atomic_to(path, bytes)
+    nanatype_platform::fs::write_atomic_to(path, bytes)
 }
 
 /// Write `bytes` to `path` atomically without creating a `.bak` copy.
 pub fn write_atomic_no_backup(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    nanatype_model::write_atomic_to(path, bytes)
+    nanatype_platform::fs::write_atomic_to(path, bytes)
 }
 
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {

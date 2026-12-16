@@ -10,7 +10,7 @@ description = "In-process QuickJS-NG Wasm plugins and bounded reactive protocol"
 crossbeam-channel.workspace = true
 nanatype-diag.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 wasmtime = { workspace = true, features = ["runtime", "std"] }
 
 [build-dependencies]

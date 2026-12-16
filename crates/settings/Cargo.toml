@@ -9,6 +9,7 @@ description = "NanaType settings schema, migrations, atomic storage and window g
 [dependencies]
 base64.workspace = true
 nanatype-model.workspace = true
+nanatype-platform.workspace = true
 nanatype-playback.workspace = true
 serde.workspace = true
 serde_json.workspace = true

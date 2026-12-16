@@ -126,7 +126,9 @@ export type NanaBindingValue =
  * Declare reactive plugin state. Mutating top-level properties triggers
  * fine-grained per-key updates for `state.<key>` template bindings.
  */
-export declare function reactive<T extends Record<string, unknown>>(initial: T): T;
+export declare function reactive<
+  T extends Record<string, NanaBindingValue | ComputedRef<NanaBindingValue>>,
+>(initial: T): T;
 
 /**
  * Declare a derived reactive binding read from `state` or host snapshots.
@@ -152,14 +154,112 @@ export type NanaEventType =
   | "command"
   | "tick";
 
+export interface NanaInitEvent {
+  type: "init";
+}
+
+export interface NanaTickEvent {
+  type: "tick";
+  now_ms: number;
+}
+
+export interface NanaLineStartEvent {
+  type: "line_start";
+  id: number;
+  text: string;
+  markup: string;
+  speaker: string;
+}
+
+export interface NanaLineEndEvent {
+  type: "line_end";
+  id: number;
+}
+
+export interface NanaSpeakingEvent {
+  type: "speaking";
+  speaking: boolean;
+}
+
+export interface NanaExpressionEvent {
+  type: "expression";
+  name: string;
+  intensity?: number | null;
+}
+
+export interface NanaPortraitEvent {
+  type: "portrait";
+  variant: string;
+}
+
+export interface NanaShakeEvent {
+  type: "shake";
+  amp: number;
+  ms: number;
+}
+
+export interface NanaVtsEvent {
+  type: "vts";
+  action: unknown;
+}
+
 export interface NanaChatMessageEvent {
-  type: "chat_message" | "danmaku";
+  type: "chat_message";
   platform: "blivechat" | "laplace" | "comet" | "twitch" | (string & {});
   author: string;
   text: string;
-  user?: string;
-  amount?: string;
-  price?: number;
+}
+
+export interface NanaDanmakuEvent {
+  type: "danmaku";
+  platform: "blivechat" | "laplace" | "comet" | "twitch" | (string & {});
+  author: string;
+  text: string;
+  guard: number;
+}
+
+export interface NanaSuperchatEvent {
+  type: "superchat";
+  platform: "blivechat" | "laplace" | "comet" | "twitch" | (string & {});
+  author: string;
+  text: string;
+  price: number;
+}
+
+export interface NanaGiftEvent {
+  type: "gift";
+  platform: "blivechat" | "laplace" | "comet" | "twitch" | (string & {});
+  author: string;
+  text: string;
+  gift: string;
+  num: number;
+  coin: number;
+  price: number;
+}
+
+export interface NanaMediaUpdateEvent {
+  type: "media_update";
+  has_track: boolean;
+  title: string;
+  artist: string;
+  album: string;
+  app_name: string;
+  status: string;
+  playing: boolean;
+  duration_ms: number;
+  has_cover: boolean;
+}
+
+export interface NanaLyricLineEvent {
+  type: "lyric_line";
+  text: string;
+  secondary: string;
+  is_interlude: boolean;
+}
+
+export interface NanaParamChangeEvent {
+  type: "param_change";
+  skin: string;
 }
 
 export interface NanaCommandEvent {
@@ -174,8 +274,23 @@ export interface NanaGenericEvent {
 }
 
 export type NanaHostEvent =
-  | NanaChatMessageEvent
+  | NanaInitEvent
+  | NanaTickEvent
   | NanaCommandEvent
+  | NanaLineStartEvent
+  | NanaLineEndEvent
+  | NanaSpeakingEvent
+  | NanaExpressionEvent
+  | NanaPortraitEvent
+  | NanaShakeEvent
+  | NanaVtsEvent
+  | NanaChatMessageEvent
+  | NanaDanmakuEvent
+  | NanaSuperchatEvent
+  | NanaGiftEvent
+  | NanaMediaUpdateEvent
+  | NanaLyricLineEvent
+  | NanaParamChangeEvent
   | NanaGenericEvent;
 
 /**
@@ -210,7 +325,7 @@ export interface NanaCommandOptions {
  */
 export declare function defineCommand(
   id: string,
-  handler: (payload?: unknown) => void,
+  handler: (event: NanaCommandEvent) => void,
   label?: LocalizedText | NanaCommandOptions,
 ): void;
 
@@ -668,12 +783,12 @@ export interface NanaLayoutProps {
   opacity?: number | string;
   rotate?: number | string;
   clip?: boolean;
-  onClick?: (...args: unknown[]) => void;
 }
 
 export interface NanaKitBaseProps extends NanaLayoutProps {
   variant?: KitVariant;
   density?: KitDensity;
+  onClick?: (...args: unknown[]) => void;
 }
 
 export type NanaVNodeChild = unknown;

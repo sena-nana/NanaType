@@ -33,7 +33,7 @@ impl DiskPipelineCache {
     }
 
     fn write(&self, stem: &str, bytes: &[u8]) -> std::io::Result<()> {
-        nanatype_model::write_atomic_to(&self.path(stem), bytes)
+        nanatype_platform::fs::write_atomic_to(&self.path(stem), bytes)
     }
 }
 

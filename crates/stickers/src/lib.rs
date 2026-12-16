@@ -147,19 +147,7 @@ pub(crate) fn folder(path: &Path) -> PathBuf {
             std::env::current_dir().unwrap_or_default().join(path)
         }
     });
-    #[cfg(windows)]
-    {
-        let spelling = path.to_string_lossy();
-        if let Some(unc) = spelling.strip_prefix(r"\\?\UNC\") {
-            PathBuf::from(format!(r"\\{unc}"))
-        } else {
-            PathBuf::from(spelling.trim_start_matches(r"\\?\"))
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        path
-    }
+    nanatype_platform::path::strip_win32_verbatim(&path)
 }
 
 /// Shared by the folder picker and platform drops. Only directories are
@@ -472,16 +460,15 @@ fn encoded(path: &str) -> String {
         .collect()
 }
 
-fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    agent
-        .get(url)
-        .call()
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|e| e.to_string())
+fn get(http: &nanatype_net::http::HttpClient, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    http.get_bytes_limited(
+        url,
+        limit,
+        &[],
+        nanatype_net::http::RedirectPolicy::Follow(5),
+        nanatype_net::http::UrlPolicy::Any,
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn download(
@@ -495,18 +482,21 @@ fn download(
         return Ok(());
     }
     let net = nanatype_net::proxy::resolve_network_proxy(&[proxy]);
-    let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
-        proxy: nanatype_net::http::ProxyMode::Explicit(net.transport_proxy),
+    let http = nanatype_net::http::HttpClient::new(nanatype_net::http::HttpClientOptions {
+        proxy: nanatype_net::http::ProxySource::Resolve {
+            inputs: vec![proxy.to_owned()],
+            use_system_proxy: true,
+        },
         timeout_global: Some(Duration::from_secs(30)),
         ..Default::default()
     });
     let raw = preset.raw();
-    let mut bases = Vec::with_capacity(2 + nanatype_net::mirror::BUILTIN_PROXIES.len());
+    let mut bases = Vec::with_capacity(2 + nanatype_net::mirror::BUILTIN_GITHUB_MIRRORS.len());
     if let Some(prefix) = net.custom_mirror_prefix {
         bases.push(format!("{prefix}{raw}"));
     }
     bases.push(raw.to_string());
-    for prefix in nanatype_net::mirror::BUILTIN_PROXIES {
+    for &(_, prefix) in nanatype_net::mirror::BUILTIN_GITHUB_MIRRORS {
         bases.push(format!("{prefix}{raw}"));
     }
 
@@ -515,7 +505,7 @@ fn download(
         if cancelled.load(Ordering::Relaxed) {
             return Err("Cancelled".into());
         }
-        match download_from(preset, root, &base, &agent, cancelled, progress) {
+        match download_from(preset, root, &base, &http, cancelled, progress) {
             Ok(()) => return Ok(()),
             Err(err) => last_err = Some(err),
         }
@@ -527,7 +517,7 @@ fn download_from(
     preset: Preset,
     root: &Path,
     raw: &str,
-    agent: &ureq::Agent,
+    http: &nanatype_net::http::HttpClient,
     cancelled: &AtomicBool,
     progress: &impl Fn(Phase),
 ) -> Result<(), String> {
@@ -536,14 +526,14 @@ fn download_from(
     // stage is a sibling of the managed preset folder, never a user directory.
     let stage = util::StageDir::new(parent.join(format!("{}.part", preset.id())))?;
     let source = String::from_utf8(get(
-        agent,
+        http,
         &format!("{raw}/{}", preset.definition_path()),
         definition::MAX_DEFINITION,
     )?)
     .map_err(|e| e.to_string())?;
     let lang = if preset == Preset::Pixel {
         let bytes = get(
-            agent,
+            http,
             &format!("{raw}/lang/zho-Hans.js"),
             definition::MAX_DEFINITION,
         )?;
@@ -573,7 +563,7 @@ fn download_from(
         }
         progress(Phase::Downloading(i + 1, total));
         let bytes = get(
-            agent,
+            http,
             &format!(
                 "{raw}/{}",
                 encoded(&entry.path.to_string_lossy().replace('\\', "/"))
@@ -593,7 +583,7 @@ fn download_from(
     // Preserve the upstream source definition and licensing, while the
     // normalized manifest selects just this preset's image registry.
     fs::write(stage.path().join("echo-source.js"), source).map_err(|e| e.to_string())?;
-    let license = get(agent, &format!("{raw}/LICENSE"), definition::MAX_DEFINITION)?;
+    let license = get(http, &format!("{raw}/LICENSE"), definition::MAX_DEFINITION)?;
     fs::write(stage.path().join("LICENSE"), license).map_err(|e| e.to_string())?;
     fs::write(
         stage.path().join("ATTRIBUTION.txt"),
@@ -702,8 +692,8 @@ mod tests {
             (200, gif_bytes()),
             (200, b"License".to_vec()),
         ]);
-        let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
-            proxy: nanatype_net::http::ProxyMode::Explicit(None),
+        let http = nanatype_net::http::HttpClient::new(nanatype_net::http::HttpClientOptions {
+            proxy: nanatype_net::http::ProxySource::Direct,
             timeout_global: Some(Duration::from_secs(3)),
             ..Default::default()
         });
@@ -711,7 +701,7 @@ mod tests {
             Preset::Animated,
             &root,
             &url,
-            &agent,
+            &http,
             &AtomicBool::new(false),
             &|_| {},
         )
@@ -751,8 +741,8 @@ mod tests {
         if root.exists() {
             fs::remove_dir_all(&root).unwrap();
         }
-        let agent = nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
-            proxy: nanatype_net::http::ProxyMode::Explicit(None),
+        let http = nanatype_net::http::HttpClient::new(nanatype_net::http::HttpClientOptions {
+            proxy: nanatype_net::http::ProxySource::Direct,
             timeout_global: Some(Duration::from_secs(3)),
             ..Default::default()
         });
@@ -765,7 +755,7 @@ mod tests {
                 Preset::Animated,
                 &root,
                 &url,
-                &agent,
+                &http,
                 &AtomicBool::new(false),
                 &|_| {}
             )
@@ -783,7 +773,7 @@ mod tests {
             Preset::Animated,
             &root,
             &url,
-            &agent,
+            &http,
             &AtomicBool::new(false),
             &|_| {},
         )

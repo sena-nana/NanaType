@@ -9,12 +9,8 @@ use std::sync::{Arc, Mutex};
 pub struct ThemeDataAccess(pub Arc<nanatype_theme::DataAccess>);
 
 impl DataAccess for ThemeDataAccess {
-    fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String> {
-        self.0.answer(id, query)
-    }
-
-    fn answer_bytes(&self, id: &str, query: &serde_json::Value) -> Result<Vec<u8>, String> {
-        self.0.answer_bytes(id, query)
+    fn answer_query(&self, id: &str, query_json: &[u8]) -> Result<Vec<u8>, String> {
+        self.0.answer_query(id, query_json)
     }
 }
 
@@ -103,14 +99,6 @@ impl ScriptHost {
         };
         scheduler.broadcast_with_fallback(primary, fallback)
     }
-
-    pub fn tick(&self) -> BroadcastReport {
-        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(scheduler) = guard.as_ref() else {
-            return BroadcastReport::default();
-        };
-        scheduler.tick()
-    }
 }
 
 #[cfg(test)]
@@ -123,7 +111,6 @@ mod host_tests {
     fn lazy_script_host_runs_in_process_and_unloads_cleanly() {
         let host = ScriptHost::default();
         assert!(!host.has_scheduler());
-        assert_eq!(host.tick(), BroadcastReport::default());
 
         let (tx, rx) = unbounded();
         let spec = PluginSpec::new(

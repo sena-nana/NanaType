@@ -8,6 +8,44 @@ use super::secret::LazySecret;
 use crate::services::chat_assets::ChatAssets;
 use crate::ui::{EditShared, LinkState, Ui};
 
+const VTS_TOKEN_SECRET: &str = "vts-token";
+const NANALIVE_TOKEN_SECRET: &str = "nanalive-token";
+
+fn secret_name(sink: nanatype_bridge::Sink) -> Option<&'static str> {
+    match sink {
+        nanatype_bridge::Sink::Vts => Some(VTS_TOKEN_SECRET),
+        nanatype_bridge::Sink::NanaLive => Some(NANALIVE_TOKEN_SECRET),
+        nanatype_bridge::Sink::Osc | nanatype_bridge::Sink::WebSocket => None,
+    }
+}
+
+fn load_or_migrate_token(
+    config_dir: &std::path::Path,
+    secret: &str,
+    legacy: Option<&str>,
+) -> Option<String> {
+    let store = nanatype_platform::secrets::SecretStore::new(config_dir, secret);
+    if let Ok(Some(bytes)) = store.load()
+        && let Ok(text) = std::str::from_utf8(&bytes)
+    {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    let legacy = legacy.map(str::trim).filter(|s| !s.is_empty())?;
+    let _ = store.save(legacy.as_bytes());
+    Some(legacy.to_owned())
+}
+
+fn has_stored_token(config_dir: &std::path::Path, secret: &str) -> bool {
+    let store = nanatype_platform::secrets::SecretStore::new(config_dir, secret);
+    matches!(
+        store.load(),
+        Ok(Some(bytes)) if std::str::from_utf8(&bytes).is_ok_and(|s| !s.trim().is_empty())
+    )
+}
+
 pub struct IntegrationsHub {
     pub(super) bridge: BridgeHandle,
     pub(super) twitch: nanatype_twitch::TwitchHandle,
@@ -32,17 +70,21 @@ impl IntegrationsHub {
                 amp,
             })
         };
+        let secret_dir = self.obs_password.dir();
+        let vts_token = load_or_migrate_token(secret_dir, VTS_TOKEN_SECRET, i.vts.token.as_deref());
         self.bridge.set_vts(i.vts.enabled.then(|| AvatarConfig {
             port: i.vts.port,
-            token: i.vts.token.clone(),
+            token: vts_token,
             expressions: i.vts.expressions.clone(),
             lip_sync: lip_sync(i.vts.lip_sync, &i.vts.mouth_param, i.vts.mouth_amp),
             reset: i.vts.reset_expressions,
         }));
         let n = &i.nanalive;
+        let nanalive_token =
+            load_or_migrate_token(secret_dir, NANALIVE_TOKEN_SECRET, n.token.as_deref());
         self.bridge.set_nanalive(n.enabled.then(|| AvatarConfig {
             port: n.port,
-            token: n.token.clone(),
+            token: nanalive_token,
             expressions: n.expressions.clone(),
             lip_sync: lip_sync(n.lip_sync, &n.mouth_param, n.mouth_amp),
             reset: n.reset_expressions,
@@ -133,42 +175,62 @@ impl super::App {
         self.integrations.bridge.emit(out);
     }
 
+    fn clear_legacy_avatar_token(&mut self, sink: nanatype_bridge::Sink) {
+        let mut next = self.settings.clone();
+        let slot = match sink {
+            nanatype_bridge::Sink::Vts => &mut next.integrations.vts.token,
+            nanatype_bridge::Sink::NanaLive => &mut next.integrations.nanalive.token,
+            _ => return,
+        };
+        if slot.take().is_some() {
+            self.commit_settings(next);
+        }
+    }
+
     pub(super) fn bridge_status(&mut self, status: nanatype_bridge::BridgeStatus) {
-        use nanatype_bridge::{BridgeStatus, Sink};
+        use nanatype_bridge::BridgeStatus;
         let locale = self.ui.locale.get_untracked();
         if let Some((sink, state)) = crate::ui::link_text::bridge(locale, &status) {
             self.ui.status.links.edit(|links| match sink {
-                Sink::Vts => links.vts = state,
-                Sink::NanaLive => links.nanalive = state,
-                Sink::Osc => links.osc = state,
-                Sink::WebSocket => links.ws = state,
+                nanatype_bridge::Sink::Vts => links.vts = state,
+                nanatype_bridge::Sink::NanaLive => links.nanalive = state,
+                nanatype_bridge::Sink::Osc => links.osc = state,
+                nanatype_bridge::Sink::WebSocket => links.ws = state,
             });
         }
         match status {
-            BridgeStatus::Token(Sink::Vts, token) => {
-                let mut next = self.settings.clone();
-                next.integrations.vts.token = Some(token);
-                self.commit_settings(next);
+            BridgeStatus::Token(sink, token) => {
+                if let Some(secret) = secret_name(sink) {
+                    let store = nanatype_platform::secrets::SecretStore::new(
+                        self.integrations.obs_password.dir(),
+                        secret,
+                    );
+                    if store.save(token.trim().as_bytes()).is_ok() {
+                        self.clear_legacy_avatar_token(sink);
+                    }
+                }
             }
-            BridgeStatus::Token(Sink::NanaLive, token) => {
-                let mut next = self.settings.clone();
-                next.integrations.nanalive.token = Some(token);
-                self.commit_settings(next);
+            BridgeStatus::TokenRejected(sink) => {
+                if let Some(secret) = secret_name(sink) {
+                    let store = nanatype_platform::secrets::SecretStore::new(
+                        self.integrations.obs_password.dir(),
+                        secret,
+                    );
+                    let _ = store.clear();
+                    self.clear_legacy_avatar_token(sink);
+                }
             }
-            BridgeStatus::TokenRejected(Sink::Vts) => {
-                let mut next = self.settings.clone();
-                next.integrations.vts.token = None;
-                self.commit_settings(next);
-            }
-            BridgeStatus::TokenRejected(Sink::NanaLive) => {
-                let mut next = self.settings.clone();
-                next.integrations.nanalive.token = None;
-                self.commit_settings(next);
+            BridgeStatus::Connected(sink) => {
+                if let Some(secret) = secret_name(sink)
+                    && has_stored_token(self.integrations.obs_password.dir(), secret)
+                {
+                    self.clear_legacy_avatar_token(sink);
+                }
             }
             BridgeStatus::Hotkeys(sink, keys) => {
                 let list = keys.into_iter().map(|k| (k.id, k.name)).collect();
                 self.ui.status.links.edit(|links| match sink {
-                    Sink::NanaLive => links.nanalive_hotkeys = list,
+                    nanatype_bridge::Sink::NanaLive => links.nanalive_hotkeys = list,
                     _ => links.vts_hotkeys = list,
                 });
             }
@@ -210,4 +272,39 @@ fn bridge_to_host_event(
             action: serde_json::to_value(action).ok()?,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_avatar_token_migrates_into_secret_store_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            load_or_migrate_token(dir.path(), VTS_TOKEN_SECRET, None),
+            None
+        );
+        assert!(!has_stored_token(dir.path(), VTS_TOKEN_SECRET));
+
+        assert_eq!(
+            load_or_migrate_token(dir.path(), VTS_TOKEN_SECRET, Some("  vts-legacy  ")),
+            Some("vts-legacy".to_owned())
+        );
+        assert!(has_stored_token(dir.path(), VTS_TOKEN_SECRET));
+
+        // Subsequent loads use the secret store even without the legacy Settings field.
+        assert_eq!(
+            load_or_migrate_token(dir.path(), VTS_TOKEN_SECRET, Some("ignored-stale")),
+            Some("vts-legacy".to_owned())
+        );
+        assert_eq!(
+            load_or_migrate_token(dir.path(), VTS_TOKEN_SECRET, None),
+            Some("vts-legacy".to_owned())
+        );
+
+        let store = nanatype_platform::secrets::SecretStore::new(dir.path(), VTS_TOKEN_SECRET);
+        store.clear().unwrap();
+        assert!(!has_stored_token(dir.path(), VTS_TOKEN_SECRET));
+    }
 }

@@ -327,11 +327,11 @@ fn sapi_rate(rate: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ComGuard;
+    use nanatype_platform::com::ComGuard;
 
     #[test]
     fn sapi_memory_stream_synthesizes_pcm_and_word_boundaries() {
-        let _com = ComGuard::init_mta();
+        let _com = ComGuard::init_mta().ok();
         let Some(sapi) = Sapi::new() else {
             return;
         };

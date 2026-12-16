@@ -1,40 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
-
-pub(crate) fn image_limits(max_side: u32, max_alloc: u64) -> image::Limits {
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(max_side);
-    limits.max_image_height = Some(max_side);
-    limits.max_alloc = Some(max_alloc);
-    limits
-}
-
-pub(crate) fn is_image(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-pub(crate) fn file_url(path: &Path) -> String {
-    let s = path.to_string_lossy().replace('\\', "/");
-    let encoded: String = s
-        .chars()
-        .flat_map(|c| match c {
-            ' ' => "%20".chars().collect::<Vec<_>>(),
-            '#' => "%23".chars().collect(),
-            '%' => "%25".chars().collect(),
-            '?' => "%3F".chars().collect(),
-            c => vec![c],
-        })
-        .collect();
-    if encoded.starts_with('/') {
-        format!("file://{encoded}")
-    } else {
-        format!("file:///{encoded}")
-    }
-}
+pub(crate) use nanatype_platform::media::{file_url, image_limits, is_image};
 
 /// Scan a sticker folder up to depth 2, returning `(lib, name, path)` sorted and deduplicated.
 pub fn scan_dir_stickers(root: &Path) -> Vec<(String, String, PathBuf)> {

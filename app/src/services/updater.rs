@@ -1,7 +1,7 @@
 //! Update checks and downloads off the UI thread (`nanatype_update`).
 
 use nanatype_settings::UpdateSettings;
-use nanatype_update::{Asset, Checked, Client, Error, Kind, Progress, Source, Target};
+use nanatype_update::{Asset, Checked, Client, Error, Kind, Progress, Target, default_mirrors};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -50,11 +50,7 @@ impl Updater {
         let proxy = settings.proxy.trim().to_owned();
         *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) = proxy.clone();
         // A user's own proxy/mirror first, then GitHub and the built-in ones at once.
-        let sources: Vec<Source> = Source::prefix(&proxy)
-            .into_iter()
-            .chain([Source::Direct])
-            .chain(Source::builtin())
-            .collect();
+        let sources = default_mirrors(&proxy);
         let post = self.post.clone();
         let _ = std::thread::Builder::new()
             .name("nanatype-update-check".into())
@@ -76,11 +72,7 @@ impl Updater {
         let previous = std::mem::replace(&mut *self.lock(), cancel.clone());
         previous.store(true, Ordering::Relaxed);
         let (checked, asset, dir) = (checked.clone(), asset.clone(), self.dir.clone());
-        let proxy = self
-            .proxy
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let proxy = self.proxy.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let post = self.post.clone();
         let _ = std::thread::Builder::new()
             .name("nanatype-update-download".into())
@@ -93,7 +85,7 @@ impl Updater {
                 .download(
                     &checked.manifest,
                     &asset,
-                    &checked.sources,
+                    &checked.mirrors,
                     &dir,
                     |p| post(Event::Progress(p)),
                     &cancel,

@@ -213,16 +213,7 @@ fn envelope_round_trips_and_rejects_foreign_json() {
             intensity: None,
         }),
     ]);
-    let json = DocumentEnvelope::to_json(&doc);
-    assert_eq!(DocumentEnvelope::from_json(&json).unwrap(), doc);
-    assert!(matches!(
-        DocumentEnvelope::from_json(r#"{"format":"other","v":1,"doc":{}}"#),
-        Err(EnvelopeError::WrongFormat(_))
-    ));
-    assert!(matches!(
-        DocumentEnvelope::from_json(r#"{"format":"nanatype.document","v":99,"doc":{}}"#),
-        Err(EnvelopeError::TooNew(99))
-    ));
+    assert_eq!(doc.clone().normalized(), doc);
 }
 
 #[test]
@@ -277,8 +268,6 @@ proptest! {
         let once = Document::from_inlines(inlines);
         let twice = once.clone().normalized();
         prop_assert_eq!(&once, &twice);
-        let json = DocumentEnvelope::to_json(&once);
-        prop_assert_eq!(DocumentEnvelope::from_json(&json).unwrap(), once);
     }
 }
 

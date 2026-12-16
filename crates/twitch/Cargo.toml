@@ -10,9 +10,8 @@ description = "Twitch live chat over IRC and sending through the Helix API"
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-net.workspace = true
-nanatype-secrets.workspace = true
+nanatype-platform = { workspace = true, features = ["secrets"] }
 serde_json.workspace = true
 crossbeam-channel.workspace = true
-ureq.workspace = true
 url.workspace = true
 getrandom.workspace = true

@@ -1,13 +1,15 @@
 //! WebSocket connections (plain and TLS), IPv6 formatting, fault mapping,
-//! and cancellation-aware socket guards.
+//! non-blocking OS-polled WebSocket runners, and cancellation-aware socket guards.
 
 use std::io;
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::time::Duration;
 
 use nanatype_model::LinkFault;
+pub use nanatype_platform::sync::{
+    EpochWorker, OwnedSocketGuard, ReconnectLoop, SocketGuard, StopSignal,
+};
 pub use tungstenite;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::handshake::HandshakeRole;
@@ -118,11 +120,12 @@ impl WsPoller {
             socket,
             poller: Arc::clone(&self.poller),
             registered,
+            write_pending: false,
         })
     }
 
-    /// Wait until `conn` has readable I/O, buffered TLS plaintext, a waker
-    /// notification, or `timeout` elapses.
+    /// Wait until `conn` has readable I/O (and writable readiness when writes hit
+    /// `WouldBlock`), buffered TLS plaintext, a waker notification, or `timeout` elapses.
     pub fn wait_socket(&mut self, conn: &PolledWs, timeout: Option<Duration>) -> io::Result<()> {
         if conn.has_buffered_read() {
             return Ok(());
@@ -130,8 +133,12 @@ impl WsPoller {
         if conn.registered
             && let Some(tcp) = maybe_tls_tcp(conn.socket.get_ref())
         {
-            self.poller
-                .modify(tcp, polling::Event::readable(SOCKET_KEY))?;
+            let event = if conn.write_pending {
+                polling::Event::all(SOCKET_KEY)
+            } else {
+                polling::Event::readable(SOCKET_KEY)
+            };
+            self.poller.modify(tcp, event)?;
         }
         self.events.clear();
         self.poller.wait(&mut self.events, timeout)?;
@@ -145,6 +152,7 @@ pub struct PolledWs {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     poller: Arc<polling::Poller>,
     registered: bool,
+    write_pending: bool,
 }
 
 impl PolledWs {
@@ -159,6 +167,47 @@ impl PolledWs {
     pub fn has_buffered_read(&self) -> bool {
         tls_has_buffered_read(self.socket.get_ref())
     }
+
+    pub fn write_pending(&self) -> bool {
+        self.write_pending
+    }
+
+    pub fn set_write_pending(&mut self, pending: bool) {
+        self.write_pending = pending;
+    }
+
+    /// Send `msg` on a non-blocking WebSocket, marking `write_pending` when
+    /// socket buffers return `WouldBlock`/`TimedOut` so [`WsPoller::wait_socket`]
+    /// registers writable readiness.
+    pub fn send_or_queue(&mut self, msg: Message) -> Result<(), tungstenite::Error> {
+        match self.socket.send(msg) {
+            Ok(()) => {
+                self.write_pending = false;
+                Ok(())
+            }
+            Err(e) if ws_idle(&e) => {
+                self.write_pending = true;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Flush buffered WebSocket frames on a non-blocking stream, keeping
+    /// `write_pending` armed across `WouldBlock`/`TimedOut` until completely flushed.
+    pub fn flush_nonblocking(&mut self) -> Result<(), tungstenite::Error> {
+        match self.socket.flush() {
+            Ok(()) => {
+                self.write_pending = false;
+                Ok(())
+            }
+            Err(e) if ws_idle(&e) => {
+                self.write_pending = true;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
 }
 
 impl Drop for PolledWs {
@@ -172,183 +221,274 @@ impl Drop for PolledWs {
     }
 }
 
-struct RunningWorker<C, S> {
-    config: C,
-    state: S,
-    stop: Arc<StopSignal>,
+/// Running worker handle state pairing a command/payload `state` with its
+/// [`WsWaker`] so dropping or replacing an epoch wakes the sleeping poller.
+pub struct PolledState<T = ()> {
+    pub waker: WsWaker,
+    pub state: T,
 }
 
-impl<C, S> Drop for RunningWorker<C, S> {
+impl<T> Drop for PolledState<T> {
     fn drop(&mut self) {
-        self.stop.cancel();
+        self.waker.wake();
     }
 }
 
-/// Shared epoch-guarded worker handle for single-connection background clients
-/// (`BliveHandle`, `ObsHandle`).
-pub struct EpochWorker<C, E, S = ()> {
-    deliver: Arc<dyn Fn(E) + Send + Sync>,
-    epoch: u64,
-    running: Option<RunningWorker<C, S>>,
+/// Connection outcome returned by [`PolledWsHandler::connect`].
+pub enum WsConnect {
+    Connected(Box<PolledWs>),
+    Retry(LinkFault),
+    Stop,
 }
 
-impl<C: Clone + PartialEq, E, S> EpochWorker<C, E, S> {
-    pub fn new(deliver: impl Fn(E) + Send + Sync + 'static) -> Self {
+/// Control step returned by [`PolledWsHandler`] session callbacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WsStep {
+    Continue,
+    Disconnect(LinkFault),
+    Stop,
+}
+
+/// Session lifecycle callbacks driven by [`PolledWsRunner`].
+pub trait PolledWsHandler {
+    /// Wait between reconnect attempts, returning `true` to retry or `false` to exit.
+    fn wait_reconnect(&mut self, delay: Duration, stop: &StopSignal) -> bool {
+        !stop.wait(delay)
+    }
+
+    /// Open and handshake a non-blocking WebSocket attached via `poller`.
+    fn connect(&mut self, poller: &mut WsPoller, stop: &StopSignal) -> WsConnect;
+
+    /// Invoked once right after [`Self::connect`] returns [`WsConnect::Connected`].
+    fn on_connected(&mut self, _ws: &mut PolledWs) -> Result<(), LinkFault> {
+        Ok(())
+    }
+
+    /// Drain incoming commands and fire due timers before reading frames.
+    fn poll_tick(&mut self, ws: &mut PolledWs) -> Result<WsStep, LinkFault>;
+
+    /// Handle one decoded incoming WebSocket frame from the server.
+    fn on_message(
+        &mut self,
+        _ws: &mut PolledWs,
+        _msg: Message,
+    ) -> Result<Option<WsStep>, LinkFault> {
+        Ok(None)
+    }
+
+    /// Next poll timeout, evaluated AFTER draining incoming frames so deadlines
+    /// armed by [`Self::on_message`] or [`Self::poll_tick`] both take effect.
+    fn poll_timeout(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Called once when a connected session or handshake drops with `fault`
+    /// before reconnect backoff runs.
+    fn on_disconnected(&mut self, _fault: &LinkFault) {}
+
+    /// Override reconnect delay if the handler wants a non-default pause (e.g.
+    /// forced immediate retry on user command). Returning `None` uses `ReconnectLoop`.
+    fn override_retry_delay(&mut self) -> Option<Duration> {
+        None
+    }
+}
+
+/// Unified WebSocket session runner combining [`EpochWorker`], [`StopSignal`],
+/// [`ReconnectLoop`], and [`WsPoller`] (including write-`WouldBlock` writable readiness).
+pub struct PolledWsRunner {
+    stop: Arc<StopSignal>,
+    poller: WsPoller,
+    reconnect: ReconnectLoop,
+}
+
+impl PolledWsRunner {
+    pub fn new(stop: Arc<StopSignal>, poller: WsPoller, reconnect: ReconnectLoop) -> Self {
         Self {
-            deliver: Arc::new(deliver),
-            epoch: 0,
-            running: None,
+            stop,
+            poller,
+            reconnect,
         }
     }
 
-    pub fn epoch(&self) -> u64 {
-        self.epoch
+    pub fn poller_waker(&self) -> WsWaker {
+        self.poller.waker()
     }
 
-    pub fn state(&self) -> Option<&S> {
-        self.running.as_ref().map(|r| &r.state)
-    }
-
-    pub fn config(&self) -> Option<&C> {
-        self.running.as_ref().map(|r| &r.config)
-    }
-
-    pub fn take_config(&mut self) -> Option<C> {
-        self.running.take().map(|r| r.config.clone())
-    }
-
-    /// Replace the running worker when `config` differs from the active one.
-    /// Drops the previous worker (cancelling its `StopSignal`) before advancing
-    /// `epoch` and invoking `on_stop` or `spawn`.
-    pub fn set<U: 'static>(
-        &mut self,
+    /// Spawn a background worker inside an [`EpochWorker`], cancelling and waking
+    /// the prior epoch before starting `thread_name`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_epoch<C, E, U, T, H>(
+        worker: &mut EpochWorker<C, E, PolledState<T>>,
         config: Option<C>,
+        thread_name: &'static str,
+        reconnect: ReconnectLoop,
         stamp: fn(u64, U) -> E,
         on_stop: impl FnOnce(&Box<dyn Fn(U) + Send>),
-        spawn: impl FnOnce(C, Arc<StopSignal>, Box<dyn Fn(U) + Send>) -> S,
+        build: impl FnOnce(C, Arc<StopSignal>, WsWaker, Box<dyn Fn(U) + Send>) -> (T, H),
     ) where
+        C: Clone + PartialEq,
         E: 'static,
+        U: 'static,
+        H: PolledWsHandler + Send + 'static,
     {
-        if self.running.as_ref().map(|r| &r.config) == config.as_ref() {
-            return;
-        }
-        self.running = None;
-        self.epoch += 1;
-        let deliver = Arc::clone(&self.deliver);
-        let epoch = self.epoch;
-        let emit: Box<dyn Fn(U) + Send> = Box::new(move |update| deliver(stamp(epoch, update)));
-        let Some(config) = config else {
-            on_stop(&emit);
-            return;
-        };
-        let stop = StopSignal::new();
-        let state = spawn(config.clone(), Arc::clone(&stop), emit);
-        self.running = Some(RunningWorker {
-            config,
-            state,
-            stop,
+        worker.set(config, stamp, on_stop, move |cfg, stop, emit| {
+            let poller = WsPoller::new().expect("create polled ws poller");
+            let waker = poller.waker();
+            let (state, mut handler) = build(cfg, Arc::clone(&stop), waker.clone(), emit);
+            let mut runner = Self::new(stop, poller, reconnect);
+            std::thread::Builder::new()
+                .name(thread_name.into())
+                .spawn(move || runner.run(&mut handler))
+                .unwrap_or_else(|e| panic!("spawn {thread_name}: {e}"));
+            PolledState { waker, state }
         });
     }
-}
 
-/// Cancellation signal shared between a handle thread and a blocking socket worker.
-pub struct StopSignal {
-    stopped: AtomicBool,
-    wake: Condvar,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-/// Clears the active socket slot when dropped so a stopped handle does not hold a closed socket.
-pub struct SocketGuard<'a>(&'a StopSignal);
-
-impl Drop for SocketGuard<'_> {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-/// Owned [`SocketGuard`] variant for workers holding `&Arc<StopSignal>` across `&mut self` calls.
-pub struct OwnedSocketGuard(Arc<StopSignal>);
-
-impl Drop for OwnedSocketGuard {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-impl StopSignal {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            stopped: AtomicBool::new(false),
-            wake: Condvar::new(),
-            socket: Mutex::new(None),
-        })
+    /// Stop an active [`EpochWorker`] cleanly, invoking `on_stop` with the new epoch.
+    pub fn stop_epoch<C, E, U, T>(
+        worker: &mut EpochWorker<C, E, PolledState<T>>,
+        stamp: fn(u64, U) -> E,
+        on_stop: impl FnOnce(&Box<dyn Fn(U) + Send>),
+    ) where
+        C: Clone + PartialEq,
+        E: 'static,
+        U: 'static,
+    {
+        worker.set(None, stamp, on_stop, |_, _, _| {
+            unreachable!("config is None when stopping epoch worker")
+        });
     }
 
-    pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
+    /// Drive connect, poll/read/flush, and reconnect backoff until stopped.
+    pub fn run(&mut self, handler: &mut impl PolledWsHandler) {
+        while !self.stop.is_stopped() {
+            let mut socket = match handler.connect(&mut self.poller, &self.stop) {
+                WsConnect::Connected(ws) => {
+                    self.reconnect.reset();
+                    *ws
+                }
+                WsConnect::Retry(fault) => {
+                    if self.stop.is_stopped() {
+                        return;
+                    }
+                    handler.on_disconnected(&fault);
+                    if !self.wait_backoff(handler) {
+                        return;
+                    }
+                    continue;
+                }
+                WsConnect::Stop => return,
+            };
 
-    pub fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        self.wake.notify_all();
-    }
+            let _socket_guard = self.stop.attach_owned(
+                maybe_tls_tcp(socket.socket().get_ref()).and_then(|s| s.try_clone().ok()),
+            );
 
-    pub fn attach(&self, stream: Option<TcpStream>) -> SocketGuard<'_> {
-        self.attach_slot(stream);
-        SocketGuard(self)
-    }
-
-    pub fn attach_owned(self: &Arc<Self>, stream: Option<TcpStream>) -> OwnedSocketGuard {
-        self.attach_slot(stream);
-        OwnedSocketGuard(Arc::clone(self))
-    }
-
-    fn attach_slot(&self, stream: Option<TcpStream>) {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_stopped() {
-            if let Some(stream) = stream {
-                let _ = stream.shutdown(Shutdown::Both);
+            if let Err(fault) = handler.on_connected(&mut socket) {
+                close_gracefully(socket.socket_mut());
+                drop(_socket_guard);
+                if self.stop.is_stopped() {
+                    return;
+                }
+                handler.on_disconnected(&fault);
+                if !self.wait_backoff(handler) {
+                    return;
+                }
+                continue;
             }
-        } else {
-            *slot = stream;
-        }
-    }
 
-    /// Sleep for `duration`, waking early if cancelled. Returns `true` if stopped.
-    pub fn wait(&self, duration: Duration) -> bool {
-        let deadline = Instant::now() + duration;
-        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        while !self.is_stopped() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return false;
+            let session_end = self.drive_session(&mut socket, handler);
+            close_gracefully(socket.socket_mut());
+            drop(socket);
+            drop(_socket_guard);
+
+            match session_end {
+                WsStep::Stop => return,
+                WsStep::Disconnect(fault) => {
+                    if self.stop.is_stopped() {
+                        return;
+                    }
+                    handler.on_disconnected(&fault);
+                    if !self.wait_backoff(handler) {
+                        return;
+                    }
+                }
+                WsStep::Continue => {}
             }
-            let (next, _) = self
-                .wake
-                .wait_timeout(guard, left)
-                .unwrap_or_else(|e| e.into_inner());
-            guard = next;
         }
-        true
     }
 
-    /// Block until [`Self::cancel`] is called.
-    pub fn wait_forever(&self) {
-        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        while !self.is_stopped() {
-            guard = self.wake.wait(guard).unwrap_or_else(|e| e.into_inner());
+    fn wait_backoff(&mut self, handler: &mut impl PolledWsHandler) -> bool {
+        let default_delay = self.reconnect.next_delay();
+        let delay = handler.override_retry_delay().unwrap_or(default_delay);
+        handler.wait_reconnect(delay, &self.stop)
+    }
+
+    fn drive_session(&mut self, ws: &mut PolledWs, handler: &mut impl PolledWsHandler) -> WsStep {
+        loop {
+            if self.stop.is_stopped() {
+                return WsStep::Stop;
+            }
+            match handler.poll_tick(ws) {
+                Ok(WsStep::Continue) => {}
+                Ok(stop_or_disconnect) => return stop_or_disconnect,
+                Err(fault) => return WsStep::Disconnect(fault),
+            }
+            if self.stop.is_stopped() {
+                return WsStep::Stop;
+            }
+            if let Err(e) = ws.flush_nonblocking() {
+                return if self.stop.is_stopped() {
+                    WsStep::Stop
+                } else {
+                    WsStep::Disconnect(fault_from_ws(&e))
+                };
+            }
+            loop {
+                match ws.socket_mut().read() {
+                    Ok(msg) => match handler.on_message(ws, msg) {
+                        Ok(Some(WsStep::Stop)) => return WsStep::Stop,
+                        Ok(Some(WsStep::Disconnect(fault))) => {
+                            return WsStep::Disconnect(fault);
+                        }
+                        Ok(Some(WsStep::Continue)) | Ok(None) => {}
+                        Err(fault) => return WsStep::Disconnect(fault),
+                    },
+                    Err(e) if ws_idle(&e) => break,
+                    Err(e) => {
+                        return if self.stop.is_stopped() {
+                            WsStep::Stop
+                        } else {
+                            WsStep::Disconnect(fault_from_ws(&e))
+                        };
+                    }
+                }
+            }
+            if self.stop.is_stopped() {
+                return WsStep::Stop;
+            }
+            if let Err(e) = ws.flush_nonblocking() {
+                return if self.stop.is_stopped() {
+                    WsStep::Stop
+                } else {
+                    WsStep::Disconnect(fault_from_ws(&e))
+                };
+            }
+            let timeout = handler.poll_timeout();
+            if let Err(e) = self.poller.wait_socket(ws, timeout) {
+                return if self.stop.is_stopped() {
+                    WsStep::Stop
+                } else {
+                    WsStep::Disconnect(LinkFault::from_io(&e))
+                };
+            }
         }
     }
+}
+
+fn close_gracefully(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
+    let _ = socket.close(None);
+    let _ = socket.flush();
 }
 
 /// Resolve `(host, port)` socket addresses sorted with IPv4 addresses first.
@@ -616,8 +756,8 @@ mod tests {
             let mut ws = tungstenite::accept(stream).unwrap();
             let _ = ws.read();
         });
-        let socket = ws_connect_host("127.0.0.1", port, "/", false, &WsConnectOptions::default())
-            .unwrap();
+        let socket =
+            ws_connect_host("127.0.0.1", port, "/", false, &WsConnectOptions::default()).unwrap();
         let mut poller = WsPoller::new().unwrap();
         let waker = poller.waker();
         let polled = poller.attach(socket).unwrap();
@@ -625,12 +765,134 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
             waker.wake();
         });
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         poller
             .wait_socket(&polled, Some(Duration::from_secs(5)))
             .unwrap();
         assert!(started.elapsed() < Duration::from_millis(500));
         drop(polled);
         drop(server);
+    }
+
+    #[test]
+    fn ws_poller_wakes_immediately_when_write_pending_and_rearms_readable() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let _server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let _ = ws.read();
+        });
+        let socket =
+            ws_connect_host("127.0.0.1", port, "/", false, &WsConnectOptions::default()).unwrap();
+        let mut poller = WsPoller::new().unwrap();
+        let mut polled = poller.attach(socket).unwrap();
+
+        // With `write_pending = true`, wait_socket registers `Event::all` (readable + writable),
+        // waking immediately without needing incoming server data or a short timeout.
+        polled.set_write_pending(true);
+        let started = std::time::Instant::now();
+        poller.wait_socket(&polled, None).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+
+        // Flushing clears `write_pending`, returning `wait_socket` to readable-only polling.
+        polled.flush_nonblocking().unwrap();
+        assert!(!polled.write_pending());
+    }
+
+    #[test]
+    fn polled_ws_runner_drives_epoch_reconnect_and_stop() {
+        use std::sync::{Mutex, mpsc};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // Session 1: accept, echo one text message, close.
+            let (s1, _) = listener.accept().unwrap();
+            let mut ws1 = tungstenite::accept(s1).unwrap();
+            ws1.send(Message::Text("hello-1".into())).unwrap();
+            let _ = ws1.close(None);
+            drop(ws1);
+
+            // Session 2: accept, send second text message, hold until closed.
+            let (s2, _) = listener.accept().unwrap();
+            let mut ws2 = tungstenite::accept(s2).unwrap();
+            ws2.send(Message::Text("hello-2".into())).unwrap();
+            let _ = ws2.read();
+        });
+
+        struct TestHandler {
+            port: u16,
+            emit: Box<dyn Fn(String) + Send>,
+        }
+
+        impl PolledWsHandler for TestHandler {
+            fn connect(&mut self, poller: &mut WsPoller, _stop: &StopSignal) -> WsConnect {
+                match ws_connect_host(
+                    "127.0.0.1",
+                    self.port,
+                    "/",
+                    false,
+                    &WsConnectOptions::default(),
+                ) {
+                    Ok(ws) => match poller.attach(ws) {
+                        Ok(p) => WsConnect::Connected(Box::new(p)),
+                        Err(e) => WsConnect::Retry(LinkFault::from_io(&e)),
+                    },
+                    Err(e) => WsConnect::Retry(e),
+                }
+            }
+
+            fn poll_tick(&mut self, _ws: &mut PolledWs) -> Result<WsStep, LinkFault> {
+                Ok(WsStep::Continue)
+            }
+
+            fn poll_timeout(&self) -> Option<Duration> {
+                Some(Duration::from_millis(50))
+            }
+
+            fn on_message(
+                &mut self,
+                _ws: &mut PolledWs,
+                msg: Message,
+            ) -> Result<Option<WsStep>, LinkFault> {
+                if let Message::Text(t) = msg {
+                    (self.emit)(t.to_string());
+                }
+                Ok(None)
+            }
+        }
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Arc::new(Mutex::new(tx));
+        let mut epoch: EpochWorker<u16, (u64, String), PolledState<()>> =
+            EpochWorker::new(move |ev| {
+                let _ = tx.lock().unwrap().send(ev);
+            });
+
+        PolledWsRunner::spawn_epoch(
+            &mut epoch,
+            Some(port),
+            "nanatype-test-ws-runner",
+            ReconnectLoop::fixed(Duration::from_millis(20)),
+            |ep, msg| (ep, msg),
+            |_| {},
+            |cfg, _stop, _waker, emit| ((), TestHandler { port: cfg, emit }),
+        );
+
+        let mut got = Vec::new();
+        for _ in 0..2 {
+            got.push(rx.recv_timeout(Duration::from_secs(3)).unwrap());
+        }
+        assert_eq!(got, vec![(1, "hello-1".into()), (1, "hello-2".into())]);
+
+        PolledWsRunner::stop_epoch(
+            &mut epoch,
+            |ep, msg| (ep, msg),
+            |emit| emit("stopped".into()),
+        );
+        let stopped = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(stopped, (2, "stopped".into()));
+        let _ = server.join();
     }
 }

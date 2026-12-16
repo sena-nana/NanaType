@@ -299,7 +299,8 @@ pub fn compile(doc: &Document, pacing: &PacingParams, sound: &TypingSoundRule) -
             if let Some(cue) = clicks.next(ordinal, class, d.clock) {
                 d.cues.push(cue);
             }
-            pending_delay = pacing.delay_ms(class, unit.pace).saturating_add(emphasis);
+            pending_delay =
+                crate::pacing::delay_ms(pacing, class, unit.pace).saturating_add(emphasis);
             ordinal += 1;
         }
         Item::Marker(marker) => {

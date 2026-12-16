@@ -474,6 +474,14 @@ impl SkinRegistry {
         )
     }
 
+    pub fn package_files_unverified(&self, id: &str) -> Result<Arc<dyn SkinFiles>, FileError> {
+        self.resolve_package_with_verify(
+            self.raw_files_for(id)
+                .ok_or_else(|| FileError::Missing(id.into()))?,
+            false,
+        )
+    }
+
     pub fn inspect_package_archive(
         &self,
         archive: &Path,
@@ -574,6 +582,14 @@ impl SkinRegistry {
     pub fn resolve_package(
         &self,
         root: Arc<dyn SkinFiles>,
+    ) -> Result<Arc<dyn SkinFiles>, FileError> {
+        self.resolve_package_with_verify(root, true)
+    }
+
+    fn resolve_package_with_verify(
+        &self,
+        root: Arc<dyn SkinFiles>,
+        verify: bool,
     ) -> Result<Arc<dyn SkinFiles>, FileError> {
         fn resolve(
             registry: &SkinRegistry,
@@ -691,8 +707,10 @@ impl SkinRegistry {
             }
         }
         // Reject the complete closure's size before hashing any signed payloads.
-        for package in packages.values() {
-            crate::verify_integrity(&**package)?;
+        if verify {
+            for package in packages.values() {
+                crate::verify_integrity(&**package)?;
+            }
         }
         Ok(files)
     }
@@ -733,7 +751,10 @@ impl SkinRegistry {
                     };
                     if !has_skin
                         || !bundle_entry.errors.is_empty()
-                        || bundle_entry.templates.values().any(|t| t.overrides.is_none())
+                        || bundle_entry
+                            .templates
+                            .values()
+                            .any(|t| t.overrides.is_none())
                     {
                         templates.push(bundle_entry);
                     }
@@ -809,7 +830,9 @@ impl SkinRegistry {
                         Some(se) => {
                             Self::template_bundle_from_skin_entry(id.clone(), origin.clone(), se)
                         }
-                        None => self.read_template_bundle(id.clone(), origin.clone(), files.clone()),
+                        None => {
+                            self.read_template_bundle(id.clone(), origin.clone(), files.clone())
+                        }
                     };
                     if !has_skin
                         || !entry.errors.is_empty()
@@ -1209,16 +1232,18 @@ impl SkinRegistry {
 fn check_template_state_collisions(
     templates: &BTreeMap<String, crate::TemplateSpec>,
 ) -> Vec<SkinDiagnostic> {
-    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    let mut state_owners: BTreeMap<String, String> = BTreeMap::new();
+    let mut command_owners: BTreeMap<String, String> = BTreeMap::new();
     let mut out = Vec::new();
     for (tmpl_id, spec) in templates {
         if let crate::ScriptArtifact::Module {
             declared_state_keys,
+            declared_commands,
             ..
         } = &spec.script
         {
             for key in declared_state_keys {
-                if let Some(prev) = owners.get(key) {
+                if let Some(prev) = state_owners.get(key) {
                     out.push(SkinDiagnostic::error(
                         format!("templates.{tmpl_id}"),
                         format!(
@@ -1226,7 +1251,19 @@ fn check_template_state_collisions(
                         ),
                     ));
                 } else {
-                    owners.insert(key.clone(), tmpl_id.clone());
+                    state_owners.insert(key.clone(), tmpl_id.clone());
+                }
+            }
+            for cmd in declared_commands {
+                if let Some(prev) = command_owners.get(cmd) {
+                    out.push(SkinDiagnostic::error(
+                        format!("templates.{tmpl_id}"),
+                        format!(
+                            "command `{cmd}` declared by multiple templates (`{prev}` and `{tmpl_id}`)"
+                        ),
+                    ));
+                } else {
+                    command_owners.insert(cmd.clone(), tmpl_id.clone());
                 }
             }
         }
@@ -1385,5 +1422,26 @@ defineMeta({
             .find(|b| b.package_id == "user.collide")
             .unwrap();
         assert!(!entry.errors.is_empty());
+
+        // Cross-SFC declared_commands collision within a package must also be rejected.
+        let cmd_collide_dir = dir.path().join("user.cmd_collide");
+        fs::create_dir_all(cmd_collide_dir.join("templates")).unwrap();
+        fs::write(
+            cmd_collide_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 5\nid = \"user.cmd_collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            cmd_collide_dir.join("templates/a.vue"),
+            "<script setup>\nconst state = reactive({ a: 0 });\ndefineCommand('reset', () => { state.a = 0; });\n</script>\n<template><Text id=\"a\">{{ state.a }}</Text></template>\n",
+        )
+        .unwrap();
+        fs::write(
+            cmd_collide_dir.join("templates/b.vue"),
+            "<script setup>\nconst state = reactive({ b: 1 });\ndefineCommand('reset', () => { state.b = 1; });\n</script>\n<template><Text id=\"b\">{{ state.b }}</Text></template>\n",
+        )
+        .unwrap();
+        let cmd_proj = crate::PackageProject::capture(&DirFiles::new(&cmd_collide_dir)).unwrap();
+        assert!(reg.inspect_project(&cmd_proj).is_err());
     }
 }

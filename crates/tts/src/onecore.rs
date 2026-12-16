@@ -66,7 +66,7 @@ impl System {
         std::thread::Builder::new()
             .name("nanatype-tts-synth".into())
             .spawn(move || {
-                let _com = crate::ComGuard::init_mta();
+                let _com = nanatype_platform::com::ComGuard::init_mta().ok();
                 let sapi = Sapi::new();
                 let onecore = OneCore::new();
                 let ok = sapi.is_some() || onecore.is_some();

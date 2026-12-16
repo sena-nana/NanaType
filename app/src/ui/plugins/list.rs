@@ -271,9 +271,12 @@ fn package_row(
 
     let export = {
         let id = id.clone();
-        icon_action(ui.chrome_stage(), "skins-export", ti::FILE_EXPORT, move || {
-            Msg::Skin(SkinMsg::Export(id.clone()))
-        })
+        icon_action(
+            ui.chrome_stage(),
+            "skins-export",
+            ti::FILE_EXPORT,
+            move || Msg::Skin(SkinMsg::Export(id.clone())),
+        )
     };
     // Removing is asked first: the icon is one slip away from the others.
     // The built-in package cannot go, and its button says so by being off.
@@ -296,7 +299,7 @@ fn package_row(
         )
     };
 
-    // Script consent review control: independent of package resource enablement.
+    // Script consent & per-script stop toggle: independent of package non-script resources.
     let script_review_btn = (has_script && !script_on).then(|| {
         let id = id.clone();
         widget(
@@ -315,10 +318,29 @@ fn package_row(
         })
         .into_any()
     });
+    let script_toggle = (has_script && script_on).then(|| {
+        let id = id.clone();
+        let label = ui.now_t("packages-script-disable");
+        widget(crate::ui::kit::compact_switch(true).accessible_name(label))
+            .key(format!("package-script:{id}"))
+            .bind(move |switch: &mut Switch| {
+                switch.checked = true;
+                switch.disabled = builtin;
+            })
+            .on_cx(move |_, e: &ToggleChanged, cx| {
+                if !e.checked {
+                    cx.dispatch_program_all(Msg::Package(PackageMsg::SetScriptEnabled(
+                        id.clone(),
+                        false,
+                    )))
+                }
+            })
+            .into_any()
+    });
 
     // Package resources switch: controls `disabled_packages` independently for non-script
-    // capabilities (and allows stopping an active script-only package).
-    let resources_toggle = (has_non_script || script_on).then(|| {
+    // capabilities.
+    let resources_toggle = has_non_script.then(|| {
         let id = id.clone();
         let label = ui.now_t(if resources_on {
             "packages-disable"
@@ -381,7 +403,14 @@ fn package_row(
             ),
             subtitle: version,
         },
-        (export, remove, script_review_btn, resources_toggle, fold),
+        (
+            export,
+            remove,
+            script_review_btn,
+            script_toggle,
+            resources_toggle,
+            fold,
+        ),
         (
             tampered,
             error.map(|e| kit::callout(Tone::Danger, e.clone())),
@@ -678,33 +707,60 @@ pub fn settings(ui: Ui) -> AnyView {
         },
     );
     let commands = dynamic(
-        move || plugins_stage.commands.get(),
-        move |cmds| {
-            let mut buttons = Vec::new();
+        move || {
+            (
+                plugins_stage.commands.get(),
+                chrome.locale.get(),
+                ui.plugins.packages.get(),
+            )
+        },
+        move |(cmds, locale, packages)| {
+            let tag = locale.tag();
+            let mut groups = Vec::new();
             for (id, list) in cmds.iter() {
-                for command in list {
-                    let id = id.clone();
-                    let command_id = command.id.clone();
-                    buttons.push(
-                        widget(Button::new(command.label.clone()).size(ControlSize::Small))
+                if list.is_empty() {
+                    continue;
+                }
+                let owner_name = packages
+                    .iter()
+                    .find(|p| &p.manifest.meta.id == id)
+                    .map(|p| nanatype_theme::localized(&p.manifest.meta.name, tag, id))
+                    .unwrap_or_else(|| id.clone());
+                let buttons: Vec<AnyView> = list
+                    .iter()
+                    .map(|command| {
+                        let id = id.clone();
+                        let command_id = command.id.clone();
+                        let label = nanatype_theme::localized(&command.label, tag, &command.id);
+                        widget(Button::new(label).size(ControlSize::Small))
                             .on_cx(move |_, _: &Activate, cx| {
                                 cx.dispatch_program_all(Msg::Package(PackageMsg::PluginCommand {
                                     id: id.clone(),
                                     command: command_id.clone(),
                                 }))
                             })
-                            .into_any(),
-                    );
-                }
+                            .into_any()
+                    })
+                    .collect();
+                groups.push(
+                    widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
+                        .key(format!("plugin-commands:{id}"))
+                        .children((
+                            widget(caption(owner_name)),
+                            widget(
+                                Stack::row(0.0)
+                                    .gap_step(gap::step::CONTROL)
+                                    .wrap(true)
+                                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+                            )
+                            .children(buttons),
+                        ))
+                        .into_any(),
+                );
             }
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .wrap(true)
-                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
-            )
-            .children(buttons)
-            .into_any()
+            widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+                .children(groups)
+                .into_any()
         },
     );
     let panels = dynamic(

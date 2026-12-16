@@ -296,18 +296,19 @@ fn declared_reads_are_disclosed_and_older_policy_approvals_need_review() {
         ),
         ("pkg:example.assets/words", "Example word list", "CC0-1.0")
     );
-    let query = serde_json::json!({"kind": "whole"});
+    let query_bytes = br#"{"kind":"whole"}"#;
+    let raw = reviewed
+        .data
+        .answer_query("pkg:example.assets/words", query_bytes)
+        .unwrap();
     assert_eq!(
-        reviewed
-            .data
-            .answer("pkg:example.assets/words", &query)
-            .unwrap(),
+        serde_json::from_slice::<serde_json::Value>(&raw).unwrap(),
         serde_json::json!(["hello"])
     );
     assert!(
         reviewed
             .data
-            .answer("pkg:example.assets/private", &query)
+            .answer_query("pkg:example.assets/private", query_bytes)
             .is_err(),
         "undeclared reads get errors"
     );
@@ -509,7 +510,7 @@ fn script_runtimes_require_approval_stop_on_changes_and_ignore_late_responses() 
             "script load must not block the UI"
         );
         let (generation, response) = recv_update(&rx);
-        manager.receive(&reviewed.id, generation, &response, ui);
+        manager.receive_owned(&reviewed.id, generation, response.clone(), ui);
         assert_eq!(
             ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
             nanatype::ui::scene::BindingValue::Number(120.0)
@@ -534,7 +535,7 @@ fn script_runtimes_require_approval_stop_on_changes_and_ignore_late_responses() 
             ));
         }
         assert!(!manager.has_running());
-        manager.receive(&reviewed.id, generation, &response, ui);
+        manager.receive_owned(&reviewed.id, generation, response.clone(), ui);
         assert_eq!(
             ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
             nanatype::ui::scene::BindingValue::None
@@ -558,12 +559,12 @@ fn script_runtimes_require_approval_stop_on_changes_and_ignore_late_responses() 
             .unwrap();
         let (new_generation, new_response) = recv_update(&new_rx);
         assert_ne!(new_generation, generation);
-        manager.receive(&reviewed.id, generation, &response, ui);
+        manager.receive_owned(&reviewed.id, generation, response, ui);
         assert_eq!(
             ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
             nanatype::ui::scene::BindingValue::None
         );
-        manager.receive(&reviewed.id, new_generation, &new_response, ui);
+        manager.receive_owned(&reviewed.id, new_generation, new_response, ui);
         assert!(matches!(
             ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
             nanatype::ui::scene::BindingValue::Number(_)
@@ -1015,7 +1016,8 @@ fn consent_dialog_discloses_declared_scene_components_and_bindings() {
     assert!(
         labels.iter().any(|l| l.contains("reset")
             && l.contains("bpm")
-            && l.contains(&ui.now_t("packages-consent-commands"))),
+            && l.contains(&ui.now_t("packages-consent-commands"))
+            && l.contains(&ui.now_t("packages-consent-bindings"))),
         "consent dialog should disclose declared commands and state keys: {labels:?}"
     );
     assert!(
@@ -1056,7 +1058,7 @@ fn manager_stop_all_clears_outputs_and_unloads_without_blocking() {
             break (g, r);
         }
     };
-    manager.receive(&reviewed.id, generation, &resp, ui);
+    manager.receive_owned(&reviewed.id, generation, resp, ui);
     assert_eq!(
         ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
         nanatype::ui::scene::BindingValue::Number(120.0)
@@ -1110,8 +1112,16 @@ fn hybrid_package_separates_resources_from_script_consent_and_rejects_state_coll
         .into_iter()
         .filter_map(|n| n.label)
         .collect();
-    assert!(labels.iter().any(|l| l == &ui.now_t("packages-resources-enabled")));
-    assert!(labels.iter().any(|l| l == &ui.now_t("packages-script-pending")));
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == &ui.now_t("packages-resources-enabled"))
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == &ui.now_t("packages-script-pending"))
+    );
 
     let res_switch = session
         .accessibility_dump()
@@ -1150,7 +1160,10 @@ fn hybrid_package_separates_resources_from_script_consent_and_rejects_state_coll
     )
     .unwrap();
     let err = review(&registry, "example.script").unwrap_err();
-    assert!(err.contains("bpm"), "expected state collision error, got: {err}");
+    assert!(
+        err.contains("bpm"),
+        "expected state collision error, got: {err}"
+    );
 }
 
 #[test]
@@ -1191,4 +1204,111 @@ fn confirm_activation_rejects_when_files_change_between_review_and_confirm() {
     assert!(!ui.plugins.source_trusted.get_untracked());
     assert!(!ui.plugins.activation_busy.get_untracked());
     assert!(ui.plugins.activation.get_untracked().is_none());
+}
+
+#[test]
+fn script_toggle_command_grouping_force_universal_owner_and_plugin_cap() {
+    use std::collections::BTreeMap;
+
+    let dir = tempfile::tempdir().unwrap();
+    let registry = fixture(dir.path());
+    let reviewed = review(&registry, "example.script").unwrap();
+
+    // 1. Active mixed package exposes dedicated per-script stop switch (`SetScriptEnabled`)
+    //    separately from `SetEnabled` (`package-resources:...`).
+    let mut settings = Settings::default();
+    settings.enabled_plugins.push("example.script".into());
+    let ui = Ui::new(
+        Arc::new(settings),
+        Arc::new(Default::default()),
+        Locale::EnUs,
+    );
+    let row = nanatype::plugins::PackageRow {
+        manifest: reviewed.manifest.clone(),
+        origin: reviewed.origin.clone(),
+        integrity: Ok(reviewed.integrity.clone()),
+    };
+    ui.plugins.packages.set(Arc::new(vec![row]));
+    ui.plugin_stage().commands.set(Arc::new(BTreeMap::from([(
+        "example.script".to_owned(),
+        vec![nanatype_plugins::PluginCommand {
+            id: "reset".into(),
+            label: BTreeMap::from([
+                ("en-US".into(), "Reset BPM".into()),
+                ("zh-CN".into(), "重置节拍".into()),
+            ]),
+        }],
+    )])));
+
+    let mut session = common::session()
+        .themed(false)
+        .mount(900, 1800, move || ui::plugins::settings(ui));
+    session.flush().unwrap();
+
+    let script_switch = session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("package-script:example.script"))
+        })
+        .expect("active script package should show package-script switch");
+    assert!(session.click_node(script_switch.id).unwrap());
+    assert!(messages(&mut session).iter().any(|m| matches!(
+        m,
+        Msg::Package(PackageMsg::SetScriptEnabled(id, false)) if id == "example.script"
+    )));
+
+    // 2. Commands are grouped by owning plugin and reactively localize when locale changes.
+    let labels_en: Vec<_> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(labels_en.iter().any(|l| l == "Reset BPM"), "{labels_en:?}");
+    ui.locale.set(Locale::ZhCn);
+    session.flush().unwrap();
+    let labels_zh: Vec<_> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(labels_zh.iter().any(|l| l == "重置节拍"), "{labels_zh:?}");
+
+    // 3. Cross-template command ID collision within a package fails review().
+    std::fs::write(
+        dir.path().join("example.script/templates/extra_cmd.vue"),
+        "<script setup>\nconst state = reactive({ extra: 1 });\ndefineCommand('reset', () => { state.extra = 2; }, 'Reset extra');\n</script>\n<template><NanaPanel id=\"p2\" /></template>\n",
+    )
+    .unwrap();
+    let cmd_err = review(&registry, "example.script").unwrap_err();
+    assert!(
+        cmd_err.contains("reset"),
+        "expected command collision error, got: {cmd_err}"
+    );
+
+    // 4. Manager::start enforces MAX_ENABLED_PLUGINS limit cleanly.
+    let approval = PluginApproval {
+        trusted_source: true,
+        policy: PLUGIN_CONSENT_POLICY,
+        digest: reviewed.digest.clone(),
+    };
+    let mut cap_mgr = Manager::default();
+    for i in 0..nanatype_settings::MAX_ENABLED_PLUGINS {
+        let mut clone = reviewed.clone();
+        clone.id = format!("cap.plugin.{i}");
+        cap_mgr
+            .start(&clone, Some(&approval), |_, _| {}, ui)
+            .expect("plugins up to MAX_ENABLED_PLUGINS must start");
+    }
+    let mut overflow = reviewed;
+    overflow.id = "cap.plugin.overflow".into();
+    assert!(
+        cap_mgr
+            .start(&overflow, Some(&approval), |_, _| {}, ui)
+            .is_err(),
+        "exceeding MAX_ENABLED_PLUGINS must be rejected"
+    );
+    cap_mgr.stop_all(ui);
 }

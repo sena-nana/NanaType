@@ -3,15 +3,15 @@ use std::sync::Arc;
 
 use nanatype_model::ParamValue;
 
+use crate::BindingNamespace;
 use crate::design_system::ThemeColor;
 use crate::load::DiagnosticTarget;
 use crate::manifest::ColorRole;
 use crate::package::{PackageCapability, PackageManifest};
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::BindingNamespace;
 use crate::template::{
-    AxisAlign, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode,
-    SizeSpec, TemplateNode,
+    AxisAlign, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode, SizeSpec,
+    TemplateNode,
 };
 use crate::template_params::{NodeStep, ParamField};
 
@@ -214,8 +214,11 @@ fn fails_closed_on_runtime_script_in_declarative_mode_and_allows_in_runtime_mode
     let src = r#"
 <script setup>
 defineMeta({ name: "Interactive Counter" });
-const state = reactive({ clicks: 0, label: "Ready" });
-const doubled = computed(() => state.clicks * 2);
+const state = reactive({
+  clicks: 0,
+  label: "Ready",
+  doubled: computed(() => state.clicks * 2),
+});
 onEvent("danmaku", () => { state.clicks += 1; });
 onTick(() => {});
 defineCommand("reset", () => { state.clicks = 0; });
@@ -807,6 +810,7 @@ const state = reactive({
   nestedLabel: `outer ${fmt(`sub-${pattern.source}`)}`,
 });
 const summary = computed(() => `${state.nestedLabel}:${state.dynamicCount}`);
+exportBinding("summary", summary);
 </script>
 <template>
   <NanaCard><Text>{{ state.summary }}</Text></NanaCard>
@@ -887,7 +891,10 @@ const m = import('./lazy.js');
 "#;
     let errs = compile_sfc_with_policy("bad_dyn.vue", bad_dyn_import, ScriptPolicy::AllowRuntime)
         .unwrap_err();
-    assert!(errs.iter().any(|d| d.message.contains("dynamic `import()`")));
+    assert!(
+        errs.iter()
+            .any(|d| d.message.contains("dynamic `import()`"))
+    );
 }
 
 #[test]
@@ -920,4 +927,74 @@ defineMeta({ name: { "en-US": "SkinParamTest" }, default_size: [300, 120] });
     let bad_image_blur = r#"<template><Image src="bind:media.cover" blur="8" /></template>"#;
     let errs = compile_sfc("bad_image_blur.vue", bad_image_blur).unwrap_err();
     assert!(errs.iter().any(|d| d.field == "template.image.blur"));
+}
+
+#[test]
+fn rejects_strict_script_setup_hazards_and_unsupported_template_events() {
+    for (case, src) in [
+        (
+            "primitive reactive",
+            "<script setup>\nconst n = reactive(0);\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "array reactive",
+            "<script setup>\nconst a = reactive([1, 2]);\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "unexported standalone computed",
+            "<script setup>\nconst state = reactive({ n: 1 });\nconst c = computed(() => state.n * 2);\n</script><template><Box><Text>{{ state.n }}</Text></Box></template>",
+        ),
+        (
+            "computed inside class method",
+            "<script setup>\nclass H { f() { return computed(() => 1); } }\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "primitive reactive inside class static block",
+            "<script setup>\nclass H { static { reactive('bad'); } }\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "primitive reactive behind optional chaining",
+            "<script setup>\nconst state = reactive?.(0);\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "aliased @nanatype/vue import",
+            "<script setup>\nimport { reactive as r } from '@nanatype/vue';\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "unknown @nanatype/vue import",
+            "<script setup>\nimport { notARealApi } from '@nanatype/vue';\n</script><template><Box><Text>hi</Text></Box></template>",
+        ),
+        (
+            "@click on non-KitComponent element",
+            "<template><Box @click=\"go\"><Text>hi</Text></Box></template>",
+        ),
+        (
+            "v-on:click on non-KitComponent element",
+            "<template><Row v-on:click=\"go\"><Text>hi</Text></Row></template>",
+        ),
+        (
+            "unsupported event on KitComponent",
+            "<template><NanaBadge @dblclick=\"go\">hi</NanaBadge></template>",
+        ),
+    ] {
+        let errs =
+            compile_sfc_with_policy("bad.vue", src, ScriptPolicy::AllowRuntime).expect_err(case);
+        assert!(!errs.is_empty(), "{case}");
+    }
+
+    // Inline exportBinding with computed compiles cleanly.
+    let inline_export = r#"<script setup>
+const state = reactive({ n: 1 });
+exportBinding("doubled", computed(() => state.n * 2));
+</script>
+<template><NanaCard><Text>{{ state.doubled }}</Text></NanaCard></template>
+"#;
+    let compiled =
+        compile_sfc_with_policy("ok_inline.vue", inline_export, ScriptPolicy::AllowRuntime)
+            .expect("inline exportBinding computed compiles");
+    assert!(matches!(
+        &compiled.script,
+        ScriptArtifact::Module { declared_state_keys, .. }
+            if declared_state_keys == &vec!["doubled".to_owned(), "n".to_owned()]
+    ));
 }

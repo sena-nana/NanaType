@@ -8,7 +8,10 @@ description = "Shared networking primitives: WebSocket, reconnect/backoff, HTTP 
 
 [dependencies]
 nanatype-model.workspace = true
+nanatype-platform.workspace = true
 polling = "3.11.0"
+serde.workspace = true
+serde_json.workspace = true
 tungstenite = { workspace = true, features = ["handshake", "rustls-tls-webpki-roots"] }
 ureq = { workspace = true, features = ["socks-proxy"] }
 sha2.workspace = true

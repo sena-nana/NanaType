@@ -177,6 +177,7 @@ pub struct ResolvedTemplate<'a> {
     pub spec: &'a TemplateSpec,
     pub design_system: &'a DesignSystem,
     pub from_skin_override: bool,
+    pub owner_package: Option<String>,
 }
 
 /// Resolve `template_id` in priority order:
@@ -188,6 +189,16 @@ pub fn resolve_template<'a>(
     skin: &'a Skin,
     extra_templates: Option<&'a BTreeMap<String, TemplateSpec>>,
 ) -> Option<ResolvedTemplate<'a>> {
+    resolve_template_with_owners(template_id, skin, extra_templates, None)
+}
+
+/// Resolve `template_id` while attributing external templates to their owning package ID.
+pub fn resolve_template_with_owners<'a>(
+    template_id: &str,
+    skin: &'a Skin,
+    extra_templates: Option<&'a BTreeMap<String, TemplateSpec>>,
+    extra_owners: Option<&'a BTreeMap<String, String>>,
+) -> Option<ResolvedTemplate<'a>> {
     let ds = skin.effective_design_system();
     if let Some(spec) = skin.template_override(template_id) {
         return Some(ResolvedTemplate {
@@ -195,6 +206,7 @@ pub fn resolve_template<'a>(
             spec,
             design_system: ds,
             from_skin_override: true,
+            owner_package: Some(skin.meta.id.clone()),
         });
     }
     if let Some(spec) = extra_templates.and_then(|map| map.get(template_id)) {
@@ -203,6 +215,7 @@ pub fn resolve_template<'a>(
             spec,
             design_system: ds,
             from_skin_override: false,
+            owner_package: extra_owners.and_then(|owners| owners.get(template_id).cloned()),
         });
     }
     builtin_templates()
@@ -212,9 +225,9 @@ pub fn resolve_template<'a>(
             spec,
             design_system: ds,
             from_skin_override: false,
+            owner_package: None,
         })
 }
-
 
 /// The built-in templates: id, file name and Vue source.
 const BUILTIN_TEMPLATE_SOURCES: [(&str, &str, &str); 17] = [

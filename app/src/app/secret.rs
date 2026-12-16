@@ -1,12 +1,13 @@
 //! A credential kept in the system secret store, read the first time it is
 //! needed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nanatype_diag::EventDescriptor;
-use nanatype_secrets::SecretStore;
+use nanatype_platform::secrets::SecretStore;
 
 pub struct LazySecret {
+    dir: PathBuf,
     store: SecretStore,
     value: Option<Option<String>>,
     /// Reported with `op` 0 when the stored value cannot be read.
@@ -24,11 +25,16 @@ impl LazySecret {
         trim: bool,
     ) -> Self {
         Self {
+            dir: config_dir.to_path_buf(),
             store: SecretStore::new(config_dir, name),
             value: None,
             failed,
             trim,
         }
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     fn clean<'a>(&self, value: &'a str) -> &'a str {

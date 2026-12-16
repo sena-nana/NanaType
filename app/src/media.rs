@@ -412,16 +412,13 @@ fn mirror_key(canonical: &Path, len: u64, mtime: u128) -> String {
 }
 
 /// `\\?\C:\x` → `C:\x`: what `fs::canonicalize` returns on Windows, in the
-/// spelling a `file://` URL can carry. Other paths are unchanged.
+/// spelling a `file://` URL can carry. Network (`\\?\UNC\...`) paths are unchanged.
 fn plain(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\") {
-        let b = rest.as_bytes();
-        if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-            return PathBuf::from(rest);
-        }
+    if looks_network(path) {
+        path.to_path_buf()
+    } else {
+        nanatype_platform::path::strip_win32_verbatim(path)
     }
-    path.to_path_buf()
 }
 
 /// A UNC or protocol-relative path: never opened, so a path from a
@@ -435,18 +432,19 @@ fn looks_network(path: &Path) -> bool {
 }
 
 /// Extract a representative dominant accent colour from cover art bytes,
-/// delegating to [`nanatype_lyrics::extract_dominant_accent`].
+/// delegating to [`nanatype_platform::media::extract_dominant_accent_rgb`].
 pub fn extract_dominant_accent(bytes: &[u8]) -> Option<nanatype_model::Rgba8> {
-    nanatype_lyrics::extract_dominant_accent(bytes)
+    nanatype_platform::media::extract_dominant_accent_rgb(bytes)
+        .map(|[r, g, b]| nanatype_model::Rgba8::rgb(r, g, b))
 }
 
 /// Decode cover bytes into an RGBA8 texture bounded to `max_side` for GPU shader
-/// sampling, delegating to [`nanatype_lyrics::decode_cover_texture`].
+/// sampling, delegating to [`nanatype_platform::media::decode_cover_rgba`].
 pub fn decode_cover_shader_texture(
     bytes: &[u8],
     max_side: u32,
 ) -> Option<std::sync::Arc<nanatype_theme::ShaderTexture>> {
-    let tex = nanatype_lyrics::decode_cover_texture(bytes, max_side)?;
+    let tex = nanatype_platform::media::decode_cover_rgba(bytes, max_side)?;
     Some(std::sync::Arc::new(nanatype_theme::ShaderTexture {
         size: tex.size,
         bytes: tex.bytes,

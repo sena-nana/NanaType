@@ -2,10 +2,12 @@
 use sha2::{Digest, Sha256};
 
 const PINNED_QUICKJS_SHA256: &str =
-    "563bb5816bb219471da361391dd52da8aed1acce19e1d157ecb06775e13308de";
+    "eefd055825f4c5ccfc1c15e36691f85b01d73828c21abd0f45277f307bed95bf";
 
 fn main() {
     println!("cargo:rerun-if-changed=runtime/quickjs-ng.wasm");
+    println!("cargo:rerun-if-changed=runtime/qjs_host.c");
+    println!("cargo:rerun-if-changed=runtime/__nanatype_prelude.js");
     let wasm = std::fs::read("runtime/quickjs-ng.wasm").expect("pinned QuickJS-NG interpreter");
     assert_eq!(
         format!("{:x}", Sha256::digest(&wasm)),

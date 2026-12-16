@@ -1,5 +1,5 @@
 //! Platform protected storage. Tokens never touch a plain file.
-use nanatype_secrets::SecretStore;
+use nanatype_platform::secrets::SecretStore;
 use std::path::Path;
 
 pub(crate) enum Store {

@@ -1,3 +1,4 @@
+use nanatype_net::http::{HttpClient, UrlPolicy};
 use serde::Deserialize;
 use url::Url;
 
@@ -54,7 +55,7 @@ struct QqLyricResp {
     trans: Option<String>,
 }
 
-pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
+pub fn search(http: &HttpClient, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
     let title = normalize_query_text(&track.title);
     let artist = normalize_query_text(&track.artist);
     if title.is_empty() {
@@ -76,18 +77,14 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
         pairs.append_pair("w", &query);
     }
 
-    let mut resp = agent
-        .get(url.as_str())
-        .header("Referer", "https://y.qq.com/")
-        .call()
+    let parsed: QqSearchResp = http
+        .get_json(
+            url.as_str(),
+            MAX_BODY_BYTES,
+            &[("Referer", "https://y.qq.com/")],
+            UrlPolicy::PublicHttpsOnly,
+        )
         .map_err(|e| e.to_string())?;
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    let parsed: QqSearchResp = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let list = parsed
         .data
         .and_then(|d| d.song)
@@ -99,14 +96,14 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
         if song.songmid.is_empty() {
             continue;
         }
-        if let Ok(Some(cand)) = fetch_song_lyric(agent, &song) {
+        if let Ok(Some(cand)) = fetch_song_lyric(http, &song) {
             out.push(cand);
         }
     }
     Ok(out)
 }
 
-fn fetch_song_lyric(agent: &ureq::Agent, song: &QqSong) -> Result<Option<LyricCandidate>, String> {
+fn fetch_song_lyric(http: &HttpClient, song: &QqSong) -> Result<Option<LyricCandidate>, String> {
     let mut url = Url::parse("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg")
         .map_err(|e| e.to_string())?;
     {
@@ -117,18 +114,14 @@ fn fetch_song_lyric(agent: &ureq::Agent, song: &QqSong) -> Result<Option<LyricCa
         pairs.append_pair("g_tk", "5381");
     }
 
-    let mut resp = agent
-        .get(url.as_str())
-        .header("Referer", "https://y.qq.com/")
-        .call()
+    let lr: QqLyricResp = http
+        .get_json(
+            url.as_str(),
+            MAX_BODY_BYTES,
+            &[("Referer", "https://y.qq.com/")],
+            UrlPolicy::PublicHttpsOnly,
+        )
         .map_err(|e| e.to_string())?;
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    let lr: QqLyricResp = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let Some(raw) = lr.lyric.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };

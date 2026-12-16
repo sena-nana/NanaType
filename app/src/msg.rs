@@ -11,8 +11,8 @@ use nanatype_settings::{
     BilibiliSource, CaptureBackground, ChatPanelStyle, ChatSource, ChromeAccent, ChromeMode,
     ContrastMode, HideLatest, HistoryDirection, HistorySync, Hotkey, InputDockTab, InputMode,
     InputPresence, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
-    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings,
-    SpeechBackend, SpeechDownloadSource, SpeechMode, SpeechModelPreset,
+    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings, SpeechBackend,
+    SpeechDownloadSource, SpeechMode, SpeechModelPreset,
 };
 
 use crate::windows::{OverlayId, WindowKind};
@@ -670,6 +670,9 @@ pub enum PackageMsg {
     /// Switch a whole package on or off. On asks for the script review of
     /// a functional package; off hides what it offers and stops its script.
     SetEnabled(String, bool),
+    /// Stop/disable or request consent for only a package's runtime script,
+    /// leaving any skin, template, resource, or sound capabilities intact.
+    SetScriptEnabled(String, bool),
     Refresh,
     Remove(String),
     /// A running plugin's package folder (or a dependency's) changed on disk.

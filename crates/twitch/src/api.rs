@@ -104,58 +104,53 @@ pub(crate) trait Http: Send + Sync {
     fn post(&self, url: &str, auth: &str, body: &Value) -> Result<Reply, ApiError>;
 }
 
-pub(crate) struct Ureq(&'static ureq::Agent);
-impl Ureq {
+pub(crate) struct NetHttp(&'static nanatype_net::http::HttpClient);
+impl NetHttp {
     pub fn new() -> Self {
-        Self(crate::shared_http_agent())
+        Self(crate::shared_http_client())
     }
 }
-fn reply(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Reply, ApiError> {
-    let mut response = result.map_err(|_| ApiError::Network)?;
-    let status = response.status().as_u16();
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(1 << 20)
-        .read_to_vec()
-        .map_err(|_| ApiError::Network)?;
-    let body = if bytes.is_empty() {
+fn reply(
+    result: Result<nanatype_net::http::HttpResponse, nanatype_net::http::HttpError>,
+) -> Result<Reply, ApiError> {
+    let response = result.map_err(|_| ApiError::Network)?;
+    let status = response.status;
+    let body = if response.body.is_empty() {
         Value::Null
     } else {
-        serde_json::from_slice(&bytes).map_err(|_| ApiError::Parse)?
+        serde_json::from_slice(&response.body).map_err(|_| ApiError::Parse)?
     };
     Ok((status, body))
 }
-impl Http for Ureq {
+impl Http for NetHttp {
     fn form(&self, url: &str, form: &[(&str, &str)]) -> Result<Reply, ApiError> {
-        let body = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(form)
-            .finish();
-        reply(
-            self.0
-                .post(url)
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .send(body.as_bytes()),
-        )
+        reply(self.0.post_form_raw(
+            url,
+            form,
+            1 << 20,
+            &[],
+            Some(nanatype_net::http::RedirectPolicy::None),
+            nanatype_net::http::UrlPolicy::Any,
+        ))
     }
     fn get(&self, url: &str, auth: &str) -> Result<Reply, ApiError> {
-        reply(
-            self.0
-                .get(url)
-                .header("Authorization", auth)
-                .header("Client-Id", CLIENT_ID)
-                .call(),
-        )
+        reply(self.0.get_response_limited(
+            url,
+            1 << 20,
+            &[("Authorization", auth), ("Client-Id", CLIENT_ID)],
+            nanatype_net::http::RedirectPolicy::None,
+            nanatype_net::http::UrlPolicy::Any,
+        ))
     }
     fn post(&self, url: &str, auth: &str, body: &Value) -> Result<Reply, ApiError> {
-        reply(
-            self.0
-                .post(url)
-                .header("Authorization", auth)
-                .header("Client-Id", CLIENT_ID)
-                .header("Content-Type", "application/json")
-                .send(body.to_string().as_bytes()),
-        )
+        reply(self.0.post_json_raw(
+            url,
+            body,
+            1 << 20,
+            &[("Authorization", auth), ("Client-Id", CLIENT_ID)],
+            Some(nanatype_net::http::RedirectPolicy::None),
+            nanatype_net::http::UrlPolicy::Any,
+        ))
     }
 }
 

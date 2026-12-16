@@ -15,7 +15,6 @@ use crate::{
 use crossbeam_channel::{Receiver, Sender, TrySendError, after, bounded, select};
 use rubato::{FftFixedInOut, Resampler};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex, RwLock,
@@ -136,7 +135,7 @@ pub(crate) struct RunContext<'a> {
     pub generation: u64,
     pub cancel: &'a Arc<AtomicBool>,
     pub activity: &'a Arc<Mutex<Activity>>,
-    pub web_wake: &'a Arc<Mutex<Option<SocketAddr>>>,
+    pub web_wake: &'a Arc<Mutex<Option<Arc<polling::Poller>>>>,
     pub deliver: &'a Deliver,
 }
 
@@ -526,15 +525,13 @@ mod tests {
         let directory = std::path::PathBuf::from(
             std::env::var_os("NANATYPE_SPEECH_FIXTURES").expect("fixture directory"),
         );
-        let paths = match catalog::preset_status(
-            &directory,
-            crate::SpeechModelPreset::SenseVoiceInt8,
-        ) {
-            ModelStatus::Ready(p) => p,
-            ModelStatus::Missing => {
-                panic!("SenseVoice INT8 not found under {}", directory.display())
-            }
-        };
+        let paths =
+            match catalog::preset_status(&directory, crate::SpeechModelPreset::SenseVoiceInt8) {
+                ModelStatus::Ready(p) => p,
+                ModelStatus::Missing => {
+                    panic!("SenseVoice INT8 not found under {}", directory.display())
+                }
+            };
         for (file, language) in [
             ("jfk.wav", "en-US"),
             ("zh.wav", "zh-CN"),

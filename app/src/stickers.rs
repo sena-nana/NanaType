@@ -16,19 +16,7 @@ pub fn folder(path: &Path) -> PathBuf {
             std::env::current_dir().unwrap_or_default().join(path)
         }
     });
-    #[cfg(windows)]
-    {
-        let spelling = path.to_string_lossy();
-        if let Some(unc) = spelling.strip_prefix(r"\\?\UNC\") {
-            PathBuf::from(format!(r"\\{unc}"))
-        } else {
-            PathBuf::from(spelling.trim_start_matches(r"\\?\"))
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        path
-    }
+    nanatype_platform::path::strip_win32_verbatim(&path)
 }
 
 pub mod cache {

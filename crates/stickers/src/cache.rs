@@ -411,12 +411,8 @@ pub(crate) fn prepare_pack(
             version: VERSION,
             entries: next_entries,
         })
-        && fs::create_dir_all(&idx_dir).is_ok()
     {
-        let part = idx_dir.join(format!("{pack_hash}.idx.part"));
-        if fs::write(&part, &encoded).is_ok() {
-            let _ = fs::rename(&part, &idx_path);
-        }
+        let _ = nanatype_platform::fs::write_atomic_to(&idx_path, &encoded);
     }
 
     Ok(images)
@@ -690,40 +686,9 @@ pub fn prune(base: &Path) -> Result<(), String> {
         }
     });
     drop(live);
-    let mut dirs = Vec::new();
-    for entry in fs::read_dir(base).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if !path.is_dir()
-            || path
-                .symlink_metadata()
-                .is_ok_and(|m| m.file_type().is_symlink())
-        {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.len() != 64 || !name.chars().all(|c| c.is_ascii_hexdigit()) {
-            continue;
-        }
-        let bytes: u64 = fs::read_dir(&path)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|f| f.metadata().ok())
-            .map(|m| m.len())
-            .sum();
-        let modified = entry.metadata().and_then(|m| m.modified()).ok();
-        dirs.push((path, name, bytes, modified));
-    }
-    let mut total: u64 = dirs.iter().map(|d| d.2).sum();
-    dirs.sort_by_key(|d| d.3);
-    for (path, name, bytes, _) in dirs {
-        if total <= MAX_DISK {
-            return Ok(());
-        }
-        if !protected.contains(&name) && fs::remove_dir_all(path).is_ok() {
-            total = total.saturating_sub(bytes);
-        }
-    }
+    let total = nanatype_platform::cache::DiskCache::new(base.to_path_buf(), MAX_DISK, None)
+        .prune_dirs_protected(&protected)
+        .map_err(|e| e.to_string())?;
     if total > MAX_DISK {
         Err(format!(
             "Active sticker cache exceeds {} MiB",

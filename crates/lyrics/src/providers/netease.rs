@@ -1,3 +1,4 @@
+use nanatype_net::http::{HttpClient, UrlPolicy};
 use serde::Deserialize;
 use url::Url;
 
@@ -63,7 +64,7 @@ struct LyricText {
     lyric: String,
 }
 
-pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
+pub fn search(http: &HttpClient, track: &TrackMeta) -> Result<Vec<LyricCandidate>, String> {
     let title = normalize_query_text(&track.title);
     let artist = normalize_query_text(&track.artist);
     if title.is_empty() {
@@ -86,23 +87,19 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
         pairs.append_pair("s", &query);
     }
 
-    let mut resp = agent
-        .get(search_url.as_str())
-        .header("Referer", "https://music.163.com/")
-        .call()
+    let parsed_search: SearchResp = http
+        .get_json(
+            search_url.as_str(),
+            MAX_BODY_BYTES,
+            &[("Referer", "https://music.163.com/")],
+            UrlPolicy::PublicHttpsOnly,
+        )
         .map_err(|e| e.to_string())?;
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    let parsed_search: SearchResp = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let songs = parsed_search.result.map(|r| r.songs).unwrap_or_default();
 
     let mut out = Vec::new();
     for song in songs.into_iter().take(4) {
-        if let Ok(Some(cand)) = fetch_song_lyric(agent, &song) {
+        if let Ok(Some(cand)) = fetch_song_lyric(http, &song) {
             out.push(cand);
         }
     }
@@ -110,25 +107,21 @@ pub fn search(agent: &ureq::Agent, track: &TrackMeta) -> Result<Vec<LyricCandida
 }
 
 fn fetch_song_lyric(
-    agent: &ureq::Agent,
+    http: &HttpClient,
     song: &NeteaseSong,
 ) -> Result<Option<LyricCandidate>, String> {
     let url = format!(
         "https://music.163.com/api/song/lyric?id={}&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1",
         song.id
     );
-    let mut resp = agent
-        .get(&url)
-        .header("Referer", "https://music.163.com/")
-        .call()
+    let lr: LyricResp = http
+        .get_json(
+            &url,
+            MAX_BODY_BYTES,
+            &[("Referer", "https://music.163.com/")],
+            UrlPolicy::PublicHttpsOnly,
+        )
         .map_err(|e| e.to_string())?;
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    let lr: LyricResp = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
 
     let yrc_raw = lr.yrc.map(|y| y.lyric).filter(|s| !s.trim().is_empty());
     let lrc_raw = lr.lrc.map(|l| l.lyric).filter(|s| !s.trim().is_empty());

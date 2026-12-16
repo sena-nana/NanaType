@@ -122,22 +122,25 @@ fn versions() {
 
 #[test]
 fn proxy_prefixes() {
-    let p = Source::prefix("https://gh-proxy.com").unwrap();
-    assert_eq!(p, Source::Prefix("https://gh-proxy.com/".into()));
+    use nanatype_net::mirror::{BUILTIN_GITHUB_MIRRORS, normalize_mirror_prefix};
+
+    let p = normalize_mirror_prefix("https://gh-proxy.com").unwrap();
+    assert_eq!(p, "https://gh-proxy.com/");
     assert_eq!(
-        p.url("https://github.com/a/b"),
+        mirror_url(Some(&p), "https://github.com/a/b"),
         "https://gh-proxy.com/https://github.com/a/b"
     );
-    assert_eq!(p.label(), "gh-proxy.com");
-    assert_eq!(Source::Direct.url("https://x/y"), "https://x/y");
-    assert!(Source::prefix("http://example.com/").is_none());
-    assert!(Source::prefix("http://127.0.0.1:8080").is_some());
-    assert!(Source::prefix("http://localhost.evil.com/").is_none());
-    assert!(Source::prefix("ftp://x/").is_none());
-    assert!(Source::prefix("https://").is_none());
-    assert!(Source::prefix("https://a b/").is_none());
-    assert!(Source::prefix("https://x/?u=").is_none());
-    assert_eq!(Source::builtin().count(), BUILTIN.len());
+    assert_eq!(mirror_label(Some(&p)), "gh-proxy.com");
+    assert_eq!(mirror_url(None, "https://x/y"), "https://x/y");
+    assert_eq!(mirror_label(None), "GitHub");
+    assert!(normalize_mirror_prefix("http://example.com/").is_none());
+    assert!(normalize_mirror_prefix("http://127.0.0.1:8080").is_some());
+    assert!(normalize_mirror_prefix("http://localhost.evil.com/").is_none());
+    assert!(normalize_mirror_prefix("ftp://x/").is_none());
+    assert!(normalize_mirror_prefix("https://").is_none());
+    assert!(normalize_mirror_prefix("https://a b/").is_none());
+    assert!(normalize_mirror_prefix("https://x/?u=").is_none());
+    assert_eq!(default_mirrors("").len(), 1 + BUILTIN_GITHUB_MIRRORS.len());
 }
 
 #[test]
@@ -238,14 +241,14 @@ fn check_picks_newest_verified_source() {
     broken.serve(&format!("{path}{SIG_SUFFIX}"), "<html>rate limited</html>");
 
     let client = Client::with(github.origin.clone(), public_key());
-    let stale_src = Source::prefix(&format!("{}/", stale.origin)).unwrap();
-    let broken_src = Source::prefix(&broken.origin).unwrap();
+    let stale_src = Some(format!("{}/", stale.origin));
+    let broken_src = Some(format!("{}/", broken.origin));
     let checked = client
-        .check(&[broken_src.clone(), stale_src.clone(), Source::Direct])
+        .check(&[broken_src.clone(), stale_src.clone(), None])
         .unwrap();
     assert_eq!(checked.manifest, newest);
-    assert_eq!(checked.sources[0], Source::Direct);
-    assert_eq!(checked.sources.len(), 3);
+    assert_eq!(checked.mirrors[0], None);
+    assert_eq!(checked.mirrors.len(), 3);
 
     // Only the broken proxy: its rejection is the error.
     assert!(matches!(
@@ -255,7 +258,7 @@ fn check_picks_newest_verified_source() {
     // Nothing published anywhere yet.
     let empty = Server::start();
     let client = Client::with(empty.origin.clone(), public_key());
-    assert_eq!(client.check(&[Source::Direct]), Err(Error::NoRelease));
+    assert_eq!(client.check(&[None]), Err(Error::NoRelease));
 }
 
 #[test]
@@ -273,22 +276,23 @@ fn download_falls_back_and_verifies() {
     let client = Client::with(github.origin.clone(), public_key());
     let dir = tempfile::tempdir().unwrap();
     let asset = &manifest.assets[0];
-    let proxy_src = Source::prefix(&proxy.origin).unwrap();
+    let proxy_src = Some(format!("{}/", proxy.origin));
+    let proxy_label = mirror_label(proxy_src.as_deref());
     let mut seen = Vec::new();
     let path = client
         .download(
             &manifest,
             asset,
-            &[proxy_src.clone(), Source::Direct],
+            &[proxy_src.clone(), None],
             dir.path(),
             |p| seen.push(p),
             &AtomicBool::new(false),
         )
         .unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), file);
-    assert!(seen.iter().any(|p| p.source == proxy_src));
+    assert!(seen.iter().any(|p| p.source == proxy_label));
     assert_eq!(seen.last().unwrap().done, file.len() as u64);
-    assert_eq!(seen.last().unwrap().source, Source::Direct);
+    assert_eq!(seen.last().unwrap().source, "GitHub");
     assert!(!dir.path().join(format!("{}.part", asset.name)).exists());
 
     // Only the corrupt proxy: nothing is kept.
@@ -311,7 +315,7 @@ fn download_falls_back_and_verifies() {
         .download(
             &manifest,
             asset,
-            &[Source::Direct],
+            &[None],
             other.path(),
             |_| {},
             &AtomicBool::new(true),

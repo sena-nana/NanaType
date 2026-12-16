@@ -2,8 +2,8 @@ use nanatype_plugins::{
     DEFAULT_MEMORY_LIMIT_BYTES, DataAccess, DrawCommand, EventError, EventMask, FailureKind,
     HostEvent, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES,
     MAX_DRAW_COMMANDS, MAX_LOG_LINES, MAX_MEMORY_LIMIT_BYTES, MAX_QUEUED_EVENTS,
-    PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec, PluginUpdate, SandboxConfig,
-    ScriptResponse, classify_error, decode_canvas_buffers,
+    MIN_MEMORY_LIMIT_BYTES, PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec,
+    PluginUpdate, SandboxConfig, SandboxError, ScriptResponse, decode_canvas_buffers,
 };
 use serde_json::json;
 use std::{
@@ -128,7 +128,7 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
         "baseline linear memory should be ~1-2 MiB, got {mem} bytes"
     );
 
-    // Exceeding the 8 MiB default memory cap fails cleanly.
+    // Exceeding the 8 MiB default memory cap fails cleanly (HostMemoryLimit or JsOom).
     let err = JsSandbox::new(
         r#"
         const junk = [];
@@ -139,7 +139,21 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
     )
     .err()
     .expect("8 MiB cap must reject >8 MiB allocation");
-    assert_eq!(classify_error(&err), FailureKind::OutOfMemory, "{err:#}");
+    assert!(
+        matches!(err, SandboxError::HostMemoryLimit | SandboxError::JsOom(_)),
+        "unexpected: {err:?}"
+    );
+    assert_eq!(err.failure_kind(), FailureKind::OutOfMemory);
+
+    // Single allocation exceeding QuickJS's internal js_heap_limit triggers typed JsOom directly.
+    let js_oom_err = JsSandbox::new("new Uint8Array(7 * 1024 * 1024);")
+        .err()
+        .expect("QuickJS internal heap limit must reject 7 MiB allocation");
+    assert!(
+        matches!(js_oom_err, SandboxError::JsOom(_)),
+        "expected JsOom, got {js_oom_err:?}"
+    );
+    assert_eq!(js_oom_err.failure_kind(), FailureKind::OutOfMemory);
 
     // Configurable up to 16 MiB when declared; >16 MiB is rejected.
     let ok_16 = SandboxConfig {
@@ -159,7 +173,18 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
         memory_limit_bytes: MAX_MEMORY_LIMIT_BYTES + 65536,
         ..SandboxConfig::default()
     };
-    assert!(JsSandbox::with_config("const x = 1;", over_16).is_err());
+    assert!(matches!(
+        JsSandbox::with_config("const x = 1;", over_16),
+        Err(SandboxError::ProtocolViolation(_))
+    ));
+    let under_min = SandboxConfig {
+        memory_limit_bytes: 1024 * 1024,
+        ..SandboxConfig::default()
+    };
+    let vm_min =
+        JsSandbox::with_config("const state = reactive({ ok: true });", under_min).unwrap();
+    assert!(vm_min.linear_memory_bytes() <= MIN_MEMORY_LIMIT_BYTES);
+    assert_eq!(MIN_MEMORY_LIMIT_BYTES, 4 * 1024 * 1024);
     assert_eq!(DEFAULT_MEMORY_LIMIT_BYTES, 8 * 1024 * 1024);
 }
 
@@ -174,7 +199,7 @@ fn epoch_watchdog_interrupts_endless_loop_and_fuel_limits_work() {
     let err = JsSandbox::with_config("while (true) {}", epoch_cfg)
         .err()
         .expect("infinite loop must be interrupted by epoch watchdog");
-    assert_eq!(classify_error(&err), FailureKind::EpochTimeout, "{err:#}");
+    assert_eq!(err.failure_kind(), FailureKind::EpochTimeout, "{err:?}");
 
     // Low fuel, wide epoch deadline: proves fuel limit also traps.
     let fuel_cfg = SandboxConfig {
@@ -185,7 +210,7 @@ fn epoch_watchdog_interrupts_endless_loop_and_fuel_limits_work() {
     let err = JsSandbox::with_config("while (true) {}", fuel_cfg)
         .err()
         .expect("infinite loop must exhaust fuel");
-    assert_eq!(classify_error(&err), FailureKind::FuelExhausted, "{err:#}");
+    assert_eq!(err.failure_kind(), FailureKind::FuelExhausted, "{err:?}");
 }
 
 #[test]
@@ -505,19 +530,22 @@ fn circuit_breaker_discards_trapped_vm_immediately_and_isolates_faulting_package
 
 #[test]
 fn host_data_query_serves_use_data_synchronously_and_enforces_budgets_and_logs() {
-    let provider: Arc<dyn DataAccess> = Arc::new(|id: &str, query: &serde_json::Value| {
+    let provider: Arc<dyn DataAccess> = Arc::new(|id: &str, query_json: &[u8]| {
+        let query: serde_json::Value =
+            serde_json::from_slice(query_json).map_err(|e| e.to_string())?;
         let kind = query.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-        match (id, kind) {
-            ("phrases", "slice") => Ok(json!(["beta"])),
-            ("notes", "lines") => Ok(json!(["line1", "line2"])),
-            ("strokes", "glyph") => Ok(json!({
+        let out = match (id, kind) {
+            ("phrases", "slice") => json!(["beta"]),
+            ("notes", "lines") => json!(["line1", "line2"]),
+            ("strokes", "glyph") => json!({
                 "strokes": [[[0, 0], [10, 10]]],
                 "medians": [[[0, 0], [10, 10]]],
-            })),
-            ("huge", "whole") => Ok(json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024))),
-            ("chunk", "whole") => Ok(json!("y".repeat(35 * 1024))),
-            _ => Err(format!("`{id}` is not among this plugin's declared reads")),
-        }
+            }),
+            ("huge", "whole") => json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024)),
+            ("chunk", "whole") => json!("y".repeat(35 * 1024)),
+            _ => return Err(format!("`{id}` is not among this plugin's declared reads")),
+        };
+        serde_json::to_vec(&out).map_err(|e| e.to_string())
     });
 
     let cfg = SandboxConfig {
@@ -622,10 +650,7 @@ fn host_data_query_serves_use_data_synchronously_and_enforces_budgets_and_logs()
 
 #[test]
 fn idle_gc_and_queue_bounds_and_localized_command_and_state_validation() {
-    let cfg = SandboxConfig {
-        locale: "zh-CN".into(),
-        ..SandboxConfig::default()
-    };
+    let cfg = SandboxConfig::default();
     let mut vm = JsSandbox::with_config(
         r#"
         const state = reactive({
@@ -640,7 +665,13 @@ fn idle_gc_and_queue_bounds_and_localized_command_and_state_validation() {
     let init = vm.take_initial_dispatch().unwrap();
     let cmd = &init.update.commands.as_ref().unwrap()[0];
     assert_eq!(cmd.id, "reset");
-    assert_eq!(cmd.label, "重置");
+    assert_eq!(
+        cmd.label,
+        BTreeMap::from([
+            ("en-US".into(), "Reset".into()),
+            ("zh-CN".into(), "重置".into()),
+        ])
+    );
     assert!(matches!(
         init.update.state_diff.get("items"),
         Some(Some(PluginBindingValue::List(rows))) if rows.len() == 1 && rows[0].get("label") == Some(&PluginScalar::String("Ch1".into()))
@@ -659,9 +690,9 @@ fn idle_gc_and_queue_bounds_and_localized_command_and_state_validation() {
     );
 
     // Empty object `{}` is NOT treated as a List (Lua shim removed).
-    assert!(PluginBindingValue::from_json(json!({})).is_err());
+    assert!(serde_json::from_str::<PluginBindingValue>("{}").is_err());
     assert_eq!(
-        PluginBindingValue::from_json(json!([])).unwrap(),
+        serde_json::from_str::<PluginBindingValue>("[]").unwrap(),
         PluginBindingValue::List(Vec::new())
     );
 }
@@ -731,12 +762,16 @@ fn wrap_nested_deep_proxy_and_exported_list_structural_diff_work() {
 
     // Unrelated state bump re-evaluates `projected`, which returns a new Array with identical contents:
     // structural comparison must suppress spurious diff!
-    let u3 = vm.event(&custom_event("bump_unrelated", json!({}))).unwrap();
+    let u3 = vm
+        .event(&custom_event("bump_unrelated", json!({})))
+        .unwrap();
     assert!(u3.state_diff.contains_key("unrelated"));
     assert!(!u3.state_diff.contains_key("projected"));
 
     // In-place mutation of the same Array reference in `exportBinding` must emit a diff!
-    let u4 = vm.event(&custom_event("mutate_in_place", json!({}))).unwrap();
+    let u4 = vm
+        .event(&custom_event("mutate_in_place", json!({})))
+        .unwrap();
     assert_eq!(
         u4.state_diff.get("mutableList"),
         Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([
@@ -1180,5 +1215,187 @@ fn reactive_computed_replacement_deletion_deep_mutations_and_validation() {
     assert!(
         JsSandbox::new(r#"__nana_native.set_diff('{"bad": "\ud800"}');"#).is_err(),
         "invalid UTF-8 lone surrogate in state_diff must be rejected"
+    );
+}
+
+#[test]
+fn monotonic_timers_ignore_ntp_wall_clock_jumps_and_top_level_timers_respect_delay() {
+    let mut vm = JsSandbox::with_clocks(
+        r#"
+        const state = reactive({ fired: false, ticks: 0, wall: Date.now() });
+        setTimeout(() => { state.fired = true; }, 5000);
+        onTick((info) => { state.ticks += 1; }, 1000);
+        onEvent('check_wall', () => { state.wall = Date.now(); });
+        "#,
+        SandboxConfig::default(),
+        1_700_000_000_000.0,
+        10_000.0,
+    )
+    .unwrap();
+
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(
+        init.update.state_diff.get("fired"),
+        Some(&Some(PluginBindingValue::Bool(false)))
+    );
+    assert_eq!(
+        init.update.state_diff.get("wall"),
+        Some(&Some(PluginBindingValue::Number(1_700_000_000_000.0)))
+    );
+
+    // Tick 1 second later in mono_ms, even while wall_ms jumps BACKWARD by 1 hour (NTP step).
+    let u1 = vm
+        .dispatch_with_clocks(
+            &HostEvent::Tick { now_ms: 11_000.0 },
+            1_699_996_400_000.0,
+            11_000.0,
+        )
+        .unwrap()
+        .update;
+    assert_eq!(
+        u1.state_diff.get("ticks"),
+        Some(&Some(PluginBindingValue::Number(1.0)))
+    );
+    assert!(
+        !u1.state_diff.contains_key("fired"),
+        "5s top-level timer must NOT fire at +1s"
+    );
+
+    // Date.now() observes wall_ms independently of monotonic timers.
+    let w1 = vm
+        .dispatch_with_clocks(
+            &custom_event("check_wall", json!({})),
+            1_699_996_400_000.0,
+            11_500.0,
+        )
+        .unwrap()
+        .update;
+    assert_eq!(
+        w1.state_diff.get("wall"),
+        Some(&Some(PluginBindingValue::Number(1_699_996_400_000.0)))
+    );
+
+    // Advance mono_ms past +5000ms while wall_ms stays jumped backward: timer fires and onTick ticks!
+    let u2 = vm
+        .dispatch_with_clocks(
+            &HostEvent::Tick { now_ms: 15_500.0 },
+            1_699_996_400_000.0,
+            15_500.0,
+        )
+        .unwrap()
+        .update;
+    assert_eq!(
+        u2.state_diff.get("fired"),
+        Some(&Some(PluginBindingValue::Bool(true)))
+    );
+    assert_eq!(
+        u2.state_diff.get("ticks"),
+        Some(&Some(PluginBindingValue::Number(2.0)))
+    );
+}
+
+#[test]
+fn runtime_enforces_command_allowlist_and_typed_user_throw_is_not_oom() {
+    let cfg = SandboxConfig {
+        allowed_commands: Some(vec!["allowed".into()]),
+        ..SandboxConfig::default()
+    };
+    let mut vm = JsSandbox::with_config(
+        r#"
+        const state = reactive({ count: 0 });
+        defineCommand('allowed', () => { state.count += 1; }, 'Allowed');
+        onEvent('sneaky', () => { defineCommand('undeclared', () => {}, 'Sneaky'); });
+        onEvent('fake_oom', () => { throw new Error('out of memory'); });
+        "#,
+        cfg,
+    )
+    .unwrap();
+
+    // Allowed command works cleanly.
+    let u = vm
+        .event(&HostEvent::Command {
+            id: "allowed".into(),
+            payload: None,
+        })
+        .unwrap();
+    assert_eq!(
+        u.state_diff.get("count"),
+        Some(&Some(PluginBindingValue::Number(1.0)))
+    );
+
+    // Disallowed inbound Command event is rejected as ProtocolViolation before entering JS.
+    let err = vm
+        .dispatch(&HostEvent::Command {
+            id: "other".into(),
+            payload: None,
+        })
+        .unwrap_err();
+    assert!(matches!(err, SandboxError::ProtocolViolation(_)), "{err:?}");
+
+    // Undeclared runtime defineCommand is rejected as ProtocolViolation.
+    let err = vm.event(&custom_event("sneaky", json!({}))).unwrap_err();
+    assert!(matches!(err, SandboxError::ProtocolViolation(_)), "{err:?}");
+
+    // User JS throwing `new Error("out of memory")` MUST be JsException, not JsOom!
+    let err = vm.event(&custom_event("fake_oom", json!({}))).unwrap_err();
+    assert!(matches!(err, SandboxError::JsException(_)), "{err:?}");
+    assert_eq!(err.failure_kind(), FailureKind::ScriptError);
+}
+
+#[test]
+fn scheduler_startup_buffer_preserves_early_events_and_cleans_up_failed_load() {
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx, rx) = mpsc::channel();
+
+    // Events sent immediately after load_plugin (before Ready/Update) are buffered, not dropped.
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "early",
+                r#"
+                const state = reactive({ count: 0 });
+                onEvent('line_start', () => { state.count += 1; });
+                "#,
+            ),
+            move |_, resp| {
+                let _ = tx.send(resp);
+            },
+        )
+        .unwrap();
+    assert!(scheduler.send_event("early", &line_start(1)).unwrap());
+
+    let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(first, ScriptResponse::Update { .. }), "{first:?}");
+    let second = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    match second {
+        ScriptResponse::Update { update, .. } => assert_eq!(
+            update.state_diff.get("count"),
+            Some(&Some(PluginBindingValue::Number(1.0)))
+        ),
+        other => panic!("expected buffered Update, got {other:?}"),
+    }
+
+    // Failed initial Load (non-circuit-open) removes leaked SlotHandle so active_count drops cleanly.
+    let (bad_tx, bad_rx) = mpsc::channel();
+    scheduler
+        .load_plugin(
+            PluginSpec::new("bad", "throw new Error('startup fail');"),
+            move |_, resp| {
+                let _ = bad_tx.send(resp);
+            },
+        )
+        .unwrap();
+    let err_resp = bad_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(
+        err_resp,
+        ScriptResponse::Error {
+            circuit_open: false,
+            ..
+        }
+    ));
+    assert_eq!(scheduler.active_count(), 1);
+    assert_eq!(
+        scheduler.send_event("bad", &line_start(2)),
+        Err(EventError::Stopped)
     );
 }

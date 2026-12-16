@@ -389,8 +389,18 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
         ("example.words", "Word list", false)
     );
     let query = serde_json::json!({"kind": "pointer", "pointer": "/greeting"});
+    let query_bytes = serde_json::to_vec(&query).unwrap();
+    let answer_json = |r: &str, q: &serde_json::Value| -> Result<serde_json::Value, String> {
+        let raw = access.answer_query(r, &serde_json::to_vec(q).unwrap())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    };
     assert_eq!(
-        access.answer("pkg:example.words/common", &query).unwrap(),
+        serde_json::from_slice::<serde_json::Value>(
+            &access
+                .answer_query("pkg:example.words/common", &query_bytes)
+                .unwrap()
+        )
+        .unwrap(),
         "hello"
     );
     // Disk changes after review never reach the approved snapshot.
@@ -400,7 +410,12 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
     )
     .unwrap();
     assert_eq!(
-        access.answer("pkg:example.words/common", &query).unwrap(),
+        serde_json::from_slice::<serde_json::Value>(
+            &access
+                .answer_query("pkg:example.words/common", &query_bytes)
+                .unwrap()
+        )
+        .unwrap(),
         "hello"
     );
     for (reference, query) in [
@@ -417,7 +432,7 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
         ("/etc/passwd", serde_json::json!({"kind": "whole"})),
     ] {
         assert!(
-            access.answer(reference, &query).is_err(),
+            answer_json(reference, &query).is_err(),
             "{reference} {query}"
         );
     }

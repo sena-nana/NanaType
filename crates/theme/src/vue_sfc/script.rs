@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, ArrowFunctionBody, BindingPattern, CallExpression,
-    ChainElement, Declaration, ExportDefaultDeclarationKind, Expression, ForStatementInit,
-    ForStatementLeft, ImportDeclarationSpecifier, MemberExpression, ObjectPropertyKind,
-    PropertyKey, Statement, UnaryOperator, VariableDeclaration,
+    Argument, ArrayAssignmentTargetElement, ArrayExpressionElement, ArrayPatternElement,
+    ArrowFunctionBody, AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty,
+    BindingPattern, CallExpression, ChainElement, Class, ClassElement, Declaration,
+    ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
+    Function, ImportDeclarationSpecifier, MemberExpression, ObjectPropertyKind, PropertyKey,
+    SimpleAssignmentTarget, Statement, UnaryOperator, VariableDeclaration,
 };
 use oxc_parser::Source;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -42,6 +44,72 @@ pub enum ScriptApi {
     DrawCanvas,
     ExportBinding,
 }
+
+const NANATYPE_VUE_EXPORTS: &[&str] = &[
+    "defineMeta",
+    "defineParams",
+    "definePresets",
+    "defineParamGroups",
+    "reactive",
+    "computed",
+    "onEvent",
+    "onTick",
+    "defineCommand",
+    "useData",
+    "drawCanvas",
+    "exportBinding",
+    "NanaFrame",
+    "NanaPanel",
+    "NanaCard",
+    "NanaBadge",
+    "NanaProgress",
+    "NanaDivider",
+    "NanaAvatar",
+    "NanaHeader",
+    "NanaListItem",
+    "NanaAlert",
+    "NanaStat",
+    "NanaDialogue",
+    "NanaLog",
+    "NanaCanvas",
+    "Row",
+    "Col",
+    "Column",
+    "Box",
+    "Overlay",
+    "Spacer",
+    "Marquee",
+    "Text",
+    "RichText",
+    "Image",
+    "Progress",
+    "Badge",
+    "Divider",
+    "DialogueFrame",
+    "DialogueSurface",
+    "DialogueContent",
+    "DialogueText",
+    "DialogueReply",
+    "DialogueNameplate",
+    "DialoguePortrait",
+    "DialogueDecor",
+    "DialogueShaders",
+    "DialogueTail",
+    "DialogueContinue",
+    "DialogueSweep",
+    "LogFrame",
+    "LogPanel",
+    "LogDecor",
+    "LogTitle",
+    "LogList",
+    "LogRow",
+    "LogRowField",
+    "LogRowSection",
+    "LogSearch",
+    "Decor",
+    "Shader",
+    "Component",
+];
 
 impl ScriptApi {
     fn from_ident(ident: &str) -> Option<Self> {
@@ -201,23 +269,61 @@ pub fn analyze_script(
         }
         if let Statement::ImportDeclaration(decl) = stmt {
             if decl.source.value == "@nanatype/vue" {
-                let valid_specifiers = decl.specifiers.as_ref().is_none_or(|specs| {
-                    specs
-                        .iter()
-                        .all(|s| matches!(s, ImportDeclarationSpecifier::ImportSpecifier(_)))
-                });
-                if valid_specifiers {
+                let mut valid = true;
+                match &decl.specifiers {
+                    Some(specs) if !specs.is_empty() => {
+                        for s in specs {
+                            match s {
+                                ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                                    let imported = named.imported.name().as_str();
+                                    let local = named.local.name.as_str();
+                                    if local != imported {
+                                        valid = false;
+                                        diags.push(map.error(
+                                            full_source,
+                                            base + named.span.start as usize,
+                                            "script.esm",
+                                            format!(
+                                                "aliased `@nanatype/vue` import `{imported} as {local}` is not supported"
+                                            ),
+                                        ));
+                                    } else if !NANATYPE_VUE_EXPORTS.contains(&imported) {
+                                        valid = false;
+                                        diags.push(map.error(
+                                            full_source,
+                                            base + named.span.start as usize,
+                                            "script.esm",
+                                            format!("unknown `@nanatype/vue` import `{imported}`"),
+                                        ));
+                                    }
+                                }
+                                _ => {
+                                    valid = false;
+                                    diags.push(map.error(
+                                        full_source,
+                                        base + decl.span.start as usize,
+                                        "script.esm",
+                                        "default and namespace imports from `@nanatype/vue` are not supported; use named imports",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        valid = false;
+                        diags.push(map.error(
+                            full_source,
+                            base + decl.span.start as usize,
+                            "script.esm",
+                            "side-effect `import '@nanatype/vue'` is not supported; use named imports",
+                        ));
+                    }
+                }
+                if valid {
                     macro_spans.push(MacroSpan {
                         start: decl.span.start as usize,
                         end: decl.span.end as usize,
                     });
-                } else {
-                    diags.push(map.error(
-                        full_source,
-                        base + decl.span.start as usize,
-                        "script.esm",
-                        "default and namespace imports from `@nanatype/vue` are not supported; use named imports",
-                    ));
                 }
             } else {
                 diags.push(map.error(
@@ -273,10 +379,23 @@ pub fn analyze_script(
         used_apis: BTreeSet::new(),
         declared_state_keys: BTreeSet::new(),
         declared_commands: BTreeSet::new(),
+        standalone_computeds: Vec::new(),
+        exported_computed_vars: BTreeSet::new(),
         macro_errors: Vec::new(),
     };
     for stmt in &runtime_stmts {
         scanner.scan_statement(stmt);
+    }
+    for (var_name, offset) in &scanner.standalone_computeds {
+        if var_name
+            .as_deref()
+            .is_none_or(|name| !scanner.exported_computed_vars.contains(name))
+        {
+            scanner.macro_errors.push((
+                *offset,
+                "unexported standalone `computed(...)` is not supported; define it inside `reactive({ ... })` or pass it to `exportBinding(key, ...)`".into(),
+            ));
+        }
     }
     if !scanner.macro_errors.is_empty() {
         for (offset, msg) in scanner.macro_errors {
@@ -523,7 +642,34 @@ struct RuntimeScanner {
     used_apis: BTreeSet<ScriptApi>,
     declared_state_keys: BTreeSet<String>,
     declared_commands: BTreeSet<String>,
+    standalone_computeds: Vec<(Option<String>, usize)>,
+    exported_computed_vars: BTreeSet<String>,
     macro_errors: Vec<(usize, String)>,
+}
+
+fn direct_call_ident<'a>(expr: &'a Expression<'a>, target: &str) -> Option<&'a CallExpression<'a>> {
+    match unwrap_parens(expr) {
+        Expression::CallExpression(call) => {
+            matches!(unwrap_parens(&call.callee), Expression::Identifier(id) if id.name == target)
+                .then_some(call.as_ref())
+        }
+        _ => None,
+    }
+}
+
+fn is_primitive_or_array_expr(expr: &Expression<'_>) -> bool {
+    matches!(
+        unwrap_parens(expr),
+        Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::RegExpLiteral(_)
+            | Expression::TemplateLiteral(_)
+            | Expression::ArrayExpression(_)
+            | Expression::UnaryExpression(_)
+    ) || matches!(unwrap_parens(expr), Expression::Identifier(id) if id.name == "undefined")
 }
 
 impl RuntimeScanner {
@@ -578,15 +724,25 @@ impl RuntimeScanner {
                 self.scan_statement(&f.body);
             }
             Statement::ForInStatement(f) => {
-                if let ForStatementLeft::VariableDeclaration(v) = &f.left {
-                    self.scan_var_decl(v);
+                match &f.left {
+                    ForStatementLeft::VariableDeclaration(v) => self.scan_var_decl(v),
+                    _ => {
+                        if let Some(target) = f.left.as_assignment_target() {
+                            self.scan_assignment_target(target);
+                        }
+                    }
                 }
                 self.scan_expression(&f.right, None);
                 self.scan_statement(&f.body);
             }
             Statement::ForOfStatement(f) => {
-                if let ForStatementLeft::VariableDeclaration(v) = &f.left {
-                    self.scan_var_decl(v);
+                match &f.left {
+                    ForStatementLeft::VariableDeclaration(v) => self.scan_var_decl(v),
+                    _ => {
+                        if let Some(target) = f.left.as_assignment_target() {
+                            self.scan_assignment_target(target);
+                        }
+                    }
                 }
                 self.scan_expression(&f.right, None);
                 self.scan_statement(&f.body);
@@ -603,6 +759,9 @@ impl RuntimeScanner {
             Statement::TryStatement(t) => {
                 self.scan_statements(&t.block.body);
                 if let Some(handler) = &t.handler {
+                    if let Some(param) = &handler.param {
+                        self.scan_binding_pattern(&param.pattern);
+                    }
                     self.scan_statements(&handler.body.body);
                 }
                 if let Some(fin) = &t.finalizer {
@@ -615,18 +774,11 @@ impl RuntimeScanner {
                 self.scan_statement(&w.body);
             }
             Statement::VariableDeclaration(v) => self.scan_var_decl(v),
-            Statement::FunctionDeclaration(f) => {
-                if let Some(body) = &f.body {
-                    self.scan_statements(&body.statements);
-                }
-            }
-            Statement::ClassDeclaration(_) => {}
+            Statement::FunctionDeclaration(f) => self.scan_function(f),
+            Statement::ClassDeclaration(c) => self.scan_class(c),
             Statement::ExportDefaultDeclaration(e) => match &e.declaration {
-                ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
-                    if let Some(body) = &f.body {
-                        self.scan_statements(&body.statements);
-                    }
-                }
+                ExportDefaultDeclarationKind::FunctionDeclaration(f) => self.scan_function(f),
+                ExportDefaultDeclarationKind::ClassDeclaration(c) => self.scan_class(c),
                 _ => {
                     if let Some(expr) = e.declaration.as_expression() {
                         self.scan_expression(expr, None);
@@ -649,18 +801,111 @@ impl RuntimeScanner {
     fn scan_declaration<'a>(&mut self, decl: &'a Declaration<'a>) {
         match decl {
             Declaration::VariableDeclaration(v) => self.scan_var_decl(v),
-            Declaration::FunctionDeclaration(f) => {
-                if let Some(body) = &f.body {
-                    self.scan_statements(&body.statements);
+            Declaration::FunctionDeclaration(f) => self.scan_function(f),
+            Declaration::ClassDeclaration(c) => self.scan_class(c),
+            _ => {}
+        }
+    }
+
+    fn scan_function<'a>(&mut self, f: &'a Function<'a>) {
+        self.scan_formal_parameters(&f.params);
+        if let Some(body) = &f.body {
+            self.scan_statements(&body.statements);
+        }
+    }
+
+    fn scan_formal_parameters<'a>(&mut self, params: &'a FormalParameters<'a>) {
+        for p in &params.items {
+            self.scan_binding_pattern(&p.pattern);
+            if let Some(init) = &p.initializer {
+                self.scan_expression(init, None);
+            }
+        }
+        if let Some(rest) = &params.rest {
+            self.scan_binding_pattern(&rest.rest.argument);
+        }
+    }
+
+    fn scan_binding_pattern<'a>(&mut self, pat: &'a BindingPattern<'a>) {
+        match pat {
+            BindingPattern::BindingIdentifier(_) => {}
+            BindingPattern::ObjectPattern(obj) => {
+                for prop in &obj.properties {
+                    self.scan_property_key(&prop.key);
+                    self.scan_binding_pattern(&prop.value);
+                }
+                if let Some(rest) = &obj.rest {
+                    self.scan_binding_pattern(&rest.argument);
                 }
             }
-            Declaration::ClassDeclaration(_) => {}
-            _ => {}
+            BindingPattern::ArrayPattern(arr) => {
+                for elem in &arr.elements {
+                    if !matches!(elem, ArrayPatternElement::Elision(_))
+                        && let Some(bp) = elem.as_binding_pattern()
+                    {
+                        self.scan_binding_pattern(bp);
+                    }
+                }
+                if let Some(rest) = &arr.rest {
+                    self.scan_binding_pattern(&rest.argument);
+                }
+            }
+            BindingPattern::AssignmentPattern(ap) => {
+                self.scan_binding_pattern(&ap.left);
+                self.scan_expression(&ap.right, None);
+            }
+        }
+    }
+
+    fn scan_property_key<'a>(&mut self, key: &'a PropertyKey<'a>) {
+        if let Some(expr) = key.as_expression() {
+            self.scan_expression(expr, None);
+        }
+    }
+
+    fn scan_class<'a>(&mut self, c: &'a Class<'a>) {
+        for d in &c.decorators {
+            self.scan_expression(&d.expression, None);
+        }
+        if let Some(h) = &c.heritage {
+            self.scan_expression(&h.expression, None);
+        }
+        for el in &c.body.body {
+            match el {
+                ClassElement::StaticBlock(sb) => self.scan_statements(&sb.body),
+                ClassElement::MethodDefinition(m) => {
+                    for d in &m.decorators {
+                        self.scan_expression(&d.expression, None);
+                    }
+                    self.scan_property_key(&m.key);
+                    self.scan_function(&m.value);
+                }
+                ClassElement::PropertyDefinition(p) => {
+                    for d in &p.decorators {
+                        self.scan_expression(&d.expression, None);
+                    }
+                    self.scan_property_key(&p.key);
+                    if let Some(val) = &p.value {
+                        self.scan_expression(val, None);
+                    }
+                }
+                ClassElement::AccessorProperty(a) => {
+                    for d in &a.decorators {
+                        self.scan_expression(&d.expression, None);
+                    }
+                    self.scan_property_key(&a.key);
+                    if let Some(val) = &a.value {
+                        self.scan_expression(val, None);
+                    }
+                }
+                ClassElement::TSIndexSignature(_) => {}
+            }
         }
     }
 
     fn scan_var_decl<'a>(&mut self, v: &'a VariableDeclaration<'a>) {
         for decl in &v.declarations {
+            self.scan_binding_pattern(&decl.id);
             let var_name = match &decl.id {
                 BindingPattern::BindingIdentifier(id) => Some(id.name.as_str()),
                 _ => None,
@@ -671,85 +916,149 @@ impl RuntimeScanner {
         }
     }
 
+    fn scan_call<'a>(&mut self, call: &'a CallExpression<'a>, direct_var: Option<&str>) {
+        if let Expression::Identifier(id) = unwrap_parens(&call.callee) {
+            let name = id.name.as_str();
+            if is_static_macro(name) {
+                self.macro_errors.push((
+                    call.span.start as usize,
+                    format!("compile-time macro `{name}` must be a top-level statement"),
+                ));
+            } else if let Some(api) = ScriptApi::from_ident(name) {
+                self.used_apis.insert(api);
+                match api {
+                    ScriptApi::Reactive => {
+                        self.scan_reactive_call(call);
+                        return;
+                    }
+                    ScriptApi::Computed => {
+                        self.standalone_computeds
+                            .push((direct_var.map(str::to_owned), call.span.start as usize));
+                    }
+                    ScriptApi::ExportBinding => {
+                        self.scan_export_binding_call(call);
+                        return;
+                    }
+                    ScriptApi::DefineCommand => {
+                        if let Some(cmd) = first_string_arg(&call.arguments) {
+                            self.declared_commands.insert(cmd);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.scan_expression(&call.callee, None);
+        for arg in &call.arguments {
+            self.scan_argument(arg);
+        }
+    }
+
+    fn scan_reactive_call<'a>(&mut self, call: &'a CallExpression<'a>) {
+        match call.arguments.first().and_then(|a| a.as_expression()) {
+            None => {
+                self.macro_errors.push((
+                    call.span.start as usize,
+                    "`reactive(...)` requires a plain object argument".into(),
+                ));
+            }
+            Some(arg0) if is_primitive_or_array_expr(arg0) => {
+                self.macro_errors.push((
+                    arg0.span().start as usize,
+                    "`reactive(...)` requires an object literal, not a primitive or array".into(),
+                ));
+            }
+            Some(arg0) => {
+                if let Expression::ObjectExpression(obj) = unwrap_parens(arg0) {
+                    for pk in &obj.properties {
+                        match pk {
+                            ObjectPropertyKind::ObjectProperty(prop) => {
+                                match &prop.key {
+                                    PropertyKey::StaticIdentifier(k) => {
+                                        self.declared_state_keys.insert(k.name.as_str().to_owned());
+                                    }
+                                    PropertyKey::StaticStringLiteral(s) => {
+                                        if let Some(txt) = s.value.as_str() {
+                                            self.declared_state_keys.insert(txt.to_owned());
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                                self.scan_property_key(&prop.key);
+                                if let Some(comp) = direct_call_ident(&prop.value, "computed") {
+                                    self.used_apis.insert(ScriptApi::Computed);
+                                    for c_arg in &comp.arguments {
+                                        self.scan_argument(c_arg);
+                                    }
+                                } else {
+                                    if let Expression::Identifier(val_id) =
+                                        unwrap_parens(&prop.value)
+                                    {
+                                        self.exported_computed_vars
+                                            .insert(val_id.name.as_str().to_owned());
+                                    }
+                                    self.scan_expression(&prop.value, None);
+                                }
+                            }
+                            ObjectPropertyKind::MethodProperty(m) => {
+                                self.scan_property_key(&m.key);
+                                self.scan_function(&m.value);
+                            }
+                            ObjectPropertyKind::SpreadProperty(spread) => {
+                                self.scan_expression(&spread.argument, None);
+                            }
+                        }
+                    }
+                    for arg in call.arguments.iter().skip(1) {
+                        self.scan_argument(arg);
+                    }
+                    return;
+                }
+            }
+        }
+        self.scan_expression(&call.callee, None);
+        for arg in &call.arguments {
+            self.scan_argument(arg);
+        }
+    }
+
+    fn scan_export_binding_call<'a>(&mut self, call: &'a CallExpression<'a>) {
+        if let Some(s) = first_string_arg(&call.arguments) {
+            self.declared_state_keys.insert(s);
+        }
+        self.scan_expression(&call.callee, None);
+        if let Some(arg0) = call.arguments.first() {
+            self.scan_argument(arg0);
+        }
+        if let Some(arg1) = call.arguments.get(1) {
+            if let Some(expr) = arg1.as_expression() {
+                if let Some(comp) = direct_call_ident(expr, "computed") {
+                    self.used_apis.insert(ScriptApi::Computed);
+                    for c_arg in &comp.arguments {
+                        self.scan_argument(c_arg);
+                    }
+                } else {
+                    if let Expression::Identifier(id) = unwrap_parens(expr) {
+                        self.exported_computed_vars
+                            .insert(id.name.as_str().to_owned());
+                    }
+                    self.scan_expression(expr, None);
+                }
+            } else {
+                self.scan_argument(arg1);
+            }
+        }
+        for arg in call.arguments.iter().skip(2) {
+            self.scan_argument(arg);
+        }
+    }
+
     fn scan_expression<'a>(&mut self, expr: &'a Expression<'a>, direct_var: Option<&str>) {
         match expr {
             Expression::ParenthesizedExpression(p) => {
                 self.scan_expression(&p.expression, direct_var)
             }
-            Expression::CallExpression(call) => {
-                if let Expression::Identifier(id) = unwrap_parens(&call.callee) {
-                    let name = id.name.as_str();
-                    if is_static_macro(name) {
-                        self.macro_errors.push((
-                            call.span.start as usize,
-                            format!("compile-time macro `{name}` must be a top-level statement"),
-                        ));
-                    } else if let Some(api) = ScriptApi::from_ident(name) {
-                        self.used_apis.insert(api);
-                        match api {
-                            ScriptApi::Reactive => {
-                                let extracted = call
-                                    .arguments
-                                    .first()
-                                    .and_then(|a| a.as_expression())
-                                    .map(unwrap_parens)
-                                    .and_then(|e| match e {
-                                        Expression::ObjectExpression(obj) => {
-                                            let mut count = 0usize;
-                                            for pk in &obj.properties {
-                                                if let ObjectPropertyKind::ObjectProperty(prop) = pk
-                                                {
-                                                    match &prop.key {
-                                                        PropertyKey::StaticIdentifier(k) => {
-                                                            self.declared_state_keys
-                                                                .insert(k.name.as_str().to_owned());
-                                                            count += 1;
-                                                        }
-                                                        PropertyKey::StaticStringLiteral(s) => {
-                                                            if let Some(txt) = s.value.as_str() {
-                                                                self.declared_state_keys
-                                                                    .insert(txt.to_owned());
-                                                                count += 1;
-                                                            }
-                                                        }
-                                                        _ => {}
-                                                    }
-                                                }
-                                            }
-                                            Some(count)
-                                        }
-                                        _ => None,
-                                    });
-                                if extracted.unwrap_or(0) == 0
-                                    && let Some(v) = direct_var
-                                {
-                                    self.declared_state_keys.insert(v.to_owned());
-                                }
-                            }
-                            ScriptApi::Computed => {
-                                if let Some(v) = direct_var {
-                                    self.declared_state_keys.insert(v.to_owned());
-                                }
-                            }
-                            ScriptApi::ExportBinding => {
-                                if let Some(s) = first_string_arg(&call.arguments) {
-                                    self.declared_state_keys.insert(s);
-                                }
-                            }
-                            ScriptApi::DefineCommand => {
-                                if let Some(cmd) = first_string_arg(&call.arguments) {
-                                    self.declared_commands.insert(cmd);
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                self.scan_expression(&call.callee, None);
-                for arg in &call.arguments {
-                    self.scan_argument(arg);
-                }
-            }
+            Expression::CallExpression(call) => self.scan_call(call, direct_var),
             Expression::ImportExpression(imp) => {
                 self.macro_errors.push((
                     imp.span.start as usize,
@@ -762,37 +1071,31 @@ impl RuntimeScanner {
                     self.scan_argument(arg);
                 }
             }
-            Expression::FunctionExpression(f) => {
-                if let Some(body) = &f.body {
-                    self.scan_statements(&body.statements);
-                }
-            }
-            Expression::ArrowFunctionExpression(a) => match &a.body {
-                ArrowFunctionBody::FunctionBody(body) => {
-                    self.scan_statements(&body.statements);
-                }
-                _ => {
-                    if let Some(e) = a.body.as_expression() {
-                        self.scan_expression(e, None);
+            Expression::FunctionExpression(f) => self.scan_function(f),
+            Expression::ArrowFunctionExpression(a) => {
+                self.scan_formal_parameters(&a.params);
+                match &a.body {
+                    ArrowFunctionBody::FunctionBody(body) => {
+                        self.scan_statements(&body.statements);
+                    }
+                    _ => {
+                        if let Some(e) = a.body.as_expression() {
+                            self.scan_expression(e, None);
+                        }
                     }
                 }
-            },
+            }
+            Expression::ClassExpression(c) => self.scan_class(c),
             Expression::ObjectExpression(obj) => {
                 for pk in &obj.properties {
                     match pk {
                         ObjectPropertyKind::ObjectProperty(prop) => {
-                            if let Some(k) = prop.key.as_expression() {
-                                self.scan_expression(k, None);
-                            }
+                            self.scan_property_key(&prop.key);
                             self.scan_expression(&prop.value, None);
                         }
                         ObjectPropertyKind::MethodProperty(m) => {
-                            if let Some(k) = m.key.as_expression() {
-                                self.scan_expression(k, None);
-                            }
-                            if let Some(body) = &m.value.body {
-                                self.scan_statements(&body.statements);
-                            }
+                            self.scan_property_key(&m.key);
+                            self.scan_function(&m.value);
                         }
                         ObjectPropertyKind::SpreadProperty(spread) => {
                             self.scan_expression(&spread.argument, None);
@@ -836,15 +1139,19 @@ impl RuntimeScanner {
                 self.scan_expression(&b.left, None);
                 self.scan_expression(&b.right, None);
             }
+            Expression::PrivateInExpression(p) => {
+                self.scan_expression(&p.right, None);
+            }
             Expression::LogicalExpression(l) => {
                 self.scan_expression(&l.left, None);
                 self.scan_expression(&l.right, None);
             }
             Expression::AssignmentExpression(a) => {
+                self.scan_assignment_target(&a.left);
                 self.scan_expression(&a.right, None);
             }
             Expression::UnaryExpression(u) => self.scan_expression(&u.argument, None),
-            Expression::UpdateExpression(_) => {}
+            Expression::UpdateExpression(u) => self.scan_simple_assignment_target(&u.argument),
             Expression::AwaitExpression(a) => self.scan_expression(&a.argument, None),
             Expression::YieldExpression(y) => {
                 if let Some(arg) = &y.argument {
@@ -852,11 +1159,9 @@ impl RuntimeScanner {
                 }
             }
             Expression::ChainExpression(c) => match &c.expression {
-                ChainElement::CallExpression(call) => {
-                    self.scan_expression(&call.callee, None);
-                    for arg in &call.arguments {
-                        self.scan_argument(arg);
-                    }
+                ChainElement::CallExpression(call) => self.scan_call(call, direct_var),
+                ChainElement::TSNonNullExpression(e) => {
+                    self.scan_expression(&e.expression, None);
                 }
                 _ => {
                     if let Some(m) = c.expression.as_member_expression() {
@@ -882,6 +1187,69 @@ impl RuntimeScanner {
         match arg {
             Argument::SpreadElement(s) => self.scan_expression(&s.argument, None),
             _ => self.scan_expression(arg.to_expression(), None),
+        }
+    }
+
+    fn scan_assignment_target<'a>(&mut self, target: &'a AssignmentTarget<'a>) {
+        match target {
+            AssignmentTarget::ArrayAssignmentTarget(arr) => {
+                for elem in &arr.elements {
+                    match elem {
+                        ArrayAssignmentTargetElement::Elision(_) => {}
+                        ArrayAssignmentTargetElement::AssignmentTargetWithDefault(d) => {
+                            self.scan_assignment_target(&d.binding);
+                            self.scan_expression(&d.init, None);
+                        }
+                        _ => {
+                            if let Some(t) = elem.as_assignment_target() {
+                                self.scan_assignment_target(t);
+                            }
+                        }
+                    }
+                }
+                if let Some(rest) = &arr.rest {
+                    self.scan_assignment_target(&rest.target);
+                }
+            }
+            AssignmentTarget::ObjectAssignmentTarget(obj) => {
+                for prop in &obj.properties {
+                    match prop {
+                        AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(p) => {
+                            if let Some(init) = &p.init {
+                                self.scan_expression(init, None);
+                            }
+                        }
+                        AssignmentTargetProperty::AssignmentTargetPropertyProperty(p) => {
+                            self.scan_property_key(&p.name);
+                            match &p.binding {
+                                AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(d) => {
+                                    self.scan_assignment_target(&d.binding);
+                                    self.scan_expression(&d.init, None);
+                                }
+                                _ => {
+                                    if let Some(t) = p.binding.as_assignment_target() {
+                                        self.scan_assignment_target(t);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(rest) = &obj.rest {
+                    self.scan_assignment_target(&rest.target);
+                }
+            }
+            _ => {
+                if let Some(simple) = target.as_simple_assignment_target() {
+                    self.scan_simple_assignment_target(simple);
+                }
+            }
+        }
+    }
+
+    fn scan_simple_assignment_target<'a>(&mut self, target: &'a SimpleAssignmentTarget<'a>) {
+        if let Some(m) = target.as_member_expression() {
+            self.scan_member(m);
         }
     }
 

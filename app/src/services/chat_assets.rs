@@ -10,6 +10,7 @@ use crate::chat::{ChatMessage, Platform};
 use crossbeam_channel::{Sender, bounded, unbounded};
 use nanatype_blive::chat::ChatEvent;
 use nanatype_model::AssetRef;
+use nanatype_net::http::{HttpClient, HttpClientOptions, RedirectPolicy, UrlPolicy};
 use nanatype_twitch::emotes::{EmoteSet, Provider};
 
 const AVATAR_TTL: Duration = Duration::from_secs(3 * 24 * 3600);
@@ -28,14 +29,14 @@ const CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024;
 const PRUNE_EVERY_WRITES: usize = 64;
 const CACHE_PREFIXES: &[&str] = &["blive-", "twitch-"];
 
-fn shared_agent() -> &'static ureq::Agent {
-    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+fn shared_client() -> &'static HttpClient {
+    static CLIENT: LazyLock<HttpClient> = LazyLock::new(|| {
+        HttpClient::new(HttpClientOptions {
             timeout_global: Some(TIMEOUT),
             ..Default::default()
         })
     });
-    &AGENT
+    &CLIENT
 }
 
 /// Remove stale or over-budget downloaded chat pictures; a later message downloads them again.
@@ -329,10 +330,10 @@ impl ChatAssets {
                 thread::Builder::new()
                     .name(format!("nanatype-chat-image-{n}"))
                     .spawn(move || {
-                        let agent = shared_agent();
+                        let http = shared_client();
                         for job in work {
                             let path = dir.join(format!("{}.png", job.name));
-                            let result = download_image(agent, &job.url, &path, job.px);
+                            let result = download_image(http, &job.url, &path, job.px);
                             let should_prune = {
                                 let mut state = requests.lock().unwrap();
                                 state.pending.remove(&job.name);
@@ -501,16 +502,18 @@ impl ChatAssets {
     }
 }
 
-fn download_image(agent: &ureq::Agent, url: &str, path: &Path, px: u32) -> Result<(), String> {
+fn download_image(http: &HttpClient, url: &str, path: &Path, px: u32) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("unsupported image URL".into());
     }
-    let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_BYTES)
-        .read_to_vec()
+    let bytes = http
+        .get_bytes_limited(
+            url,
+            MAX_BYTES,
+            &[],
+            RedirectPolicy::Follow(5),
+            UrlPolicy::Any,
+        )
         .map_err(|e| e.to_string())?;
     let image =
         crate::assets::decode_image(&bytes, 4096, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
@@ -519,7 +522,7 @@ fn download_image(agent: &ureq::Agent, url: &str, path: &Path, px: u32) -> Resul
         && image.height() <= px
         && image::guess_format(&bytes).ok() == Some(image::ImageFormat::Png)
     {
-        nanatype_model::write_atomic_to(path, &bytes).map_err(|e| e.to_string())
+        nanatype_platform::fs::write_atomic_to(path, &bytes).map_err(|e| e.to_string())
     } else {
         let image = if image.width() > px || image.height() > px {
             image.thumbnail(px, px)
@@ -531,7 +534,7 @@ fn download_image(agent: &ureq::Agent, url: &str, path: &Path, px: u32) -> Resul
             .into_rgba8()
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .map_err(|e| e.to_string())?;
-        nanatype_model::write_atomic_to(path, &png).map_err(|e| e.to_string())
+        nanatype_platform::fs::write_atomic_to(path, &png).map_err(|e| e.to_string())
     }
 }
 

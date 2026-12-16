@@ -2,15 +2,15 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::bindings::{BindingKind, BindingNamespace, BindingPath, TextPart, TextTemplate, host_binding_kind};
+use crate::bindings::{
+    BindingKind, BindingNamespace, BindingPath, TextPart, TextTemplate, host_binding_kind,
+};
 use crate::load::SkinDiagnostic;
 use crate::package::{clean_resource_path, valid_id};
 use crate::params::{ParamSpec, ParamType, validate_schema};
 use crate::skin_kit::KitComponent;
 
-use super::ir::{
-    ImageSource, KitPropValue, NodeLayout, SizeSpec, TemplateNode, TemplateSpec,
-};
+use super::ir::{ImageSource, KitPropValue, NodeLayout, SizeSpec, TemplateNode, TemplateSpec};
 use super::{MAX_CONDITION_DEPTH, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES};
 
 pub fn validate_template(
@@ -451,7 +451,12 @@ fn validate_node<'a>(
                 }
             }
             for (ev, handler) in actions {
-                if ev.trim().is_empty() || handler.trim().is_empty() {
+                if ev != "click" {
+                    out.push(SkinDiagnostic::error(
+                        format!("{prefix}.actions"),
+                        format!("unsupported action event `{ev}`; only `click` is supported"),
+                    ));
+                } else if handler.trim().is_empty() {
                     out.push(SkinDiagnostic::error(
                         format!("{prefix}.actions"),
                         "action event and handler name must be non-empty",
@@ -565,4 +570,3 @@ fn validate_layout(field: &str, l: &NodeLayout, out: &mut Vec<SkinDiagnostic>) {
 fn in_range(v: f32, lo: f32, hi: f32) -> bool {
     v.is_finite() && (lo..=hi).contains(&v)
 }
-

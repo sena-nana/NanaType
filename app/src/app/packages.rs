@@ -54,6 +54,39 @@ impl App {
         self.refresh_skin_rows();
     }
 
+    /// Stop/disable or request activation for only a package's runtime script,
+    /// leaving skin, template, resource, and sound capabilities intact.
+    fn set_script_enabled(&mut self, id: String, on: bool) {
+        if on {
+            let has_script = self
+                .appearance
+                .registry
+                .packages()
+                .into_iter()
+                .any(|(m, _)| {
+                    m.meta.id == id
+                        && m.capabilities
+                            .contains(&nanatype_theme::PackageCapability::Script)
+                });
+            if has_script {
+                self.package_msg(PackageMsg::RequestActivation(id));
+            }
+            return;
+        }
+        self.integrations.plugin_activation.cancel_for(&id, self.ui);
+        self.integrations.plugins.stop(&id, self.ui);
+        self.integrations.plugins.refresh_watch(&self.ctx);
+        let mut next = self.settings.clone();
+        next.enabled_plugins.retain(|p| p != &id);
+        next.plugin_approvals.remove(&id);
+        self.commit_settings(next);
+    }
+
+    fn script_limit_reached(&self, id: &str) -> bool {
+        !self.settings.enabled_plugins.contains(&id.to_owned())
+            && self.settings.enabled_plugins.len() >= nanatype_settings::MAX_ENABLED_PLUGINS
+    }
+
     /// Plugin consent, package removal and plugin traffic.
     pub(super) fn package_msg(&mut self, msg: PackageMsg) {
         match msg {
@@ -69,6 +102,22 @@ impl App {
                 if let Some((ticket, reviewed)) =
                     self.integrations.plugin_activation.confirm(self.ui)
                 {
+                    if self.script_limit_reached(&reviewed.id) {
+                        let msg = self.ui.tr(
+                            "packages-script-limit",
+                            &[(
+                                "max",
+                                nanatype_settings::MAX_ENABLED_PLUGINS.to_string().into(),
+                            )],
+                        );
+                        let _ = self.integrations.plugin_activation.complete(
+                            ticket,
+                            Err(msg.clone()),
+                            self.ui,
+                        );
+                        self.notice(msg, true);
+                        return;
+                    }
                     let registry = self.appearance.registry.clone();
                     if let Err(error) =
                         crate::bg::try_background("plugin-confirm", &self.ctx, move || {
@@ -100,6 +149,17 @@ impl App {
                     .complete(ticket, result, self.ui)
                 {
                     Ok(Some(current)) => {
+                        if self.script_limit_reached(&current.id) {
+                            let msg = self.ui.tr(
+                                "packages-script-limit",
+                                &[(
+                                    "max",
+                                    nanatype_settings::MAX_ENABLED_PLUGINS.to_string().into(),
+                                )],
+                            );
+                            self.notice(msg, true);
+                            return;
+                        }
                         let approval = nanatype_settings::PluginApproval {
                             digest: current.digest.clone(),
                             trusted_source: true,
@@ -108,22 +168,22 @@ impl App {
                         self.integrations.plugins.stop(&current.id, self.ui);
                         let plugin_id = current.id.clone();
                         let dispatch = self.ctx.clone();
-                        let start_err = self
-                            .integrations
-                            .plugins
-                            .start(
-                                &current,
-                                Some(&approval),
-                                move |generation, response| {
-                                    dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
-                                        id: plugin_id.clone(),
-                                        generation,
-                                        response: Box::new(response),
-                                    }));
-                                },
-                                self.ui,
-                            )
-                            .err();
+                        if let Err(error) = self.integrations.plugins.start(
+                            &current,
+                            Some(&approval),
+                            move |generation, response| {
+                                dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
+                                    id: plugin_id.clone(),
+                                    generation,
+                                    response: Box::new(response),
+                                }));
+                            },
+                            self.ui,
+                        ) {
+                            self.integrations.plugins.refresh_watch(&self.ctx);
+                            self.notice(error, true);
+                            return;
+                        }
                         self.integrations.plugins.refresh_watch(&self.ctx);
                         let was_disabled = self.settings.disabled_packages.contains(&current.id);
                         let mut next = self.settings.clone();
@@ -137,9 +197,6 @@ impl App {
                             self.refresh_skin_rows();
                         } else {
                             self.refresh_package_diagnostics();
-                        }
-                        if let Some(error) = start_err {
-                            self.notice(error, true);
                         }
                     }
                     Ok(None) => {}
@@ -155,7 +212,6 @@ impl App {
                     self.ctx.clone(),
                     self.ui,
                 );
-                self.scene_tick();
             }
             PackageMsg::Listed { ticket, rows } => {
                 self.integrations.plugins.listed(ticket, rows, self.ui);
@@ -178,6 +234,7 @@ impl App {
                 }
             },
             PackageMsg::SetEnabled(id, on) => self.set_package_enabled(id, on),
+            PackageMsg::SetScriptEnabled(id, on) => self.set_script_enabled(id, on),
             PackageMsg::Refresh => {
                 self.integrations.plugin_activation.cancel(self.ui);
                 self.ui.plugins.import_diagnostic.set(None);
@@ -255,7 +312,7 @@ impl App {
             } => self
                 .integrations
                 .plugins
-                .receive_owned(&id, generation, response, self.ui),
+                .receive_owned(&id, generation, *response, self.ui),
             PackageMsg::PluginCommand { id, command } => {
                 let allowed = self.ui.plugin_commands.with_untracked(|cmds| {
                     cmds.get(&id)

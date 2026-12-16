@@ -3,14 +3,15 @@
 use std::collections::HashMap;
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
 use nanatype_model::LinkFault;
+use nanatype_net::ReconnectLoop;
 use nanatype_net::ws::{
-    EpochWorker, MaybeTlsStream, Message, PolledWs, StopSignal, WebSocket, WsConnectOptions,
-    WsPoller, WsWaker, fault_from_ws, maybe_tls_tcp, ws_connect_host, ws_idle,
+    EpochWorker, MaybeTlsStream, Message, PolledState, PolledWs, PolledWsHandler, PolledWsRunner,
+    StopSignal, WebSocket, WsConnect, WsConnectOptions, WsPoller, WsStep, fault_from_ws,
+    maybe_tls_tcp, ws_connect_host, ws_idle,
 };
 use serde_json::{Value, json};
 
@@ -87,20 +88,9 @@ enum Command {
 
 type EmitFn = Box<dyn Fn(ObsUpdate) + Send>;
 
-struct Running {
-    commands: Sender<Command>,
-    waker: WsWaker,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.waker.wake();
-    }
-}
-
 /// Owns the connection thread. Dropping it (or `set(None)`) stops the thread.
 pub struct ObsHandle {
-    worker: EpochWorker<ObsConfig, ObsEvent, Running>,
+    worker: EpochWorker<ObsConfig, ObsEvent, PolledState<Sender<Command>>>,
 }
 
 impl ObsHandle {
@@ -116,26 +106,34 @@ impl ObsHandle {
 
     /// Connect with `config`, reconnect after a change, or stop on `None`.
     pub fn set(&mut self, config: Option<ObsConfig>) {
-        self.worker.set(
-            config,
-            |epoch, update| ObsEvent { epoch, update },
-            |emit| {
-                emit(ObsUpdate::Scene(None));
-                emit(ObsUpdate::Scenes(Vec::new()));
-                emit(ObsUpdate::Status(ObsStatus::Off));
-            },
-            |cfg, stop, emit| {
+        let stamp = |epoch, update| ObsEvent { epoch, update };
+        let on_stop = |emit: &EmitFn| {
+            emit(ObsUpdate::Scene(None));
+            emit(ObsUpdate::Scenes(Vec::new()));
+            emit(ObsUpdate::Status(ObsStatus::Off));
+        };
+        let Some(cfg) = config else {
+            PolledWsRunner::stop_epoch(&mut self.worker, stamp, on_stop);
+            return;
+        };
+        PolledWsRunner::spawn_epoch(
+            &mut self.worker,
+            Some(cfg),
+            "nanatype-obs",
+            ReconnectLoop::fixed(RETRY_AFTER),
+            stamp,
+            on_stop,
+            |cfg, _stop, _waker, emit| {
                 let (tx, rx) = unbounded();
-                let poller = WsPoller::new().expect("create obs ws poller");
-                let waker = poller.waker();
-                thread::Builder::new()
-                    .name("nanatype-obs".into())
-                    .spawn(move || run(cfg, rx, stop, poller, emit))
-                    .expect("spawn obs-websocket thread");
-                Running {
-                    commands: tx,
-                    waker,
-                }
+                (
+                    tx,
+                    ObsHandler {
+                        config: cfg,
+                        commands: rx,
+                        emit,
+                        session: None,
+                    },
+                )
             },
         );
     }
@@ -144,7 +142,7 @@ impl ObsHandle {
     /// itself drops it while it is not streaming.
     pub fn send_caption(&self, text: &str) {
         if let Some(r) = self.worker.state() {
-            let _ = r.commands.send(Command::Caption(text.to_owned()));
+            let _ = r.state.send(Command::Caption(text.to_owned()));
             r.waker.wake();
         }
     }
@@ -153,7 +151,7 @@ impl ObsHandle {
     /// while not connected.
     pub fn set_bounds(&self, source: &str, size: [u32; 2]) {
         if let Some(r) = self.worker.state() {
-            let _ = r.commands.send(Command::SetBounds {
+            let _ = r.state.send(Command::SetBounds {
                 source: source.to_owned(),
                 size,
             });
@@ -169,48 +167,136 @@ enum Ended {
     Fatal(ObsStatus),
 }
 
-fn run(
+struct ObsHandler {
     config: ObsConfig,
     commands: Receiver<Command>,
-    stop: Arc<StopSignal>,
-    mut poller: WsPoller,
     emit: EmitFn,
-) {
-    loop {
-        if stop.is_stopped() {
-            return;
-        }
-        emit(ObsUpdate::Status(ObsStatus::Connecting));
-        let ended = session(&config, &commands, &stop, &mut poller, &emit);
-        emit(ObsUpdate::Scene(None));
-        emit(ObsUpdate::Scenes(Vec::new()));
-        match ended {
-            Ended::Stopped => return,
-            Ended::Fatal(status) => {
-                let code = match status {
-                    ObsStatus::NeedsPassword => 0u64,
-                    ObsStatus::AuthFailed => 1,
-                    _ => 2,
-                };
-                nanatype_diag::event!(super::diag::LINK_FATAL, kind = code);
-                emit(ObsUpdate::Status(status));
-                while commands.recv().is_ok() {}
-                return;
-            }
-            Ended::Dropped(fault) => {
-                nanatype_diag::report!(super::diag::LINK_DROPPED; "{fault}");
-                emit(ObsUpdate::Status(ObsStatus::Error(fault)));
-            }
-        }
-        // Commands sent while away mean nothing to the next connection.
-        let until = Instant::now() + RETRY_AFTER;
+    session: Option<SessionState>,
+}
+
+impl PolledWsHandler for ObsHandler {
+    fn wait_reconnect(&mut self, delay: Duration, stop: &StopSignal) -> bool {
+        let until = Instant::now() + delay;
         loop {
-            match commands.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            if stop.is_stopped() {
+                return false;
+            }
+            match self
+                .commands
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+            {
                 Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => return !stop.is_stopped(),
+                Err(RecvTimeoutError::Disconnected) => return false,
             }
         }
+    }
+
+    fn connect(&mut self, poller: &mut WsPoller, stop: &StopSignal) -> WsConnect {
+        (self.emit)(ObsUpdate::Status(ObsStatus::Connecting));
+        let opts = WsConnectOptions {
+            handshake_timeout: Some(Duration::from_secs(2)),
+            read_timeout: Some(HANDSHAKE_LIMIT),
+            ..Default::default()
+        };
+        let mut socket =
+            match ws_connect_host(&self.config.host, self.config.port, "", false, &opts) {
+                Ok(socket) => socket,
+                Err(e) => return WsConnect::Retry(e),
+            };
+        let _socket_guard =
+            stop.attach(maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok()));
+        if let Err(ended) = handshake(&mut socket, &self.config, &self.commands, stop) {
+            let _ = socket.close(None);
+            let _ = socket.flush();
+            return match ended {
+                Ended::Stopped => WsConnect::Stop,
+                Ended::Dropped(fault) => WsConnect::Retry(fault),
+                Ended::Fatal(status) => {
+                    let code = match status {
+                        ObsStatus::NeedsPassword => 0u64,
+                        ObsStatus::AuthFailed => 1,
+                        _ => 2,
+                    };
+                    nanatype_diag::event!(super::diag::LINK_FATAL, kind = code);
+                    (self.emit)(ObsUpdate::Status(status));
+                    while self.commands.recv().is_ok() {}
+                    WsConnect::Stop
+                }
+            };
+        }
+        match poller.attach(socket) {
+            Ok(p) => WsConnect::Connected(Box::new(p)),
+            Err(e) => WsConnect::Retry(LinkFault::from_io(&e)),
+        }
+    }
+
+    fn on_connected(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
+        (self.emit)(ObsUpdate::Status(ObsStatus::Connected));
+        let mut state = SessionState {
+            next_id: 0,
+            pending: HashMap::new(),
+            scene: None,
+            wanted: None,
+            report: None,
+        };
+        state.refresh(ws)?;
+        self.session = Some(state);
+        Ok(())
+    }
+
+    fn poll_tick(&mut self, ws: &mut PolledWs) -> Result<WsStep, LinkFault> {
+        let Some(state) = self.session.as_mut() else {
+            return Ok(WsStep::Disconnect(LinkFault::Closed));
+        };
+        loop {
+            match self.commands.try_recv() {
+                Ok(command) => state.command(ws, command)?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Ok(WsStep::Stop),
+            }
+        }
+        let now = Instant::now();
+        if let Some((at, _)) = state.report
+            && now >= at
+        {
+            state.report_now(&self.emit);
+        }
+        Ok(WsStep::Continue)
+    }
+
+    fn poll_timeout(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.session.as_ref().and_then(|state| {
+            state.report.map(|(at, _)| {
+                at.saturating_duration_since(now)
+                    .max(Duration::from_millis(1))
+            })
+        })
+    }
+
+    fn on_message(&mut self, ws: &mut PolledWs, msg: Message) -> Result<Option<WsStep>, LinkFault> {
+        let Some(state) = self.session.as_mut() else {
+            return Ok(Some(WsStep::Disconnect(LinkFault::Closed)));
+        };
+        match msg {
+            Message::Text(text) => {
+                if let Some(message) = protocol::parse(text.as_str()) {
+                    state.incoming(ws, &self.emit, message)?;
+                }
+                Ok(None)
+            }
+            Message::Close(_) => Ok(Some(WsStep::Disconnect(LinkFault::Closed))),
+            _ => Ok(None),
+        }
+    }
+
+    fn on_disconnected(&mut self, fault: &LinkFault) {
+        self.session = None;
+        (self.emit)(ObsUpdate::Scene(None));
+        (self.emit)(ObsUpdate::Scenes(Vec::new()));
+        nanatype_diag::report!(super::diag::LINK_DROPPED; "{fault}");
+        (self.emit)(ObsUpdate::Status(ObsStatus::Error(fault.clone())));
     }
 }
 
@@ -224,9 +310,7 @@ enum Pending {
     Caption,
 }
 
-struct Session<'a> {
-    socket: PolledWs,
-    emit: &'a EmitFn,
+struct SessionState {
     next_id: u64,
     pending: HashMap<String, Pending>,
     scene: Option<ObsScene>,
@@ -237,51 +321,55 @@ struct Session<'a> {
     report: Option<(Instant, Instant)>,
 }
 
-impl Session<'_> {
-    fn send(&mut self, text: String) -> Result<(), LinkFault> {
-        match self.socket.socket_mut().send(Message::text(text)) {
-            Ok(()) => Ok(()),
-            Err(e) if ws_idle(&e) => Ok(()),
-            Err(e) => Err(fault_from_ws(&e)),
-        }
+impl SessionState {
+    fn send(&mut self, ws: &mut PolledWs, text: String) -> Result<(), LinkFault> {
+        ws.send_or_queue(Message::text(text))
+            .map_err(|e| fault_from_ws(&e))
     }
 
-    fn request(&mut self, kind: &str, data: Value, what: Pending) -> Result<(), LinkFault> {
+    fn request(
+        &mut self,
+        ws: &mut PolledWs,
+        kind: &str,
+        data: Value,
+        what: Pending,
+    ) -> Result<(), LinkFault> {
         self.next_id += 1;
         let id = self.next_id.to_string();
         self.pending.insert(id.clone(), what);
-        self.send(protocol::request(kind, &id, data))
+        self.send(ws, protocol::request(kind, &id, data))
     }
 
-    fn refresh(&mut self) -> Result<(), LinkFault> {
-        self.scene_list()?;
-        self.request("GetCurrentProgramScene", json!({}), Pending::Program)
+    fn refresh(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
+        self.scene_list(ws)?;
+        self.request(ws, "GetCurrentProgramScene", json!({}), Pending::Program)
     }
 
-    fn scene_list(&mut self) -> Result<(), LinkFault> {
-        self.request("GetSceneList", json!({}), Pending::SceneList)
+    fn scene_list(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
+        self.request(ws, "GetSceneList", json!({}), Pending::SceneList)
     }
 
-    fn items(&mut self, scene: String) -> Result<(), LinkFault> {
+    fn items(&mut self, ws: &mut PolledWs, scene: String) -> Result<(), LinkFault> {
         self.wanted = Some(scene.clone());
         self.request(
+            ws,
             "GetSceneItemList",
             json!({ "sceneName": scene }),
             Pending::Items(scene),
         )
     }
 
-    fn report_now(&mut self) {
+    fn report_now(&mut self, emit: &EmitFn) {
         self.report = None;
         let scene = self.scene.clone().map(Arc::new);
-        (self.emit)(ObsUpdate::Scene(scene));
+        emit(ObsUpdate::Scene(scene));
     }
 
     fn program(&self) -> Option<&str> {
         self.scene.as_ref().map(|s| s.name.as_str())
     }
 
-    fn command(&mut self, command: Command) -> Result<(), LinkFault> {
+    fn command(&mut self, ws: &mut PolledWs, command: Command) -> Result<(), LinkFault> {
         match command {
             Command::SetBounds { source, size } => {
                 let Some((scene, id)) = self
@@ -294,9 +382,10 @@ impl Session<'_> {
                 self.next_id += 1;
                 let rid = self.next_id.to_string();
                 self.pending.insert(rid.clone(), Pending::Bounds);
-                self.send(protocol::set_bounds(&rid, &scene, id, size))
+                self.send(ws, protocol::set_bounds(&rid, &scene, id, size))
             }
             Command::Caption(text) => self.request(
+                ws,
                 "SendStreamCaption",
                 json!({ "captionText": text }),
                 Pending::Caption,
@@ -304,7 +393,12 @@ impl Session<'_> {
         }
     }
 
-    fn incoming(&mut self, message: Incoming) -> Result<(), LinkFault> {
+    fn incoming(
+        &mut self,
+        ws: &mut PolledWs,
+        emit: &EmitFn,
+        message: Incoming,
+    ) -> Result<(), LinkFault> {
         match message {
             Incoming::Response {
                 id,
@@ -314,7 +408,7 @@ impl Session<'_> {
             } => match self.pending.remove(&id) {
                 Some(Pending::Program) if ok => {
                     if let Some(name) = protocol::program_scene(&data) {
-                        self.items(name)?;
+                        self.items(ws, name)?;
                     }
                 }
                 Some(Pending::Items(scene)) if ok => {
@@ -326,30 +420,30 @@ impl Session<'_> {
                         name: scene,
                         items: protocol::scene_items(&data),
                     });
-                    self.report_now();
+                    self.report_now(emit);
                 }
                 Some(Pending::SceneList) if ok => {
-                    (self.emit)(ObsUpdate::Scenes(protocol::scene_names(&data)));
+                    emit(ObsUpdate::Scenes(protocol::scene_names(&data)));
                 }
                 Some(Pending::Caption) => {}
                 Some(_) if !ok => {
                     nanatype_diag::report!(super::diag::REQUEST_REFUSED; "{comment}");
-                    (self.emit)(ObsUpdate::Refused(comment));
+                    emit(ObsUpdate::Refused(comment));
                 }
                 _ => {}
             },
-            Incoming::Event { kind, data } => self.event(&kind, &data)?,
+            Incoming::Event { kind, data } => self.event(ws, &kind, &data)?,
             _ => {}
         }
         Ok(())
     }
 
-    fn event(&mut self, kind: &str, data: &Value) -> Result<(), LinkFault> {
+    fn event(&mut self, ws: &mut PolledWs, kind: &str, data: &Value) -> Result<(), LinkFault> {
         let in_program = data.get("sceneName").and_then(Value::as_str) == self.program();
         match kind {
             "CurrentProgramSceneChanged" => {
                 if let Some(name) = protocol::program_scene(data) {
-                    self.items(name)?;
+                    self.items(ws, name)?;
                 }
             }
             "SceneItemTransformChanged" if in_program => {
@@ -367,11 +461,11 @@ impl Session<'_> {
             }
             "SceneItemCreated" | "SceneItemRemoved" | "SceneItemListReindexed" if in_program => {
                 if let Some(name) = self.program().map(str::to_owned) {
-                    self.items(name)?;
+                    self.items(ws, name)?;
                 }
             }
-            "SceneNameChanged" | "InputNameChanged" | "SceneRemoved" => self.refresh()?,
-            "SceneCreated" | "SceneListChanged" => self.scene_list()?,
+            "SceneNameChanged" | "InputNameChanged" | "SceneRemoved" => self.refresh(ws)?,
+            "SceneCreated" | "SceneListChanged" => self.scene_list(ws)?,
             _ => {}
         }
         Ok(())
@@ -443,118 +537,5 @@ fn commands_closed(commands: &Receiver<Command>) -> bool {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => return true,
         }
-    }
-}
-
-fn session(
-    config: &ObsConfig,
-    commands: &Receiver<Command>,
-    stop: &StopSignal,
-    poller: &mut WsPoller,
-    emit: &EmitFn,
-) -> Ended {
-    let opts = WsConnectOptions {
-        handshake_timeout: Some(Duration::from_secs(2)),
-        read_timeout: Some(HANDSHAKE_LIMIT),
-        ..Default::default()
-    };
-    let mut socket = match ws_connect_host(&config.host, config.port, "", false, &opts) {
-        Ok(socket) => socket,
-        Err(e) => return Ended::Dropped(e),
-    };
-    let _socket_guard =
-        stop.attach(maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok()));
-    if let Err(ended) = handshake(&mut socket, config, commands, stop) {
-        let _ = socket.close(None);
-        let _ = socket.flush();
-        return ended;
-    }
-    let polled = match poller.attach(socket) {
-        Ok(p) => p,
-        Err(e) => return Ended::Dropped(LinkFault::from_io(&e)),
-    };
-    emit(ObsUpdate::Status(ObsStatus::Connected));
-    let mut s = Session {
-        socket: polled,
-        emit,
-        next_id: 0,
-        pending: HashMap::new(),
-        scene: None,
-        wanted: None,
-        report: None,
-    };
-    let result = (|| -> Result<Ended, LinkFault> {
-        s.refresh()?;
-        loop {
-            loop {
-                match commands.try_recv() {
-                    Ok(command) => s.command(command)?,
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return Ok(Ended::Stopped),
-                }
-            }
-            if stop.is_stopped() {
-                return Ok(Ended::Stopped);
-            }
-            let now = Instant::now();
-            if let Some((at, _)) = s.report
-                && now >= at
-            {
-                s.report_now();
-            }
-            if let Err(e) = s.socket.socket_mut().flush()
-                && !ws_idle(&e)
-            {
-                return if stop.is_stopped() {
-                    Ok(Ended::Stopped)
-                } else {
-                    Err(fault_from_ws(&e))
-                };
-            }
-            loop {
-                match s.socket.socket_mut().read() {
-                    Ok(Message::Text(text)) => {
-                        if let Some(message) = protocol::parse(text.as_str()) {
-                            s.incoming(message)?;
-                        }
-                    }
-                    Ok(Message::Close(_)) => {
-                        return if stop.is_stopped() {
-                            Ok(Ended::Stopped)
-                        } else {
-                            Err(LinkFault::Closed)
-                        };
-                    }
-                    Ok(_) => {}
-                    Err(e) if ws_idle(&e) => break,
-                    Err(e) => {
-                        return if stop.is_stopped() {
-                            Ok(Ended::Stopped)
-                        } else {
-                            Err(fault_from_ws(&e))
-                        };
-                    }
-                }
-            }
-            if stop.is_stopped() {
-                return Ok(Ended::Stopped);
-            }
-            let now = Instant::now();
-            let timeout = s.report.map(|(at, _)| {
-                at.saturating_duration_since(now)
-                    .max(Duration::from_millis(1))
-            });
-            poller
-                .wait_socket(&s.socket, timeout)
-                .map_err(|e| LinkFault::from_io(&e))?;
-        }
-    })();
-    match result {
-        Ok(ended) => {
-            let _ = s.socket.socket_mut().close(None);
-            let _ = s.socket.socket_mut().flush();
-            ended
-        }
-        Err(fault) => Ended::Dropped(fault),
     }
 }

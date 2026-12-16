@@ -2,8 +2,8 @@
 use super::provenance::{Provenance, fingerprint, integrity_label, provenance_label};
 use super::{caption, provided, readable};
 use crate::msg::{Msg, PackageMsg};
-use crate::ui::{ChromeStage, Ui};
 use crate::ui::kit::{self, Tone, gap, icon};
+use crate::ui::{ChromeStage, Ui};
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
@@ -44,27 +44,29 @@ pub fn activation_dialog(ui: Ui) -> AnyView {
         cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
     });
 
-    widget(Dialog::new(chrome.now_t("packages-consent-title")).size(DialogSize::capped(560.0, 88.0)))
-        .key("plugin-activation-dialog")
-        .title_icon(widget(
-            IconGlyph::new(ti::SHIELD_CHECK)
-                .size(icon::MD)
-                .role(SemanticColorRole::Warning)
-                .decorative(),
-        ))
-        .close_action(close)
-        .body(body)
-        .bind(move |d: &mut Dialog| {
-            let title: Arc<str> = chrome.now_t("packages-consent-title").into();
-            if d.title != title {
-                d.title = title;
-            }
-        })
-        .open(reviewing)
-        .on_cx(|_, _: &DialogCloseRequested, cx| {
-            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
-        })
-        .into_any()
+    widget(
+        Dialog::new(chrome.now_t("packages-consent-title")).size(DialogSize::capped(560.0, 88.0)),
+    )
+    .key("plugin-activation-dialog")
+    .title_icon(widget(
+        IconGlyph::new(ti::SHIELD_CHECK)
+            .size(icon::MD)
+            .role(SemanticColorRole::Warning)
+            .decorative(),
+    ))
+    .close_action(close)
+    .body(body)
+    .bind(move |d: &mut Dialog| {
+        let title: Arc<str> = chrome.now_t("packages-consent-title").into();
+        if d.title != title {
+            d.title = title;
+        }
+    })
+    .open(reviewing)
+    .on_cx(|_, _: &DialogCloseRequested, cx| {
+        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
+    })
+    .into_any()
 }
 
 /// Every declared read with its owner, format, size, source, license and signature coverage.
@@ -104,7 +106,10 @@ fn reads(chrome: ChromeStage, data: &nanatype_theme::DataAccess) -> String {
 
 /// Disclose statically extracted reactive state bindings and declared commands
 /// so the consent prompt surfaces every UI and data extension the script exports.
-fn script_exports(chrome: ChromeStage, review: &crate::plugins::ActivationReview) -> Option<String> {
+fn script_exports(
+    chrome: ChromeStage,
+    review: &crate::plugins::ActivationReview,
+) -> Option<String> {
     let mut parts = Vec::new();
     if !review.commands.is_empty() {
         parts.push(format!(
@@ -184,11 +189,14 @@ pub fn activation(ui: Ui) -> AnyView {
                     ))),
                     // Where it comes from, its seal, and the third-party warning.
                     (
-                        widget(readable(provenance_label(
-                            *ui,
-                            Provenance::of(&review.origin, &Ok(None)),
-                            &Ok(None),
-                        ))),
+                        {
+                            let integrity = Ok(review.integrity.clone());
+                            widget(readable(provenance_label(
+                                *ui,
+                                Provenance::of(&review.origin, &integrity),
+                                &integrity,
+                            )))
+                        },
                         review.integrity.is_some().then(|| {
                             widget(readable(integrity_label(
                                 *ui,
@@ -270,13 +278,16 @@ pub fn activation(ui: Ui) -> AnyView {
                         widget(readable(chrome.now_t("packages-consent-confirming")))
                             .visible(move || ui.plugins.activation_busy.get()),
                     )),
-                    widget(Checkbox::new(chrome.now_t("packages-source-trusted"), false))
-                        .key("plugin-source-trusted")
-                        .bind(move |s: &mut Checkbox| {
-                            s.checked = ui.plugins.source_trusted.get();
-                            s.disabled = ui.plugins.activation_busy.get();
-                        })
-                        .on(move |e: &ToggleChanged| ui.plugins.source_trusted.set(e.checked)),
+                    widget(Checkbox::new(
+                        chrome.now_t("packages-source-trusted"),
+                        false,
+                    ))
+                    .key("plugin-source-trusted")
+                    .bind(move |s: &mut Checkbox| {
+                        s.checked = ui.plugins.source_trusted.get();
+                        s.disabled = ui.plugins.activation_busy.get();
+                    })
+                    .on(move |e: &ToggleChanged| ui.plugins.source_trusted.set(e.checked)),
                     widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true)).children((
                         widget(
                             Button::new(chrome.now_t("packages-consent-confirm"))

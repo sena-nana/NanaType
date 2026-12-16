@@ -1,6 +1,6 @@
 //! Synchronous Telegram Bot API sticker pack importer.
 //! Downloaded packs feed the existing local folder pipeline (`definition::load`
-//! + `cache::prepare_pack`), with Bot Tokens kept in `nanatype-secrets`.
+//! + `cache::prepare_pack`), with Bot Tokens kept in `nanatype-platform`.
 
 use super::{
     cache,
@@ -8,13 +8,15 @@ use super::{
     util,
 };
 use crossbeam_channel::{Sender, unbounded};
-use nanatype_net::proxy::{ProxyInput, classify_proxy_or_mirror, resolve_network_proxy};
-use nanatype_secrets::SecretStore;
+use nanatype_net::http::{
+    HttpClient, HttpClientOptions, HttpError, ProxySource, RedirectPolicy, UrlPolicy,
+};
+use nanatype_net::proxy::{ProxyInput, classify_proxy_or_mirror, is_valid_transport_proxy};
+use nanatype_platform::secrets::SecretStore;
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
-    io::Read,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
@@ -26,7 +28,6 @@ use std::{
 const TELEGRAM_API_BASE: &str = "https://api.telegram.org";
 const TELEGRAM_SECRET_NAME: &str = "telegram-bot-token";
 const MAX_PACK_BYTES: usize = 128 * 1024 * 1024;
-const CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
@@ -287,10 +288,10 @@ impl Worker {
                     return Err("Enter a Telegram bot token first".into());
                 };
 
-                let agent = build_agent(&proxy, self.use_system_proxy)?;
+                let http = build_http_client(&proxy, self.use_system_proxy)?;
                 let state = &mut self.state;
-                download_pack_with_agent(
-                    &agent,
+                download_pack_with_http(
+                    &http,
                     &self.api_base,
                     &resolved_token,
                     &proxy,
@@ -352,7 +353,7 @@ pub fn validate_proxy(value: &str) -> Result<Option<String>, String> {
         || !matches!(parsed.path(), "" | "/")
         || parsed.query().is_some()
         || parsed.fragment().is_some()
-        || ureq::Proxy::new(&normalized).is_err()
+        || !is_valid_transport_proxy(&normalized)
     {
         return Err(
             "Use an http:// or socks5:// proxy URL (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:7890)"
@@ -425,27 +426,31 @@ fn redact_secrets(text: &str, token: &str, proxy: &str) -> String {
     out
 }
 
-fn build_agent(proxy: &str, use_system_proxy: bool) -> Result<ureq::Agent, String> {
+fn build_http_client(proxy: &str, use_system_proxy: bool) -> Result<HttpClient, String> {
     let explicit = validate_proxy(proxy)?;
-    let transport_proxy = if let Some(ref url) = explicit {
-        resolve_network_proxy(&[url.as_str()]).transport_proxy
+    let proxy_source = if let Some(url) = explicit {
+        ProxySource::Resolve {
+            inputs: vec![url],
+            use_system_proxy: false,
+        }
     } else if use_system_proxy {
-        resolve_network_proxy(&[]).transport_proxy
+        ProxySource::Resolve {
+            inputs: Vec::new(),
+            use_system_proxy: true,
+        }
     } else {
-        None
+        ProxySource::Direct
     };
-    Ok(nanatype_net::http::build_agent(
-        &nanatype_net::http::HttpOptions {
-            proxy: nanatype_net::http::ProxyMode::Explicit(transport_proxy),
-            timeout_connect: Some(Duration::from_secs(10)),
-            timeout_recv_response: Some(Duration::from_secs(30)),
-            timeout_recv_body: Some(Duration::from_secs(30)),
-            timeout_global: Some(Duration::from_secs(60)),
-            max_redirects: Some(0),
-            http_status_as_error: false,
-            ..Default::default()
-        },
-    ))
+    Ok(HttpClient::new(HttpClientOptions {
+        proxy: proxy_source,
+        timeout_connect: Some(Duration::from_secs(10)),
+        timeout_recv_response: Some(Duration::from_secs(30)),
+        timeout_recv_body: Some(Duration::from_secs(30)),
+        timeout_global: Some(Duration::from_secs(60)),
+        default_redirects: RedirectPolicy::None,
+        http_status_as_error: false,
+        ..Default::default()
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -489,46 +494,8 @@ struct BotFile {
     file_path: Option<String>,
 }
 
-fn read_body_limited(
-    response: ureq::http::Response<ureq::Body>,
-    limit: u64,
-    cancelled: &AtomicBool,
-    token: &str,
-    proxy: &str,
-    oversize_msg: &str,
-) -> Result<Vec<u8>, String> {
-    let mut reader = response
-        .into_body()
-        .into_with_config()
-        .limit(limit.saturating_add(1))
-        .reader();
-    let mut bytes = Vec::new();
-    let mut buf = [0u8; CHUNK_BYTES];
-    loop {
-        if cancelled.load(Ordering::Relaxed) {
-            return Err("Cancelled".into());
-        }
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                if bytes.len() + n > limit as usize {
-                    return Err(oversize_msg.to_owned());
-                }
-                bytes.extend_from_slice(&buf[..n]);
-            }
-            Err(e) => {
-                if cancelled.load(Ordering::Relaxed) {
-                    return Err("Cancelled".into());
-                }
-                return Err(redact_secrets(&e.to_string(), token, proxy));
-            }
-        }
-    }
-    Ok(bytes)
-}
-
 fn api_get<T: DeserializeOwned>(
-    agent: &ureq::Agent,
+    http: &HttpClient,
     api_base: &str,
     token: &str,
     proxy: &str,
@@ -540,19 +507,28 @@ fn api_get<T: DeserializeOwned>(
     }
     let base = api_base.trim_end_matches('/');
     let url = format!("{base}/bot{token}/{method_and_query}");
-    let response = agent
-        .get(&url)
-        .call()
-        .map_err(|e| redact_secrets(&e.to_string(), token, proxy))?;
-    let status = response.status().as_u16();
-    let bytes = read_body_limited(
-        response,
-        definition::MAX_DEFINITION,
-        cancelled,
-        token,
-        proxy,
-        "Telegram API response exceeds 2 MiB",
-    )?;
+    let resp = http
+        .get_response_limited(
+            &url,
+            definition::MAX_DEFINITION,
+            &[],
+            RedirectPolicy::None,
+            UrlPolicy::Any,
+        )
+        .map_err(|e| {
+            if cancelled.load(Ordering::Relaxed) {
+                "Cancelled".into()
+            } else if matches!(e, HttpError::TooLarge(_)) {
+                "Telegram API response exceeds 2 MiB".into()
+            } else {
+                redact_secrets(&e.to_string(), token, proxy)
+            }
+        })?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    let status = resp.status;
+    let bytes = resp.body;
     if let Ok(reply) = serde_json::from_slice::<BotReply<T>>(&bytes) {
         if reply.ok
             && let Some(result) = reply.result
@@ -590,7 +566,7 @@ fn validate_file_path(raw: Option<&str>) -> Result<String, String> {
 }
 
 fn fetch_file(
-    agent: &ureq::Agent,
+    http: &HttpClient,
     api_base: &str,
     token: &str,
     proxy: &str,
@@ -603,22 +579,30 @@ fn fetch_file(
     }
     let base = api_base.trim_end_matches('/');
     let url = format!("{base}/file/bot{token}/{file_path}");
-    let response = agent
-        .get(&url)
-        .call()
-        .map_err(|e| redact_secrets(&e.to_string(), token, proxy))?;
-    let status = response.status().as_u16();
-    if status != 200 {
-        return Err(format!("Telegram HTTP error {status}"));
+    let resp = http
+        .get_response_limited(
+            &url,
+            cache::MAX_SOURCE,
+            &[],
+            RedirectPolicy::None,
+            UrlPolicy::Any,
+        )
+        .map_err(|e| {
+            if cancelled.load(Ordering::Relaxed) {
+                "Cancelled".into()
+            } else if matches!(e, HttpError::TooLarge(_)) {
+                "Telegram sticker exceeds 8 MiB".into()
+            } else {
+                redact_secrets(&e.to_string(), token, proxy)
+            }
+        })?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
     }
-    let bytes = read_body_limited(
-        response,
-        cache::MAX_SOURCE,
-        cancelled,
-        token,
-        proxy,
-        "Telegram sticker exceeds 8 MiB",
-    )?;
+    if resp.status != 200 {
+        return Err(format!("Telegram HTTP error {}", resp.status));
+    }
+    let bytes = resp.body;
     if bytes.is_empty() {
         return Err("Telegram sticker file missing".into());
     }
@@ -654,8 +638,8 @@ fn sanitize_entry_id(unique_id: &str, index: usize, used: &mut HashSet<String>) 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn download_pack_with_agent(
-    agent: &ureq::Agent,
+fn download_pack_with_http(
+    http: &HttpClient,
     api_base: &str,
     token: &str,
     proxy: &str,
@@ -668,7 +652,7 @@ fn download_pack_with_agent(
         return Ok(());
     }
     let set: BotStickerSet = api_get(
-        agent,
+        http,
         api_base,
         token,
         proxy,
@@ -719,7 +703,7 @@ fn download_pack_with_agent(
             "webp"
         };
         let file: BotFile = api_get(
-            agent,
+            http,
             api_base,
             token,
             proxy,
@@ -737,7 +721,7 @@ fn download_pack_with_agent(
             }
         }
         let bytes = fetch_file(
-            agent,
+            http,
             api_base,
             token,
             proxy,
@@ -1158,12 +1142,12 @@ mod tests {
     fn bot_api_cancellation_and_errors_leave_no_partial_pack_and_redact_secrets() {
         let base = scratch("bot-cancel");
         let root = base.join("stickers/telegram/tg_testpack");
-        let agent = build_agent("", false).unwrap();
+        let http = build_http_client("", false).unwrap();
 
         // Cancellation before completion must leave no folder or .part behind.
         let cancelled = AtomicBool::new(true);
-        let err = download_pack_with_agent(
-            &agent,
+        let err = download_pack_with_http(
+            &http,
             "http://127.0.0.1:9",
             TEST_TOKEN,
             "",
@@ -1199,8 +1183,8 @@ mod tests {
                 &serde_json::to_vec(&body).unwrap(),
             );
         });
-        let err = download_pack_with_agent(
-            &agent,
+        let err = download_pack_with_http(
+            &http,
             &api_base,
             TEST_TOKEN,
             "",

@@ -1,69 +1,62 @@
 //! Shared GitHub mirror list and SHA-256-verified file downloader.
 
-use std::fmt::Write;
 use std::fs::OpenOptions;
 use std::io::{Read, Write as IoWrite};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use nanatype_model::codec::hex;
 use sha2::{Digest, Sha256};
 
-use crate::http::{HttpOptions, ProxyMode, build_agent};
+use crate::http::{HttpClientOptions, ProxySource, RedirectPolicy, build_ureq_agent};
 use crate::proxy::NetworkProxy;
 pub use crate::proxy::normalize_mirror_prefix;
 
-/// Public GitHub file proxies, in fallback order. They take the full
-/// `https://github.com/...` URL after their own address. None of them is
-/// trusted: what they return is verified by exact size and SHA-256.
-pub const BUILTIN_PROXIES: &[&str] = &[
-    "https://gh-proxy.com/",
-    "https://ghfast.top/",
-    "https://ghproxy.net/",
-];
-
 /// Public GitHub file proxies with short labels, in fallback order.
+/// They take the full `https://github.com/...` URL after their own address.
+/// None of them is trusted: what they return is verified by exact size and SHA-256.
 pub const BUILTIN_GITHUB_MIRRORS: &[(&str, &str)] = &[
-    ("gh-proxy.com", BUILTIN_PROXIES[0]),
-    ("ghfast.top", BUILTIN_PROXIES[1]),
-    ("ghproxy.net", BUILTIN_PROXIES[2]),
+    ("gh-proxy.com", "https://gh-proxy.com/"),
+    ("ghfast.top", "https://ghfast.top/"),
+    ("ghproxy.net", "https://ghproxy.net/"),
 ];
 
 const CHUNK: usize = 64 * 1024;
 
-/// Lowercase hex encoding.
-pub fn hex(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(s, "{b:02x}");
+/// Build ordered GitHub download candidates (`custom_mirror`, optional proxy -> direct,
+/// direct GitHub, and [`BUILTIN_GITHUB_MIRRORS`]).
+pub fn build_github_candidates(github_url: &str, proxy: &NetworkProxy) -> Vec<DownloadCandidate> {
+    let mut out = Vec::new();
+    if let Some(prefix) = &proxy.custom_mirror_prefix {
+        out.push(DownloadCandidate {
+            label: "Custom Mirror".into(),
+            url: format!("{prefix}{github_url}"),
+            via_proxy: false,
+        });
     }
-    s
-}
-
-/// Decode `N` bytes of hex (case-insensitive).
-pub fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    let bytes = text.as_bytes();
-    if bytes.len() != N * 2 {
-        return None;
+    if proxy.transport_proxy.is_some() {
+        out.push(DownloadCandidate {
+            label: "Proxy -> GitHub".into(),
+            url: github_url.to_owned(),
+            via_proxy: true,
+        });
     }
-    let mut out = [0u8; N];
-    for i in 0..N {
-        let hi = nibble(bytes[i * 2])?;
-        let lo = nibble(bytes[i * 2 + 1])?;
-        out[i] = (hi << 4) | lo;
+    out.push(DownloadCandidate {
+        label: "GitHub".into(),
+        url: github_url.to_owned(),
+        via_proxy: false,
+    });
+    for &(label, prefix) in BUILTIN_GITHUB_MIRRORS {
+        out.push(DownloadCandidate {
+            label: label.to_owned(),
+            url: format!("{prefix}{github_url}"),
+            via_proxy: false,
+        });
     }
-    Some(out)
-}
-
-fn nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
+    out
 }
 
 /// Compute the byte length and lowercase SHA-256 hex digest of a file by streaming.
@@ -98,7 +91,7 @@ pub fn verify_file_sha256(path: &Path, expected_sha256: &str, expected_size: Opt
     expected_size.is_none_or(|s| len == s) && actual.eq_ignore_ascii_case(expected_sha256)
 }
 
-/// Failure from [`fetch_to_verified`].
+/// Failure from [`probe_and_download`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
     Cancelled,
@@ -113,129 +106,6 @@ impl std::fmt::Display for FetchError {
             Self::Io(e) | Self::Message(e) => f.write_str(e),
         }
     }
-}
-
-/// Stream `url` into `partial` while verifying exact `expected_size` and lowercase `expected_sha256`.
-pub fn fetch_to_verified(
-    agent: &ureq::Agent,
-    url: &str,
-    partial: &Path,
-    expected_size: u64,
-    expected_sha256: &str,
-    cancel: Option<&AtomicBool>,
-    mut progress: impl FnMut(u64),
-) -> Result<(), FetchError> {
-    let response = agent
-        .get(url)
-        .call()
-        .map_err(|e| FetchError::Message(e.to_string()))?;
-    // One byte over the size, so an oversized body is seen, not truncated.
-    let mut body = response
-        .into_body()
-        .into_with_config()
-        .limit(expected_size + 1)
-        .reader();
-    let mut file = std::fs::File::create(partial).map_err(|e| FetchError::Io(e.to_string()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; CHUNK];
-    let (mut done, mut reported) = (0u64, 0u64);
-    let step = (expected_size / 100).max(CHUNK as u64);
-    progress(0);
-    loop {
-        if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
-            return Err(FetchError::Cancelled);
-        }
-        let n = body
-            .read(&mut buf)
-            .map_err(|e| FetchError::Message(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        done += n as u64;
-        if done > expected_size {
-            return Err(FetchError::Message("larger than published".into()));
-        }
-        hasher.update(&buf[..n]);
-        file.write_all(&buf[..n])
-            .map_err(|e| FetchError::Io(e.to_string()))?;
-        if done - reported >= step || done == expected_size {
-            reported = done;
-            progress(done);
-        }
-    }
-    file.sync_all().map_err(|e| FetchError::Io(e.to_string()))?;
-    if done != expected_size {
-        return Err(FetchError::Message("shorter than published".into()));
-    }
-    if !hex(&hasher.finalize()).eq_ignore_ascii_case(expected_sha256) {
-        return Err(FetchError::Message("checksum mismatch".into()));
-    }
-    Ok(())
-}
-
-/// Download a pinned GitHub release asset into `dest`, trying `custom_proxy`
-/// (if valid mirror prefix), direct `github_url`, then [`BUILTIN_GITHUB_MIRRORS`].
-/// Reuses an existing copy at `dest` when its size and SHA-256 already match.
-pub fn download_github_pinned(
-    dest: &Path,
-    github_url: &str,
-    custom_proxy: &str,
-    expected_size: u64,
-    expected_sha256: &str,
-    timeout: Duration,
-    mut on_progress: impl FnMut(u64, u64),
-) -> Result<PathBuf, String> {
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    if verify_file_sha256(dest, expected_sha256, Some(expected_size)) {
-        return Ok(dest.to_path_buf());
-    }
-
-    let mut sources: Vec<(&str, String)> = Vec::new();
-    let custom = normalize_mirror_prefix(custom_proxy);
-    if let Some(ref prefix) = custom {
-        sources.push((prefix.as_str(), format!("{prefix}{github_url}")));
-    }
-    sources.push(("GitHub", github_url.to_owned()));
-    for &(label, prefix) in BUILTIN_GITHUB_MIRRORS {
-        sources.push((label, format!("{prefix}{github_url}")));
-    }
-
-    let file_name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "asset".to_owned());
-    let partial = dest.with_file_name(format!("{file_name}.part"));
-    let proxy_inputs = [custom_proxy];
-    let agent = build_agent(&HttpOptions {
-        proxy: ProxyMode::Resolve(&proxy_inputs),
-        timeout_global: Some(timeout),
-        ..Default::default()
-    });
-
-    let mut failures = Vec::new();
-    for (label, url) in sources {
-        match fetch_to_verified(
-            &agent,
-            &url,
-            &partial,
-            expected_size,
-            expected_sha256,
-            None,
-            |done| on_progress(done, expected_size),
-        ) {
-            Ok(()) => {
-                nanatype_model::rename_atomic_part(&partial, dest).map_err(|e| e.to_string())?;
-                return Ok(dest.to_path_buf());
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&partial);
-                failures.push(format!("{label}: {e}"));
-            }
-        }
-    }
-    Err(failures.join("; "))
 }
 
 /// Candidate download source for [`probe_and_download`].
@@ -307,23 +177,31 @@ pub fn probe_and_download(
         return Err(FetchError::Cancelled);
     }
 
-    let direct_agent = build_agent(&HttpOptions {
-        proxy: ProxyMode::Explicit(None),
-        timeout_connect: Some(opts.connect_timeout),
-        timeout_recv_response: Some(opts.recv_timeout),
-        timeout_recv_body: Some(opts.recv_timeout),
-        http_status_as_error: false,
-        ..Default::default()
-    });
-    let proxy_agent = opts.proxy.transport_proxy.as_ref().map(|p| {
-        build_agent(&HttpOptions {
-            proxy: ProxyMode::Explicit(Some(p.clone())),
+    let direct_agent = build_ureq_agent(
+        &HttpClientOptions {
+            proxy: ProxySource::Direct,
             timeout_connect: Some(opts.connect_timeout),
             timeout_recv_response: Some(opts.recv_timeout),
             timeout_recv_body: Some(opts.recv_timeout),
             http_status_as_error: false,
+            default_redirects: RedirectPolicy::Follow(5),
             ..Default::default()
-        })
+        },
+        None,
+    );
+    let proxy_agent = opts.proxy.transport_proxy.as_ref().map(|p| {
+        build_ureq_agent(
+            &HttpClientOptions {
+                proxy: ProxySource::Direct,
+                timeout_connect: Some(opts.connect_timeout),
+                timeout_recv_response: Some(opts.recv_timeout),
+                timeout_recv_body: Some(opts.recv_timeout),
+                http_status_as_error: false,
+                default_redirects: RedirectPolicy::Follow(5),
+                ..Default::default()
+            },
+            Some(p.clone()),
+        )
     });
 
     let mut errors = Vec::new();
@@ -379,23 +257,31 @@ fn probe_candidates(
         source_label: "",
     });
 
-    let direct_probe = build_agent(&HttpOptions {
-        proxy: ProxyMode::Explicit(None),
-        timeout_global: Some(opts.probe_timeout),
-        timeout_connect: Some(opts.probe_timeout),
-        timeout_recv_response: Some(opts.probe_timeout),
-        http_status_as_error: false,
-        ..Default::default()
-    });
-    let proxy_probe = opts.proxy.transport_proxy.as_ref().map(|p| {
-        build_agent(&HttpOptions {
-            proxy: ProxyMode::Explicit(Some(p.clone())),
+    let direct_probe = build_ureq_agent(
+        &HttpClientOptions {
+            proxy: ProxySource::Direct,
             timeout_global: Some(opts.probe_timeout),
             timeout_connect: Some(opts.probe_timeout),
             timeout_recv_response: Some(opts.probe_timeout),
             http_status_as_error: false,
+            default_redirects: RedirectPolicy::Follow(5),
             ..Default::default()
-        })
+        },
+        None,
+    );
+    let proxy_probe = opts.proxy.transport_proxy.as_ref().map(|p| {
+        build_ureq_agent(
+            &HttpClientOptions {
+                proxy: ProxySource::Direct,
+                timeout_global: Some(opts.probe_timeout),
+                timeout_connect: Some(opts.probe_timeout),
+                timeout_recv_response: Some(opts.probe_timeout),
+                http_status_as_error: false,
+                default_redirects: RedirectPolicy::Follow(5),
+                ..Default::default()
+            },
+            Some(p.clone()),
+        )
     });
 
     let count = candidates.len();
@@ -413,7 +299,10 @@ fn probe_candidates(
         if let Ok(handle) = std::thread::Builder::new()
             .name(format!("nanatype-net-probe-{idx}"))
             .spawn(move || {
-                if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::Acquire)) {
+                if cancel_flag
+                    .as_ref()
+                    .is_some_and(|c| c.load(Ordering::Acquire))
+                {
                     return;
                 }
                 let started = Instant::now();
@@ -512,9 +401,7 @@ fn download_one_resumable(
         return Err(ResumableError::Transient(format!("HTTP {status}")));
     }
     if is_html_content_type(&response) {
-        return Err(ResumableError::Transient(
-            "unexpected HTML response".into(),
-        ));
+        return Err(ResumableError::Transient("unexpected HTML response".into()));
     }
 
     let accept_ranges_bytes = response
@@ -534,36 +421,36 @@ fn download_one_resumable(
         .and_then(|v| v.to_str().ok())
         .and_then(parse_content_range);
 
-    let (mut downloaded_bytes, total_bytes, expected_total, mut file, mut hasher) =
-        if status == 206 && existing_len > 0 {
-            let Some((start, total_opt)) = content_range else {
-                return Err(ResumableError::Transient(
-                    "missing or invalid Content-Range on 206".into(),
-                ));
-            };
-            if start != existing_len {
-                return Err(ResumableError::CorruptRange);
-            }
-            let exact =
-                total_opt.or_else(|| content_length.map(|cl| existing_len.saturating_add(cl)));
-            let total = exact.or(opts.expected_size).unwrap_or(opts.estimated_bytes);
-            let mut hasher = Sha256::new();
-            if opts.expected_sha256.is_some() {
-                hash_prefix(opts.partial_path, existing_len, &mut hasher, cancel)?;
-            }
-            let file = OpenOptions::new()
-                .append(true)
-                .open(opts.partial_path)
-                .map_err(|e| ResumableError::Transient(e.to_string()))?;
-            (existing_len, total, exact, file, hasher)
-        } else {
-            let total = content_length
-                .or(opts.expected_size)
-                .unwrap_or(opts.estimated_bytes);
-            let file = std::fs::File::create(opts.partial_path)
-                .map_err(|e| ResumableError::Transient(e.to_string()))?;
-            (0u64, total, content_length, file, Sha256::new())
+    let (mut downloaded_bytes, total_bytes, expected_total, mut file, mut hasher) = if status == 206
+        && existing_len > 0
+    {
+        let Some((start, total_opt)) = content_range else {
+            return Err(ResumableError::Transient(
+                "missing or invalid Content-Range on 206".into(),
+            ));
         };
+        if start != existing_len {
+            return Err(ResumableError::CorruptRange);
+        }
+        let exact = total_opt.or_else(|| content_length.map(|cl| existing_len.saturating_add(cl)));
+        let total = exact.or(opts.expected_size).unwrap_or(opts.estimated_bytes);
+        let mut hasher = Sha256::new();
+        if opts.expected_sha256.is_some() {
+            hash_prefix(opts.partial_path, existing_len, &mut hasher, cancel)?;
+        }
+        let file = OpenOptions::new()
+            .append(true)
+            .open(opts.partial_path)
+            .map_err(|e| ResumableError::Transient(e.to_string()))?;
+        (existing_len, total, exact, file, hasher)
+    } else {
+        let total = content_length
+            .or(opts.expected_size)
+            .unwrap_or(opts.estimated_bytes);
+        let file = std::fs::File::create(opts.partial_path)
+            .map_err(|e| ResumableError::Transient(e.to_string()))?;
+        (0u64, total, content_length, file, Sha256::new())
+    };
 
     let limit = opts
         .expected_size
@@ -762,42 +649,6 @@ mod tests {
             &"0".repeat(64),
             Some(payload.len() as u64)
         ));
-    }
-
-    #[test]
-    fn fetch_to_verified_streams_and_verifies_digest() {
-        let payload = b"verified release bytes";
-        let expected_hash = hex(&Sha256::digest(payload));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/asset", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.read(&mut [0; 1024]);
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                payload.len()
-            )
-            .unwrap();
-            stream.write_all(payload).unwrap();
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let partial = dir.path().join("asset.part");
-        let agent: ureq::Agent = ureq::Agent::new_with_defaults();
-        let mut last = 0;
-        fetch_to_verified(
-            &agent,
-            &url,
-            &partial,
-            payload.len() as u64,
-            &expected_hash,
-            None,
-            |done| last = done,
-        )
-        .unwrap();
-        assert_eq!(last, payload.len() as u64);
-        assert_eq!(std::fs::read(&partial).unwrap(), payload);
-        server.join().unwrap();
     }
 
     #[test]

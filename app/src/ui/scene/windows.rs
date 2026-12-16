@@ -128,15 +128,14 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
         },
         move |&(_, ref overlay_params, force_universal, bg, _, _, _)| {
             let skin = display.skin.get_untracked();
-            let (tmpl_id, tmpl) =
-                scene_stage.resolve_canvas_template(chrome, Canvas::Display, &skin);
+            let (_tmpl_id, tmpl, script_package) =
+                scene_stage.resolve_canvas_template_with_owner(chrome, Canvas::Display, &skin);
             let params = scene_params(
                 &tmpl,
                 None,
                 Some(single_line_sig.get_untracked()),
                 overlay_params,
             );
-            let script_package = scene_stage.script_package_for(&skin, &tmpl_id);
             let scene = super::render_scene(super::SceneInput {
                 stage: *ui,
                 skin,
@@ -229,9 +228,12 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
         move |&(show_secondary, _, ref overlay_params, force_universal, bg, _, _, _, _)| {
             let skin = lyrics.skin.get_untracked();
             let external = scene_stage.external_templates.get_untracked();
-            let resolved = chrome
-                .settings
-                .with_untracked(|s| lyrics_disp.canvas.template(s, &skin, Some(&*external)));
+            let owners = scene_stage.external_template_owners.get_untracked();
+            let resolved = chrome.settings.with_untracked(|s| {
+                lyrics_disp
+                    .canvas
+                    .template_with_owners(s, &skin, Some(&*external), Some(&*owners))
+            });
 
             // Only the lyrics list reads the window's single-line switch as its mode.
             let mode_opt = (resolved.id == nanatype_theme::TEMPLATE_LYRICS)
@@ -242,7 +244,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 mode_opt,
                 overlay_params,
             );
-            let script_package = scene_stage.script_package_for(&skin, &resolved.id);
+            let script_package = SceneStage::script_package_for_resolved(&skin, &resolved, &owners);
             let template = Arc::new(resolved.spec.clone());
 
             let scene = super::render_scene(super::SceneInput {
@@ -352,10 +354,12 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                     )
                 });
             let external = scene_stage.external_templates.get_untracked();
-            let Some(resolved) = crate::canvas::resolve_overlay_template(
+            let owners = scene_stage.external_template_owners.get_untracked();
+            let Some(resolved) = crate::canvas::resolve_overlay_template_with_owners(
                 &cfg.template,
                 &skin,
                 Some(&*external),
+                Some(&*owners),
                 force_universal,
             ) else {
                 return widget(Stack::column(0.0)).into_any();
@@ -376,7 +380,7 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             let params = scene_params(resolved.spec, None, None, &cfg.overlay.template_params);
             let tmpl = Arc::new(resolved.spec.clone());
             let bg = chroma_paint(cfg.overlay.background);
-            let script_package = scene_stage.script_package_for(&skin, &resolved.id);
+            let script_package = SceneStage::script_package_for_resolved(&skin, &resolved, &owners);
             let (scene_stage_ctx, scene_display) =
                 custom_overlay_scene_bindings(&ui, mirror_stage, &resolved.id, resolved.spec);
             let cid_bg = cid_build.clone();
@@ -424,7 +428,13 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
 /// The history window's scene template (the skin's message log unless the
 /// overlay picks another).
 pub fn history_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
-    log_window(ui.scene_stage(), ui.chrome_stage(), ui.display_stage(), *ui, Canvas::History)
+    log_window(
+        ui.scene_stage(),
+        ui.chrome_stage(),
+        ui.display_stage(),
+        *ui,
+        Canvas::History,
+    )
 }
 
 /// The viewer danmaku window's scene template (the skin's danmaku log unless
@@ -483,9 +493,9 @@ fn log_window(
         },
         move |(_, overlay_params, force_universal, bg, _, _, _)| {
             let skin = display.skin.get();
-            let (tmpl_id, tmpl) = scene_stage.resolve_canvas_template(chrome, canvas, &skin);
+            let (_tmpl_id, tmpl, script_package) =
+                scene_stage.resolve_canvas_template_with_owner(chrome, canvas, &skin);
             let params = scene_params(&tmpl, None, None, overlay_params);
-            let script_package = scene_stage.script_package_for(&skin, &tmpl_id);
             let external = scene_stage.external_templates.get();
             let size_sig = signal(chrome.settings.with_untracked(|s| {
                 let (w, h) =

@@ -1,0 +1,34 @@
+[package]
+name = "nanatype-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Platform primitives: atomic filesystem writes, bounded disk cache, path normalization, COM guards, worker sync, secret storage, and media helpers"
+
+[features]
+default = ["secrets", "com"]
+secrets = [
+    "dep:windows",
+    "windows?/Win32_Foundation",
+    "windows?/Win32_Security_Cryptography",
+    "dep:security-framework",
+]
+com = [
+    "dep:windows",
+    "windows?/Win32_Foundation",
+    "windows?/Win32_System_Com",
+]
+media = ["dep:image"]
+
+[dependencies]
+image = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

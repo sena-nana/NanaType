@@ -1,6 +1,7 @@
 //! Platform protected storage for account secrets. Plaintext never touches a
 //! file: Windows keeps DPAPI ciphertext beside the settings, macOS uses the
 //! login Keychain, and other platforms refuse to store anything.
+
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -66,7 +67,7 @@ impl SecretStore {
                 ));
             }
             // Atomic replacement contains only DPAPI ciphertext, including the temporary file.
-            nanatype_model::write_atomic_to(&self.path, &encrypted)
+            crate::fs::write_atomic_to(&self.path, &encrypted)
         }
         #[cfg(target_os = "macos")]
         {
@@ -139,8 +140,8 @@ fn keychain_error(op: &str, err: &security_framework::base::Error) -> io::Error 
 
 #[cfg(windows)]
 fn protect(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
-    use windows_sys::Win32::{
-        Foundation::LocalFree,
+    use windows::Win32::{
+        Foundation::{HLOCAL, LocalFree},
         Security::Cryptography::{
             CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
         },
@@ -158,34 +159,39 @@ fn protect(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
         cbData: 0,
         pbData: std::ptr::null_mut(),
     };
-    // SAFETY: input is borrowed for this call; DPAPI allocates output, copied then freed once.
+    // SAFETY: `input` borrows `bytes` for the synchronous DPAPI call; Win32
+    // allocates `output.pbData` on success, which we copy then free with `LocalFree`.
     unsafe {
-        let ok = if encrypt {
+        let res = if encrypt {
             CryptProtectData(
                 &input,
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
+                None,
+                None,
+                None,
+                None,
                 CRYPTPROTECT_UI_FORBIDDEN,
                 &mut output,
             )
         } else {
             CryptUnprotectData(
                 &input,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
+                None,
+                None,
+                None,
+                None,
                 CRYPTPROTECT_UI_FORBIDDEN,
                 &mut output,
             )
         };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        LocalFree(output.pbData.cast());
+        res.map_err(|e| io::Error::from_raw_os_error(e.code().0))?;
+        let result = if output.pbData.is_null() {
+            Vec::new()
+        } else {
+            let slice = std::slice::from_raw_parts(output.pbData, output.cbData as usize);
+            let copied = slice.to_vec();
+            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
+            copied
+        };
         Ok(result)
     }
 }
@@ -219,6 +225,7 @@ mod common_tests {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
     #[test]
     fn saved_secret_is_encrypted_and_clear_removes_it() {
         let directory = tempfile::tempdir().unwrap();
@@ -241,6 +248,15 @@ mod tests {
         assert!(store.load().unwrap().is_none());
         assert!(!tmp.exists());
     }
+
+    #[test]
+    fn empty_secret_round_trips() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = SecretStore::new(directory.path(), "empty");
+        store.save(b"").unwrap();
+        assert_eq!(store.load().unwrap().unwrap(), b"");
+    }
+
     #[test]
     fn unavailable_storage_reports_failure_without_plaintext_fallback() {
         let directory = tempfile::tempdir().unwrap();

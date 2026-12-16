@@ -106,7 +106,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     }
     let input = input.style(st);
     let quick_alerts = computed(move || {
-        use nanatype_model::textmatch::{Matcher, Options};
+        use nanatype_speech::textmatch::{Matcher, Options};
         let list = ui.settings.with(|s| {
             let t = &s.text_match;
             t.alert

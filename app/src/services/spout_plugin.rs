@@ -49,18 +49,44 @@ pub fn download(dir: PathBuf, proxy: &str, post: impl Fn(Event) + Send + 'static
     let _ = std::thread::Builder::new()
         .name("nanatype-spout-plugin-download".into())
         .spawn(move || {
-            let dest = dir.join(NAME);
-            let result = nanatype_net::mirror::download_github_pinned(
-                &dest,
-                &url(),
-                &proxy,
-                SIZE,
-                SHA256,
-                TIMEOUT,
-                |done, total| post(Event::Progress { done, total }),
-            );
+            let result = download_blocking(&dir, &proxy, |done, total| {
+                post(Event::Progress { done, total });
+            });
             post(Event::Done(result));
         });
+}
+
+fn download_blocking(
+    dir: &Path,
+    proxy: &str,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let dest = dir.join(NAME);
+    if nanatype_net::mirror::verify_file_sha256(&dest, SHA256, Some(SIZE)) {
+        return Ok(dest);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("create download dir: {e}"))?;
+    let network_proxy = nanatype_net::proxy::resolve_network_proxy(&[proxy]);
+    let candidates = nanatype_net::mirror::build_github_candidates(&url(), &network_proxy);
+    let partial = dir.join(format!("{NAME}.part"));
+    let opts = nanatype_net::mirror::ProbeDownloadOptions {
+        proxy: &network_proxy,
+        partial_path: &partial,
+        estimated_bytes: SIZE,
+        expected_size: Some(SIZE),
+        expected_sha256: Some(SHA256),
+        max_bytes: SIZE,
+        probe_fastest: false,
+        probe_timeout: Duration::from_secs(5),
+        connect_timeout: Duration::from_secs(10),
+        recv_timeout: TIMEOUT,
+    };
+    nanatype_net::mirror::probe_and_download(candidates, &opts, None, |p| {
+        on_progress(p.downloaded_bytes, SIZE);
+    })
+    .map_err(|e| e.to_string())?;
+    nanatype_platform::fs::rename_atomic_part(&partial, &dest).map_err(|e| e.to_string())?;
+    Ok(dest)
 }
 
 /// Start the verified installer. It asks for administrator rights, which a

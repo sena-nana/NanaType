@@ -1608,10 +1608,9 @@ impl App {
 
     /// Move the clock, the Super Chat pins and a timed vote on, then come back
     /// on the next whole second while an active custom overlay uses `clock.*`
-    /// or a timed widget/plugin needs it.
+    /// or a timed widget needs it.
     fn scene_tick(&mut self) {
         let wall = crate::clock::unix_of(crate::clock::now_ms());
-        let has_plugins = self.integrations.plugins.has_running();
         let clock_active = self.settings.overlays.custom.iter().any(|cfg| {
             self.custom_overlay_active(&cfg.id)
                 && self
@@ -1623,13 +1622,9 @@ impl App {
         });
         let needed = clock_active
             || self.session.chat_scene.vote_timed()
-            || self.session.chat_scene.ticking(wall)
-            || has_plugins;
+            || self.session.chat_scene.ticking(wall);
         if !needed || self.session.scene_tick {
             return;
-        }
-        if has_plugins {
-            self.integrations.plugins.tick();
         }
         self.ui
             .clock_scene

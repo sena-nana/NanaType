@@ -81,8 +81,14 @@ pub struct ActivationReview {
 }
 
 pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, String> {
-    let files = registry.package_files(id).map_err(|e| e.to_string())?;
-    let project = nanatype_theme::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
+    let files = registry
+        .package_files_unverified(id)
+        .map_err(|e| e.to_string())?;
+    let (project, integrity) =
+        nanatype_theme::PackageProject::capture_with_status(&*files).map_err(|e| e.to_string())?;
+    let dep_seals = project
+        .verify_dependency_seals()
+        .map_err(|e| e.to_string())?;
     let manifest = project.manifest().map_err(|e| e.to_string())?;
     if !manifest.capabilities.contains(&PackageCapability::Script) {
         return Err("package does not provide script".into());
@@ -91,6 +97,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
     let mut script_files = Vec::new();
     let mut state_keys = Vec::new();
     let mut state_owners: HashMap<String, String> = HashMap::new();
+    let mut command_owners: HashMap<String, String> = HashMap::new();
     let mut commands = Vec::new();
     let mut modules = Vec::new();
 
@@ -144,9 +151,12 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
                 state_keys.push(key);
             }
             for cmd in declared_commands {
-                if !commands.contains(&cmd) {
-                    commands.push(cmd);
+                if let Some(prev_path) = command_owners.insert(cmd.clone(), path.clone()) {
+                    return Err(format!(
+                        "command `{cmd}` declared by multiple templates ({prev_path} and {path})"
+                    ));
                 }
+                commands.push(cmd);
             }
             modules.push(source);
         }
@@ -173,9 +183,14 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         .script
         .as_ref()
         .and_then(|s| s.memory_mb)
-        .map(|mb| (mb as usize).clamp(2, 16) * 1024 * 1024);
+        .map(|mb| (mb as usize).clamp(4, 16) * 1024 * 1024);
 
-    let data = Arc::new(nanatype_theme::DataAccess::for_plugin(&project, &manifest)?);
+    let data = Arc::new(nanatype_theme::DataAccess::for_plugin_with_seals(
+        &project,
+        &manifest,
+        integrity.clone(),
+        Some(&dep_seals),
+    )?);
     let origin = registry
         .packages()
         .into_iter()
@@ -188,7 +203,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         roots: files.watch_roots(),
         id: id.into(),
         digest: project.digest(),
-        integrity: nanatype_theme::verify_integrity(&project).map_err(|e| e.to_string())?,
+        integrity,
         manifest,
         script_files,
         state_keys,
@@ -211,8 +226,13 @@ pub fn approval_matches(
 
 /// Lightweight BLAKE3 digest verification for confirmation without recompiling SFCs.
 pub fn verify_digest(registry: &SkinRegistry, id: &str) -> Result<String, String> {
-    let files = registry.package_files(id).map_err(|e| e.to_string())?;
+    let files = registry
+        .package_files_unverified(id)
+        .map_err(|e| e.to_string())?;
     let project = nanatype_theme::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
+    project
+        .verify_dependency_seals()
+        .map_err(|e| e.to_string())?;
     Ok(project.digest())
 }
 
@@ -529,10 +549,21 @@ impl Manager {
         if !approval_matches(reviewed, approval) {
             return Err(ui.now_t("packages-consent-required"));
         }
+        if !self.running.contains_key(&reviewed.id)
+            && self.running.len() >= nanatype_settings::MAX_ENABLED_PLUGINS
+        {
+            return Err(ui.tr(
+                "packages-script-limit",
+                &[(
+                    "max",
+                    nanatype_settings::MAX_ENABLED_PLUGINS.to_string().into(),
+                )],
+            ));
+        }
         let mut spec = PluginSpec::new(reviewed.id.clone(), reviewed.source.clone());
         spec.memory_limit_bytes = reviewed.memory_limit_bytes;
         spec.data = Some(Arc::new(ThemeDataAccess(reviewed.data.clone())));
-        spec.locale = ui.locale.get_untracked().tag().to_owned();
+        spec.allowed_commands = Some(reviewed.commands.clone());
         let generation = self.host.load_plugin(spec, post)?;
         self.running.insert(
             reviewed.id.clone(),
@@ -571,28 +602,7 @@ impl Manager {
         let _ = self.host.broadcast_with_fallback(primary, fallback);
     }
 
-    /// Dispatch a rate-limited 1 Hz `tick` event to subscribed running plugins.
-    pub fn tick(&mut self) {
-        let _ = self.host.tick();
-    }
-
-    pub fn receive(&mut self, id: &str, generation: u64, response: &ScriptResponse, ui: Ui) {
-        let Some(entry) = self.running.get(id) else {
-            return;
-        };
-        if entry.generation != generation {
-            return;
-        }
-        self.receive_owned(id, generation, Box::new(response.clone()), ui);
-    }
-
-    pub(crate) fn receive_owned(
-        &mut self,
-        id: &str,
-        generation: u64,
-        response: Box<ScriptResponse>,
-        ui: Ui,
-    ) {
+    pub fn receive_owned(&mut self, id: &str, generation: u64, response: ScriptResponse, ui: Ui) {
         let Some(entry) = self.running.get_mut(id) else {
             return;
         };
@@ -600,7 +610,7 @@ impl Manager {
             return;
         }
         let was_ready = entry.ready;
-        match *response {
+        match response {
             ScriptResponse::Ready { .. } => {
                 entry.ready = true;
             }

@@ -315,11 +315,7 @@ impl ChromeStage {
 
 impl PluginStage {
     /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
-    pub fn state_signal(
-        &self,
-        package: &str,
-        key: &str,
-    ) -> Signal<super::scene::BindingValue> {
+    pub fn state_signal(&self, package: &str, key: &str) -> Signal<super::scene::BindingValue> {
         self.state.with(|map| {
             let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
             *guard
@@ -503,11 +499,48 @@ impl SceneStage {
         canvas: Canvas,
         skin: &Skin,
     ) -> (String, Arc<TemplateSpec>) {
+        let (id, spec, _) = self.resolve_canvas_template_with_owner(chrome, canvas, skin);
+        (id, spec)
+    }
+
+    /// Resolve `canvas`'s active template together with the script-owning package
+    /// (`None` when the resolved template is built-in or owns no runtime script).
+    pub fn resolve_canvas_template_with_owner(
+        self,
+        chrome: ChromeStage,
+        canvas: Canvas,
+        skin: &Skin,
+    ) -> (String, Arc<TemplateSpec>, Option<String>) {
         let external = self.external_templates.get();
+        let owners = self.external_template_owners.get();
         chrome.settings.with_untracked(|s| {
-            let resolved = canvas.template(s, skin, Some(&*external));
-            (resolved.id, Arc::new(resolved.spec.clone()))
+            let resolved = canvas.template_with_owners(s, skin, Some(&*external), Some(&*owners));
+            let owner = Self::script_package_for_resolved(skin, &resolved, &owners);
+            (resolved.id, Arc::new(resolved.spec.clone()), owner)
         })
+    }
+
+    pub fn script_package_for_resolved(
+        skin: &Skin,
+        resolved: &nanatype_theme::ResolvedTemplate<'_>,
+        external_owners: &BTreeMap<String, String>,
+    ) -> Option<String> {
+        let owner = resolved.owner_package.as_ref()?;
+        if !matches!(resolved.spec.script, nanatype_theme::ScriptArtifact::None) {
+            return Some(owner.clone());
+        }
+        if owner == &skin.meta.id
+            && skin
+                .templates
+                .values()
+                .any(|t| !matches!(t.script, nanatype_theme::ScriptArtifact::None))
+        {
+            return Some(owner.clone());
+        }
+        external_owners
+            .get(&resolved.id)
+            .filter(|o| *o == owner)
+            .cloned()
     }
 
     pub fn script_package_for(self, skin: &Skin, template_id: &str) -> Option<String> {

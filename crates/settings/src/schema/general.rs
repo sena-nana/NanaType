@@ -443,7 +443,7 @@ impl AssetSettings {
 #[serde(default)]
 pub struct TelegramSettings {
     /// Optional HTTP/SOCKS5 proxy URL for Telegram Bot API downloads. Bot
-    /// tokens live in `nanatype-secrets`, never in settings; a proxy's own
+    /// tokens live in `nanatype-platform::secrets`, never in settings; a proxy's own
     /// `user:password@` part does, so the hint tells users to prefer an
     /// unauthenticated local proxy or leave empty to use the system proxy.
     pub proxy: String,
@@ -454,7 +454,7 @@ pub const MAX_MATCH_WORDS: usize = 5000;
 /// Longest a listed word can be, in characters.
 pub const MAX_MATCH_WORD_CHARS: usize = 64;
 
-/// Word lists the text matcher looks for (`nanatype_model::textmatch`).
+/// Word lists the text matcher looks for (`nanatype_speech::textmatch`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextMatchSettings {

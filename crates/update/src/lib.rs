@@ -9,14 +9,12 @@ pub mod diag;
 mod error;
 mod fetch;
 mod manifest;
-mod mirror;
 mod sign;
 mod version;
 
 pub use error::Error;
-pub use fetch::{Checked, Client, Progress};
+pub use fetch::{Checked, Client, Progress, default_mirrors, mirror_label, mirror_url};
 pub use manifest::{Asset, Kind, MANIFEST_SCHEMA, Manifest, Target};
-pub use mirror::{BUILTIN, Source};
 pub use sign::{PUBLIC_KEY, hex, sign, unhex, verify};
 pub use version::{current, is_newer};
 

@@ -91,7 +91,7 @@ impl App {
                         version,
                         done: p.done,
                         total: p.total,
-                        source: p.source.label(),
+                        source: p.source,
                     });
                 }
             }

@@ -724,6 +724,16 @@ impl DataAccess {
         snapshot: &crate::PackageProject,
         manifest: &PackageManifest,
     ) -> Result<Self, String> {
+        let self_seal = crate::verify_integrity(snapshot).map_err(|e| e.to_string())?;
+        Self::for_plugin_with_seals(snapshot, manifest, self_seal, None)
+    }
+
+    pub fn for_plugin_with_seals(
+        snapshot: &crate::PackageProject,
+        manifest: &PackageManifest,
+        self_seal: Option<crate::SealStatus>,
+        dep_seals: Option<&BTreeMap<String, Option<crate::SealStatus>>>,
+    ) -> Result<Self, String> {
         let reads: Vec<&str> = manifest
             .script
             .as_ref()
@@ -744,11 +754,19 @@ impl DataAccess {
             let (owner_manifest, seal) = match owners.entry(dep) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    let owner_manifest = match dep {
-                        None => manifest.clone(),
-                        Some(_) => PackageManifest::read(&files).map_err(|e| e.to_string())?,
+                    let (owner_manifest, seal) = match dep {
+                        None => (manifest.clone(), self_seal.clone()),
+                        Some(dep_id) => {
+                            let m = PackageManifest::read(&files).map_err(|e| e.to_string())?;
+                            let seal = match dep_seals.and_then(|s| s.get(dep_id)) {
+                                Some(cached) => cached.clone(),
+                                None => {
+                                    crate::verify_integrity(&files).map_err(|e| e.to_string())?
+                                }
+                            };
+                            (m, seal)
+                        }
                     };
-                    let seal = crate::verify_integrity(&files).map_err(|e| e.to_string())?;
                     entry.insert((owner_manifest, seal))
                 }
             };
@@ -793,33 +811,19 @@ impl DataAccess {
         self.items.values().map(|i| &i.disclosure)
     }
     /// Answer one script request as bounded JSON bytes; parsing happens on first use.
-    pub fn answer_bytes(
-        &self,
-        reference: &str,
-        query: &serde_json::Value,
-    ) -> Result<Vec<u8>, String> {
+    pub fn answer_query(&self, reference: &str, query_json: &[u8]) -> Result<Vec<u8>, String> {
         let item = self
             .items
             .get(reference)
             .ok_or_else(|| format!("`{reference}` is not among this plugin's declared reads"))?;
         let query: DataQuery =
-            serde_json::from_value(query.clone()).map_err(|e| format!("invalid query: {e}"))?;
+            serde_json::from_slice(query_json).map_err(|e| format!("invalid query: {e}"))?;
         let loaded = item
             .loaded
             .get_or_init(|| parse_data(&item.spec, &item.bytes, false))
             .as_ref()
             .map_err(Clone::clone)?;
         loaded.query_bytes(&query)
-    }
-
-    /// Answer one script request; parsing happens on first use.
-    pub fn answer(
-        &self,
-        reference: &str,
-        query: &serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
-        let bytes = self.answer_bytes(reference, query)?;
-        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
     }
 }
 

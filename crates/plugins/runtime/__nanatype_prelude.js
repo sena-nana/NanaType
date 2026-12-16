@@ -251,38 +251,35 @@
   const commandHandlers = Object.create(null);
   const declaredCommands = [];
   let commandsDirty = false;
-  let hostLocale = 'en-US';
 
-  function resolveLocalizedLabel(label, fallback) {
+  function monoNow() {
+    return typeof native.mono_now === 'function' ? native.mono_now() : 0;
+  }
+
+  function normalizeLocalizedLabel(label, fallback) {
     if (typeof label === 'string') {
-      return label || fallback;
+      return { 'en-US': label || fallback };
     }
     if (label && typeof label === 'object') {
       if ('label' in label && label.label !== undefined) {
-        return resolveLocalizedLabel(label.label, fallback);
+        return normalizeLocalizedLabel(label.label, fallback);
       }
-      if (typeof label[hostLocale] === 'string' && label[hostLocale]) {
-        return label[hostLocale];
-      }
-      const dash = hostLocale.indexOf('-');
-      if (dash > 0) {
-        const lang = hostLocale.slice(0, dash);
-        if (typeof label[lang] === 'string' && label[lang]) {
-          return label[lang];
-        }
-      }
-      for (const cand of ['en-US', 'zh-CN', 'ja-JP', 'zh-TW']) {
-        if (typeof label[cand] === 'string' && label[cand]) {
-          return label[cand];
-        }
-      }
+      const out = {};
+      let count = 0;
       const keys = Object.keys(label);
       for (let i = 0; i < keys.length; i++) {
-        const v = label[keys[i]];
-        if (typeof v === 'string' && v) return v;
+        const tag = keys[i];
+        const val = label[tag];
+        if (typeof tag === 'string' && tag && typeof val === 'string' && val) {
+          out[tag] = val;
+          count++;
+        }
+      }
+      if (count > 0) {
+        return out;
       }
     }
-    return fallback;
+    return { 'en-US': fallback };
   }
 
   function onEvent(type, handler) {
@@ -318,11 +315,11 @@
     if (handler) {
       commandHandlers[id] = handler;
     }
-    const resolvedLabel = resolveLocalizedLabel(label, id);
+    const localizedLabel = normalizeLocalizedLabel(label, id);
     let found = false;
     for (let i = 0; i < declaredCommands.length; i++) {
       if (declaredCommands[i].id === id) {
-        declaredCommands[i].label = resolvedLabel;
+        declaredCommands[i].label = localizedLabel;
         found = true;
         break;
       }
@@ -330,17 +327,16 @@
     if (!found) {
       declaredCommands.push({
         id: id,
-        label: resolvedLabel,
+        label: localizedLabel,
       });
     }
     commandsDirty = true;
     subscribeEventName('command');
   }
 
-  // Clamped 1 Hz timers (no rAF, no sub-second spin).
+  // Clamped 1 Hz monotonic timers (no rAF, no sub-second spin).
   const timers = new Map();
   let nextTimerId = 1;
-  let hostNowMs = 0;
 
   function registerTimer(fn, delayMs, repeat) {
     if (typeof fn !== 'function') {
@@ -351,10 +347,11 @@
     }
     const clamped = Math.max(1000, Number(delayMs) || 1000);
     const id = nextTimerId++;
+    const now = monoNow();
     timers.set(id, {
       fn: fn,
       interval: clamped,
-      nextAt: hostNowMs + clamped,
+      nextAt: now + clamped,
       repeat: repeat,
     });
     subscribeEventName('tick');
@@ -903,17 +900,6 @@
     if (!event || typeof event !== 'object') {
       throw new TypeError('event must be an object');
     }
-    if (event.type === '__set_locale') {
-      if (typeof event.locale === 'string' && event.locale) {
-        hostLocale = event.locale;
-      }
-      return;
-    }
-    if (typeof event.now_ms === 'number') {
-      hostNowMs = event.now_ms;
-    } else {
-      hostNowMs = Date.now();
-    }
 
     const type = event.type;
     if (type === 'command' && typeof event.id === 'string') {
@@ -922,18 +908,19 @@
     }
 
     if (type === 'tick') {
+      const now = monoNow();
       for (let i = 0; i < tickHandlers.length; i++) {
         const th = tickHandlers[i];
-        if (hostNowMs - th.lastRunMs >= th.intervalMs - 1) {
-          const dtMs = th.lastRunMs === -Infinity ? 0 : Math.max(0, hostNowMs - th.lastRunMs);
-          th.lastRunMs = hostNowMs;
-          th.fn({ nowMs: hostNowMs, dtMs: dtMs });
+        if (now - th.lastRunMs >= th.intervalMs - 1) {
+          const dtMs = th.lastRunMs === -Infinity ? 0 : Math.max(0, now - th.lastRunMs);
+          th.lastRunMs = now;
+          th.fn({ nowMs: now, dtMs: dtMs });
         }
       }
       for (const [id, t] of timers.entries()) {
-        if (hostNowMs >= t.nextAt) {
+        if (now >= t.nextAt) {
           if (t.repeat) {
-            t.nextAt = hostNowMs + t.interval;
+            t.nextAt = now + t.interval;
           } else {
             timers.delete(id);
           }

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <malloc.h>
 #include <time.h>
 #include <sys/time.h>
 #include <errno.h>
@@ -15,14 +16,14 @@
 
 #include <wasi/api.h>
 
-static double host_now_ms = 0.0;
+static double host_wall_ms = 0.0;
+static double host_mono_ms = 0.0;
 
 /* OS-tail stubs for __imported_wasi_snapshot_preview1_* so quickjs-ng.wasm has 0 imports. */
 int32_t __imported_wasi_snapshot_preview1_clock_time_get(int32_t id, int64_t precision, int32_t retptr0) {
-    (void)id;
     (void)precision;
     if (retptr0) {
-        double ms = host_now_ms;
+        double ms = ((uint32_t)id == __WASI_CLOCKID_MONOTONIC) ? host_mono_ms : host_wall_ms;
         if (ms < 0.0) ms = 0.0;
         uint64_t ns = (uint64_t)(ms * 1000000.0);
         memcpy((void *)(uintptr_t)retptr0, &ns, sizeof(ns));
@@ -110,6 +111,46 @@ typedef struct {
 static JSRuntime *g_rt = NULL;
 static JSContext *g_ctx = NULL;
 static HostResult g_res;
+static size_t g_mem_limit = 0;
+static int g_oom_flag = 0;
+
+static void *qjs_rt_calloc(void *opaque, size_t count, size_t size) {
+    (void)opaque;
+    void *p = calloc(count, size);
+    if (!p && count != 0 && size != 0) g_oom_flag = 1;
+    return p;
+}
+
+static void *qjs_rt_malloc(void *opaque, size_t size) {
+    (void)opaque;
+    void *p = malloc(size);
+    if (!p && size != 0) g_oom_flag = 1;
+    return p;
+}
+
+static void qjs_rt_free(void *opaque, void *ptr) {
+    (void)opaque;
+    free(ptr);
+}
+
+static void *qjs_rt_realloc(void *opaque, void *ptr, size_t size) {
+    (void)opaque;
+    void *p = realloc(ptr, size);
+    if (!p && size != 0) g_oom_flag = 1;
+    return p;
+}
+
+static size_t qjs_rt_malloc_usable_size(const void *ptr) {
+    return ptr ? malloc_usable_size((void *)ptr) : 0;
+}
+
+static const JSMallocFunctions qjs_malloc_funcs = {
+    qjs_rt_calloc,
+    qjs_rt_malloc,
+    qjs_rt_free,
+    qjs_rt_realloc,
+    qjs_rt_malloc_usable_size
+};
 
 static const char *g_diff_cstr = NULL;
 static const char *g_meta_cstr = NULL;
@@ -147,15 +188,39 @@ static void clear_outputs(void) {
     g_res.err_len = 0;
 }
 
-static void capture_exception(JSContext *ctx) {
+static int capture_exception(JSContext *ctx) {
     if (g_err_cstr) {
         JS_FreeCString(ctx, g_err_cstr);
         g_err_cstr = NULL;
     }
     JSValue exc = JS_GetException(ctx);
+    int is_oom = g_oom_flag;
+    if (JS_IsNull(exc) && g_rt && g_mem_limit > 0) {
+        JSMemoryUsage stats;
+        JS_ComputeMemoryUsage(g_rt, &stats);
+        if ((size_t)stats.malloc_size + 4096 >= g_mem_limit) {
+            is_oom = 1;
+        }
+    }
+    if (!is_oom && JS_IsUncatchableError(exc)) {
+        JSValue msg_prop = JS_GetPropertyStr(ctx, exc, "message");
+        if (JS_IsString(msg_prop)) {
+            const char *mc = JS_ToCString(ctx, msg_prop);
+            if (!mc || strstr(mc, "out of memory") != NULL) {
+                is_oom = 1;
+            }
+            if (mc) JS_FreeCString(ctx, mc);
+        } else {
+            is_oom = 1;
+        }
+        JS_FreeValue(ctx, msg_prop);
+    }
     JSValue stack = JS_GetPropertyStr(ctx, exc, "stack");
     size_t msg_len = 0;
     const char *msg = JS_ToCStringLen(ctx, &msg_len, exc);
+    if (!msg && JS_IsUncatchableError(exc)) {
+        is_oom = 1;
+    }
     if (JS_IsString(stack)) {
         size_t stack_len = 0;
         const char *st = JS_ToCStringLen(ctx, &stack_len, stack);
@@ -193,12 +258,18 @@ static void capture_exception(JSContext *ctx) {
         g_err_cstr = msg;
         g_res.err_ptr = (uint32_t)(uintptr_t)msg;
         g_res.err_len = (uint32_t)msg_len;
+    } else if (is_oom) {
+        static const char oom_fallback[] = "out of memory";
+        g_res.err_ptr = (uint32_t)(uintptr_t)oom_fallback;
+        g_res.err_len = (uint32_t)(sizeof(oom_fallback) - 1);
     } else {
         static const char fallback[] = "JavaScript exception";
         g_res.err_ptr = (uint32_t)(uintptr_t)fallback;
         g_res.err_len = (uint32_t)(sizeof(fallback) - 1);
     }
     JS_FreeValue(ctx, exc);
+    g_oom_flag = 0;
+    return is_oom ? -2 : -1;
 }
 
 static int drain_jobs(void) {
@@ -208,8 +279,7 @@ static int drain_jobs(void) {
         /* continue draining microtasks */
     }
     if (err < 0) {
-        capture_exception(job_ctx ? job_ctx : g_ctx);
-        return -1;
+        return capture_exception(job_ctx ? job_ctx : g_ctx);
     }
     return 0;
 }
@@ -346,13 +416,23 @@ static JSValue js_native_set_event_mask(JSContext *ctx, JSValueConst this_val, i
     return JS_UNDEFINED;
 }
 
+/* __nana_native.mono_now() -> host monotonic clock in ms */
+static JSValue js_native_mono_now(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_NewFloat64(ctx, host_mono_ms);
+}
+
 __attribute__((export_name("qjs_init")))
 uint32_t qjs_init(uint32_t mem_limit, uint32_t stack_limit) {
     if (g_rt) return 0;
     memset(&g_res, 0, sizeof(g_res));
-    g_rt = JS_NewRuntime();
+    g_oom_flag = 0;
+    g_rt = JS_NewRuntime2(&qjs_malloc_funcs, NULL);
     if (!g_rt) return 0;
     if (mem_limit > 0) {
+        g_mem_limit = (size_t)mem_limit;
         JS_SetMemoryLimit(g_rt, (size_t)mem_limit);
     }
     if (stack_limit > 0) {
@@ -377,15 +457,24 @@ uint32_t qjs_init(uint32_t mem_limit, uint32_t stack_limit) {
         JS_NewCFunction(g_ctx, js_native_set_event_mask, "set_event_mask", 2));
     JS_SetPropertyStr(g_ctx, native, "data_query",
         JS_NewCFunction(g_ctx, js_native_data_query, "data_query", 1));
+    JS_SetPropertyStr(g_ctx, native, "mono_now",
+        JS_NewCFunction(g_ctx, js_native_mono_now, "mono_now", 0));
     JS_SetPropertyStr(g_ctx, global, "__nana_native", native);
     JS_FreeValue(g_ctx, global);
 
     return (uint32_t)(uintptr_t)&g_res;
 }
 
+__attribute__((export_name("qjs_set_clock")))
+void qjs_set_clock(double wall_ms, double mono_ms) {
+    host_wall_ms = wall_ms;
+    host_mono_ms = mono_ms;
+}
+
 __attribute__((export_name("qjs_set_memory_limit")))
 void qjs_set_memory_limit(uint32_t mem_limit) {
     if (g_rt && mem_limit > 0) {
+        g_mem_limit = (size_t)mem_limit;
         JS_SetMemoryLimit(g_rt, (size_t)mem_limit);
     }
 }
@@ -430,8 +519,7 @@ static int run_flush(void) {
     if (!JS_IsUndefined(g_flush_fn)) {
         JSValue ret = JS_Call(g_ctx, g_flush_fn, JS_UNDEFINED, 0, NULL);
         if (JS_IsException(ret)) {
-            capture_exception(g_ctx);
-            return -1;
+            return capture_exception(g_ctx);
         }
         JS_FreeValue(g_ctx, ret);
     }
@@ -441,31 +529,33 @@ static int run_flush(void) {
 __attribute__((export_name("qjs_eval")))
 int32_t qjs_eval(uint32_t code_ptr, uint32_t code_len, uint32_t name_ptr, int32_t flags) {
     if (!g_ctx) return -1;
+    g_oom_flag = 0;
     clear_outputs();
     const char *code = (const char *)(uintptr_t)code_ptr;
     const char *name = name_ptr ? (const char *)(uintptr_t)name_ptr : "<plugin>";
     JSValue val = JS_Eval(g_ctx, code, (size_t)code_len, name, flags);
     if (JS_IsException(val)) {
-        capture_exception(g_ctx);
-        return -1;
+        return capture_exception(g_ctx);
     }
     JS_FreeValue(g_ctx, val);
     if (flags & JS_EVAL_FLAG_COMPILE_ONLY) {
         return 0;
     }
-    if (drain_jobs() != 0) {
-        return -1;
+    int rc = drain_jobs();
+    if (rc != 0) {
+        return rc;
     }
-    if (run_flush() != 0) {
-        return -1;
+    rc = run_flush();
+    if (rc != 0) {
+        return rc;
     }
     return 0;
 }
 
 __attribute__((export_name("qjs_dispatch")))
-int32_t qjs_dispatch(uint32_t json_ptr, uint32_t json_len, double now_ms) {
+int32_t qjs_dispatch(uint32_t json_ptr, uint32_t json_len) {
     if (!g_ctx) return -1;
-    host_now_ms = now_ms;
+    g_oom_flag = 0;
     clear_outputs();
     cache_prelude_fns();
     if (JS_IsUndefined(g_dispatch_fn)) {
@@ -477,21 +567,21 @@ int32_t qjs_dispatch(uint32_t json_ptr, uint32_t json_len, double now_ms) {
     const char *json = (const char *)(uintptr_t)json_ptr;
     JSValue arg = JS_ParseJSON(g_ctx, json, (size_t)json_len, "<event>");
     if (JS_IsException(arg)) {
-        capture_exception(g_ctx);
-        return -1;
+        return capture_exception(g_ctx);
     }
     JSValue ret = JS_Call(g_ctx, g_dispatch_fn, JS_UNDEFINED, 1, &arg);
     JS_FreeValue(g_ctx, arg);
     if (JS_IsException(ret)) {
-        capture_exception(g_ctx);
-        return -1;
+        return capture_exception(g_ctx);
     }
     JS_FreeValue(g_ctx, ret);
-    if (drain_jobs() != 0) {
-        return -1;
+    int rc = drain_jobs();
+    if (rc != 0) {
+        return rc;
     }
-    if (run_flush() != 0) {
-        return -1;
+    rc = run_flush();
+    if (rc != 0) {
+        return rc;
     }
     return 0;
 }
@@ -514,25 +604,4 @@ uint32_t qjs_mem_used(void) {
 __attribute__((export_name("qjs_clear_outputs")))
 void qjs_clear_outputs(void) {
     clear_outputs();
-}
-
-__attribute__((export_name("qjs_destroy")))
-void qjs_destroy(void) {
-    clear_outputs();
-    if (g_ctx && !JS_IsUndefined(g_dispatch_fn)) {
-        JS_FreeValue(g_ctx, g_dispatch_fn);
-        g_dispatch_fn = JS_UNDEFINED;
-    }
-    if (g_ctx && !JS_IsUndefined(g_flush_fn)) {
-        JS_FreeValue(g_ctx, g_flush_fn);
-        g_flush_fn = JS_UNDEFINED;
-    }
-    if (g_ctx) {
-        JS_FreeContext(g_ctx);
-        g_ctx = NULL;
-    }
-    if (g_rt) {
-        JS_FreeRuntime(g_rt);
-        g_rt = NULL;
-    }
 }

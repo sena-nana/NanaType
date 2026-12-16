@@ -71,12 +71,12 @@ pub use template::{
     ListDirection, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH,
     MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode, ProgressVariant,
     ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK,
-    TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
-    TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
-    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
-    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode,
-    TemplateSpec, builtin_templates, load_templates_bundle, resolve_template, validate_template,
-    validate_template_without_skin_params,
+    TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
+    TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
+    TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER,
+    TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode, TemplateSpec,
+    builtin_templates, load_templates_bundle, resolve_template, resolve_template_with_owners,
+    validate_template, validate_template_without_skin_params,
 };
 pub use template_params::TypedParamBinding;
 mod vue_sfc;
@@ -116,8 +116,8 @@ pub use skin_kit::{
     KitComponent, KitComponentPatch, KitComponentStyle, KitDensity, KitDensityPatch,
     KitImportSource, KitLayoutHints, KitTextSlot, KitTextSlotPatch, KitVariant, KitVariantPatch,
     ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig, SkinKitOverlay,
-    SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
-    density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
-    standard_density_patch, standard_variant_patch, validate_override_params,
+    SkinTemplateCompat, all_base_kit_components, check_skin_template_compat, density_padding_scale,
+    density_spacing_scale, resolve_base_kit_component, resolve_kit_style, standard_density_patch,
+    standard_variant_patch, validate_override_params,
 };
 pub use toml::Table as TomlTable;

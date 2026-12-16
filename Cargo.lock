@@ -3256,9 +3256,9 @@ dependencies = [
  "nanatype-markup",
  "nanatype-model",
  "nanatype-net",
+ "nanatype-platform",
  "nanatype-playback",
  "nanatype-plugins",
- "nanatype-secrets",
  "nanatype-settings",
  "nanatype-speech",
  "nanatype-stickers",
@@ -3281,7 +3281,6 @@ dependencies = [
  "ttf-parser",
  "unic-langid",
  "unicode-segmentation",
- "ureq 3.4.2",
  "url",
  "windows",
  "zip",
@@ -3318,6 +3317,7 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
+ "polling",
  "rmp-serde",
  "rosc",
  "serde",
@@ -3355,10 +3355,10 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
+ "nanatype-platform",
  "serde",
  "serde_json",
  "tempfile",
- "ureq 3.4.2",
  "url",
  "windows",
 ]
@@ -3375,7 +3375,7 @@ dependencies = [
 name = "nanatype-model"
 version = "1.0.0-pre1"
 dependencies = [
- "aho-corasick",
+ "nanatype-platform",
  "proptest",
  "serde",
  "serde_json",
@@ -3387,13 +3387,26 @@ name = "nanatype-net"
 version = "1.0.0-pre1"
 dependencies = [
  "nanatype-model",
+ "nanatype-platform",
  "polling",
  "rustls",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tungstenite",
  "ureq 3.4.2",
  "url",
+ "windows",
+]
+
+[[package]]
+name = "nanatype-platform"
+version = "1.0.0-pre1"
+dependencies = [
+ "image",
+ "security-framework",
+ "tempfile",
  "windows",
 ]
 
@@ -3420,21 +3433,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "nanatype-secrets"
-version = "1.0.0-pre1"
-dependencies = [
- "nanatype-model",
- "security-framework",
- "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "nanatype-settings"
 version = "1.0.0-pre1"
 dependencies = [
  "base64 0.22.1",
  "nanatype-model",
+ "nanatype-platform",
  "nanatype-playback",
  "serde",
  "serde_json",
@@ -3445,6 +3449,7 @@ dependencies = [
 name = "nanatype-speech"
 version = "1.0.0-pre1"
 dependencies = [
+ "aho-corasick",
  "bzip2 0.6.1",
  "cc",
  "cpal",
@@ -3453,6 +3458,8 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
+ "nanatype-platform",
+ "polling",
  "rubato",
  "serde",
  "serde_json",
@@ -3475,12 +3482,11 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
- "nanatype-secrets",
+ "nanatype-platform",
  "rasterlottie",
  "serde",
  "serde_json",
  "shiguredo_libvpx",
- "ureq 3.4.2",
  "url",
  "webm-iterable",
 ]
@@ -3520,6 +3526,7 @@ dependencies = [
  "nanatype-audio",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-platform",
  "objc2 0.6.4",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
@@ -3536,9 +3543,8 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
- "nanatype-secrets",
+ "nanatype-platform",
  "serde_json",
- "ureq 3.4.2",
  "url",
 ]
 
@@ -3552,12 +3558,12 @@ dependencies = [
  "nanatype-diag",
  "nanatype-model",
  "nanatype-net",
+ "nanatype-platform",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "ureq 3.4.2",
 ]
 
 [[package]]

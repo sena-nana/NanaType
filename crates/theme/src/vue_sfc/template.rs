@@ -799,6 +799,20 @@ fn compile_concrete_element(
         );
     }
 
+    // Reject event bindings on non-KitComponent elements fail-closed
+    for a in attrs {
+        if a.name.starts_with('@') || a.name.starts_with("v-on:") {
+            ctx.error(
+                a.offset,
+                "template.action",
+                format!(
+                    "event binding `{}` is only supported on Skin Kit components",
+                    a.name
+                ),
+            );
+        }
+    }
+
     // 2. Layout & primitive tags
     let tag_lower = tag.to_ascii_lowercase();
     let effective_tag = if tag_lower == "div" {
@@ -1149,7 +1163,13 @@ fn compile_kit_component(
             .or_else(|| a.name.strip_prefix("v-on:"))
         {
             let handler = a.value.as_deref().unwrap_or("").trim();
-            if handler.is_empty() {
+            if ev != "click" {
+                ctx.error(
+                    a.offset,
+                    "template.action",
+                    format!("unsupported event `@{ev}`; only `@click` is supported"),
+                );
+            } else if handler.is_empty() {
                 ctx.error(
                     a.offset,
                     "template.action",

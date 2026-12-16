@@ -10,7 +10,10 @@
 //! use).
 
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
+use nanatype_net::http::{HttpClient, RedirectPolicy, UrlPolicy};
 use serde_json::Value;
 
 use crate::{ChatEvent, Content, Run};
@@ -132,31 +135,49 @@ fn flush(text: &mut String, out: &mut Vec<Run>) {
 
 /// The largest list read: 7TV's sets carry every emote's file details.
 const MAX_RESPONSE: u64 = 16 << 20;
+/// Shared global emote lists change infrequently and are identical across channels.
+const GLOBAL_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
-/// Fetch everything channel `room_id` (its Twitch user id) can use. A
-/// service that fails or knows nothing of the channel adds nothing; the
-/// providers that failed are named in the second value.
-pub fn fetch(room_id: &str) -> (EmoteSet, Vec<Provider>) {
-    let agent = crate::shared_http_agent();
+struct CachedGlobal {
+    list: List,
+    fetched_at: Instant,
+}
+
+fn global_cache() -> &'static Mutex<HashMap<Provider, CachedGlobal>> {
+    static CACHE: OnceLock<Mutex<HashMap<Provider, CachedGlobal>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn get_json_status(http: &HttpClient, url: &str) -> Result<Option<Value>, ()> {
+    let resp = http
+        .get_response_limited(
+            url,
+            MAX_RESPONSE,
+            &[],
+            RedirectPolicy::Follow(5),
+            UrlPolicy::Any,
+        )
+        .map_err(|_| ())?;
+    match resp.status {
+        200 => serde_json::from_slice::<Value>(&resp.body)
+            .map(Some)
+            .map_err(|_| ()),
+        404 => Ok(None),
+        _ => Err(()),
+    }
+}
+
+fn fetch_with_cache(
+    room_id: &str,
+    http: &HttpClient,
+    cache: &Mutex<HashMap<Provider, CachedGlobal>>,
+    now: Instant,
+) -> (EmoteSet, Vec<Provider>) {
     let mut failed = Vec::new();
-    let mut get = |provider: Provider, url: &str| -> Option<Value> {
-        let read = |r: &mut ureq::http::Response<ureq::Body>| {
-            let bytes = r
-                .body_mut()
-                .with_config()
-                .limit(MAX_RESPONSE)
-                .read_to_vec()
-                .ok()?;
-            serde_json::from_slice::<Value>(&bytes).ok()
-        };
-        match agent.get(url).call() {
-            Ok(mut r) if r.status().as_u16() == 200 => read(&mut r).or_else(|| {
-                failed.push(provider);
-                None
-            }),
-            // The channel has no list there.
-            Ok(r) if r.status().as_u16() == 404 => None,
-            _ => {
+    let fetch_one = |provider: Provider, url: &str, failed: &mut Vec<Provider>| -> Option<Value> {
+        match get_json_status(http, url) {
+            Ok(val) => val,
+            Err(()) => {
                 failed.push(provider);
                 None
             }
@@ -165,40 +186,86 @@ pub fn fetch(room_id: &str) -> (EmoteSet, Vec<Provider>) {
     let mut channel = Vec::new();
     let mut global = Vec::new();
     for provider in Provider::ALL {
-        let (c, g) = match provider {
-            Provider::SevenTv => (
-                get(
-                    provider,
-                    &format!("https://7tv.io/v3/users/twitch/{room_id}"),
-                )
-                .map(|v| seventv_set(v.get("emote_set").unwrap_or(&Value::Null))),
-                get(provider, "https://7tv.io/v3/emote-sets/global").map(|v| seventv_set(&v)),
-            ),
-            Provider::Bttv => (
-                get(
-                    provider,
-                    &format!("https://api.betterttv.net/3/cached/users/twitch/{room_id}"),
-                )
-                .map(|v| bttv_channel(&v)),
-                get(provider, "https://api.betterttv.net/3/cached/emotes/global")
-                    .map(|v| bttv_list(&v)),
-            ),
-            Provider::Ffz => (
-                get(
-                    provider,
-                    &format!("https://api.frankerfacez.com/v1/room/id/{room_id}"),
-                )
-                .map(|v| ffz_room(&v)),
-                get(provider, "https://api.frankerfacez.com/v1/set/global").map(|v| ffz_global(&v)),
-            ),
+        let ch = match provider {
+            Provider::SevenTv => fetch_one(
+                provider,
+                &format!("https://7tv.io/v3/users/twitch/{room_id}"),
+                &mut failed,
+            )
+            .map(|v| seventv_set(v.get("emote_set").unwrap_or(&Value::Null))),
+            Provider::Bttv => fetch_one(
+                provider,
+                &format!("https://api.betterttv.net/3/cached/users/twitch/{room_id}"),
+                &mut failed,
+            )
+            .map(|v| bttv_channel(&v)),
+            Provider::Ffz => fetch_one(
+                provider,
+                &format!("https://api.frankerfacez.com/v1/room/id/{room_id}"),
+                &mut failed,
+            )
+            .map(|v| ffz_room(&v)),
         };
-        channel.push(c.unwrap_or_default());
-        global.push(g.unwrap_or_default());
+
+        let cached_global = {
+            let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .get(&provider)
+                .filter(|entry| now.saturating_duration_since(entry.fetched_at) < GLOBAL_CACHE_TTL)
+                .map(|entry| entry.list.clone())
+        };
+        let gl = if let Some(hit) = cached_global {
+            hit
+        } else {
+            let url = match provider {
+                Provider::SevenTv => "https://7tv.io/v3/emote-sets/global",
+                Provider::Bttv => "https://api.betterttv.net/3/cached/emotes/global",
+                Provider::Ffz => "https://api.frankerfacez.com/v1/set/global",
+            };
+            match get_json_status(http, url) {
+                Ok(val) => {
+                    let list = val
+                        .map(|v| match provider {
+                            Provider::SevenTv => seventv_set(&v),
+                            Provider::Bttv => bttv_list(&v),
+                            Provider::Ffz => ffz_global(&v),
+                        })
+                        .unwrap_or_default();
+                    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                        provider,
+                        CachedGlobal {
+                            list: list.clone(),
+                            fetched_at: now,
+                        },
+                    );
+                    list
+                }
+                Err(()) => {
+                    failed.push(provider);
+                    Vec::new()
+                }
+            }
+        };
+
+        channel.push(ch.unwrap_or_default());
+        global.push(gl);
     }
     failed.dedup();
     (
         EmoteSet::from_lists(channel.into_iter().chain(global)),
         failed,
+    )
+}
+
+/// Fetch everything channel `room_id` (its Twitch user id) can use. A
+/// service that fails or knows nothing of the channel adds nothing; the
+/// providers that failed are named in the second value.
+pub fn fetch(room_id: &str) -> (EmoteSet, Vec<Provider>) {
+    fetch_with_cache(
+        room_id,
+        crate::shared_http_client(),
+        global_cache(),
+        Instant::now(),
     )
 }
 
@@ -425,6 +492,51 @@ mod tests {
             vec![("Ours".to_owned(), "https://cdn.ffz/1".to_owned())]
         );
         assert!(ffz_room(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn global_cache_reuses_fresh_lists_and_refreshes_expired() {
+        let cache = Mutex::new(HashMap::new());
+        let t0 = Instant::now();
+        {
+            let mut g = cache.lock().unwrap();
+            g.insert(
+                Provider::SevenTv,
+                CachedGlobal {
+                    list: vec![("GlobalWave".into(), "https://g/1".into())],
+                    fetched_at: t0,
+                },
+            );
+            g.insert(
+                Provider::Bttv,
+                CachedGlobal {
+                    list: vec![("GlobalSmile".into(), "https://g/2".into())],
+                    fetched_at: t0,
+                },
+            );
+            g.insert(
+                Provider::Ffz,
+                CachedGlobal {
+                    list: vec![("GlobalCat".into(), "https://g/3".into())],
+                    fetched_at: t0,
+                },
+            );
+        }
+        let guard = cache.lock().unwrap();
+        let fresh = |p: Provider, at: Instant| {
+            guard
+                .get(&p)
+                .filter(|entry| at.saturating_duration_since(entry.fetched_at) < GLOBAL_CACHE_TTL)
+                .map(|entry| entry.list.clone())
+        };
+        assert!(fresh(Provider::SevenTv, t0 + Duration::from_secs(60)).is_some());
+        assert!(
+            fresh(
+                Provider::SevenTv,
+                t0 + GLOBAL_CACHE_TTL + Duration::from_secs(1)
+            )
+            .is_none()
+        );
     }
 
     /// Reaches the three services; run with `--ignored` to check their

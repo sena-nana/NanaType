@@ -23,7 +23,7 @@ pub use mirror::{
     mirror_offsets,
 };
 pub use nanatype_model::{PacingParams, PunctPauses, TypingSoundRule};
-pub use pacing::TypingClickFilter;
+pub use pacing::{TypingClickFilter, delay_ms};
 pub use player::{
     ExitAction, ExitStyle, Phase, PlaybackProfile, Player, PlayerEffect, RevealSnapshot,
     SPEECH_WAIT_MS, WakeReason,

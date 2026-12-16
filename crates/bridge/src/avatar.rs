@@ -26,9 +26,10 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, after, select, unbounded};
 use nanatype_model::{LinkFault, VtsAction, VtsReset};
+use nanatype_net::ReconnectLoop;
 use nanatype_net::ws::{
-    MaybeTlsStream, Message, PolledWs, StopSignal, WebSocket, WsConnectOptions, WsPoller, WsWaker,
-    fault_from_ws, maybe_tls_tcp, ws_connect_host, ws_idle,
+    MaybeTlsStream, Message, PolledWs, PolledWsHandler, PolledWsRunner, StopSignal, WebSocket,
+    WsConnect, WsConnectOptions, WsPoller, WsStep, WsWaker, fault_from_ws, ws_connect_host,
 };
 use serde_json::Value;
 
@@ -281,7 +282,6 @@ struct Avatar {
 }
 
 struct Session {
-    socket: PolledWs,
     authenticated: bool,
     hotkeys: Vec<AvatarHotkey>,
 }
@@ -311,7 +311,15 @@ impl AvatarClient {
         let cfg = config.clone();
         thread::Builder::new()
             .name(P::THREAD.into())
-            .spawn(move || Client::<P>::new(cfg, status, worker_stop).run(rx, poller))
+            .spawn(move || {
+                let mut handler = Client::<P>::new(cfg, status, rx);
+                let mut runner = PolledWsRunner::new(
+                    worker_stop,
+                    poller,
+                    ReconnectLoop::fixed(Duration::from_secs(3)),
+                );
+                runner.run(&mut handler);
+            })
             .expect("spawn avatar client thread");
         Self {
             config,
@@ -363,10 +371,10 @@ impl AvatarClient {
 struct Client<P> {
     config: AvatarConfig,
     status: StatusFn,
-    stop: Arc<StopSignal>,
+    rx: Receiver<Command>,
     session: Option<Session>,
     avatar: Avatar,
-    next_attempt: Instant,
+    wake_retry_now: bool,
     /// Asked for while disconnected; sent once connected.
     want_token: bool,
     /// The request id of the authentication waiting for its answer.
@@ -377,14 +385,14 @@ struct Client<P> {
 }
 
 impl<P: Protocol> Client<P> {
-    fn new(config: AvatarConfig, status: StatusFn, stop: Arc<StopSignal>) -> Self {
+    fn new(config: AvatarConfig, status: StatusFn, rx: Receiver<Command>) -> Self {
         Self {
             config,
             status,
-            stop,
+            rx,
             session: None,
             avatar: Avatar::default(),
-            next_attempt: Instant::now(),
+            wake_retry_now: false,
             want_token: false,
             auth_id: None,
             counter: 0,
@@ -398,31 +406,15 @@ impl<P: Protocol> Client<P> {
         format!("nt-{}", self.counter)
     }
 
-    /// Send on the open session; a failed send drops it. Returns the
-    /// request id.
-    fn send(&mut self, (kind, data): Call) -> String {
+    /// Send on the open session, returning the request id and any fault.
+    fn send(&mut self, ws: &mut PolledWs, (kind, data): Call) -> Result<String, LinkFault> {
         let id = self.next_id();
-        self.send_message(P::frame(kind, &id, data));
-        id
+        self.send_message(ws, P::frame(kind, &id, data))?;
+        Ok(id)
     }
 
-    fn send_message(&mut self, message: Message) {
-        let Some(s) = self.session.as_mut() else {
-            return;
-        };
-        if let Err(e) = s.socket.socket_mut().send(message)
-            && !ws_idle(&e)
-        {
-            self.drop_session(fault_from_ws(&e));
-        }
-    }
-
-    /// The connection is gone: say why and try again shortly.
-    fn drop_session(&mut self, why: LinkFault) {
-        self.session = None;
-        self.auth_id = None;
-        (self.status)(BridgeStatus::Error(P::SINK, why));
-        self.next_attempt = Instant::now() + Duration::from_secs(3);
+    fn send_message(&mut self, ws: &mut PolledWs, message: Message) -> Result<(), LinkFault> {
+        ws.send_or_queue(message).map_err(|e| fault_from_ws(&e))
     }
 
     fn authenticated(&self) -> bool {
@@ -433,146 +425,17 @@ impl<P: Protocol> Client<P> {
         self.session.as_ref().map_or(&[], |s| &s.hotkeys)
     }
 
-    fn authenticate(&mut self) {
+    fn authenticate(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
         if let Some(t) = self.config.token.clone() {
-            self.auth_id = Some(self.send(P::authenticate(&t)));
+            self.auth_id = Some(self.send(ws, P::authenticate(&t))?);
         } else {
             (self.status)(BridgeStatus::NeedsToken(P::SINK));
         }
+        Ok(())
     }
 
-    fn request_token(&mut self) {
-        self.send(P::request_token());
-    }
-
-    fn run(mut self, rx: Receiver<Command>, mut poller: WsPoller) {
-        let mut _socket_guard = None;
-        loop {
-            if self.stop.is_stopped() {
-                _socket_guard = None;
-                if let Some(mut s) = self.session.take() {
-                    let _ = s.socket.socket_mut().close(None);
-                    let _ = s.socket.socket_mut().flush();
-                }
-                return;
-            }
-            if self.session.is_none() {
-                _socket_guard = None;
-                let now = Instant::now();
-                if now < self.next_attempt {
-                    // Events are dropped while disconnected; requests wait with 0 Hz idle wakeup.
-                    let wait = self.next_attempt.saturating_duration_since(now);
-                    select! {
-                        recv(rx) -> res => match res {
-                            Ok(Command::RequestToken) => {
-                                self.want_token = true;
-                                self.next_attempt = Instant::now();
-                            }
-                            Ok(Command::RefreshHotkeys) => self.next_attempt = Instant::now(),
-                            Ok(Command::Config(c)) => self.configure(c),
-                            Ok(Command::Event(e)) => self.track_offline(&e),
-                            Ok(Command::Word(_)) => {}
-                            Err(_) => return,
-                        },
-                        recv(after(wait)) -> _ => {}
-                    }
-                    continue;
-                }
-                (self.status)(BridgeStatus::Connecting(P::SINK));
-                match P::connect(self.config.port) {
-                    Ok(socket) => {
-                        let clone =
-                            maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok());
-                        let polled = match poller.attach(socket) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                (self.status)(BridgeStatus::Error(
-                                    P::SINK,
-                                    LinkFault::from_io(&e),
-                                ));
-                                self.next_attempt = Instant::now() + Duration::from_secs(5);
-                                continue;
-                            }
-                        };
-                        self.session = Some(Session {
-                            socket: polled,
-                            authenticated: false,
-                            hotkeys: Vec::new(),
-                        });
-                        _socket_guard = Some(self.stop.attach_owned(clone));
-                        if self.want_token {
-                            self.want_token = false;
-                            self.request_token();
-                        } else {
-                            self.authenticate();
-                        }
-                    }
-                    Err(e) => {
-                        (self.status)(BridgeStatus::Error(P::SINK, e));
-                        self.next_attempt = Instant::now() + Duration::from_secs(5);
-                        continue;
-                    }
-                }
-            }
-            loop {
-                match rx.try_recv() {
-                    Ok(cmd) => {
-                        match cmd {
-                            Command::RequestToken => self.request_token(),
-                            Command::RefreshHotkeys if self.authenticated() => {
-                                self.send(P::list_hotkeys());
-                            }
-                            Command::RefreshHotkeys => {}
-                            Command::Config(c) => self.configure(c),
-                            Command::Event(e) => self.event(e),
-                            Command::Word(chars) => {
-                                if self.avatar.speaking.is_some() {
-                                    self.avatar.word = Some(Word {
-                                        at: Instant::now(),
-                                        secs: word_secs(chars),
-                                        chars,
-                                    });
-                                    self.avatar.next_inject = None;
-                                }
-                            }
-                        }
-                        if self.session.is_none() {
-                            break;
-                        }
-                    }
-                    Err(crossbeam_channel::TryRecvError::Empty) => break,
-                    Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                        _socket_guard = None;
-                        if let Some(mut s) = self.session.take() {
-                            let _ = s.socket.socket_mut().close(None);
-                            let _ = s.socket.socket_mut().flush();
-                        }
-                        return;
-                    }
-                }
-            }
-            if self.session.is_none() {
-                continue;
-            }
-            if let Some(s) = self.session.as_mut()
-                && let Err(e) = s.socket.socket_mut().flush()
-                && !ws_idle(&e)
-            {
-                self.drop_session(fault_from_ws(&e));
-                continue;
-            }
-            self.inject();
-            while self.read() {}
-            if self.stop.is_stopped() {
-                continue;
-            }
-            let wait = self.is_active().then(|| self.read_timeout());
-            if let Some(s) = self.session.as_ref()
-                && let Err(e) = poller.wait_socket(&s.socket, wait)
-            {
-                self.drop_session(LinkFault::from_io(&e));
-            }
-        }
+    fn request_token(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
+        self.send(ws, P::request_token()).map(|_| ())
     }
 
     fn is_active(&self) -> bool {
@@ -591,15 +454,20 @@ impl<P: Protocol> Client<P> {
         next_inject.clamp(Duration::from_millis(1), ACTIVE_READ)
     }
 
-    fn configure(&mut self, config: AvatarConfig) {
-        let token_changed = config.token.is_some() && config.token != self.config.token;
+    fn configure_offline(&mut self, config: AvatarConfig) {
         if config.lip_sync.is_none() && self.avatar.speaking.take().is_some() {
             self.avatar.close_mouth = true;
         }
         self.config = config;
+    }
+
+    fn configure(&mut self, ws: &mut PolledWs, config: AvatarConfig) -> Result<(), LinkFault> {
+        let token_changed = config.token.is_some() && config.token != self.config.token;
+        self.configure_offline(config);
         if token_changed && self.session.is_some() && !self.authenticated() {
-            self.authenticate();
+            self.authenticate(ws)?;
         }
+        Ok(())
     }
 
     /// Keep the talking state while disconnected, so the mouth is right
@@ -610,17 +478,21 @@ impl<P: Protocol> Client<P> {
         }
     }
 
-    fn reset_expressions(&mut self) {
+    fn reset_expressions(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
         for file in std::mem::take(&mut self.avatar.active) {
-            self.perform(Request::Expression {
-                file,
-                active: false,
-                fade: None,
-            });
+            self.perform(
+                ws,
+                Request::Expression {
+                    file,
+                    active: false,
+                    fade: None,
+                },
+            )?;
         }
+        Ok(())
     }
 
-    fn perform(&mut self, req: Request) {
+    fn perform(&mut self, ws: &mut PolledWs, req: Request) -> Result<(), LinkFault> {
         if let Request::Expression { file, active, .. } = &req {
             if *active {
                 self.avatar.active.insert(file.clone());
@@ -628,10 +500,10 @@ impl<P: Protocol> Client<P> {
                 self.avatar.active.remove(file);
             }
         }
-        self.send(req.call::<P>());
+        self.send(ws, req.call::<P>()).map(|_| ())
     }
 
-    fn event(&mut self, event: BridgeEvent) {
+    fn event(&mut self, ws: &mut PolledWs, event: BridgeEvent) -> Result<(), LinkFault> {
         match event {
             BridgeEvent::Speaking { speaking } => {
                 if speaking && self.config.lip_sync.is_some() {
@@ -642,26 +514,26 @@ impl<P: Protocol> Client<P> {
                 }
             }
             BridgeEvent::LineStart { .. } if self.config.reset == VtsReset::NextLine => {
-                self.reset_expressions()
+                self.reset_expressions(ws)?
             }
             BridgeEvent::LineEnd { .. } if self.config.reset == VtsReset::LineEnd => {
-                self.reset_expressions()
+                self.reset_expressions(ws)?
             }
             _ if !self.authenticated() => {}
             BridgeEvent::Expression { name, .. } => {
                 if let Some(hotkey) =
                     resolve_hotkey(&name, &self.config.expressions, self.hotkeys())
                 {
-                    self.perform(hotkey_request(&hotkey));
+                    self.perform(ws, hotkey_request(&hotkey))?;
                 }
             }
             BridgeEvent::Vts { action } => match action {
                 VtsAction::Hotkey { hotkey } => {
                     let id = find_hotkey(self.hotkeys(), &hotkey).map_or(hotkey, |h| h.id.clone());
-                    self.perform(Request::Hotkey(id));
+                    self.perform(ws, Request::Hotkey(id))?;
                 }
                 VtsAction::Expression { file, active, fade } => {
-                    self.perform(Request::Expression { file, active, fade })
+                    self.perform(ws, Request::Expression { file, active, fade })?
                 }
                 VtsAction::Param { name, value, ms } => {
                     self.avatar.holds.retain(|h| h.name != name);
@@ -675,18 +547,19 @@ impl<P: Protocol> Client<P> {
             },
             _ => {}
         }
+        Ok(())
     }
 
-    /// Write the mouth and held parameters when due.
-    fn inject(&mut self) {
+    /// Build the mouth and held parameter injection frame when due.
+    fn build_inject_message(&mut self) -> Option<Message> {
         if !self.authenticated() {
-            return;
+            return None;
         }
         let now = Instant::now();
         let a = &mut self.avatar;
         let busy = a.speaking.is_some() || a.close_mouth || !a.holds.is_empty();
         if !busy || a.next_inject.is_some_and(|t| now < t) {
-            return;
+            return None;
         }
         a.next_inject = Some(now + INJECT_EVERY);
         let mouth_param = self.config.lip_sync.as_ref().and_then(|lip| {
@@ -707,44 +580,21 @@ impl<P: Protocol> Client<P> {
         });
         a.close_mouth = false;
         if mouth_param.is_none() && a.holds.is_empty() {
-            return;
+            return None;
         }
         self.counter += 1;
         let id = format!("nt-{}", self.counter);
         let message = P::inject(&mut self.inject_buf, &id, mouth_param, &a.holds);
         a.holds.retain(|h| h.until > now);
-        self.send_message(message);
+        Some(message)
     }
 
-    fn read(&mut self) -> bool {
-        let Some(s) = self.session.as_mut() else {
-            return false;
-        };
-        match s.socket.socket_mut().read() {
-            Ok(Message::Close(_)) => {
-                self.drop_session(LinkFault::Closed);
-                false
-            }
-            Ok(message) => {
-                if let Some(v) = P::parse(message) {
-                    self.response(&v);
-                }
-                true
-            }
-            Err(e) if ws_idle(&e) => false,
-            Err(e) => {
-                self.drop_session(fault_from_ws(&e));
-                false
-            }
-        }
-    }
-
-    fn response(&mut self, v: &Value) {
+    fn response(&mut self, ws: &mut PolledWs, v: &Value) -> Result<(), LinkFault> {
         match P::reply(v, self.auth_id.as_deref()) {
             Reply::Token(t) => {
                 self.config.token = Some(t.clone());
                 (self.status)(BridgeStatus::Token(P::SINK, t));
-                self.authenticate();
+                self.authenticate(ws)?;
             }
             Reply::Authenticated => {
                 self.auth_id = None;
@@ -752,9 +602,9 @@ impl<P: Protocol> Client<P> {
                     s.authenticated = true;
                 }
                 (self.status)(BridgeStatus::Connected(P::SINK));
-                self.send(P::list_hotkeys());
+                self.send(ws, P::list_hotkeys())?;
                 for call in P::subscriptions() {
-                    self.send(call);
+                    self.send(ws, call)?;
                 }
             }
             Reply::AuthRejected => {
@@ -774,13 +624,133 @@ impl<P: Protocol> Client<P> {
             Reply::ModelChanged => {
                 // A new model starts with its own expressions off.
                 self.avatar.active.clear();
-                self.send(P::list_hotkeys());
+                self.send(ws, P::list_hotkeys())?;
             }
             Reply::Error(msg) => {
                 (self.status)(BridgeStatus::Error(P::SINK, LinkFault::Remote(msg)));
             }
             Reply::Ignore => {}
         }
+        Ok(())
+    }
+}
+
+impl<P: Protocol> PolledWsHandler for Client<P> {
+    fn wait_reconnect(&mut self, delay: Duration, stop: &StopSignal) -> bool {
+        let deadline = Instant::now() + delay;
+        loop {
+            if stop.is_stopped() {
+                return false;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return true;
+            }
+            select! {
+                recv(self.rx) -> res => match res {
+                    Ok(Command::RequestToken) => {
+                        self.want_token = true;
+                        return true;
+                    }
+                    Ok(Command::RefreshHotkeys) => return true,
+                    Ok(Command::Config(c)) => self.configure_offline(c),
+                    Ok(Command::Event(e)) => self.track_offline(&e),
+                    Ok(Command::Word(_)) => {}
+                    Err(_) => return false,
+                },
+                recv(after(left)) -> _ => return !stop.is_stopped(),
+            }
+        }
+    }
+
+    fn connect(&mut self, poller: &mut WsPoller, _stop: &StopSignal) -> WsConnect {
+        (self.status)(BridgeStatus::Connecting(P::SINK));
+        self.wake_retry_now = false;
+        match P::connect(self.config.port) {
+            Ok(socket) => match poller.attach(socket) {
+                Ok(p) => WsConnect::Connected(Box::new(p)),
+                Err(e) => {
+                    self.wake_retry_now = true;
+                    WsConnect::Retry(LinkFault::from_io(&e))
+                }
+            },
+            Err(e) => {
+                self.wake_retry_now = true;
+                WsConnect::Retry(e)
+            }
+        }
+    }
+
+    fn override_retry_delay(&mut self) -> Option<Duration> {
+        self.wake_retry_now.then_some(Duration::from_secs(5))
+    }
+
+    fn on_connected(&mut self, ws: &mut PolledWs) -> Result<(), LinkFault> {
+        self.session = Some(Session {
+            authenticated: false,
+            hotkeys: Vec::new(),
+        });
+        if self.want_token {
+            self.want_token = false;
+            self.request_token(ws)?;
+        } else {
+            self.authenticate(ws)?;
+        }
+        Ok(())
+    }
+
+    fn poll_tick(&mut self, ws: &mut PolledWs) -> Result<WsStep, LinkFault> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(cmd) => match cmd {
+                    Command::RequestToken => self.request_token(ws)?,
+                    Command::RefreshHotkeys if self.authenticated() => {
+                        self.send(ws, P::list_hotkeys())?;
+                    }
+                    Command::RefreshHotkeys => {}
+                    Command::Config(c) => self.configure(ws, c)?,
+                    Command::Event(e) => self.event(ws, e)?,
+                    Command::Word(chars) => {
+                        if self.avatar.speaking.is_some() {
+                            self.avatar.word = Some(Word {
+                                at: Instant::now(),
+                                secs: word_secs(chars),
+                                chars,
+                            });
+                            self.avatar.next_inject = None;
+                        }
+                    }
+                },
+                Err(crossbeam_channel::TryRecvError::Empty) => break,
+                Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(WsStep::Stop),
+            }
+        }
+        if let Some(msg) = self.build_inject_message() {
+            self.send_message(ws, msg)?;
+        }
+        Ok(WsStep::Continue)
+    }
+
+    fn poll_timeout(&self) -> Option<Duration> {
+        self.is_active().then(|| self.read_timeout())
+    }
+
+    fn on_message(&mut self, ws: &mut PolledWs, msg: Message) -> Result<Option<WsStep>, LinkFault> {
+        match msg {
+            Message::Close(_) => Ok(Some(WsStep::Disconnect(LinkFault::Closed))),
+            message => {
+                if let Some(v) = P::parse(message) {
+                    self.response(ws, &v)?;
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn on_disconnected(&mut self, fault: &LinkFault) {
+        self.session = None;
+        self.auth_id = None;
+        (self.status)(BridgeStatus::Error(P::SINK, fault.clone()));
     }
 }
 
@@ -908,41 +878,19 @@ mod tests {
             }
         }
 
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let _ws = nanatype_net::ws::tungstenite::accept(stream).unwrap();
-        });
-        let ws = nanatype_net::ws::tungstenite::connect(format!("ws://{addr}"))
-            .unwrap()
-            .0;
-        let client_stream = match ws.get_ref() {
-            nanatype_net::ws::tungstenite::stream::MaybeTlsStream::Plain(s) => s,
-            _ => unreachable!(),
-        };
-        client_stream.set_nonblocking(true).unwrap();
-        let ws = nanatype_net::ws::WebSocket::from_raw_socket(
-            MaybeTlsStream::Plain(client_stream.try_clone().unwrap()),
-            nanatype_net::ws::tungstenite::protocol::Role::Client,
-            None,
-        );
-        let poller = WsPoller::new().unwrap();
-        let polled = poller.attach(ws).unwrap();
-
+        let (_tx, rx) = unbounded();
         let mut client = Client::<DummyProtocol>::new(
             AvatarConfig {
-                port: addr.port(),
+                port: 1,
                 token: None,
                 expressions: BTreeMap::new(),
                 lip_sync: None,
                 reset: VtsReset::Off,
             },
             Arc::new(|_| {}),
-            StopSignal::new(),
+            rx,
         );
         client.session = Some(Session {
-            socket: polled,
             authenticated: false,
             hotkeys: Vec::new(),
         });
@@ -961,8 +909,5 @@ mod tests {
         assert!(client.is_active());
         client.avatar.speaking = None;
         assert!(!client.is_active());
-
-        drop(client);
-        let _ = server.join();
     }
 }

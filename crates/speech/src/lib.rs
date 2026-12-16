@@ -9,23 +9,23 @@ pub mod engine;
 mod native;
 pub mod perf;
 pub mod style;
+pub mod textmatch;
 pub mod types;
 pub mod vad;
 pub mod web_bridge;
 mod worker;
 
 pub use config::{
-    DEFAULT_SPEECH_VOCAB_LIMIT, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechBackend,
-    SpeechConfig, SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset,
-    SpeechStyleConfig,
+    DEFAULT_SPEECH_VOCAB_LIMIT, MAX_SPEECH_HOTWORDS, MAX_SPEECH_REPLACEMENTS,
+    MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechBackend, SpeechConfig,
+    SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset, SpeechStyleConfig,
 };
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
@@ -84,7 +84,7 @@ pub struct Service {
     deliver: Deliver,
     cancel: Arc<AtomicBool>,
     activity: Arc<Mutex<Activity>>,
-    web_wake: Arc<Mutex<Option<SocketAddr>>>,
+    web_wake: Arc<Mutex<Option<Arc<polling::Poller>>>>,
 }
 fn panic_detail(payload: Box<dyn std::any::Any + Send>) -> String {
     payload
@@ -172,8 +172,13 @@ impl Service {
     /// Non-blocking: capture notices cancellation independently of inference.
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
-        if let Some(addr) = *self.web_wake.lock().unwrap_or_else(|e| e.into_inner()) {
-            let _ = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(50));
+        if let Some(poller) = self
+            .web_wake
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = poller.notify();
         }
     }
     pub fn stopped(&self) -> bool {

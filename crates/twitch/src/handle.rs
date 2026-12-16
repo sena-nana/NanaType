@@ -42,7 +42,7 @@ impl TwitchHandle {
     pub fn new(directory: PathBuf, deliver: impl Fn(SessionEvent) + Send + Sync + 'static) -> Self {
         Self::with_parts(
             Store::new(&directory),
-            Arc::new(api::Ureq::new()),
+            Arc::new(api::NetHttp::new()),
             irc::ENDPOINT.into(),
             Arc::new(deliver),
         )
