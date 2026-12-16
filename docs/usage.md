@@ -34,13 +34,14 @@
 2. Windows 的 OBS 添加 *Spout2 Capture*；macOS 添加 *Syphon Client*。
 3. 选择发送端 `NanaType Display`，合成模式使用 *Premultiplied Alpha*。
 
-展示框、历史记录和独立弹幕窗口可以分别输出：
+展示框、历史记录、歌词展示框和独立弹幕窗口可以分别输出：
 
 - `NanaType Display`
 - `NanaType History`
 - `NanaType Danmaku`
+- `NanaType Lyrics`
 
-Windows 也可以使用 *Window Capture*，捕获方式选择 *Windows 10 (1903 and up)*。完整的输出说明和常见问题见[OBS / Spout 输出](obs-spout.md)。
+自定义场景叠加层也可以单独开启 Spout2 / Syphon 输出（配置保存在全局 `settings.output.custom` 中，切换配置方案不会覆盖自定义发送端名称）。Windows 也可以使用 *Window Capture*，捕获方式选择 *Windows 10 (1903 and up)*。完整的输出说明和常见问题见[OBS / Spout 输出](obs-spout.md)。
 
 ### 直播字幕
 
@@ -106,7 +107,7 @@ Windows 也可以使用 *Window Capture*，捕获方式选择 *Windows 10 (1903 
 
 在“设置 › 角色与配置”中，可以保存多套直播配置，例如“歌回”和“杂谈”。方案可以切换、复制、改名、覆盖或删除。
 
-方案通常包含角色、皮肤、窗口显示状态、播放、声音和快捷短语。语言、联动地址、输出和更新等设置保持全局。
+方案通常包含角色、皮肤、广播叠加层（展示框、历史记录、弹幕、歌词与自定义场景窗，不含仅控制显隐与置顶的 `InputWindowSettings` 输入窗）的显示状态、播放、声音和快捷短语。语言、联动地址、全局输出（含 `settings.output.custom` 自定义叠加层 Spout/Syphon 输出）、包启停与同意（`disabled_packages` 资源开关与 `enabled_plugins` + `plugin_approvals` 脚本授权）及更新等设置保持全局（当前设置结构为 Schema 15）。
 
 ### 备份与迁移
 

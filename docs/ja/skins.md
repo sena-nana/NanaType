@@ -15,7 +15,7 @@
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # skin、resources、template、script、sounds を組み合わせ可能
@@ -169,6 +169,7 @@ overflow = "scroll"               # 長文：clip 切り捨て / scroll スク�
 overflow_auto_ms = 1500           # page モードで満杯時に自動でページ送りするまでの待ち時間。省略すると続行キーを待つ
 
 [dialogue.box]
+# surface = "primary"             # 任意：design_system.surfaces.primary に整列（primary / card / pill / panel / track / fill / transparent / custom:<id>）
 # contour = "rounded"             # 任意：Painter で連続した角丸と曲線のしっぽを描く
 color = "#ffffffee"
 border_color = "#f0cfdc"
@@ -289,6 +290,7 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # 名前の下地（任意）。contour、gradient、border_widths、shadows に対応
+# Schema 5 では [history.bubble] で surface = "card" を指定して差分フィールドのみ上書きすることも可能
 bubble_color = "#ffffffee"
 bubble_border = "#f0cfdc"
 bubble_border_width = 1
@@ -312,7 +314,7 @@ time_size = 11                    # 既定は名前より 3 小さい（「配�
 time_color = "#8aa0b4"            # 時刻とロールタグの色
 time_seconds = false              # true で HH:MM:SS を表示
 hide_latest = false               # true：表示ウィンドウにまだ出ている台詞は履歴に入れない（設定 › 履歴 で上書き可）
-# 一覧全体の背後のパネル（任意）。gradient / radii / border_widths / border_style / shadows にも対応
+# 一覧全体の背後のパネル（任意）。surface = "panel" 整列および gradient / radii / border_widths / border_style / shadows にも対応
 panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding は左上右下、margin は上右下左
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # パネル上部のタイトルバー（任意）
 
@@ -404,12 +406,12 @@ contrast_guard = 3.0              # 色付き文字と枠の色のコントラ�
 
 ## 制限付き WGSL エフェクト
 
-パッケージのルートにある `package.toml` で `format = 1`、`schema = 4`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
+パッケージのルートにある `package.toml` で `format = 1`、`schema = 5`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
 
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -491,7 +493,7 @@ UI の明暗は 設定 › 一般 › 外観 で決まり、既定はシステ�
 
 ![クレヨンの実際のレンダリング](../crayon-preview.png)
 
-Schema 4 のスキンは NanaUI の汎用フラグメントマテリアルを使い、枠や字形の内側にテクスチャを描けます。クレヨンのスキンは静的な紙の目、クレヨンの枠、色鉛筆のハッチングを使います。本文、名前、引用、ルビには対応する領域の文字マテリアルを使い、エディタでは文字マテリアルを有効にしません。
+Schema 5 のスキンは NanaUI の汎用フラグメントマテリアルを使い、枠や字形の内側にテクスチャを描けます。クレヨンのスキンは静的な紙の目、クレヨンの枠、色鉛筆のハッチングを使います。本文、名前、引用、ルビには対応する領域の文字マテリアルを使い、エディタでは文字マテリアルを有効にしません。
 
 汎用マテリアルはパラメーターだけを更新し、シェーピングやグリフの再アップロードを避けます。マテリアルを使わない場合はネイティブ経路と同じ描画になり、静止フレームでは不要なアニメーション更新を要求しません。
 
@@ -576,7 +578,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 装飾には任意で `motif` を指定できます：`orbit`（軌道の弧）、`sparkle`（曲線の星の光）、`blossom`（切れ込みのある五弁の桜）、`petal`（花びら）、`flourish`（巻き葉）、`rays`（放射線）、`halftone`（網点）、`fold`（折り返し）、`circuit`（回路線）。図形は装飾の既存の色、グラデーション、枠線色を使います。装飾は `image` でパッケージ内の PNG、JPEG、WebP、GIF を参照することもでき、元の比率のまま `size` の中に完全に表示されます。画像は `opacity`、`rotate`、アニメーションを引き継ぎ、読み込みに成功するとその装飾の塗り、グラデーション、`motif`、`contour`、`polygon` を上書きします。画像はスキンと一緒にエクスポートされ、継承したスキンからも元の画像をそのまま使えます。それ以外のサーフェスの優先順位は、使用可能な 9 スライス画像、`motif`、`contour`、従来の矩形／`polygon` の順です。画像スキンは従来の描画のままです。プレビュー、サムネイル、履歴、表示はすべて Surface のサーフェス描画と Painter を共有し、外部スクリプトや SVG は読み込みません。独自の輪郭や図形も既存の `rotate`、`opacity`、装飾のレイヤー順、カラーロールに従います。
 
-装飾には任意で `motion = { kind, period_s, amplitude, phase }` を指定できます。`kind` は `float`（上下に漂う。`amplitude` はピクセルで 0–32）または `breathe`（不透明度の呼吸。`amplitude` は最大で下げる不透明度の割合で 0–1）です。周期 `period_s` は 0.5–120 秒、`phase` は 0–1 の周期オフセットです。既定値は `float`、6 秒、0.1px、0 で、`motion` を書かなければ完全に静止します。漂いは 2px 以下、呼吸は 0.15 以下、周期は 5 秒以上を推奨します。動きは元の回転と不透明度に重ねられ、描画だけを変えてレイアウトや折り返しは変えません。再生されるのは自分の表示ウィンドウと連携相手の表示ウィンドウだけで、編集領域、履歴、スキンプレビュー、サムネイルは元の姿勢を使います。アプリで動きを減らす設定が有効なときも元の姿勢です。空の表示ウィンドウが装飾のために連続してフレームを要求することはありません。ウィンドウを隠していても OBS 出力があれば通常どおり描画します。
+装飾には任意で `motion = { kind, period_s, amplitude, phase }` を指定できます。`kind` は `float`（上下に漂う。`amplitude` はピクセルで 0–32）または `breathe`（不透明度の呼吸。`amplitude` は最大で下げる不透明度の割合で 0–1）です。周期 `period_s` は 0.5–120 秒、`phase` は 0–1 の周期オフセットです。既定値は `float`、6 秒、0.1px、0 で、`motion` を書かなければ完全に静止します。漂いは 2px 以下、呼吸は 0.15 以下、周期は 5 秒以上を推奨します。動きは元の回転と不透明度に重ねられ、描画だけを変えてレイアウトや折り返しは変えません。再生されるのは表示ウィンドウだけで、編集領域、履歴、スキンプレビュー、サムネイルは元の姿勢を使います。アプリで動きを減らす設定が有効なときも元の姿勢です。空の表示ウィンドウが装飾のために連続してフレームを要求することはありません。ウィンドウを隠していても OBS 出力があれば通常どおり描画します。
 
 グラデーション `gradient = { kind, angle, center, circle, stops }`：`kind` は `linear`（既定。`angle` は CSS と同じで 0 = 上向き、90 = 右向き、既定は 180）または `radial`（`center` は割合で、既定は `[50, 50]`）です。`stops` は 2–8 個の `[位置 0–1, 色]` で、位置は減ってはいけません。グラデーションは枠線には描けません。グラデーションの枠線が必要なら、`layer = "below"` で `inset` を負の値にした装飾を枠の下に敷いてください。
 
@@ -743,7 +745,7 @@ intensity = 0.18
 period_s = 4.0
 ```
 
-編集欄、スキンプレビュー、視差効果を減らすモードでは光の位置が固定されます。表示ウィンドウ、相手の表示ウィンドウ、OBS 出力は同じ効果と不透明度を共有します。スイープ光は枠の輪郭、角丸、グラデーションの透明度、9 スライス画像の透明度に沿って切り抜かれます。静的マスクはサイズやスキンが変わったときに更新され、アニメーションフレームでは時間パラメーターだけが更新されます。
+編集欄、スキンプレビュー、視差効果を減らすモードでは光の位置が固定されます。表示ウィンドウと OBS 出力は同じ効果と不透明度を共有します。スイープ光は枠の輪郭、角丸、グラデーションの透明度、9 スライス画像の透明度に沿って切り抜かれます。静的マスクはサイズやスキンが変わったときに更新され、アニメーションフレームでは時間パラメーターだけが更新されます。
 
 ## 文字のトランジションマスク
 
@@ -848,6 +850,34 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` は任意の有限な字形の光レイヤーで、既存の 1 文字ずつの入場／段落全体の退場マテリアルと組み合わせて使います。マスクが変えるのはカバレッジだけで、グロー、短い光糸、光の塵は独立した GPU レイヤーで描かれます。字形のジオメトリとぼかしマスクは文字レイアウトごとにキャッシュされ、アニメーションフレームでは時間だけが更新されます。この設定のないスキンは従来のレンダリング経路のままです。
 
+## Schema 5：汎用デザインシステム、サーフェス継承と Skin Kit v1
+
+Schema 5（`schema = 5`。これ以外のバージョンは拒否されます）では、`[design_system]` で共通の視覚トークンを定義し、すべての内蔵シーンテンプレート（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）およびサードパーティ製テンプレートで再利用できます。`[design_system.surfaces.*]` は `inherits` による親サーフェスロールの非循環継承に対応し、`[dialogue.box]`、`[history.panel]`、`[history.bubble]` は `surface = "<role>"`（`"primary"`、`"panel"`、`"card"` 等）でデザインシステムに整列して差分のみを記述できます。
+
+```toml
+[design_system.surfaces.primary]
+color = "surface"
+border_color = "border"
+border_width = 1.0
+radius = 20.0
+
+[design_system.surfaces.panel]
+inherits = "primary"
+radius = 14.0
+
+[skin.kit]
+version = 1
+import_from = "nanatype.base"
+import = [
+  "nana_frame", "nana_panel", "nana_card", "nana_badge",
+  "nana_progress", "nana_divider", "nana_avatar",
+  "nana_header", "nana_list_item", "nana_alert", "nana_stat",
+  "nana_dialogue", "nana_log", "nana_canvas", # nana_dialogue / nana_log は機能互換チェック専用
+]
+```
+
+- **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。`[components.<name>]` で `nana_frame`〜`nana_canvas` をカスタマイズできますが、**Schema 5 では `[components.nana_dialogue]` と `[components.nana_log]` は拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください。`[skin.kit].import` 内の `nana_dialogue` / `nana_log` はテンプレート機能互換チェックのために残されています）。
+
 ## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
 
 配信用ウィンドウ（表示、歌詞、履歴、弾幕、カスタムオーバーレイ）はすべて 1 つの Vue SFC テンプレート（`templates/*.vue`）で描画されます。テンプレートを選んでいないウィンドウは標準テンプレートを使います：表示と歌詞は `nanatype.dialogue`、履歴は `nanatype.history`、弾幕は `nanatype.danmaku`。歌詞ウィンドウは設定で `nanatype.now_playing` / `nanatype.lyrics` に切り替えられます（`overlays.lyrics.template`）。
@@ -907,4 +937,4 @@ radius = 12.0   # 1–32 logical pixels
 <Component plugin="demo.counter" name="badge" />
 ```
 
-`<Decor>` は `[[dialogue.decor]]` と同じキー、`<Shader>` はシェーダー効果と同じキー（加えて `active` と `:texture0` / `:texture1` のデータバインド）を取り、`<Component>` は有効なプラグインが公開するコンポーネントを表示します。
+`<Decor>` は `[[dialogue.decor]]` と同じキー、`<Shader>` はシェーダー効果と同じキー（加えて `active` と `:texture0` / `:texture1` のデータバインド）を取り、`<Component>` は有効なプラグインが公開するコンポーネントを表示します。テンプレートは `dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*` に加え、他パッケージの読み取り専用スクリプト状態 `plugin.<pkg>.<key>`（ドット区切りのパッケージ ID 例 `plugin.example.counter.count` や `v-for="item in plugin.<pkg>.<list>"` を含む）をバインドできます。

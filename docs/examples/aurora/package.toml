@@ -1,6 +1,6 @@
 format = 1
 capabilities = ["skin"]
-schema = 4
+schema = 5
 id = "example.aurora"
 version = "1.0.0"
 base = "nanatype.halo"

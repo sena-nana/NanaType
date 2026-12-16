@@ -28,7 +28,7 @@ Package identity, name and tags are never inherited from the parent.
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # any combination of skin, resources, template, script, sounds
@@ -71,8 +71,6 @@ Once the display box and history window are unlocked, you can drag any edge or c
 Windows can be 160–8192 × 96–8192 logical pixels, font size 8–200 px and line height 1–3×.
 
 A very short history window folds away its title and tightens vertical padding to leave room for messages.
-
-The partner display box shares the body text settings but remembers its own size.
 
 | id | Name | Tags | Highlights |
 |---|---|---|---|
@@ -231,6 +229,7 @@ overflow = "scroll"               # long text: clip cuts off / scroll follows (d
 overflow_auto_ms = 1500           # in page mode, wait this long before turning a full page; omit to wait for the continue key
 
 [dialogue.box]
+# surface = "primary"             # optional: align with design_system.surfaces.primary (primary / card / pill / panel / track / fill / transparent / custom:<id>)
 # contour = "rounded"             # optional: draw continuous rounded corners and a curved tail with Painter
 color = "#ffffffee"
 border_color = "#f0cfdc"
@@ -351,6 +350,7 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # name backing (optional); supports contour, gradient, border_widths and shadows
+# Or use [history.bubble] (Schema 5) with surface = "card" and override only differing fields (color / border / border_width / radius / padding / frame / material / contour / gradient / radii / shadows)
 bubble_color = "#ffffffee"
 bubble_border = "#f0cfdc"
 bubble_border_width = 1
@@ -374,7 +374,7 @@ time_size = 11                    # defaults to 3 smaller than the name (also us
 time_color = "#8aa0b4"            # color of the time and role tag
 time_seconds = false              # true shows HH:MM:SS
 hide_latest = false               # true: the line still showing in the display box stays out of history for now (Settings › History can override)
-# panel behind the whole list (optional); also supports gradient / radii / border_widths / border_style / shadows
+# panel behind the whole list (optional); supports surface = "panel" alignment and gradient / radii / border_widths / border_style / shadows
 panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding is left top right bottom, margin is top right bottom left
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # title bar at the top of the panel (optional)
 
@@ -466,7 +466,7 @@ contrast_guard = 3.0              # add a 1.5px outline when colored text contra
 
 ## Restricted WGSL effects
 
-The `package.toml` at the package root declares `format = 1`, `schema = 4` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
+The `package.toml` at the package root declares `format = 1`, `schema = 5` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
 
 Older formats are no longer supported.
 
@@ -479,7 +479,7 @@ Named effect tables merge by key; an inherited effect that is no longer referenc
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -593,7 +593,7 @@ The general UI uses NanaUI's standard light and dark palettes and a fixed accent
 
 ![Crayon as rendered](../crayon-preview.png)
 
-Schema 2 skins can use NanaUI's general fragment materials to draw textures inside boxes or glyphs. The Crayon skin uses static paper grain, a crayon border and colored-pencil hatching; body text, names, quotes and ruby use the text material for their area, and the editor doesn't enable text materials.
+Schema 5 skins can use NanaUI's general fragment materials to draw textures inside boxes or glyphs. The Crayon skin uses static paper grain, a crayon border and colored-pencil hatching; body text, names, quotes and ruby use the text material for their area, and the editor doesn't enable text materials.
 
 
 ```powershell
@@ -731,7 +731,7 @@ Recommended: float no more than 2px, breathe no more than 0.15, and a period of 
 
 Motion stacks on top of the existing rotation and opacity and only changes drawing, never layout or wrapping.
 
-Only your own display box and the partner's display box play it; the editing area, history, skin preview and thumbnails use the resting pose.
+Only the display box plays it; the editing area, history, skin preview and thumbnails use the resting pose.
 
 When reduced motion is enabled in the app, the resting pose is used too.
 
@@ -928,7 +928,7 @@ intensity = 0.18
 period_s = 4.0
 ```
 
-The editing box, skin preview and reduced-motion mode show the light at a fixed position. The display box, partner display box and OBS output share the same effect and opacity. The sweep is clipped to the box contour, corner radii, gradient opacity and nine-slice image opacity; the static mask updates when the size or skin changes, and animation frames only update the time parameter.
+The editing box, skin preview and reduced-motion mode show the light at a fixed position. The display box and OBS output share the same effect and opacity. The sweep is clipped to the box contour, corner radii, gradient opacity and nine-slice image opacity; the static mask updates when the size or skin changes, and animation frames only update the time parameter.
 
 ## Text transition masks
 
@@ -1072,6 +1072,60 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` is an optional, bounded glyph-light layer used together with the existing per-character entrance / whole-line exit materials. The mask only changes coverage; the glow, short filaments and light dust are drawn by a separate GPU layer. Glyph geometry and blur masks are cached per text layout, and animation frames only update time; skins without this configuration keep the existing rendering path.
 
+## Schema 5: Universal Design System, surface inheritance & Skin Kit v1
+
+Under Schema 5 (`schema = 5`; manifests with `schema != 5` are rejected), skins provide semantic visual tokens in `[design_system]` shared by all built-in scene templates (`nanatype.dialogue`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.supporters`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`) and third-party templates. `[design_system.surfaces.*]` supports `inherits` to reuse a parent surface role (expanded acyclically on load; cycles produce an error), and `[dialogue.box]`, `[history.panel]`, and `[history.bubble]` support `surface = "<role>"` (e.g. `"primary"`, `"panel"`, `"card"`) to align with the Design System while keeping only differing fields.
+
+```toml
+[design_system.palette]
+appearance = "light"            # light | dark
+accent = "#0876d0"
+surface = "#fffffff2"
+surface_alt = "#eef6fdf2"
+surface_subtle = "#e3f0fbcc"
+border = "#d7efff"
+text = "#1b2f4b"
+text_muted = "#5e7594"
+text_on_accent = "#ffffff"
+# Optional status colors: success, warning, danger
+
+[design_system.surfaces.primary]
+color = "surface"
+border_color = "border"
+border_width = 1.0
+radius = 20.0
+padding = [16.0, 12.0, 16.0, 12.0]
+# Supports primary, card, pill, panel, track, fill, transparent, custom:<id>, plus inherits, gradient, shadows, frame, material
+
+[design_system.surfaces.panel]
+inherits = "primary"
+radius = 14.0
+
+[design_system.typography.heading]
+font = "name"                   # body | heading | caption | meta
+color = "text"
+size = 18.0
+line_height = 1.3
+
+[skin.kit]
+version = 1
+import_from = "nanatype.base"
+import = [
+  "nana_frame", "nana_panel", "nana_card", "nana_badge",
+  "nana_progress", "nana_divider", "nana_avatar",
+  "nana_header", "nana_list_item", "nana_alert", "nana_stat",
+  "nana_dialogue", "nana_log", "nana_canvas", # nana_dialogue / nana_log are valid here for capability checks only
+]
+
+[components.nana_frame.surface]
+color = "surface"
+border_color = "accent"
+border_width = 1.5
+radius = 16.0
+```
+
+- **Skin Kit v1 (`[skin.kit]` and `[components.*]`)**: Skins only provide components they explicitly import, override, or inherit via `base`. `[components.<name>]` customizes `nana_frame`, `nana_panel`, `nana_card`, `nana_badge`, `nana_progress`, `nana_divider`, `nana_avatar`, `nana_header`, `nana_list_item`, `nana_alert`, `nana_stat`, and `nana_canvas` (`surface`, `heading`/`body`/`meta`, `layout`, `variants`, `density`). **Schema 5 rejects `[components.nana_dialogue]` and `[components.nana_log]`** — configure dialogue and history via `[dialogue]`, `[history]`, and `[design_system]` (`nana_dialogue` / `nana_log` remain in `[skin.kit].import` solely for template capability gates).
+
 ## Scene templates: dialogue, log, decor, shader and plugin tags
 
 Every broadcast window (display, lyrics, history, danmaku, custom overlays) renders one Vue SFC template (`templates/*.vue`). A window that chooses none uses its standard template: `nanatype.dialogue` for display and lyrics, `nanatype.history`, `nanatype.danmaku`. The lyrics window can switch to `nanatype.now_playing` or `nanatype.lyrics` in settings (`overlays.lyrics.template`).
@@ -1131,4 +1185,4 @@ Three more tags work in any template:
 <Component plugin="demo.counter" name="badge" />
 ```
 
-`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0` / `:texture1` data bindings), and `<Component>` mounts a component exported by an enabled plugin.
+`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0` / `:texture1` data bindings), and `<Component>` mounts a component exported by an enabled plugin. Templates can bind `dialogue.*`, `media.*`, `lyrics.*`, `history.*`, `chat.*`, `clock.*`, `stream.*`, `param.*`, `overlay.*`, `state.*`, and read-only cross-package bindings `plugin.<pkg>.<key>` (supporting dotted package IDs such as `plugin.example.counter.count` and `v-for="item in plugin.<pkg>.<list>"`).

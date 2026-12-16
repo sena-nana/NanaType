@@ -20,7 +20,7 @@
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # 可组合 skin、resources、template、script、sounds
@@ -172,6 +172,7 @@ overflow = "scroll"               # 长文本：clip 裁掉 / scroll 跟随滚�
 overflow_auto_ms = 1500           # page 模式下满页自动翻页的等待时间；省略则等继续键
 
 [dialogue.box]
+# surface = "primary"             # 可选：对齐到 design_system.surfaces.primary，仅写差异字段（支持 primary / card / pill / panel / track / fill / custom:<id>）
 # contour = "rounded"             # 可选：用 Painter 绘制连续圆角与曲线尾巴
 color = "#ffffffee"
 border_color = "#f0cfdc"
@@ -292,6 +293,7 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # 名字底板（可选）；支持 contour、gradient、border_widths 和 shadows
+# 也可使用 [history.bubble]（Schema 5）绑定 surface = "card" 并仅覆盖差异字段（color / border / border_width / radius / padding / frame / material / contour / gradient / radii / shadows）
 bubble_color = "#ffffffee"
 bubble_border = "#f0cfdc"
 bubble_border_width = 1
@@ -315,7 +317,7 @@ time_size = 11                    # 默认比名字小 3（也用于“主播/�
 time_color = "#8aa0b4"            # 时间与角色标签的颜色
 time_seconds = false              # true 显示 HH:MM:SS
 hide_latest = false               # true：展示框上还显示着的那句先不进历史（设置 › 历史记录 可覆盖）
-# 整个列表背后的面板（可选）；也支持 gradient / radii / border_widths / border_style / shadows
+# 整个列表背后的面板（可选）；支持 surface = "panel" 对齐到设计系统，以及 gradient / radii / border_widths / border_style / shadows
 panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding 左上右下，margin 上右下左
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # 面板顶部标题栏（可选）
 
@@ -407,12 +409,12 @@ contrast_guard = 3.0              # 自带颜色的文字与框色对比低于 3
 
 ## 受限 WGSL 动效
 
-包根目录的 `package.toml` 声明 `format = 1`、`schema = 4` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
+包根目录的 `package.toml` 声明 `format = 1`、`schema = 5` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
 
 ```toml
 # package.toml
 format = 1
-schema = 4
+schema = 5
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -494,7 +496,7 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 ![蜡笔画实际渲染](crayon-preview.png)
 
-Schema 4 皮肤可以使用 NanaUI 的通用片元材质，在框体或字形内部绘制纹理。蜡笔画皮肤使用静态纸纹、蜡笔边框和彩铅排线；正文、姓名、引用和注音采用对应区域的文字材质，编辑器不启用文字材质。
+Schema 5 皮肤可以使用 NanaUI 的通用片元材质，在框体或字形内部绘制纹理。蜡笔画皮肤使用静态纸纹、蜡笔边框和彩铅排线；正文、姓名、引用和注音采用对应区域的文字材质，编辑器不启用文字材质。
 
 2026-10-18 的 Windows 离屏 GPU 验收：材质参数变化不重新塑形、不重新栅格化、不上传字形；无材质及恒等材质的输出与原生路径逐像素一致。连续静态帧相同且不请求动画，关闭再开启高级效果恢复原像素；加入蜡笔画后原有 24 套展示框与基线逐像素一致。复查蜡笔画的展示框、历史、长姓名、引用、300px 窄窗与 2× 截图：
 
@@ -583,7 +585,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 装饰可选 `motif`：`orbit`（轨道弧线）、`sparkle`（曲线星芒）、`blossom`（五瓣缺口樱花）、`petal`（花瓣）、`flourish`（卷叶）、`rays`（放射线）、`halftone`（网点）、`fold`（折角）、`circuit`（电路线）。图形使用装饰已有的颜色、渐变和边框色。装饰也可用 `image` 引用包内 PNG、JPEG、WebP 或 GIF，按原始比例完整显示在 `size` 中；图片沿用 `opacity`、`rotate` 和动效，成功加载时覆盖该装饰的填充、渐变、`motif`、`contour` 和 `polygon`。图片随皮肤导出，继承皮肤也可直接使用原图。其余表面的优先级为可用的九宫格贴图、`motif`、`contour`、原有矩形／`polygon`；图片皮肤沿用原有绘制。预览、缩略图、历史和展示共用 Surface 表面绘制与 Painter，不加载外部脚本或 SVG。自定义轮廓和图形也遵循已有 `rotate`、`opacity`、装饰层级与颜色角色。
 
-装饰可选 `motion = { kind, period_s, amplitude, phase }`：`kind` 为 `float`（上下漂浮，`amplitude` 为像素，0–32）或 `breathe`（透明度呼吸，`amplitude` 为最多降低的透明度比例，0–1）。周期 `period_s` 为 0.5–120 秒；`phase` 为 0–1 的周期偏移。默认值为 `float`、6 秒、0.1px、0；不写 `motion` 时完全静止。推荐漂浮不超过 2px、呼吸不超过 0.15、周期至少 5 秒。运动叠加原来的旋转和透明度，只改变绘制，不改变布局或换行。仅自己的展示框与联机伙伴展示框播放；编辑区、历史、皮肤预览和缩略图使用原始姿态。应用启用减少动态效果时也使用原始姿态。空展示框不因装饰持续请求帧；隐藏窗口仍有 OBS 输出时照常绘制。
+装饰可选 `motion = { kind, period_s, amplitude, phase }`：`kind` 为 `float`（上下漂浮，`amplitude` 为像素，0–32）或 `breathe`（透明度呼吸，`amplitude` 为最多降低的透明度比例，0–1）。周期 `period_s` 为 0.5–120 秒；`phase` 为 0–1 的周期偏移。默认值为 `float`、6 秒、0.1px、0；不写 `motion` 时完全静止。推荐漂浮不超过 2px、呼吸不超过 0.15、周期至少 5 秒。运动叠加原来的旋转和透明度，只改变绘制，不改变布局或换行。仅展示框播放；编辑区、历史、皮肤预览和缩略图使用原始姿态。应用启用减少动态效果时也使用原始姿态。空展示框不因装饰持续请求帧；隐藏窗口仍有 OBS 输出时照常绘制。
 
 渐变 `gradient = { kind, angle, center, circle, stops }`：`kind` 为 `linear`（默认，`angle` 与 CSS 相同，0 = 向上，90 = 向右，默认 180）或 `radial`（`center` 为百分比，默认 `[50, 50]`）；`stops` 为 2–8 个 `[位置 0–1, 颜色]`，位置不能递减。渐变不能画在边框上，需要渐变边框时可用一个 `layer = "below"`、`inset` 为负值的装饰垫在框下。
 
@@ -750,7 +752,7 @@ intensity = 0.18
 period_s = 4.0
 ```
 
-编辑框、皮肤预览和减少动态效果模式显示固定光位。展示框、伙伴展示框及 OBS 输出共享相同效果和透明度。扫光按框体轮廓、圆角、渐变透明度和九宫格图片透明度裁切；静态遮罩随尺寸或皮肤变化更新，动画帧只更新时间参数。
+编辑框、皮肤预览和减少动态效果模式显示固定光位。展示框与 OBS 输出共享相同效果和透明度。扫光按框体轮廓、圆角、渐变透明度和九宫格图片透明度裁切；静态遮罩随尺寸或皮肤变化更新，动画帧只更新时间参数。
 
 ## 文字过渡遮罩
 
@@ -855,9 +857,9 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` 是可选的有限字形光效层，配合已有逐字入场／整段退场材质使用。遮罩只改变覆盖率，辉光、短光丝与光尘由独立 GPU 层绘制。字形几何与模糊遮罩按文字布局缓存，动画帧只更新时间；没有此配置的皮肤沿用既有渲染路径。
 
-## Schema 4：通用设计系统与场景模板
+## Schema 5：通用设计系统、表面继承与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+自 Schema 5（`schema = 5`，不再兼容旧版本）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；`[design_system.surfaces.*]` 支持 `inherits` 复用父表面（加载时无环展开，成环直接报错），`[dialogue.box]`、`[history.panel]` 与 `[history.bubble]` 支持通过 `surface` 对齐到对应的表面角色（如 `surface = "primary"` / `"panel"` / `"card"`），减少重复配置。
 
 ```toml
 [design_system.palette]
@@ -882,7 +884,11 @@ glow = "#0876d033"
 glow_blur = 8.0
 radius = 20.0
 padding = [16.0, 12.0, 16.0, 12.0]
-# 同时支持 card、pill、panel、track、fill，以及 gradient、shadows、frame、material
+# 同时支持 card、pill、panel、track、fill，以及 inherits、gradient、shadows、frame、material
+
+[design_system.surfaces.panel]
+inherits = "primary"
+radius = 14.0
 
 [design_system.typography.heading]
 font = "name"                   # 也支持 body / caption / meta 四个标准文本角色
@@ -915,7 +921,7 @@ import = [
   "nana_frame", "nana_panel", "nana_card", "nana_badge",
   "nana_progress", "nana_divider", "nana_avatar",
   "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_dialogue", "nana_log", "nana_canvas",
+  "nana_dialogue", "nana_log", "nana_canvas", # 注：nana_dialogue / nana_log 仅用于 [skin.kit].import 能力校验；Schema 5 禁止 [components.nana_dialogue] / [components.nana_log]
 ]
 
 # 覆写单个 Skin Kit 组件样式（支持 surface、heading/body/meta、layout、variants、density）
@@ -934,7 +940,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 ### Skin Kit v1（`[skin.kit]` 与 `[components.*]`）
 
 - `[skin.kit]`：声明皮肤实现的组件契约版本（`version = 1`）、继承来源（`import_from`，默认 `"nanatype.base"`，也可引用任意已安装皮肤并支持经 `meta.base` 链合并）以及显式导入列表（`import`）。皮肤仅提供自身显式导入、覆写或继承的组件；缺少模板所需组件时，界面选择器和加载器会给出明确的兼容性提示（或由用户在叠加层设置中开启「强制使用通用模板」）。
-- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_log`、`nana_canvas`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
+- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_canvas`；Schema 5 已移除 `[components.nana_dialogue]` 与 `[components.nana_log]`，请改用 `[dialogue]`、`[history]` 与 `[design_system]`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
 
 ### 组件装饰约定
 
@@ -1115,9 +1121,11 @@ defineParams({
 </Marquee>
 ```
 
-### 直播数据绑定：`chat.*` 与 `clock.*`
+- 宿主数据命名空间：`dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*`，以及跨包只读脚本绑定 `plugin.<pkg>.<key>`（支持带点包 ID 如 `plugin.example.counter.count` 与 `v-for="item in plugin.<pkg>.<list>"`）。
 
-自定义叠加层的模板除了 `dialogue.*`、`media.*`、`lyrics.*`、`partner.*`，还能读取直播间数据和时钟。总额与计数从本次启动 NanaType 或上次在「设置 → 悬浮窗 → 本场直播统计」清零起累计，不随聊天缓冲裁剪而减少；免费礼物（银瓜子）不计入，自己发出又回显的台词也不计为弹幕。
+### 直播数据绑定：`chat.*`、`clock.*` 与 `plugin.*`
+
+自定义叠加层的模板除了 `dialogue.*`、`media.*`、`lyrics.*`，还能读取直播间数据、时钟以及其他已启用脚本插件导出的只读状态 `plugin.<pkg>.<key>`。总额与计数从本次启动 NanaType 或上次在「设置 → 悬浮窗 → 本场直播统计」清零起累计，不随聊天缓冲裁剪而减少；免费礼物（银瓜子）不计入，自己发出又回显的台词也不计为弹幕。
 
 | 绑定 | 类型 | 含义 |
 | --- | --- | --- |

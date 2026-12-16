@@ -2,7 +2,7 @@
 
 # OBS 输出
 
-NanaType 可以把展示框和历史记录（以及独立的弹幕窗口）分别送进 OBS。Windows 推荐 **Spout2**，macOS 推荐 **Syphon**；也可以直接捕获透明窗口。
+NanaType 可以把展示框、历史记录、歌词展示框、独立弹幕窗口以及自定义场景叠加层分别送进 OBS。Windows 推荐 **Spout2**，macOS 推荐 **Syphon**；也可以直接捕获透明窗口。输入窗口（`InputWindowSettings`）仅作为操作台，不参与共享纹理广播输出。
 
 完整的首次设置步骤见[使用指南 › 接入 OBS](usage.md#接入-obs)。本页主要处理多路输出、性能设置和常见问题。
 
@@ -20,14 +20,16 @@ NanaType 可以把展示框和历史记录（以及独立的弹幕窗口）分�
 | 展示框 | `NanaType Display` |
 | 历史记录 | `NanaType History` |
 | 独立弹幕窗口 | `NanaType Danmaku` |
+| 歌词展示框 | `NanaType Lyrics` |
+| 自定义场景叠加层 | 按叠加层 ID 独立配置（保存在全局 `settings.output.custom`） |
 
-名称必须互不重复。
+名称必须互不重复。自定义场景叠加层的输出配置在 Settings Schema 15 中保存在全局 `settings.output.custom`（而非方案内），因此切换配置方案不会覆盖其发送端名称与 OBS 联动设置。
 
 ## macOS：使用 Syphon
 
 1. 在 NanaType 打开“设置 › 输出 / OBS › Syphon 输出”。
 2. 在 OBS 添加 *Syphon Client* 来源。
-3. 选择对应的 `NanaType Display`、`NanaType History` 或 `NanaType Danmaku` 发送端。
+3. 选择对应的 `NanaType Display`、`NanaType History`、`NanaType Danmaku`、`NanaType Lyrics` 或自定义叠加层发送端。
 4. 合成模式使用 *Premultiplied Alpha*。
 
 也可以使用 macOS 的屏幕捕获捕获展示框窗口。Spout2 仅适用于 Windows。

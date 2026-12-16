@@ -11,11 +11,11 @@
 
 ## `package.toml` 摘要
 
-严格解析会拒绝未知键。当前 `format = 1`、`schema = 4`。必备身份字段为小写包 `id`（≤64 字符）、精确三段 `version`、`min_app`、`capabilities`；展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`（零 `.vue`），`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue` 与 `[script]` 声明，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
+严格解析会拒绝未知键。当前 `format = 1`、`schema = 5`（不接受非 5 版本）。必备身份字段为小写包 `id`（≤64 字符）、精确三段 `version`、`min_app`、`capabilities`；展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`（零 `.vue`），`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue` 与 `[script]` 声明，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
 
 ```toml
 format = 1
-schema = 4
+schema = 5
 id = "example.dictionary"
 version = "1.0.0"
 capabilities = ["resources", "template", "script"]
@@ -40,7 +40,7 @@ constraints = { type = "object", required = ["items"], max_depth = 8 }
 
 ## 命名空间、Skin Kit v1 与管线
 
-- **三层正交解耦**：皮肤（`capabilities = ["skin"]`）只含 `skin.toml` 与 WGSL/贴图/字体；宿主提供 **Skin Kit v1** 14 个中粒度标准组件的唯一结构实现（皮肤通过 `[skin.kit]` 显式选择性 `import` 与 `[components.*]` 外观表定制，未声明组件在预检阶段严格报错拦截）；模板/脚本（`.vue`）只组合标准组件与宿主命名空间。
+- **三层正交解耦**：皮肤（`capabilities = ["skin"]`）只含 `skin.toml` 与 WGSL/贴图/字体（Schema 5 支持 `[design_system.surfaces.*].inherits` 与 `[dialogue.box]`/`[history.panel]`/`[history.bubble]` 表面对齐，拒绝 `[components.nana_dialogue]`/`[components.nana_log]`）；宿主提供 **Skin Kit v1** 14 个标准组件接口（皮肤通过 `[skin.kit]` 显式选择性 `import` 与 `[components.*]` 外观表定制，未声明组件在预检阶段严格报错拦截）；模板/脚本（`.vue`）只组合标准组件、宿主命名空间与跨包只读脚本绑定 `plugin.<pkg>.<key>`。
 - 开发时作者可使用标准 `<script setup lang="ts">` 与 `@nanatype/vue`（`.d.ts`），导出工具链启用 `crates/theme` 的可选 `ts-export` 特性（`oxc`）擦除类型，确保 `.ntpkg` 永远只存人类可读的纯 JS `.vue`（运行时编译器拒绝未转译的 `lang="ts"`）。
 - 包内资源用相对路径，跨包资源用 `pkg:<包ID>/<路径>`，内置字体用 `builtin:fonts/...`。依赖必须精确声明且无缺失、冲突、循环或越界；导出将依赖放进 `dependencies/<包ID>/`。继承资源保留父包命名空间，子包不能遮蔽父资源。
 - `[data.<id>]` 支持 `text` v1（4 MiB）、`json` v1（8 MiB）和 `nthz` v1（32 MiB）。读取前检查路径、原始字节、解压量、嵌套、项目、字符串、数值和偏移预算；导入完整校验并按内容哈希缓存，解析不进入每帧路径。脚本可通过 `useData(id, query?)` 经由能力受限的只读 Wasm 导入 `nanatype::host_data_query` 直接同步按值查询 `[script].reads`（每次分发最多 8 次查询、单结果 64 KiB、单次事件预算 120 KiB）。
@@ -48,7 +48,7 @@ constraints = { type = "object", required = ["items"], max_depth = 8 }
 
 ## 完整性与同意
 
-可选 `package.integrity.json` 用 Ed25519 覆盖保护策略、文件清单和摘要，`package.toml` 必须受保护；启用指纹是包及依赖闭包的 BLAKE3。策略覆盖脚本、`chat`/`media`/`lyrics`/`dialogue` 等事件订阅以及声明数据读取；能力范围或包/依赖变化时会重新核对，运行中修改立即卸载并停止脚本。界面显示来源、签名状态、公钥指纹、模板/脚本清单、每项数据的格式/版本/大小/许可及禁止的系统能力。
+可选 `package.integrity.json` 用 Ed25519 覆盖保护策略、文件清单和摘要，`package.toml` 必须受保护；启用指纹是包及依赖闭包的 BLAKE3。混装包采用两层控制：非脚本资源由 `disabled_packages` 开关，脚本能力独立受 `enabled_plugins` + `plugin_approvals` 同意门控，并在确认启用时对文件摘要做轻量 TOCTOU 复检。策略覆盖脚本、`chat`/`media`/`lyrics`/`dialogue` 等事件订阅以及声明数据读取；能力范围或包/依赖变化时会重新核对，运行中修改立即卸载并停止脚本。界面显示来源、签名状态、公钥指纹、模板/脚本清单、每项数据的格式/版本/大小/许可及禁止的系统能力。
 
 ## 编辑器与非目标
 
