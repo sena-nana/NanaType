@@ -1,28 +1,10 @@
 //! LAPLACE Event Bridge: the WebSocket bridge LAPLACE Chat (or its event
 //! fetcher) broadcasts Bilibili live events through.
-//!
-//! A client connects to the bridge's link (`ws://localhost:9696`, or `wss://`
-//! for one behind TLS), with its token as `?token=` when it has one, and
-//! receives one JSON event per frame, named by
-//! its `type` (`message`, `gift`, `superchat`, `toast`, ...). There is no
-//! room to join: the bridge sends whatever rooms LAPLACE Chat watches. The Go
-//! bridge keeps the line alive with WebSocket pings; the older Bun bridge
-//! sends `{"type":"ping"}`, which wants a `pong` back.
-//!
-//! Only LAPLACE joining the room by auth code (the open platform) is
-//! supported; a LAPLACE that reads Bilibili's web interface by room number
-//! is the unofficial path NanaType does not take, bridged or not.
-//!
-//! Events are read into the same [`ChatEvent`]s as blivechat's, every field
-//! leniently, so a newer bridge never drops a message.
-//!
-//! See <https://github.com/laplace-live/event-bridge> and
-//! <https://chat.laplace.live/event-types/>.
 
 use serde_json::{Value, json};
 
-use crate::chat::{Author, ChatEvent, Guard, int, millis, string, url};
-use crate::protocol::Incoming;
+use super::chat::{Author, ChatEvent, Guard, int, millis, string, url};
+use super::protocol::Incoming;
 
 /// The port LAPLACE Event Bridge listens on by default.
 pub const DEFAULT_PORT: u16 = 9696;
@@ -55,14 +37,6 @@ pub enum LinkError {
 }
 
 impl Link {
-    /// Read a pasted link: `ws://` or `wss://` (`http(s)://`, as a browser
-    /// shows the same address, is taken for them), or a bare `host[:port]`,
-    /// which is a local bridge on [`DEFAULT_PORT`] unless it names a port.
-    ///
-    /// A LAPLACE Chat page link (its OBS link, `…/obs/<room>?…`) reads as
-    /// the event fetcher it was set to use (`danmakuFetcherApi`, with
-    /// `eventFetcherAuth` for the token). Only the token is kept from a
-    /// query: a page link carries its own login token among the rest.
     pub fn parse(text: &str) -> Result<Self, LinkError> {
         let text = text.trim();
         let bare = !text.contains("://");

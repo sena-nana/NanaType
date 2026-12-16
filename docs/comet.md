@@ -21,8 +21,8 @@
 ## 开发验证
 
 ```bash
-cargo test -p nanatype-blive
-cargo run -p nanatype-blive --example mock_comet
+cargo test -p nanatype-chat
+cargo run -p nanatype-chat --example mock_comet
 ```
 
 模拟服务器在 `19400` 端口循环发送加密样例消息。已知限制：`Gift.price` 的单价语义仍需用真实礼物核对；舰队等级目前从 `item` 文本判断。

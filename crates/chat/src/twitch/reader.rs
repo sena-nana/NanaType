@@ -1,7 +1,10 @@
-//! Anonymous Twitch IRC reader thread with cancellation-aware backoff and
-//! deadline-driven socket reads (0 Hz idle wakeups).
-use crate::{ConnectionState, Event, Room, SessionEvent, socket};
-use nanatype_net::{ReconnectLoop, StopSignal};
+//! Anonymous Twitch IRC reader thread driven by [`PolledWsRunner`] with
+//! cancellation-aware backoff and 0 Hz idle polling.
+use super::{Room, SessionEvent, socket::TwitchIrcHandler};
+use nanatype_net::{
+    ReconnectLoop, StopSignal,
+    ws::{PolledWsRunner, WsPoller, WsWaker},
+};
 use std::{
     sync::{
         Arc,
@@ -15,11 +18,13 @@ pub(crate) type Deliver = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
 pub(crate) struct ReaderHandle {
     cancel: Arc<StopSignal>,
+    waker: WsWaker,
 }
 
 impl Drop for ReaderHandle {
     fn drop(&mut self) {
         self.cancel.cancel();
+        self.waker.wake();
     }
 }
 
@@ -30,91 +35,77 @@ pub(crate) fn spawn(
     deliver: Deliver,
     on_room: impl Fn(Room) + Send + 'static,
 ) -> Result<ReaderHandle, ()> {
+    let poller = WsPoller::new().map_err(|_| ())?;
+    let waker = poller.waker();
     let cancel = StopSignal::new();
     let worker_cancel = Arc::clone(&cancel);
     let spawn_epoch = epoch.load(Ordering::Acquire);
     thread::Builder::new()
         .name("nanatype-twitch-chat".into())
         .spawn(move || {
-            receive_with_epoch(
-                &endpoint,
-                &channel,
-                &worker_cancel,
+            run_with_poller(
+                endpoint,
+                channel,
+                worker_cancel,
+                poller,
                 spawn_epoch,
-                &deliver,
-                &on_room,
-            )
+                deliver,
+                Box::new(on_room),
+            );
         })
         .map_err(|_| ())?;
-    Ok(ReaderHandle { cancel })
+    Ok(ReaderHandle { cancel, waker })
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn receive(
     endpoint: &str,
     channel: &str,
-    cancel: &StopSignal,
+    cancel: Arc<StopSignal>,
     epoch: &AtomicU64,
-    deliver: &Deliver,
-    on_room: &dyn Fn(Room),
+    deliver: Deliver,
+    on_room: impl Fn(Room) + Send + 'static,
 ) {
+    let poller = WsPoller::new().expect("create Twitch reader poller");
     let spawn_epoch = epoch.load(Ordering::Acquire);
-    receive_with_epoch(endpoint, channel, cancel, spawn_epoch, deliver, on_room);
+    run_with_poller(
+        endpoint.to_owned(),
+        channel.to_owned(),
+        cancel,
+        poller,
+        spawn_epoch,
+        deliver,
+        Box::new(on_room),
+    );
 }
 
-fn receive_with_epoch(
-    endpoint: &str,
-    channel: &str,
-    cancel: &StopSignal,
+fn run_with_poller(
+    endpoint: String,
+    channel: String,
+    cancel: Arc<StopSignal>,
+    poller: WsPoller,
     spawn_epoch: u64,
-    deliver: &Deliver,
-    on_room: &dyn Fn(Room),
+    deliver: Deliver,
+    on_room: Box<dyn Fn(Room) + Send>,
 ) {
-    let emit = |event| {
+    let emit = Box::new(move |event| {
         deliver(SessionEvent {
             epoch: spawn_epoch,
             event,
-        })
-    };
-    let mut reconnect = ReconnectLoop::new(Duration::from_secs(1), Duration::from_secs(30));
-    while !cancel.is_stopped() {
-        emit(Event::Connection(ConnectionState::Connecting));
-        let mut joined = false;
-        let result = socket::run(
-            endpoint,
-            channel,
-            cancel,
-            &mut |room| {
-                // ROOMSTATE repeats whenever a chat mode changes.
-                if !joined {
-                    joined = true;
-                    on_room(room.clone());
-                    emit(Event::Connection(ConnectionState::Connected(room)));
-                }
-            },
-            &emit,
-        );
-        if cancel.is_stopped() {
-            return;
-        }
-        if joined {
-            reconnect.reset();
-        }
-        let wait = match result {
-            Ok(()) => Duration::from_secs(1),
-            Err(code) => {
-                emit(Event::Connection(ConnectionState::Error(code)));
-                reconnect.next_delay()
-            }
-        };
-        if cancel.wait(wait) {
-            return;
-        }
-    }
+        });
+    });
+    let mut runner = PolledWsRunner::new(
+        cancel,
+        poller,
+        ReconnectLoop::new(Duration::from_secs(1), Duration::from_secs(30)),
+    );
+    let mut handler = TwitchIrcHandler::new(endpoint, channel, on_room, emit);
+    runner.run(&mut handler);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::{ConnectionState, Event};
     use super::*;
     use crossbeam_channel::unbounded;
     use nanatype_net::ws::tungstenite::{self, Message};
@@ -174,10 +165,10 @@ mod tests {
                 receive(
                     &format!("ws://{address}"),
                     "nana",
-                    &cancel,
+                    cancel,
                     &epoch,
-                    &deliver,
-                    &|room| {
+                    deliver,
+                    move |room| {
                         *joined_room.lock().unwrap() = Some(room);
                     },
                 )

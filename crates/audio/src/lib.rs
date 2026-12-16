@@ -7,6 +7,7 @@
 //! Scheduled sounds carry an `Instant` and start at the matching sample, so
 //! typing clicks line up with the reveal even when the UI thread is busy.
 
+pub mod bank;
 mod decode;
 pub mod diag;
 mod engine;

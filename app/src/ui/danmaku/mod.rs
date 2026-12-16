@@ -364,7 +364,7 @@ pub fn chat_panel(ui: Ui) -> AnyView {
 mod tests {
     use super::*;
     use crate::chat::ChatKind;
-    use nanatype_blive::chat::Guard;
+    use nanatype_chat::blive::chat::Guard;
     use nanatype_model::{ChatUser, Document};
 
     fn message(seq: u64, kind: ChatKind) -> Arc<ChatMessage> {

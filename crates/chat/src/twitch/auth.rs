@@ -1,6 +1,6 @@
 //! Twitch OAuth device flow, credential loading, and hourly validation
 //! running on its own thread so HTTP never blocks commands or sending.
-use crate::{
+use super::{
     AccountState, Event, Profile, SessionEvent,
     api::{self, ApiError, Device, Http, TokenPoll, Tokens},
     credentials::Store,
@@ -31,29 +31,33 @@ pub(crate) enum AuthCmd {
 
 pub(crate) type AuthNotify = Box<dyn Fn(Option<(Tokens, Profile)>) + Send>;
 
+pub(crate) struct AuthChannels {
+    pub tx: Sender<AuthCmd>,
+    pub rx: Receiver<AuthCmd>,
+}
+
+pub(crate) struct AuthContext {
+    pub epoch: Arc<AtomicU64>,
+    pub stop: Arc<AtomicBool>,
+    pub deliver: Deliver,
+    pub store: Store,
+    pub http: Arc<dyn Http>,
+}
+
 pub(crate) struct AuthHandle {
     tx: Option<Sender<AuthCmd>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
 impl AuthHandle {
-    pub fn spawn(
-        tx: Sender<AuthCmd>,
-        rx: Receiver<AuthCmd>,
-        epoch: Arc<AtomicU64>,
-        stop: Arc<AtomicBool>,
-        deliver: Deliver,
-        store: Store,
-        http: Arc<dyn Http>,
-        on_auth: AuthNotify,
-    ) -> Self {
-        let worker = AuthWorker::new(rx, epoch, stop, deliver, store, http, on_auth);
+    pub fn spawn(channels: AuthChannels, ctx: AuthContext, on_auth: AuthNotify) -> Self {
+        let worker = AuthWorker::new(channels.rx, ctx, on_auth);
         let thread = thread::Builder::new()
             .name("nanatype-twitch-auth".into())
             .spawn(move || worker.run())
             .expect("start Twitch auth worker");
         Self {
-            tx: Some(tx),
+            tx: Some(channels.tx),
             thread: Some(thread),
         }
     }
@@ -102,22 +106,14 @@ pub(crate) struct AuthWorker {
 }
 
 impl AuthWorker {
-    pub fn new(
-        rx: Receiver<AuthCmd>,
-        epoch: Arc<AtomicU64>,
-        stop: Arc<AtomicBool>,
-        deliver: Deliver,
-        store: Store,
-        http: Arc<dyn Http>,
-        on_auth: AuthNotify,
-    ) -> Self {
+    pub fn new(rx: Receiver<AuthCmd>, ctx: AuthContext, on_auth: AuthNotify) -> Self {
         Self {
             rx,
-            epoch,
-            stop,
-            deliver,
-            store,
-            http,
+            epoch: ctx.epoch,
+            stop: ctx.stop,
+            deliver: ctx.deliver,
+            store: ctx.store,
+            http: ctx.http,
             on_auth,
             tokens: None,
             profile: None,
@@ -327,7 +323,7 @@ impl AuthWorker {
     fn expire(&mut self, e: u64) {
         self.forget();
         if let Err(error) = self.store.clear() {
-            nanatype_diag::report!(crate::diag::CREDENTIALS_CLEAR_FAILED; "{error}");
+            nanatype_diag::report!(super::diag::CREDENTIALS_CLEAR_FAILED; "{error}");
         }
         self.emit(e, Event::Account(AccountState::Expired));
     }
@@ -350,7 +346,7 @@ impl AuthWorker {
             Err(ApiError::Unauthorized) => self.expire(e),
             // Offline for a moment; try again at the next check.
             Err(error) => {
-                nanatype_diag::report!(crate::diag::REVALIDATE_DEFERRED; "{error}");
+                nanatype_diag::report!(super::diag::REVALIDATE_DEFERRED; "{error}");
                 self.next_validate = Instant::now() + Duration::from_secs(300);
             }
         }
@@ -398,7 +394,7 @@ impl AuthWorker {
                 self.emit(e, Event::Account(AccountState::Failed(message)));
             }
             // A dropped poll is retried at the next interval.
-            Err(error) => nanatype_diag::report!(crate::diag::TOKEN_POLL_FAILED; "{error}"),
+            Err(error) => nanatype_diag::report!(super::diag::TOKEN_POLL_FAILED; "{error}"),
         }
     }
 }
@@ -406,7 +402,7 @@ impl AuthWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::fake::Fake;
+    use crate::twitch::api::fake::Fake;
     use crossbeam_channel::unbounded;
     use serde_json::json;
     use std::sync::Mutex;
@@ -427,13 +423,15 @@ mod tests {
         let epoch = Arc::new(AtomicU64::new(1));
         let mut worker = AuthWorker::new(
             rx,
-            epoch,
-            Arc::new(AtomicBool::new(false)),
-            Arc::new(move |e| {
-                let _ = events_tx.send(e);
-            }),
-            Store::Memory(saved.clone()),
-            Arc::new(fake.clone()),
+            AuthContext {
+                epoch,
+                stop: Arc::new(AtomicBool::new(false)),
+                deliver: Arc::new(move |e| {
+                    let _ = events_tx.send(e);
+                }),
+                store: Store::Memory(saved.clone()),
+                http: Arc::new(fake.clone()),
+            },
             Box::new(|_| {}),
         );
         fake.answer(

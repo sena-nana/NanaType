@@ -64,13 +64,13 @@ On **Bilibili**, turn on **Receive Bilibili chat** and choose a source:
 These messages show up in the chat panel, and @-mentions, replies and mixing into history work the same way. With no live room at hand, you can try blivechat mode against the mock server:
 
 ```bash
-cargo run -p nanatype-blive --example mock_blivechat
+cargo run -p nanatype-chat --example mock_blivechat
 ```
 
 For Comet mode, a mock server can stand in for the Comet client:
 
 ```bash
-cargo run -p nanatype-blive --example mock_comet
+cargo run -p nanatype-chat --example mock_comet
 ```
 
 ### Connecting to OBS

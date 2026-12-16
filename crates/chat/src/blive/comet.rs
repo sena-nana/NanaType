@@ -1,23 +1,10 @@
 //! 彗星号: the live assistant's own WebSocket feed.
-//!
-//! The 彗星号 client serves every room it listens to on
-//! `ws://127.0.0.1:19400/` (`/<platform>/<rid>` narrows it to one room). A
-//! frame is either JSON text or binary: a 12-byte nonce, then AES-256-GCM
-//! ciphertext with its 16-byte tag, under a key every client shares. Both
-//! hold one message, `{ type, platform, rid, data }`; `pong` answers a
-//! `ping`.
-//!
-//! Chat, gifts, memberships and Super Chats are read into the same
-//! [`ChatEvent`]s as blivechat's, every field leniently; entries, likes and
-//! listener states are not chat. Users of other platforms than Bilibili get
-//! their platform before their uid (`dou_yin:…`), so they never share one
-//! with a Bilibili user.
 
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde_json::Value;
 
-use crate::chat::{Author, ChatEvent, Guard, int, millis, string, url};
-use crate::protocol::Incoming;
+use super::chat::{Author, ChatEvent, Guard, int, millis, string, url};
+use super::protocol::Incoming;
 
 /// The port the 彗星号 client listens on by default.
 pub const DEFAULT_PORT: u16 = 19400;

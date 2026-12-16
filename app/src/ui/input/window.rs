@@ -75,7 +75,9 @@ fn twitch_outgoing_banner(ui: Ui) -> AnyView {
         move || (ui.locale.get(), ui.chat.twitch.get().connection.clone()),
         move |(_, connection)| {
             let channel = match connection {
-                nanatype_twitch::ConnectionState::Connected(room) => format!("#{}", room.login),
+                nanatype_chat::twitch::ConnectionState::Connected(room) => {
+                    format!("#{}", room.login)
+                }
                 _ => ui.settings.with(|s| {
                     let ch = s.integrations.twitch.channel.trim();
                     if ch.is_empty() {

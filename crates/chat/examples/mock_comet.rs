@@ -1,6 +1,6 @@
 //! A stand-in 彗星号 client for trying the 彗星号 source without one.
 //!
-//! `cargo run -p nanatype-blive --example mock_comet [port]`
+//! `cargo run -p nanatype-chat --example mock_comet [port]`
 //!
 //! It serves `ws://127.0.0.1:<port>/` (default 19400) as the 彗星号 client
 //! does: Bilibili and Douyin comments, an emoticon, a gift, a membership and
@@ -11,7 +11,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use nanatype_blive::comet;
+use nanatype_chat::blive::comet;
 use nanatype_net::ws::tungstenite::{self, Message, WebSocket};
 use serde_json::{Value, json};
 

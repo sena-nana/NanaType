@@ -343,6 +343,26 @@ impl LyricsSnapshot {
     pub fn active_candidate(&self) -> Option<&Arc<LyricCandidate>> {
         self.selected_index.and_then(|i| self.candidates.get(i))
     }
+
+    /// Current playback `(position_ms, duration_ms, progress)` at `now_wall_ms`.
+    pub fn duration_and_progress(&self, active: bool, now_wall_ms: u64) -> (u64, u64, f32) {
+        let duration_ms = self
+            .timeline
+            .duration_ms
+            .or_else(|| self.track.as_ref().and_then(|t| t.duration_ms))
+            .unwrap_or(0);
+        let position_ms = if active {
+            self.timeline.position_at(now_wall_ms)
+        } else {
+            0
+        };
+        let progress = if duration_ms > 0 {
+            (position_ms as f32 / duration_ms as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (position_ms, duration_ms, progress)
+    }
 }
 
 #[cfg(test)]

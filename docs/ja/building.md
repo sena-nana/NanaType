@@ -78,8 +78,7 @@ Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラ�
 | `crates/settings` | 設定の構造、スキーマ判定、アトミックな書き込み、ウィンドウ位置 |
 | `crates/audio` | デコード、ミキシング、サンプル単位のスケジューリング |
 | `crates/bridge` | VTube Studio、OSC、WebSocket |
-| `crates/twitch` | Twitch IRC の匿名受信、デバイスコードによるログインと Helix 送信 |
-| `crates/blive` | blivechat・LAPLACE Event Bridge・彗星号のクライアント（プロトコル解析、復号、接続と再接続） |
+| `crates/chat` | 統合ライブチャット：blivechat・LAPLACE Event Bridge・彗星号・Twitch IRC の匿名受信、デバイスコードログインと Helix 送信、画像キャッシュ |
 | `crates/stickers` | スタンプパック、フレームキャッシュと Telegram インポート |
 | `crates/core` | セッションロジック：下書き、送信、続行、キュー、履歴、巻き戻し |
 | `crates/update` | アップデートの確認：署名付き Release マニフェスト、ファイルプロキシ、検証付きダウンロード |

@@ -12,6 +12,7 @@ nanatype-markup.workspace = true
 nanatype-playback.workspace = true
 nanatype-settings.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile.workspace = true

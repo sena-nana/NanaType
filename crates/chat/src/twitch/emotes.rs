@@ -1,13 +1,4 @@
 //! Third-party emotes: BetterTTV, FrankerFaceZ and 7TV.
-//!
-//! Twitch tags its own emotes in each message; these three services keep
-//! their own lists of names, global and per channel, that viewers' chat
-//! clients draw as pictures. A message's words that exactly match a name in
-//! the channel's lists are drawn as that emote.
-//!
-//! When two lists share a name, the channel's own emote wins over a global
-//! one, and within each, 7TV over BTTV over FFZ (the order most chat clients
-//! use).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -16,7 +7,7 @@ use std::time::{Duration, Instant};
 use nanatype_net::http::{HttpClient, RedirectPolicy, UrlPolicy};
 use serde_json::Value;
 
-use crate::{ChatEvent, Content, Run};
+use super::{ChatEvent, Content, Run};
 
 /// Where an emote comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -263,7 +254,7 @@ fn fetch_with_cache(
 pub fn fetch(room_id: &str) -> (EmoteSet, Vec<Provider>) {
     fetch_with_cache(
         room_id,
-        crate::shared_http_client(),
+        super::shared_http_client(),
         global_cache(),
         Instant::now(),
     )

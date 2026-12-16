@@ -48,7 +48,7 @@ fn has_stored_token(config_dir: &std::path::Path, secret: &str) -> bool {
 
 pub struct IntegrationsHub {
     pub(super) bridge: BridgeHandle,
-    pub(super) twitch: nanatype_twitch::TwitchHandle,
+    pub(super) twitch: nanatype_chat::twitch::TwitchHandle,
     pub(super) blive: BliveFeedManager,
     pub(super) obs: nanatype_bridge::obs::ObsHandle,
     pub(super) obs_password: LazySecret,

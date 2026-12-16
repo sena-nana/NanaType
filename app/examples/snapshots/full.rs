@@ -17,7 +17,7 @@ pub fn capture(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
 /// platforms' page.
 fn blivechat(scene: &Scene, out: &std::path::Path) {
     use nanatype::ui::sources::PlatformTab;
-    use nanatype_blive::BliveStatus;
+    use nanatype_chat::blive::BliveStatus;
     use nanatype_settings::{BilibiliLink, BilibiliSource, BliveRoomKind};
     let ui = scene.ui;
     let theme = &scene.theme;

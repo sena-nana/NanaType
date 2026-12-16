@@ -1,12 +1,7 @@
 //! A blivechat room link, as blivechat's home page gives it for OBS, read
 //! into the server and room NanaType joins.
-//!
-//! The page's link is `http(s)://host[:port]/room/<key>?roomKeyType=…&…`,
-//! where `roomKeyType` 1 (or none) is a room number and 2 a 身份码. A server
-//! set up with a loader (the release's default, `file:///…/loader.html`)
-//! wraps that link as the loader's `url` parameter instead.
 
-use crate::protocol::RoomKey;
+use super::protocol::RoomKey;
 
 /// A room on a blivechat server.
 #[derive(Debug, Clone, PartialEq, Eq)]

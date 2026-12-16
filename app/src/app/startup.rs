@@ -25,7 +25,7 @@ pub(super) struct Workers {
     pub bridge: BridgeHandle,
     pub chat_assets: ChatAssets,
     pub hotkeys: Hotkeys,
-    pub twitch: nanatype_twitch::TwitchHandle,
+    pub twitch: nanatype_chat::twitch::TwitchHandle,
     pub blive: BliveFeedManager,
     pub obs: nanatype_bridge::obs::ObsHandle,
     pub sticker_manager: crate::stickers::Manager,
@@ -55,7 +55,7 @@ impl Workers {
                 forward(&post, Msg::Hotkey),
                 forward(&post, Msg::HotkeyStatus),
             ),
-            twitch: nanatype_twitch::TwitchHandle::new(
+            twitch: nanatype_chat::twitch::TwitchHandle::new(
                 paths.config.clone(),
                 forward(&post, |e| Msg::Twitch(TwitchMsg::Event(e))),
             ),
@@ -64,14 +64,18 @@ impl Workers {
                 super::secret::LazySecret::new(
                     &paths.config,
                     "blivechat-auth",
+                    super::secret::SecretSlot::BlivechatAuth,
                     &crate::diag::BLIVECHAT_SECRET_FAILED,
                     true,
+                    forward(&post, |e| Msg::System(crate::msg::SystemMsg::Secret(e))),
                 ),
                 super::secret::LazySecret::new(
                     &paths.config,
                     "laplace-token",
+                    super::secret::SecretSlot::LaplaceToken,
                     &crate::diag::LAPLACE_SECRET_FAILED,
                     true,
+                    forward(&post, |e| Msg::System(crate::msg::SystemMsg::Secret(e))),
                 ),
             ),
             obs: nanatype_bridge::obs::ObsHandle::new(forward(&post, |e| {

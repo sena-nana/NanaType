@@ -4,6 +4,7 @@
 use nana_ui::runtime::view::IntoView;
 use nana_ui::runtime::{DocumentId, Entity, RichTextEditor, RuntimeDocument};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
+use nanatype::chat::ChatMessageUiExt as _;
 use nanatype::msg::{ChatMsg, EditorMsg, Msg, SkinMsg};
 use nanatype::ui::{self, Ui, dialogue};
 use nanatype_core::{Cmd, Core, Effects, Event, Wake};

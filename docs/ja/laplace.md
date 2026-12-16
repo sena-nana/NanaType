@@ -20,7 +20,7 @@ bilibili のライブルーム
 LAPLACE Event Bridge（既定 ws://localhost:9696、--auth でトークン可）
        │  すべての client に配信
        ▼
-NanaType（crates/blive/src/laplace.rs）→ コメントパネル、履歴
+NanaType（crates/chat/src/blive/laplace.rs）→ コメントパネル、履歴
 ```
 
 ## 使い方
@@ -70,5 +70,5 @@ OBS リンクの `loginSyncToken` は LAPLACE のログイン情報です。人�
 ## テスト
 
 ```bash
-cargo test -p nanatype-blive
+cargo test -p nanatype-chat
 ```

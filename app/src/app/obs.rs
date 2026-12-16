@@ -119,11 +119,7 @@ impl App {
         match msg {
             ObsMsg::Event(event) => self.obs_event(event),
             ObsMsg::Password(password) => {
-                if let Err(e) = self.integrations.obs_password.set(&password) {
-                    nanatype_diag::report!(crate::diag::OBS_SECRET_FAILED, op = 1u64; "{e}");
-                    let text = self.ui.now_t("obs-password-not-stored");
-                    self.notice(text, true);
-                }
+                self.integrations.obs_password.set_async(&password);
                 self.obs_configure();
                 self.publish_obs_sizes();
             }
@@ -224,16 +220,25 @@ impl App {
     /// outputs from what is known. The caller publishes the settings.
     pub(super) fn obs_configure(&mut self) {
         let link = &self.settings.output.obs;
-        let config = (link.enabled && !link.host.trim().is_empty()).then(|| ObsConfig {
-            host: link.host.trim().to_owned(),
-            port: link.port,
-            password: None,
-        });
-        // Only read the secret store once OBS is wanted.
-        let config = config.map(|c| ObsConfig {
-            password: self.integrations.obs_password.get(),
-            ..c
-        });
+        let config = if link.enabled && !link.host.trim().is_empty() {
+            // Only read the secret store once OBS is wanted, without blocking the UI thread.
+            let Some(password) = self.integrations.obs_password.ensure_loaded() else {
+                let saved = self.integrations.obs_password.held();
+                self.ui.status.obs.edit(|s| {
+                    s.password_saved = saved;
+                    s.status = ObsStatus::Connecting;
+                });
+                self.sync_obs_fanout(true, false);
+                return;
+            };
+            Some(ObsConfig {
+                host: link.host.trim().to_owned(),
+                port: link.port,
+                password,
+            })
+        } else {
+            None
+        };
         let epoch = self.integrations.obs.epoch();
         let connecting = config.is_some();
         self.integrations.obs.set(config);

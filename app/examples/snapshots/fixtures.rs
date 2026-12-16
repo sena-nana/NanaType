@@ -9,8 +9,8 @@ use nanatype::ui::{
     BliveFeedKind, ChatSourceUi, LinkState, LinkStatus, StickerRow, danmaku, link_text,
 };
 use nanatype::windows::OverlayId;
-use nanatype_blive::chat::Guard;
 use nanatype_bridge::{BridgeStatus, Sink};
+use nanatype_chat::blive::chat::Guard;
 use nanatype_model::{AssetRef, ChatUser, Document};
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;

@@ -38,7 +38,7 @@ Author IDs are namespaced with a `twitch:` prefix. Broadcaster and moderator bad
 
 ### Third-party emotes
 
-With **Show third-party emotes** on (the default), joining a channel fetches its BetterTTV, FrankerFaceZ and 7TV emote lists, global and the channel's own, from those services by the channel's id (the `room-id` Twitch reports). A whole word of a message that exactly matches an emote name is drawn as that emote; Twitch's own emotes come first. When two lists share a name, the channel's own emote wins over a global one, and within each 7TV over BTTV over FFZ. A service that fails or does not know the channel adds nothing; the failure is logged as `chat.twitch_emotes_failed`. Pictures are saved like other chat pictures, as still images. The ignored test `the_services_answer_in_the_formats_read` (`cargo test -p nanatype-twitch -- --ignored`) checks the three services still answer in the formats read.
+With **Show third-party emotes** on (the default), joining a channel fetches its BetterTTV, FrankerFaceZ and 7TV emote lists, global and the channel's own, from those services by the channel's id (the `room-id` Twitch reports). A whole word of a message that exactly matches an emote name is drawn as that emote; Twitch's own emotes come first. When two lists share a name, the channel's own emote wins over a global one, and within each 7TV over BTTV over FFZ. A service that fails or does not know the channel adds nothing; the failure is logged as `chat.twitch_emotes_failed`. Pictures are saved like other chat pictures, as still images. The ignored test `the_services_answer_in_the_formats_read` (`cargo test -p nanatype-chat -- --ignored`) checks the three services still answer in the formats read.
 
 ## Signing in
 
@@ -76,13 +76,13 @@ A public client ID is not a secret. At build time you can replace it with your o
 ## Verification
 
 ```bash
-cargo test -p nanatype-twitch
+cargo test -p nanatype-chat
 ```
 
 Unit tests cover the channel URL allowlist, IRC tag escaping, emote ranges, every message type, anonymous joining and PING/PONG against a local fake IRC server, device code polling, token validation and refresh, tokens going only into protected storage, and the send queue's splitting, failure blocking, retry, skip and stale epochs. Online acceptance tests are ignored by default:
 
 ```bash
-NANATYPE_TWITCH_CHANNEL=频道名 cargo test -p nanatype-twitch -- --ignored --nocapture
+NANATYPE_TWITCH_CHANNEL=频道名 cargo test -p nanatype-chat -- --ignored --nocapture
 ```
 
 On 2026-10-21, anonymously joining a public channel on macOS received live messages. Sending has to be accepted manually with a real account in your own channel.

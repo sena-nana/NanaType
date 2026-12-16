@@ -15,7 +15,7 @@ pub mod media;
 pub mod obs;
 mod packages;
 pub mod script;
-mod secret;
+pub mod secret;
 pub mod session;
 pub mod shell;
 mod skins;
@@ -45,7 +45,7 @@ use nanatype_model::{AssetRef, Document, Inline};
 use nanatype_settings::{GeometryStore, InputKeys, InputPresence, LoadNote, Settings};
 use nanatype_theme::SkinRegistry;
 
-use crate::chat::ChatMessage;
+use crate::chat::{ChatMessage, ChatMessageUiExt as _};
 use crate::clock;
 use crate::msg::{
     ChatMsg, EditorMsg, FileTarget, GlobalAction, LyricsMsg, Msg, NoticeSource, PackageMsg,
@@ -62,7 +62,6 @@ use crate::ui::{I18N, Notice, Ui};
 use crate::windows::{QuickBarState, WindowKind, WindowManager};
 
 pub use appearance::AppearanceState;
-pub(crate) use draft::quote;
 #[doc(hidden)]
 pub use draft::sync_rich_draft;
 pub use draft::{DraftController, DraftFence, DraftPolicy};
@@ -196,12 +195,17 @@ impl App {
             Cmd::SetReducedMotion(settings.playback.reduced_motion),
             clock::now_ms(),
         );
-        let obs_password = secret::LazySecret::new(
-            &paths.config,
-            "obs-websocket",
-            &crate::diag::OBS_SECRET_FAILED,
-            false,
-        );
+        let obs_password = {
+            let post = post.clone();
+            secret::LazySecret::new(
+                &paths.config,
+                "obs-websocket",
+                secret::SecretSlot::ObsPassword,
+                &crate::diag::OBS_SECRET_FAILED,
+                false,
+                move |e| post(Msg::System(crate::msg::SystemMsg::Secret(e))),
+            )
+        };
         let appearance = AppearanceState {
             registry,
             loaded,
@@ -245,6 +249,7 @@ impl App {
             sound_pack_missing: None,
             keystroke_profile: sounds::default_key_profile(),
             sounds_ticket: 0,
+            audio_devices_ticket: 0,
             keys: sounds::Keys::default(),
             archive: Default::default(),
             live_chat: Default::default(),
@@ -1045,7 +1050,10 @@ impl App {
             FileTarget::SpeechModelArchive => self.import_speech_archive(path),
             FileTarget::Avatar(i) => {
                 let p = path.display().to_string();
-                self.settings_msg(crate::msg::SettingsMsg::SetCharacterAvatar { index: i, path: p });
+                self.settings_msg(crate::msg::SettingsMsg::SetCharacterAvatar {
+                    index: i,
+                    path: p,
+                });
             }
             FileTarget::InsertImage => {
                 self.insert_asset(AssetRef::File(path.display().to_string()))
@@ -1279,6 +1287,15 @@ impl App {
                     self.appearance.installed_fonts = families;
                     self.publish_fonts();
                 }
+                crate::msg::SystemMsg::AudioDevicesListed { ticket, devices } => {
+                    if ticket == self.session.audio_devices_ticket {
+                        use crate::ui::EditShared;
+                        self.ui.status.audio.edit(|a| {
+                            a.devices = devices;
+                        });
+                    }
+                }
+                crate::msg::SystemMsg::Secret(event) => self.handle_secret_event(event),
                 crate::msg::SystemMsg::DismissNotice(id) => {
                     let mut notices = (*self.ui.status.notices.get_untracked()).clone();
                     let before = notices.len();
@@ -1320,13 +1337,7 @@ impl App {
             Msg::Wake { epoch, reason } => self.run(Cmd::Wake { epoch, reason }),
             Msg::Cue(kind) => self.run(Cmd::CueFired(kind)),
             Msg::Audio(status) => self.audio_status(status),
-            Msg::RefreshAudio => {
-                use crate::ui::EditShared;
-                let devices = nanatype_audio::list_devices();
-                self.ui.status.audio.edit(|a| {
-                    a.devices = devices;
-                });
-            }
+            Msg::RefreshAudio => self.refresh_audio_devices(),
             Msg::Bridge(status) => self.bridge_status(status),
             Msg::Quit => self.quit(),
         }
@@ -1613,12 +1624,10 @@ impl App {
         let wall = crate::clock::unix_of(crate::clock::now_ms());
         let clock_active = self.settings.overlays.custom.iter().any(|cfg| {
             self.custom_overlay_active(&cfg.id)
-                && self
-                    .custom_overlay_template(&cfg.id)
-                    .is_some_and(|spec| {
-                        spec.used_namespaces
-                            .contains(&nanatype_theme::BindingNamespace::Clock)
-                    })
+                && self.custom_overlay_template(&cfg.id).is_some_and(|spec| {
+                    spec.used_namespaces
+                        .contains(&nanatype_theme::BindingNamespace::Clock)
+                })
         });
         let needed = clock_active
             || self.session.chat_scene.vote_timed()
@@ -2115,7 +2124,10 @@ pub fn mutate_settings(
             }
         }
         SettingsMsg::MoveCharacter { index, delta } => {
-            let before = (settings.general.characters.clone(), settings.general.character);
+            let before = (
+                settings.general.characters.clone(),
+                settings.general.character,
+            );
             let prev_active = settings.general.active_character().clone();
             settings.general.move_character(index, i32::from(delta));
             settings.sanitize();
@@ -2134,7 +2146,10 @@ pub fn mutate_settings(
             }
         }
         SettingsMsg::RemoveCharacter(index) => {
-            let before = (settings.general.characters.clone(), settings.general.character);
+            let before = (
+                settings.general.characters.clone(),
+                settings.general.character,
+            );
             let prev_active = settings.general.active_character().clone();
             settings.general.remove_character(index);
             settings.sanitize();
@@ -3523,12 +3538,15 @@ pub fn mutate_settings(
         }
         SettingsMsg::AddQuickPhrase => {
             let before = settings.assets.phrases.clone();
-            settings.assets.phrases.push(nanatype_settings::QuickPhrase {
-                label: String::new(),
-                markup: String::new(),
-                send: false,
-                hotkey: None,
-            });
+            settings
+                .assets
+                .phrases
+                .push(nanatype_settings::QuickPhrase {
+                    label: String::new(),
+                    markup: String::new(),
+                    send: false,
+                    hotkey: None,
+                });
             settings.sanitize();
             if settings.assets.phrases == before {
                 false
@@ -4015,10 +4033,13 @@ pub fn mutate_settings(
             {
                 return None;
             }
-            settings.interaction.todos.push(nanatype_settings::TodoItem {
-                text: trimmed.to_owned(),
-                done: false,
-            });
+            settings
+                .interaction
+                .todos
+                .push(nanatype_settings::TodoItem {
+                    text: trimmed.to_owned(),
+                    done: false,
+                });
             settings.sanitize();
             sections.insert(SettingsSections::INTERACTION);
             true
@@ -5014,9 +5035,7 @@ mod tests {
             SettingsMsg::SetPerformanceGpuAdapter(Some("GPU0".into())),
             SettingsMsg::SetPerformanceGpuHigh(!base.performance.gpu_high),
             SettingsMsg::SetPerformanceCpuHigh(!base.performance.cpu_high),
-            SettingsMsg::SetPerformanceCpuPerformanceCores(
-                !base.performance.cpu_performance_cores,
-            ),
+            SettingsMsg::SetPerformanceCpuPerformanceCores(!base.performance.cpu_performance_cores),
             SettingsMsg::SetSkinSingleLine(!base.skin.single_line),
             SettingsMsg::SetSkinOverrideNameColor(Some(nanatype_model::Rgba8::rgb(1, 2, 3))),
             SettingsMsg::SetSkinOverrideBoxColor(Some(nanatype_model::Rgba8::rgb(4, 5, 6))),
@@ -5135,9 +5154,7 @@ mod tests {
             SettingsMsg::SetSpeechSilenceSeconds(base.speech.silence_seconds + 2),
             SettingsMsg::SetSpeechBackend(nanatype_settings::SpeechBackend::Web),
             SettingsMsg::SetSpeechPreset(nanatype_settings::SpeechModelPreset::WhisperBaseInt8),
-            SettingsMsg::SetSpeechDownloadSource(
-                nanatype_settings::SpeechDownloadSource::Direct,
-            ),
+            SettingsMsg::SetSpeechDownloadSource(nanatype_settings::SpeechDownloadSource::Direct),
             SettingsMsg::SetSpeechDownloadProxy("http://127.0.0.1:7890".into()),
             SettingsMsg::SetSpeechDevice(Some("Mic".into())),
             SettingsMsg::SetSpeechLanguage(Some("en-US".into())),
@@ -5200,10 +5217,22 @@ mod tests {
             .expect("partial lock must still lock remaining overlays");
         assert!(sections.contains(SettingsSections::CUSTOM_OVERLAY_GEOMETRY));
         assert!(!sections.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE));
-        assert_eq!(settings.overlays.display.lock, nanatype_settings::Lock::Locked);
-        assert_eq!(settings.overlays.history.lock, nanatype_settings::Lock::Locked);
-        assert_eq!(settings.overlays.danmaku.lock, nanatype_settings::Lock::Locked);
-        assert_eq!(settings.overlays.lyrics.lock, nanatype_settings::Lock::Locked);
+        assert_eq!(
+            settings.overlays.display.lock,
+            nanatype_settings::Lock::Locked
+        );
+        assert_eq!(
+            settings.overlays.history.lock,
+            nanatype_settings::Lock::Locked
+        );
+        assert_eq!(
+            settings.overlays.danmaku.lock,
+            nanatype_settings::Lock::Locked
+        );
+        assert_eq!(
+            settings.overlays.lyrics.lock,
+            nanatype_settings::Lock::Locked
+        );
         assert_eq!(
             settings
                 .overlays
@@ -5238,9 +5267,8 @@ mod tests {
             .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
             .unwrap();
         settings.overlays.custom[0].overlay.size = Some([480.0, 210.0]);
-        let custom_target = crate::windows::ManagedWindow::Overlay(
-            crate::windows::OverlayId::Custom(cid.clone()),
-        );
+        let custom_target =
+            crate::windows::ManagedWindow::Overlay(crate::windows::OverlayId::Custom(cid.clone()));
         let display_target =
             crate::windows::ManagedWindow::from(crate::windows::WindowKind::Display);
         let custom_id = WindowId(crate::windows::CUSTOM_OVERLAY_WINDOW_ID_BASE);

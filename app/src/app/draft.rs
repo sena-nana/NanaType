@@ -67,9 +67,7 @@ static SHARED_CLIPBOARD: std::sync::LazyLock<std::sync::Mutex<Option<arboard::Cl
 
 impl SharedClipboard {
     fn with<R>(self, f: impl FnOnce(&mut arboard::Clipboard) -> R) -> Option<R> {
-        let mut guard = SHARED_CLIPBOARD
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guard = SHARED_CLIPBOARD.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = arboard::Clipboard::new().ok();
         }
@@ -92,10 +90,7 @@ impl SharedClipboard {
         }
     }
 
-    pub(crate) fn write_text(
-        self,
-        text: &str,
-    ) -> Result<(), nana_ui_platform::HostServiceError> {
+    pub(crate) fn write_text(self, text: &str) -> Result<(), nana_ui_platform::HostServiceError> {
         let Some(res) = self.with(|cb| cb.set_text(text)) else {
             return Err(nana_ui_platform::HostServiceError::Failed);
         };
@@ -177,17 +172,7 @@ impl DraftController {
 }
 
 /// Pictures `doc` shows: atoms and the avatars of mentioned viewers.
-pub(crate) fn doc_assets(doc: &Document) -> Vec<AssetRef> {
-    doc.paragraphs
-        .iter()
-        .flat_map(|p| &p.inlines)
-        .filter_map(|i| match i {
-            Inline::Atom(a) => Some(a.asset.clone()),
-            Inline::Mention(m) => m.user.avatar.clone(),
-            _ => None,
-        })
-        .collect()
-}
+pub(crate) use nanatype_core::archive::doc_assets;
 
 /// Synchronize an actual editor event before reactive views read the draft.
 pub fn sync_rich_draft(ui: Ui, rich: nana_ui_core::RichText) -> Document {
@@ -197,16 +182,6 @@ pub fn sync_rich_draft(ui: Ui, rich: nana_ui_core::RichText) -> Document {
     ui.status.diagnostics.set(Arc::new(Vec::new()));
     ui.draft.set(Arc::new(doc.clone()));
     doc
-}
-
-pub(crate) fn quote(v: &str) -> String {
-    if v.chars()
-        .any(|c| c.is_whitespace() || matches!(c, ']' | '"' | '[' | '\\'))
-    {
-        format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
-    } else {
-        v.to_owned()
-    }
 }
 
 impl super::App {
@@ -444,16 +419,5 @@ impl super::App {
                 effects: Default::default(),
             },
         )));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quoting_only_when_needed() {
-        assert_eq!(quote("cats/hi"), "cats/hi");
-        assert_eq!(quote("file:C:/My Pics/a.png"), "\"file:C:/My Pics/a.png\"");
     }
 }

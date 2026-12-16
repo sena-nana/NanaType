@@ -79,8 +79,7 @@ For the render flow, frame scheduling and surface branches, see [Rendering pipel
 | `crates/settings` | Settings structure, schema gate, atomic writes, window positions |
 | `crates/audio` | Decoding, mixing and sample-accurate scheduling |
 | `crates/bridge` | VTube Studio, OSC, WebSocket |
-| `crates/twitch` | Anonymous Twitch IRC receiving, device-code sign-in and Helix sending |
-| `crates/blive` | blivechat, LAPLACE Event Bridge and Comet (彗星号) clients (protocol parsing, decryption, connect and reconnect) |
+| `crates/chat` | Unified live chat: blivechat, LAPLACE Event Bridge, Comet (彗星号), anonymous Twitch IRC, device-code sign-in, Helix sending, and chat image cache |
 | `crates/stickers` | Sticker packs, frame cache and Telegram import |
 | `crates/core` | Session logic: drafts, sending, continue, queue, history, rewind |
 | `crates/update` | Update checks: signed Release manifest, file proxies, verified downloads |

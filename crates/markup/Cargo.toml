@@ -8,6 +8,7 @@ description = "NanaType BBCode-style dialogue markup: parse, serialize, template
 
 [dependencies]
 nanatype-model.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

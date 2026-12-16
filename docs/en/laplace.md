@@ -21,7 +21,7 @@ Bilibili live room
 LAPLACE Event Bridge (ws://localhost:9696 by default, optional --auth token)
        │  broadcasts to every client
        ▼
-NanaType (crates/blive/src/laplace.rs) → chat panel, history
+NanaType (crates/chat/src/blive/laplace.rs) → chat panel, history
 ```
 
 ## Setting it up
@@ -71,5 +71,5 @@ With an auth code, Bilibili gives an open_id instead of a uid, so `uid` is 0 and
 ## Tests
 
 ```bash
-cargo test -p nanatype-blive
+cargo test -p nanatype-chat
 ```

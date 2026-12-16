@@ -55,13 +55,13 @@ NanaType を初めて使う方のために、入力・配信・接続・出力�
 これらのコメントはコメントパネルに表示され、@、返信、履歴への混在も同じように使えます。配信ルームがない場合は、モックサーバーで blivechat モードを試せます。
 
 ```bash
-cargo run -p nanatype-blive --example mock_blivechat
+cargo run -p nanatype-chat --example mock_blivechat
 ```
 
 彗星号モードでも、彗星号クライアントの代わりにモックサーバーを使えます。
 
 ```bash
-cargo run -p nanatype-blive --example mock_comet
+cargo run -p nanatype-chat --example mock_comet
 ```
 
 ### OBS への接続

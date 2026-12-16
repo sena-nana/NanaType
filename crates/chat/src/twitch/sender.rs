@@ -1,6 +1,6 @@
 //! Outbound Twitch Helix chat sender queue running on its own thread,
 //! rate-limited to `SEND_INTERVAL` with 0 Hz idle waiting.
-use crate::{
+use super::{
     Delivery, DeliveryState, Event, MAX_CHARS, Profile, Room, SessionEvent,
     api::{self, ApiError, Http, Sent, Tokens},
     reader::Deliver,
@@ -422,8 +422,8 @@ impl SenderWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AccountState;
-    use crate::api::fake::Fake;
+    use crate::twitch::AccountState;
+    use crate::twitch::api::fake::Fake;
     use crossbeam_channel::unbounded;
     use serde_json::json;
     use std::sync::Mutex;
@@ -545,7 +545,10 @@ mod tests {
         rig.enqueue(2, "second");
         rig.fake.answer(
             "https://api.twitch.tv/helix/chat/messages",
-            Ok((200, json!({"data": [{"is_sent": false, "drop_reason": {"message": "AutoMod held it"}}]}))),
+            Ok((
+                200,
+                json!({"data": [{"is_sent": false, "drop_reason": {"message": "AutoMod held it"}}]}),
+            )),
         );
         rig.tick();
         let failed = rig.deliveries().pop().unwrap();
@@ -660,18 +663,20 @@ mod tests {
         let (_tx, rx) = unbounded();
         let (events_tx, events_rx) = unbounded();
         let epoch = Arc::new(AtomicU64::new(1));
-        let mut auth = crate::auth::AuthWorker::new(
+        let mut auth = super::super::auth::AuthWorker::new(
             rx,
-            epoch,
-            Arc::new(AtomicBool::new(false)),
-            Arc::new(move |e| {
-                let _ = events_tx.send(e);
-            }),
-            crate::credentials::Store::Memory(saved.clone()),
-            Arc::new(Fake::default()),
+            super::super::auth::AuthContext {
+                epoch,
+                stop: Arc::new(AtomicBool::new(false)),
+                deliver: Arc::new(move |e| {
+                    let _ = events_tx.send(e);
+                }),
+                store: super::super::credentials::Store::Memory(saved.clone()),
+                http: Arc::new(Fake::default()),
+            },
             Box::new(|_| {}),
         );
-        auth.handle(crate::auth::AuthCmd::Expire(1));
+        auth.handle(super::super::auth::AuthCmd::Expire(1));
         assert!(saved.lock().unwrap().is_none());
         assert!(matches!(
             events_rx.try_recv().unwrap().event,

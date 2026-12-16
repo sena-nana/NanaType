@@ -25,6 +25,7 @@ pub struct SessionController {
     pub(super) sound_pack_missing: Option<String>,
     pub(super) keystroke_profile: sounds::KeystrokeProfile,
     pub(super) sounds_ticket: u64,
+    pub(super) audio_devices_ticket: u64,
     pub(super) keys: sounds::Keys,
     pub(super) archive: super::archive::Archive,
     pub(super) live_chat: super::live::LiveChat,

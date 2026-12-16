@@ -5,10 +5,10 @@ use crate::rig::{Rig, ms, typed_end};
 use crate::scene::Scene;
 use crate::skin_lines;
 use nanatype::assets::AssetLibrary;
-use nanatype::chat::{ChatKind, ChatMessage};
+use nanatype::chat::{ChatKind, ChatMessage, ChatMessageUiExt as _};
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, danmaku, settings};
-use nanatype_blive::chat::Guard;
+use nanatype_chat::blive::chat::Guard;
 use nanatype_core::{Cmd, Core};
 use nanatype_model::{AssetRef, ChatUser, Document};
 use nanatype_settings::{InputMode, Settings, SpeechMode};
@@ -360,7 +360,7 @@ fn mirror(scene: Scene, core: Core, out: &Path, l: &Lines) {
 /// Twitch chat arrives, the streamer quotes one viewer and answers.
 fn twitch(scene: Scene, core: Core, out: &Path, work: &Path, l: &Lines) {
     use nanatype::app::twitch::State;
-    use nanatype_twitch::{AccountState, ConnectionState, Profile, Room};
+    use nanatype_chat::twitch::{AccountState, ConnectionState, Profile, Room};
     let ui = scene.ui;
     ui.chat.twitch.set(Arc::new(State {
         account: AccountState::Ready(Profile {
@@ -609,10 +609,9 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
         }
         if (44..=80).contains(&f) {
             let done = ((f - 44) as usize * total / 36).min(total);
-            ui.media.telegram.set(Arc::new(state(
-                f < 80,
-                (f < 80).then_some((done, total)),
-            )));
+            ui.media
+                .telegram
+                .set(Arc::new(state(f < 80, (f < 80).then_some((done, total)))));
             if f == 80 {
                 r.event(f, "show", "telegram-done");
             }

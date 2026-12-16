@@ -1,4 +1,4 @@
-//! The live chat events [`crate::protocol`] reads blivechat frames into, and
+//! The live chat events [`super::protocol`] reads blivechat frames into, and
 //! the lenient JSON readers it uses.
 pub mod json;
 pub use json::{int, millis, string, url};

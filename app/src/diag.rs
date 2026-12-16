@@ -125,18 +125,6 @@ pub static STICKER_FRAME_REBUILD: EventDescriptor =
 pub static STICKER_UPLOAD_FAILED: EventDescriptor =
     EventDescriptor::new(STICKERS, 3, "stickers.upload_failed", Severity::Warn, &[]);
 
-pub static CHAT_PICTURE_FAILED: EventDescriptor =
-    EventDescriptor::new(CHAT, 1, "chat.picture_failed", Severity::Debug, &[]);
-/// A service's third-party Twitch emote list could not be fetched or read.
-pub static TWITCH_EMOTES_FAILED: EventDescriptor = EventDescriptor::new(
-    CHAT,
-    2,
-    "chat.twitch_emotes_failed",
-    Severity::Warn,
-    // 0 7TV, 1 BTTV, 2 FFZ.
-    &[FieldDescriptor::u64("provider")],
-);
-
 /// The OBS Spout2 plugin installer could not be downloaded or started.
 pub static SPOUT_PLUGIN_FAILED: EventDescriptor =
     EventDescriptor::new(OUTPUT, 6, "output.spout_plugin_failed", Severity::Warn, &[]);
@@ -400,8 +388,6 @@ pub static EVENTS: &[&EventDescriptor] = &[
     &STICKER_PREVIEW_FAILED,
     &STICKER_FRAME_REBUILD,
     &STICKER_UPLOAD_FAILED,
-    &CHAT_PICTURE_FAILED,
-    &TWITCH_EMOTES_FAILED,
     &BLIVECHAT_SECRET_FAILED,
     &LAPLACE_SECRET_FAILED,
 ];

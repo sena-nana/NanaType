@@ -13,7 +13,7 @@ use nana_ui::runtime::{
     ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
-use nanatype_twitch::{AccountState, ConnectionState, DeliveryState};
+use nanatype_chat::twitch::{AccountState, ConnectionState, DeliveryState};
 
 pub fn link(state: &ConnectionState) -> Link {
     match state {

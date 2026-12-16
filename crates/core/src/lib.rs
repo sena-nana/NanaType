@@ -9,6 +9,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod archive;
+pub mod completion;
 mod config;
 mod core;
 mod draft;

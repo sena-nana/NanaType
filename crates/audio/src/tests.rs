@@ -299,11 +299,14 @@ fn cpal_errors_are_sorted_by_what_they_mean_for_the_stream() {
 
 #[test]
 fn backoff_grows_and_caps() {
-    assert_eq!(supervise::backoff(0), supervise::FIRST_RETRY);
-    assert_eq!(supervise::backoff(1), supervise::FIRST_RETRY);
-    assert_eq!(supervise::backoff(2), Duration::from_secs(1));
-    assert_eq!(supervise::backoff(3), Duration::from_secs(2));
-    assert_eq!(supervise::backoff(u32::MAX), supervise::BACKOFF_MAX);
+    let mut s = Supervisor::default();
+    assert_eq!(s.open_failed("err".into()).1, supervise::FIRST_RETRY);
+    assert_eq!(s.open_failed("err".into()).1, Duration::from_secs(1));
+    assert_eq!(s.open_failed("err".into()).1, Duration::from_secs(2));
+    for _ in 0..10 {
+        let _ = s.open_failed("err".into());
+    }
+    assert_eq!(s.open_failed("err".into()).1, supervise::BACKOFF_MAX);
 }
 
 #[test]

@@ -2608,7 +2608,7 @@ fn ux_refactor_offscreen_review_captures() {
         .chat
         .twitch
         .set(Arc::new(nanatype::app::twitch::State {
-            account: nanatype_twitch::AccountState::SignedOut,
+            account: nanatype_chat::twitch::AccountState::SignedOut,
             sending: true,
             ..Default::default()
         }));

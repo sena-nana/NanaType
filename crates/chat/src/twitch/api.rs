@@ -1,5 +1,5 @@
 //! Twitch's OAuth device flow and the Helix calls sending needs.
-use crate::Profile;
+use super::Profile;
 use serde_json::{Value, json};
 use std::fmt;
 
@@ -107,7 +107,7 @@ pub(crate) trait Http: Send + Sync {
 pub(crate) struct NetHttp(&'static nanatype_net::http::HttpClient);
 impl NetHttp {
     pub fn new() -> Self {
-        Self(crate::shared_http_client())
+        Self(super::shared_http_client())
     }
 }
 fn reply(

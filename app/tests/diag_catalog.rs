@@ -9,12 +9,11 @@ fn catalog() -> Vec<&'static EventDescriptor> {
     let mut all = nanatype::diag::all_events();
     for events in [
         nanatype_diag::EVENTS,
-        nanatype_twitch::diag::EVENTS,
+        nanatype_chat::diag::EVENTS,
         nanatype_plugins::diag::EVENTS,
         nanatype_speech::diag::EVENTS,
         nanatype_lyrics::diag::EVENTS,
         nanatype_stickers::diag::EVENTS,
-        nanatype_blive::diag::EVENTS,
         nanatype_bridge::obs::diag::EVENTS,
         nanatype_bridge::diag::EVENTS,
         nanatype_audio::diag::EVENTS,

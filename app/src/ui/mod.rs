@@ -55,7 +55,7 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use crate::i18n::Locale;
 use nana_ui::runtime::view::Signal;
-use nanatype_blive::BliveStatus;
+use nanatype_chat::blive::BliveStatus;
 use nanatype_settings::CloseAction;
 use nanatype_theme::Skin;
 

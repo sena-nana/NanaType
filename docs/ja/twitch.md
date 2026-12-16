@@ -65,13 +65,13 @@ Twitch チャットの匿名受信、デバイスコードログイン、セリ�
 ## 検証
 
 ```bash
-cargo test -p nanatype-twitch
+cargo test -p nanatype-chat
 ```
 
 ユニットテストは、チャンネル URL の許可リスト、IRC タグのエスケープ、エモートの範囲、各種メッセージ、ローカルの偽 IRC サーバーでの匿名参加と PING/PONG、デバイスコードのポーリング、トークンの検証と更新、トークンが保護されたストレージにのみ保存されること、送信キューの分割・失敗時のブロック・再試行・スキップ・古い epoch をカバーしています。オンラインでの受け入れテストはデフォルトで無視されます。
 
 ```bash
-NANATYPE_TWITCH_CHANNEL=频道名 cargo test -p nanatype-twitch -- --ignored --nocapture
+NANATYPE_TWITCH_CHANNEL=频道名 cargo test -p nanatype-chat -- --ignored --nocapture
 ```
 
 オンラインテストを実行すると、公開チャンネルへの匿名参加とリアルタイム受信を確認できます。送信を確認するときは、自分のチャンネルとアカウントを使い、テスト用の短いセリフだけを送ってください。

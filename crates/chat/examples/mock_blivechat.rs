@@ -1,6 +1,6 @@
 //! A stand-in blivechat server for trying the chat panel without a live room.
 //!
-//! `cargo run -p nanatype-blive --example mock_blivechat [port]`
+//! `cargo run -p nanatype-chat --example mock_blivechat [port]`
 //!
 //! It accepts clients on `ws://127.0.0.1:<port>/api/chat` (default 12450),
 //! waits for the join, then replays comments, an emoticon, a Super Chat, a

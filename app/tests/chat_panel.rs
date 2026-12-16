@@ -7,7 +7,7 @@ use nana_ui_core::PointerEventsSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::i18n::Locale;
 use nanatype::{
-    chat::{ChatKind, ChatMessage},
+    chat::{ChatKind, ChatMessage, ChatMessageUiExt as _},
     msg::{ChatMsg, Msg, WindowMsg},
     ui::{Ui, danmaku, settings::Page},
 };
@@ -27,7 +27,7 @@ fn message(seq: u64) -> Arc<ChatMessage> {
             name: format!("观众 {seq} very long viewer name"),
             avatar: None,
         },
-        guard: nanatype_blive::chat::Guard::None,
+        guard: nanatype_chat::blive::chat::Guard::None,
         owner: false,
         admin: false,
         medal_level: 0,

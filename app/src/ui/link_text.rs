@@ -8,8 +8,8 @@
 
 use crate::i18n::Locale;
 use nana_ui::WindowOutputStatus;
-use nanatype_blive::{BliveStatus, FatalKind};
 use nanatype_bridge::{BridgeStatus, Sink};
+use nanatype_chat::blive::{BliveStatus, FatalKind};
 use nanatype_model::LinkFault;
 use nanatype_settings::{BliveRoomKind, Integrations};
 

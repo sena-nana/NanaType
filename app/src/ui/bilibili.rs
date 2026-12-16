@@ -142,7 +142,7 @@ fn link_field(ui: Ui) -> AnyView {
     let draft = signal(String::new());
     let save = move || {
         let link = draft.get_untracked().trim().to_owned();
-        if nanatype_blive::obs_link::ObsLink::parse(&link).is_ok() {
+        if nanatype_chat::blive::obs_link::ObsLink::parse(&link).is_ok() {
             draft.set(String::new());
         }
         Msg::BliveFeed(BliveFeedMsg::Link(link))
@@ -226,7 +226,8 @@ fn saved_link(ui: Ui) -> AnyView {
             ui.chat.source.with(|cs| {
                 matches!(
                     cs.get(feed).status,
-                    nanatype_blive::BliveStatus::Error(_) | nanatype_blive::BliveStatus::Fatal(..)
+                    nanatype_chat::blive::BliveStatus::Error(_)
+                        | nanatype_chat::blive::BliveStatus::Fatal(..)
                 )
             })
         })

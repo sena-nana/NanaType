@@ -1,8 +1,8 @@
 //! The OBS link a danmaku page gives, read as what NanaType connects to:
 //! a blivechat room or a LAPLACE Event Bridge.
 
-use crate::laplace::{self, LinkError};
-use crate::room_link::{RoomLink, RoomLinkError};
+use super::laplace::{self, LinkError};
+use super::room_link::{RoomLink, RoomLinkError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObsLink {
@@ -45,7 +45,7 @@ impl ObsLink {
                 return Err(ObsLinkError::Invalid);
             }
             if matches!(url.scheme(), "http" | "https")
-                && url.port() == Some(crate::room_link::BLIVECHAT_PORT)
+                && url.port() == Some(super::room_link::BLIVECHAT_PORT)
                 && path.trim_end_matches('/').is_empty()
             {
                 return Err(ObsLinkError::BlivechatHome);

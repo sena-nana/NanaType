@@ -15,7 +15,7 @@
        │  ws://127.0.0.1:19400/      ルートパスで全ルームのメッセージを受信
        │  バイナリフレームは AES-256-GCM で暗号化、テキストフレームは JSON、ping → pong
        ▼
-NanaType の接続スレッド（crates/blive/src/client.rs、Join::Comet）
+NanaType の接続スレッド（crates/chat/src/blive/client.rs、Join::Comet）
        comet::decrypt() で復号し、comet::parse() でコメントイベントに変換
        ▼
 コメントパネル、履歴
@@ -46,13 +46,13 @@ NanaType の接続スレッド（crates/blive/src/client.rs、Join::Comet）
 ## テスト
 
 ```bash
-cargo test -p nanatype-blive
+cargo test -p nanatype-chat
 ```
 
 彗星号クライアントがない場合は、モックサーバーで代用できます。19400 番ポートで暗号化したサンプルメッセージを繰り返し送ります。
 
 ```bash
-cargo run -p nanatype-blive --example mock_comet
+cargo run -p nanatype-chat --example mock_comet
 ```
 
 ## 仕様上の注意と制限

@@ -2,8 +2,8 @@ mod common;
 
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, settings};
+use nanatype_chat::twitch::AccountState;
 use nanatype_settings::Settings;
-use nanatype_twitch::AccountState;
 use std::sync::Arc;
 
 macro_rules! has_button {

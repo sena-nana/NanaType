@@ -22,5 +22,5 @@ Go Event Bridge 每 54 秒发送 WebSocket ping；NanaType 每 20 秒 ping，60 
 ## 验证
 
 ```bash
-cargo test -p nanatype-blive
+cargo test -p nanatype-chat
 ```

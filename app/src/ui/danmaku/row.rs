@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat::ChatMessageUiExt as _;
 use crate::ui::motion;
 const META_LINE_H: f32 = 22.0;
 const COMPACT_ACTION_H: f32 = 22.0;
@@ -19,10 +20,9 @@ enum RowDoc {
 impl PartialEq for RowDoc {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (
-                Self::Chat { msg: a, locale: la },
-                Self::Chat { msg: b, locale: lb },
-            ) => Arc::ptr_eq(a, b) && la == lb,
+            (Self::Chat { msg: a, locale: la }, Self::Chat { msg: b, locale: lb }) => {
+                Arc::ptr_eq(a, b) && la == lb
+            }
             (Self::History(a), Self::History(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -124,7 +124,7 @@ fn compact_meta(ui: Ui, source: RowSource) -> Option<CompactMeta> {
                     } else if m.admin {
                         labels.push(ui.now_t("chat-moderator"));
                     }
-                    if m.guard != nanatype_blive::chat::Guard::None {
+                    if m.guard != nanatype_chat::blive::chat::Guard::None {
                         labels.push(ui.now_t(crate::chat::guard_key(m.guard)));
                     }
                     if m.medal_level > 0 && !m.medal_name.is_empty() {

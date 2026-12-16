@@ -12,8 +12,7 @@ members = [
     "crates/speech",
     "crates/tts",
     "crates/bridge",
-    "crates/blive",
-    "crates/twitch",
+    "crates/chat",
     "crates/core",
     "crates/plugins",
     "crates/platform",
@@ -43,8 +42,7 @@ nanatype-audio = { path = "crates/audio" }
 nanatype-speech = { path = "crates/speech" }
 nanatype-tts = { path = "crates/tts" }
 nanatype-bridge = { path = "crates/bridge" }
-nanatype-blive = { path = "crates/blive" }
-nanatype-twitch = { path = "crates/twitch" }
+nanatype-chat = { path = "crates/chat" }
 nanatype-core = { path = "crates/core" }
 nanatype-plugins = { path = "crates/plugins" }
 nanatype-platform = { path = "crates/platform", default-features = false }

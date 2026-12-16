@@ -3248,8 +3248,8 @@ dependencies = [
  "nanalive-spout",
  "nanalive-syphon",
  "nanatype-audio",
- "nanatype-blive",
  "nanatype-bridge",
+ "nanatype-chat",
  "nanatype-core",
  "nanatype-diag",
  "nanatype-lyrics",
@@ -3264,7 +3264,6 @@ dependencies = [
  "nanatype-stickers",
  "nanatype-theme",
  "nanatype-tts",
- "nanatype-twitch",
  "nanatype-update",
  "notify",
  "objc2 0.6.4",
@@ -3293,19 +3292,8 @@ dependencies = [
  "cpal",
  "crossbeam-channel",
  "nanatype-diag",
+ "nanatype-platform",
  "symphonia",
-]
-
-[[package]]
-name = "nanatype-blive"
-version = "1.0.0-pre1"
-dependencies = [
- "nanatype-diag",
- "nanatype-model",
- "nanatype-net",
- "ring",
- "serde_json",
- "url",
 ]
 
 [[package]]
@@ -3326,6 +3314,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanatype-chat"
+version = "1.0.0-pre1"
+dependencies = [
+ "crossbeam-channel",
+ "getrandom 0.4.3",
+ "image",
+ "nanatype-core",
+ "nanatype-diag",
+ "nanatype-model",
+ "nanatype-net",
+ "nanatype-platform",
+ "nanatype-settings",
+ "ring",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "nanatype-core"
 version = "1.0.0-pre1"
 dependencies = [
@@ -3335,6 +3341,7 @@ dependencies = [
  "nanatype-settings",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -3369,6 +3376,7 @@ version = "1.0.0-pre1"
 dependencies = [
  "nanatype-model",
  "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -3532,20 +3540,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "unicode-segmentation",
  "windows",
-]
-
-[[package]]
-name = "nanatype-twitch"
-version = "1.0.0-pre1"
-dependencies = [
- "crossbeam-channel",
- "getrandom 0.4.3",
- "nanatype-diag",
- "nanatype-model",
- "nanatype-net",
- "nanatype-platform",
- "serde_json",
- "url",
 ]
 
 [[package]]

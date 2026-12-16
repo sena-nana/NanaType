@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use nanatype_blive::chat::Guard;
+use nanatype_chat::blive::chat::Guard;
 
 use super::interact::{ChatLine, Interaction, SongRequest, VoteScene};
 use super::stream::StreamState;

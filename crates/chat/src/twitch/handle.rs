@@ -1,9 +1,9 @@
 //! Public `TwitchHandle` coordinating the dedicated IRC reader, OAuth worker,
 //! and Helix sender without blocking the caller or polling idle sockets.
-use crate::{
+use super::{
     Config, ConnectionState, Event, SessionEvent,
     api::{self, Http},
-    auth::{AuthCmd, AuthHandle},
+    auth::{AuthChannels, AuthCmd, AuthContext, AuthHandle},
     credentials::Store,
     irc,
     reader::{self, Deliver, ReaderHandle},
@@ -91,13 +91,17 @@ impl TwitchHandle {
                 }),
             );
             let auth = AuthHandle::spawn(
-                auth_tx,
-                auth_rx,
-                Arc::clone(&self.epoch),
-                Arc::clone(&self.stop),
-                Arc::clone(&self.deliver),
-                store,
-                http,
+                AuthChannels {
+                    tx: auth_tx,
+                    rx: auth_rx,
+                },
+                AuthContext {
+                    epoch: Arc::clone(&self.epoch),
+                    stop: Arc::clone(&self.stop),
+                    deliver: Arc::clone(&self.deliver),
+                    store,
+                    http,
+                },
                 Box::new(move |auth| {
                     let _ = sender_tx.send(SenderCmd::SetAuth(auth));
                 }),
@@ -149,7 +153,7 @@ impl TwitchHandle {
                 event: Event::Connection(ConnectionState::Off),
             });
         } else {
-            match crate::channel(&config.channel) {
+            match super::channel(&config.channel) {
                 Ok(channel) => {
                     let sender_tx = self.workers().sender.sender();
                     match reader::spawn(
@@ -248,11 +252,11 @@ impl Drop for TwitchHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
+    use super::super::{
         AccountState,
         api::{ApiError, Reply},
     };
+    use super::*;
     use serde_json::{Value, json};
     use std::{
         sync::Condvar,
@@ -378,7 +382,7 @@ mod tests {
         assert_eq!(Arc::strong_count(&sentinel), 1);
     }
 
-    /// `NANATYPE_TWITCH_CHANNEL=<login> cargo test -p nanatype-twitch -- --ignored`
+    /// `NANATYPE_TWITCH_CHANNEL=<login> cargo test -p nanatype-chat -- --ignored`
     #[test]
     #[ignore = "joins a real Twitch channel"]
     fn live_chat_arrives_from_a_real_channel() {

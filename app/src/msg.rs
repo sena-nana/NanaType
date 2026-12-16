@@ -414,6 +414,13 @@ pub enum SettingsMsg {
 pub enum SystemMsg {
     /// The installed font families, scanned in the background at startup.
     FontsScanned(std::sync::Arc<Vec<crate::fonts::Family>>),
+    /// Output audio device names enumerated off the UI thread.
+    AudioDevicesListed {
+        ticket: u64,
+        devices: Vec<String>,
+    },
+    /// Background credential store load or write failure.
+    Secret(crate::app::secret::SecretEvent),
     DismissNotice(u64),
     /// The tray stops showing error notice `id` in its tooltip.
     TrayErrorExpired(u64),
@@ -866,7 +873,7 @@ pub enum ChatMsg {
 }
 
 pub enum TwitchMsg {
-    Event(nanatype_twitch::SessionEvent),
+    Event(nanatype_chat::twitch::SessionEvent),
     Login,
     CancelLogin,
     /// Open twitch.tv/activate for the pending device code.
@@ -881,7 +888,7 @@ pub enum TwitchMsg {
 
 pub enum BliveFeedMsg {
     /// One of the Bilibili-shaped chat connections reported.
-    Event(crate::ui::BliveFeedKind, nanatype_blive::BliveEvent),
+    Event(crate::ui::BliveFeedKind, nanatype_chat::blive::BliveEvent),
     /// A chat page's OBS link the user pasted, blivechat's or LAPLACE's:
     /// what it connects to goes to the settings, a 身份码 or token in it to
     /// the system's secret store.

@@ -15,6 +15,7 @@
 
 mod parse;
 mod serialize;
+pub mod split;
 mod template;
 mod value;
 
@@ -23,6 +24,7 @@ mod tests;
 
 pub use parse::{Diagnostic, DiagnosticKind, Parsed, parse};
 pub use serialize::{serialize, serialize_line};
+pub use split::{LONG_LINE_CHARS, Piece, SplitKind, SplitRules, split};
 pub use template::expand_template;
 
 /// Tag names the parser understands, for editor autocompletion.

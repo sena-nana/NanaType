@@ -1,6 +1,6 @@
 //! Twitch chat over IRC-over-WebSocket, joined anonymously: reading needs no
 //! account. Lines are parsed by pure functions; the socket loop is below them.
-use crate::{Author, ChatEvent, Content, Event, Room, Run};
+use super::{Author, ChatEvent, Content, Event, Room, Run};
 use std::collections::HashMap;
 
 pub(crate) const ENDPOINT: &str = "wss://irc-ws.chat.twitch.tv:443";

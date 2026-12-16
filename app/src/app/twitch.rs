@@ -1,10 +1,10 @@
 use crate::ui::EditShared;
 use crate::{app::App, chat::Platform, msg::TwitchMsg};
-use nanatype_core::Event as CoreEvent;
-use nanatype_model::{Document, outgoing};
-use nanatype_twitch::{
+use nanatype_chat::twitch::{
     AccountState, ConnectionState, Delivery, DeliveryState, Event, SessionEvent,
 };
+use nanatype_core::Event as CoreEvent;
+use nanatype_model::{Document, outgoing};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -154,7 +154,7 @@ impl App {
     pub(super) fn twitch_configure(&mut self) {
         let settings = &self.settings.integrations.twitch;
         let epoch = self.integrations.twitch.epoch();
-        self.integrations.twitch.set(nanatype_twitch::Config {
+        self.integrations.twitch.set(nanatype_chat::twitch::Config {
             enabled: settings.enabled,
             channel: settings.channel.clone(),
         });
@@ -285,7 +285,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_twitch::{Profile, Room};
+    use nanatype_chat::twitch::{Profile, Room};
 
     fn ready() -> State {
         State {

@@ -43,9 +43,9 @@ impl RoomKey {
     }
 }
 
-use crate::chat::{Author, ChatEvent, Guard};
+use super::chat::{Author, ChatEvent, Guard};
 // The same lenient field readers every feed uses.
-pub(crate) use crate::chat::{int, millis, string, url};
+pub(crate) use super::chat::{int, millis, string, url};
 
 /// Why blivechat gave up on a room (`FATAL_ERROR`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

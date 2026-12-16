@@ -6,6 +6,7 @@
 pub mod diag;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod narrator;
 #[cfg(windows)]
 mod onecore;
 #[cfg(windows)]
@@ -14,6 +15,7 @@ mod text;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod timed;
 
+pub use narrator::{Narrator, PacingAction, VoiceConfig};
 pub use text::{speakable, speakable_units};
 
 use crossbeam_channel::{Receiver, Sender, after, bounded, select};

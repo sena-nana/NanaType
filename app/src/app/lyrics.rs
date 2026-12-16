@@ -5,8 +5,8 @@ use std::time::Duration;
 use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::{
     FetchStatus, LyricCandidate, LyricLine, LyricSource, LyricsEvent, LyricsService,
-    LyricsSnapshot, MediaSessionInfo, PlaybackState, ServiceConfig, TimelinePosition,
-    resolve_timeline,
+    LyricsSnapshot, MediaSessionInfo, PlaybackState, SEEK_TOLERANCE_MS, ServiceConfig,
+    TimelinePosition, resolve_timeline, typewriter_reveal_offsets, word_reveal_offsets,
 };
 use nanatype_model::{
     Document, Entrance, EntranceKind, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun,
@@ -20,8 +20,6 @@ use super::App;
 use crate::clock;
 use crate::msg::{LyricsMsg, Msg};
 use crate::ui::scene::{LyricLineItem, LyricsSceneState, MediaSceneState};
-
-const SEEK_REDRAW_TOLERANCE_MS: u64 = 450;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LyricsCandidateUi {
@@ -266,72 +264,6 @@ fn secondary_text<'a>(
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-fn build_word_offsets(
-    line: &LyricLine,
-    primary_units: usize,
-    total_units: usize,
-    rate: f64,
-) -> Option<Vec<u32>> {
-    if line.words.is_empty() || primary_units == 0 {
-        return None;
-    }
-    let mut offsets = Vec::with_capacity(total_units);
-    let mut last_off = 0u32;
-    for w in &line.words {
-        let count = Document::plain(&w.text).units().len();
-        if count == 0 {
-            continue;
-        }
-        let rel_start = w.start_ms.saturating_sub(line.start_ms);
-        let dur = w.duration_ms;
-        for step in 0..count {
-            if offsets.len() >= primary_units {
-                break;
-            }
-            let frac = if count <= 1 {
-                0.0
-            } else {
-                step as f64 / count as f64
-            };
-            let raw_ms = rel_start as f64 + (dur as f64) * frac;
-            let scaled = ((raw_ms / rate).round().max(0.0) as u64).min(u64::from(u32::MAX)) as u32;
-            last_off = last_off.max(scaled);
-            offsets.push(last_off);
-        }
-    }
-    while offsets.len() < primary_units {
-        offsets.push(last_off);
-    }
-    while offsets.len() < total_units {
-        offsets.push(0);
-    }
-    Some(offsets)
-}
-
-fn build_typewriter_offsets(
-    line: &LyricLine,
-    end_ms: u64,
-    primary_units: usize,
-    total_units: usize,
-    rate: f64,
-) -> Vec<u32> {
-    let mut offsets = Vec::with_capacity(total_units);
-    let span = end_ms.saturating_sub(line.start_ms).clamp(400, 6_000) * 80 / 100;
-    for i in 0..primary_units {
-        let raw_ms = if primary_units <= 1 {
-            0.0
-        } else {
-            span as f64 * (i as f64 / (primary_units - 1) as f64)
-        };
-        let scaled = ((raw_ms / rate).round().max(0.0) as u64).min(u64::from(u32::MAX)) as u32;
-        offsets.push(scaled);
-    }
-    while offsets.len() < total_units {
-        offsets.push(0);
-    }
-    offsets
-}
-
 impl App {
     pub(super) fn lyrics_start(&mut self) {
         self.lyrics_update_display();
@@ -477,7 +409,7 @@ impl App {
 
         let mut hidden_by_state = false;
         let paused = snap.timeline.status == PlaybackState::Paused;
-        let rate = snap.timeline.rate.clamp(0.25, 4.0);
+        let rate = snap.timeline.effective_rate();
 
         if !cfg.enabled || snap.track.is_none() || snap.timeline.status == PlaybackState::Stopped {
             self.session.lyrics.pause_since_ms = None;
@@ -523,7 +455,7 @@ impl App {
                     if snap.timeline.status == PlaybackState::Playing
                         && let Some(wait_ms) = next_transition_in_ms
                     {
-                        let wall_wait = ((wait_ms as f64 / rate).ceil() as u64).clamp(16, 15_000);
+                        let wall_wait = snap.timeline.scale_wait_ms(wait_ms, 16, 15_000);
                         next_wake_ms =
                             Some(next_wake_ms.map_or(wall_wait, |prev| prev.min(wall_wait)));
                     }
@@ -567,7 +499,7 @@ impl App {
                 ) => {
                     is_interlude = true;
                     if snap.timeline.status == PlaybackState::Playing {
-                        let wall_wait = ((until_ms as f64 / rate).ceil() as u64).clamp(16, 15_000);
+                        let wall_wait = snap.timeline.scale_wait_ms(until_ms, 16, 15_000);
                         next_wake_ms =
                             Some(next_wake_ms.map_or(wall_wait, |prev| prev.min(wall_wait)));
                     }
@@ -605,9 +537,10 @@ impl App {
         };
 
         // The now-playing card draws a progress bar that moves while a track plays.
-        let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
-            cfg.overlay.visible && cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
-        });
+        let custom_now_playing =
+            self.settings.overlays.custom.iter().any(|cfg| {
+                cfg.overlay.visible && cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
+            });
         let lyrics_now_playing = !hidden_by_state
             && self.settings.overlays.lyrics.template.as_deref()
                 == Some(nanatype_theme::TEMPLATE_NOW_PLAYING);
@@ -656,21 +589,7 @@ impl App {
         }
 
         let has_track = !hidden_by_state && snap.track.is_some();
-        let duration_ms = snap
-            .timeline
-            .duration_ms
-            .or_else(|| snap.track.as_ref().and_then(|t| t.duration_ms))
-            .unwrap_or(0);
-        let position_ms = if has_track {
-            snap.timeline.position_at(now_wall)
-        } else {
-            0
-        };
-        let progress = if duration_ms > 0 {
-            (position_ms as f32 / duration_ms as f32).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let (position_ms, duration_ms, progress) = snap.duration_and_progress(has_track, now_wall);
         let media_scene = Arc::new(
             if let Some(track) = snap.track.as_ref().filter(|_| has_track) {
                 MediaSceneState {
@@ -874,41 +793,42 @@ impl App {
                 let total_u32 = total_units as u32;
 
                 let elapsed_lyric = lyric_pos_ms.saturating_sub(line.start_ms);
-                let elapsed_wall = ((elapsed_lyric as f64 / rate).round() as u64).min(600_000);
 
-                let (reveal, word_synced, origin_ms) =
-                    if reduced_motion || paused || total_units == 0 {
-                        (Reveal::full(total_u32), false, None)
-                    } else {
-                        let timed = match cfg.reveal_mode {
-                            LyricsRevealMode::Line => None,
-                            LyricsRevealMode::Smart => {
-                                build_word_offsets(line, primary_units, total_units, rate)
-                            }
-                            LyricsRevealMode::AdaptiveTypewriter => Some(build_typewriter_offsets(
-                                line,
-                                end_ms,
-                                primary_units,
-                                total_units,
-                                rate,
-                            )),
-                        };
-                        if let Some(offsets) = timed {
-                            let origin = now_mono.saturating_sub(elapsed_wall).max(1);
-                            (
-                                segment_reveal(origin, offsets, total_u32),
-                                true,
-                                Some(origin),
-                            )
-                        } else {
-                            let origin = now_mono.max(1);
-                            (
-                                segment_reveal(origin, vec![0u32; total_units], total_u32),
-                                false,
-                                None,
-                            )
+                let (reveal, word_synced, origin_ms) = if reduced_motion
+                    || paused
+                    || total_units == 0
+                {
+                    (Reveal::full(total_u32), false, None)
+                } else {
+                    let timed = match cfg.reveal_mode {
+                        LyricsRevealMode::Line => None,
+                        LyricsRevealMode::Smart => {
+                            word_reveal_offsets(line, primary_units, total_units, rate)
                         }
+                        LyricsRevealMode::AdaptiveTypewriter => Some(typewriter_reveal_offsets(
+                            line,
+                            end_ms,
+                            primary_units,
+                            total_units,
+                            rate,
+                        )),
                     };
+                    if let Some(offsets) = timed {
+                        let origin = snap.timeline.origin_wall_ms(now_mono, elapsed_lyric);
+                        (
+                            segment_reveal(origin, offsets, total_u32),
+                            true,
+                            Some(origin),
+                        )
+                    } else {
+                        let origin = now_mono.max(1);
+                        (
+                            segment_reveal(origin, vec![0u32; total_units], total_u32),
+                            false,
+                            None,
+                        )
+                    }
+                };
 
                 let mut view = DisplayView::empty(entrance);
                 view.doc = Arc::new(doc);
@@ -954,7 +874,7 @@ impl App {
                     && prev.user_offset_ms == signature.user_offset_ms
                     && prev.word_synced == signature.word_synced
                     && match (prev.origin_ms, signature.origin_ms) {
-                        (Some(a), Some(b)) => a.abs_diff(b) <= SEEK_REDRAW_TOLERANCE_MS,
+                        (Some(a), Some(b)) => a.abs_diff(b) <= SEEK_TOLERANCE_MS,
                         (None, None) => true,
                         _ => false,
                     }

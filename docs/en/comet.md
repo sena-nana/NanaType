@@ -16,7 +16,7 @@ Comet client (listening to rooms)
        │  ws://127.0.0.1:19400/      the root path carries every room's messages
        │  binary frames are AES-256-GCM encrypted; text frames are JSON; ping → pong
        ▼
-NanaType connection thread (crates/blive/src/client.rs, Join::Comet)
+NanaType connection thread (crates/chat/src/blive/client.rs, Join::Comet)
        comet::decrypt() decrypts, comet::parse() turns it into chat events
        ▼
 Chat panel, history
@@ -47,13 +47,13 @@ The user is read from `id`, `name` and `avatar`, the fan medal from `fans_medal_
 ## Testing
 
 ```bash
-cargo test -p nanatype-blive
+cargo test -p nanatype-chat
 ```
 
 Without a Comet client, a mock server can stand in; it sends encrypted sample messages on port 19400 in a loop:
 
 ```bash
-cargo run -p nanatype-blive --example mock_comet
+cargo run -p nanatype-chat --example mock_comet
 ```
 
 

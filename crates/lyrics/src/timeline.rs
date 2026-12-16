@@ -3,6 +3,8 @@
 use crate::media::RawSession;
 use crate::model::{LyricLine, LyricsSnapshot, PlaybackState};
 
+use nanatype_model::Document;
+
 pub const SEEK_TOLERANCE_MS: u64 = 450;
 pub const HEARTBEAT_WINDOW_MS: u64 = 15_000;
 
@@ -29,11 +31,28 @@ impl Default for TimelineAnchor {
 }
 
 impl TimelineAnchor {
+    /// Clamped playback rate in `[0.25, 4.0]`.
+    pub fn effective_rate(&self) -> f64 {
+        self.rate.clamp(0.25, 4.0)
+    }
+
+    /// Convert a lyric-time wait delta into a bounded wall-clock wait in milliseconds.
+    pub fn scale_wait_ms(&self, lyric_wait_ms: u64, min_ms: u64, max_ms: u64) -> u64 {
+        ((lyric_wait_ms as f64 / self.effective_rate()).ceil() as u64).clamp(min_ms, max_ms)
+    }
+
+    /// Compute a reveal `origin_ms` in host clock space from elapsed lyric milliseconds.
+    pub fn origin_wall_ms(&self, now_ms: u64, lyric_elapsed_ms: u64) -> u64 {
+        let elapsed_wall =
+            ((lyric_elapsed_ms as f64 / self.effective_rate()).round() as u64).min(600_000);
+        now_ms.saturating_sub(elapsed_wall).max(1)
+    }
+
     /// Extrapolated track playback position in milliseconds at `now_wall_ms`.
     pub fn position_at(&self, now_wall_ms: u64) -> u64 {
         let base = if self.status == PlaybackState::Playing && self.rate > 0.0 {
             let elapsed_ms = now_wall_ms.saturating_sub(self.anchor_wall_ms) as f64;
-            let advance = (elapsed_ms * self.rate.clamp(0.25, 4.0)).round() as u64;
+            let advance = (elapsed_ms * self.effective_rate()).round() as u64;
             self.anchor_position_ms.saturating_add(advance)
         } else {
             self.anchor_position_ms
@@ -43,6 +62,76 @@ impl TimelineAnchor {
             _ => base,
         }
     }
+}
+
+/// Compute per-unit word-sync reveal offsets scaled by playback `rate`, or `None` when word sync is unavailable.
+pub fn word_reveal_offsets(
+    line: &LyricLine,
+    primary_units: usize,
+    total_units: usize,
+    rate: f64,
+) -> Option<Vec<u32>> {
+    if line.words.is_empty() || primary_units == 0 {
+        return None;
+    }
+    let rate = rate.clamp(0.25, 4.0);
+    let mut offsets = Vec::with_capacity(total_units);
+    let mut last_off = 0u32;
+    for w in &line.words {
+        let count = Document::plain(&w.text).units().len();
+        if count == 0 {
+            continue;
+        }
+        let rel_start = w.start_ms.saturating_sub(line.start_ms);
+        let dur = w.duration_ms;
+        for step in 0..count {
+            if offsets.len() >= primary_units {
+                break;
+            }
+            let frac = if count <= 1 {
+                0.0
+            } else {
+                step as f64 / count as f64
+            };
+            let raw_ms = rel_start as f64 + (dur as f64) * frac;
+            let scaled = ((raw_ms / rate).round().max(0.0) as u64).min(u64::from(u32::MAX)) as u32;
+            last_off = last_off.max(scaled);
+            offsets.push(last_off);
+        }
+    }
+    while offsets.len() < primary_units {
+        offsets.push(last_off);
+    }
+    while offsets.len() < total_units {
+        offsets.push(0);
+    }
+    Some(offsets)
+}
+
+/// Compute adaptive typewriter reveal offsets spanning up to 80% of the line duration scaled by `rate`.
+pub fn typewriter_reveal_offsets(
+    line: &LyricLine,
+    end_ms: u64,
+    primary_units: usize,
+    total_units: usize,
+    rate: f64,
+) -> Vec<u32> {
+    let rate = rate.clamp(0.25, 4.0);
+    let mut offsets = Vec::with_capacity(total_units);
+    let span = end_ms.saturating_sub(line.start_ms).clamp(400, 6_000) * 80 / 100;
+    for i in 0..primary_units {
+        let raw_ms = if primary_units <= 1 {
+            0.0
+        } else {
+            span as f64 * (i as f64 / (primary_units - 1) as f64)
+        };
+        let scaled = ((raw_ms / rate).round().max(0.0) as u64).min(u64::from(u32::MAX)) as u32;
+        offsets.push(scaled);
+    }
+    while offsets.len() < total_units {
+        offsets.push(0);
+    }
+    offsets
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,5 +504,40 @@ mod tests {
             resolve_timeline(&snap, 108_000, 5_000),
             Some(TimelinePosition::Line { index: 1, .. })
         ));
+    }
+
+    #[test]
+    fn rate_clamping_wait_scaling_and_reveal_offsets() {
+        let anchor = TimelineAnchor {
+            status: PlaybackState::Playing,
+            anchor_position_ms: 1_000,
+            anchor_wall_ms: 10_000,
+            rate: 10.0,
+            duration_ms: Some(20_000),
+        };
+        assert_eq!(anchor.effective_rate(), 4.0);
+        assert_eq!(anchor.scale_wait_ms(800, 16, 15_000), 200);
+        assert_eq!(anchor.origin_wall_ms(50_000, 800), 49_800);
+
+        let line = LyricLine {
+            start_ms: 1_000,
+            duration_ms: Some(2_000),
+            text: "ab".into(),
+            words: vec![crate::model::LyricWord {
+                start_ms: 1_000,
+                duration_ms: 1_000,
+                text: "ab".into(),
+            }],
+            translation: None,
+            romaji: None,
+        };
+        assert_eq!(
+            word_reveal_offsets(&line, 2, 4, 2.0),
+            Some(vec![0, 250, 0, 0])
+        );
+        assert_eq!(
+            typewriter_reveal_offsets(&line, 3_000, 2, 3, 2.0),
+            vec![0, 800, 0]
+        );
     }
 }

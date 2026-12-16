@@ -24,11 +24,11 @@ pub static LINK_FATAL: EventDescriptor = EventDescriptor::new(
     &[FieldDescriptor::u64("feed"), FieldDescriptor::u64("kind")],
 );
 
-pub(crate) fn feed_code(join: &crate::Join) -> u64 {
+pub(crate) fn feed_code(join: &super::Join) -> u64 {
     match join {
-        crate::Join::Blivechat { .. } => 0,
-        crate::Join::Laplace { .. } => 1,
-        crate::Join::Comet(_) => 2,
+        super::Join::Blivechat { .. } => 0,
+        super::Join::Laplace { .. } => 1,
+        super::Join::Comet(_) => 2,
     }
 }
 

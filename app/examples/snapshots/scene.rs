@@ -1,6 +1,7 @@
 //! The shared starting state: the skin, sample lines, chat, draft and status.
 
 use super::fixtures::{assert_consistent, sample_chat, sample_stickers};
+use nanatype::chat::ChatMessageUiExt as _;
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue};
 use nanatype_core::Cmd;

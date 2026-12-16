@@ -160,11 +160,9 @@ impl App {
             return;
         }
         let target = self.ui.chat.target.get_untracked();
-        let outcome = self.session.delete_live_chat(
-            target,
-            crate::clock::now_ms(),
-            &req,
-        );
+        let outcome = self
+            .session
+            .delete_live_chat(target, crate::clock::now_ms(), &req);
         if let Some(fx) = outcome.core_fx {
             self.apply_effects(fx);
         }
@@ -199,7 +197,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_blive::chat::Guard;
+    use crate::chat::ChatMessageUiExt as _;
+    use nanatype_chat::blive::chat::Guard;
     use nanatype_model::{ChatUser, Document, HistoryItem, SourceId, SourceKind};
     use nanatype_settings::Settings;
     use nanatype_theme::SkinRegistry;

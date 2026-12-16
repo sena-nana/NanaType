@@ -5,8 +5,8 @@ use std::time::Duration;
 use nanatype_net::ws::tungstenite::{self, Message};
 use serde_json::{Value, json};
 
-use crate::protocol::{HEARTBEAT_MESSAGE, Incoming, join_message, parse};
-use crate::*;
+use super::protocol::{HEARTBEAT_MESSAGE, Incoming, join_message, parse};
+use super::*;
 
 fn event(frame: Value) -> ChatEvent {
     match parse(&frame.to_string()) {
@@ -781,7 +781,7 @@ fn laplace_links_read_as_pasted() {
 
 #[test]
 fn a_blivechat_room_link_names_its_server_and_room() {
-    use crate::room_link::{RoomLink, RoomLinkError};
+    use super::room_link::{RoomLink, RoomLinkError};
     let room = |text: &str| RoomLink::parse(text);
     let at = |host: &str, port: u16, tls: bool, room: RoomKey| {
         Ok(RoomLink {
@@ -891,7 +891,7 @@ fn a_blivechat_room_link_names_its_server_and_room() {
 
 #[test]
 fn comet_reads_only_the_platforms_asked_for() {
-    use crate::comet::Rooms;
+    use super::comet::Rooms;
     let chat = |platform: Option<&str>| {
         let mut m = json!({"type": "Chat", "rid": "1",
             "data": {"msgId": "m", "id": 7, "name": "n", "content": "hi"}});
@@ -930,8 +930,8 @@ fn comet_reads_only_the_platforms_asked_for() {
 
 #[test]
 fn an_obs_link_reads_as_blivechat_or_laplace() {
-    use crate::obs_link::{ObsLink, ObsLinkError};
-    use crate::room_link::RoomLink;
+    use super::obs_link::{ObsLink, ObsLinkError};
+    use super::room_link::RoomLink;
     let parse = ObsLink::parse;
     assert!(matches!(
         parse("http://127.0.0.1:12450/room/CODE?roomKeyType=2"),
@@ -1006,7 +1006,7 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
 
 #[test]
 fn blivechat_ws_url_formats_scheme_host_and_port() {
-    use crate::client::blivechat_ws_url;
+    use super::client::blivechat_ws_url;
     assert_eq!(
         blivechat_ws_url("chat.lan", 80, false),
         "ws://chat.lan/api/chat"

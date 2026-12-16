@@ -2,19 +2,19 @@
 //! before trying again.
 //!
 //! A missing or broken device is reported once; after that the engine stays
-//! quiet, plays nothing and retries with a growing delay, so an unplugged
-//! headset does not flood the log and the notices. The policy is kept apart
-//! from cpal streams so it can be tested without hardware.
+//! quiet, plays nothing and retries with [`ReconnectLoop`] delay, so an
+//! unplugged headset does not flood the log and the notices. The policy is kept
+//! apart from cpal streams so it can be tested without hardware.
 
 use std::time::{Duration, Instant};
 
 use crate::AudioStatus;
+use nanatype_platform::sync::{AdaptiveIdle, ReconnectLoop};
 
 /// A stream that played this long counts as healthy: losing it is news again.
 pub(crate) const STABLE: Duration = Duration::from_secs(10);
 /// The first reopen after a loss; the system usually has a replacement ready.
 pub(crate) const FIRST_RETRY: Duration = Duration::from_millis(500);
-const BACKOFF_BASE: Duration = Duration::from_secs(1);
 pub(crate) const BACKOFF_MAX: Duration = Duration::from_secs(15);
 /// How often to look for the chosen device while the default stands in.
 pub(crate) const PREFERRED_POLL: Duration = Duration::from_secs(5);
@@ -41,36 +41,26 @@ pub(crate) fn classify(e: &cpal::Error) -> Fault {
     }
 }
 
-/// Delay before the next open after `failures` failures in a row.
-pub(crate) fn backoff(failures: u32) -> Duration {
-    match failures {
-        0 | 1 => FIRST_RETRY,
-        n => BACKOFF_BASE
-            .saturating_mul(1 << (n - 2).min(16))
-            .min(BACKOFF_MAX),
-    }
-}
-
 #[derive(Debug)]
 pub(crate) struct Supervisor {
     /// A failure has been reported and no stream has proved itself since:
     /// further failures are not news.
     reported: bool,
-    /// Failures since the last stable stream; drives the backoff.
-    failures: u32,
+    /// Reconnect delay tracker since the last healthy stream.
+    reconnect: ReconnectLoop,
     /// When the current stream opened.
     since: Option<Instant>,
-    /// Wait before looking for the chosen device again.
-    poll: Duration,
+    /// Wait before looking for the chosen device again while the default stands in.
+    poll: AdaptiveIdle,
 }
 
 impl Default for Supervisor {
     fn default() -> Self {
         Self {
             reported: false,
-            failures: 0,
+            reconnect: ReconnectLoop::new(FIRST_RETRY, BACKOFF_MAX),
             since: None,
-            poll: PREFERRED_POLL,
+            poll: AdaptiveIdle::new(PREFERRED_POLL, PREFERRED_POLL_MAX),
         }
     }
 }
@@ -87,9 +77,9 @@ impl Supervisor {
     pub fn opened(&mut self, now: Instant, fell_back: bool) -> Option<Duration> {
         self.since = Some(now);
         if fell_back {
-            Some(self.poll)
+            Some(self.poll.current())
         } else {
-            self.poll = PREFERRED_POLL;
+            self.poll.reset();
             None
         }
     }
@@ -97,16 +87,16 @@ impl Supervisor {
     /// The chosen device is back; the engine reopens it. Should it still not
     /// open, the next look waits longer.
     pub fn preferred_back(&mut self) {
-        self.poll = self.poll.saturating_mul(2).min(PREFERRED_POLL_MAX);
+        let _ = self.poll.backoff();
     }
 
     /// No device could be opened: what to report, if anything, and how long
     /// to wait before trying again.
     pub fn open_failed(&mut self, error: String) -> (Option<AudioStatus>, Duration) {
         self.since = None;
-        self.failures = self.failures.saturating_add(1);
+        let delay = self.reconnect.next_delay();
         let status = self.report(|| AudioStatus::Failed(error));
-        (status, backoff(self.failures))
+        (status, delay)
     }
 
     /// The playing stream reported an error. `None` means keep it; otherwise
@@ -127,11 +117,11 @@ impl Supervisor {
             .is_some_and(|t| now.saturating_duration_since(t) >= STABLE)
         {
             self.reported = false;
-            self.failures = 0;
+            self.reconnect.reset();
         }
-        self.failures = self.failures.saturating_add(1);
+        let delay = self.reconnect.next_delay();
         let status = lost.and_then(|e| self.report(|| AudioStatus::Lost(e)));
-        Some((status, backoff(self.failures)))
+        Some((status, delay))
     }
 
     fn report(&mut self, status: impl FnOnce() -> AudioStatus) -> Option<AudioStatus> {

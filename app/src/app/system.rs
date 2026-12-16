@@ -211,6 +211,83 @@ impl App {
         }
     }
 
+    pub(super) fn refresh_audio_devices(&mut self) {
+        self.session.audio_devices_ticket = self.session.audio_devices_ticket.wrapping_add(1);
+        let ticket = self.session.audio_devices_ticket;
+        crate::bg::background("nanatype-audio-devices", &self.ctx, move || {
+            let devices = nanatype_audio::list_devices();
+            crate::msg::Msg::System(crate::msg::SystemMsg::AudioDevicesListed { ticket, devices })
+        });
+    }
+
+    pub(super) fn handle_secret_event(&mut self, event: super::secret::SecretEvent) {
+        use super::secret::{SecretEvent, SecretOp, SecretSlot};
+        use crate::ui::BliveFeedKind;
+
+        match event {
+            SecretEvent::Loaded {
+                slot,
+                generation,
+                value,
+            } => match slot {
+                SecretSlot::ObsPassword => {
+                    if self
+                        .integrations
+                        .obs_password
+                        .apply_loaded(generation, value)
+                    {
+                        self.obs_configure();
+                    }
+                }
+                SecretSlot::BlivechatAuth => {
+                    if self
+                        .integrations
+                        .blive
+                        .blivechat_auth
+                        .apply_loaded(generation, value)
+                    {
+                        self.integrations.blive.configure(
+                            BliveFeedKind::Blivechat,
+                            self.ui,
+                            &self.settings,
+                        );
+                    }
+                }
+                SecretSlot::LaplaceToken => {
+                    if self
+                        .integrations
+                        .blive
+                        .laplace_token
+                        .apply_loaded(generation, value)
+                    {
+                        self.integrations.blive.configure(
+                            BliveFeedKind::Laplace,
+                            self.ui,
+                            &self.settings,
+                        );
+                    }
+                }
+            },
+            SecretEvent::WriteFailed {
+                slot,
+                op: SecretOp::Save,
+                ..
+            } => {
+                let key = match slot {
+                    SecretSlot::ObsPassword => "obs-password-not-stored",
+                    SecretSlot::BlivechatAuth => "int-blive-auth-not-stored",
+                    SecretSlot::LaplaceToken => "int-laplace-token-not-stored",
+                };
+                let text = self.ui.now_t(key);
+                self.notice(text, true);
+            }
+            SecretEvent::WriteFailed {
+                op: SecretOp::Clear,
+                ..
+            } => {}
+        }
+    }
+
     pub(super) fn audio_status(&mut self, status: AudioStatus) {
         let text = match &status {
             AudioStatus::Running { device, rate } => format!("{device} · {rate} Hz"),
@@ -225,11 +302,10 @@ impl App {
             sounds::install(&self.session.audio, &Vec::new(), &self.session.bank);
             self.audio_levels();
         }
-        let devices = nanatype_audio::list_devices();
         self.ui.status.audio.edit(|a| {
             a.label = text;
-            a.devices = devices;
         });
+        self.refresh_audio_devices();
     }
 
     pub(super) fn quit(&mut self) {
