@@ -191,9 +191,8 @@ pub fn compile_template(
     };
     spec.refresh_static_usage();
 
-    let empty_skin_params = BTreeMap::new();
     let mut val_diags = Vec::new();
-    crate::validate_template("sfc", &spec, &empty_skin_params, &mut val_diags);
+    crate::validate_template_without_skin_params("sfc", &spec, &mut val_diags);
     if val_diags
         .iter()
         .any(|d| d.severity == crate::Severity::Error)
@@ -671,6 +670,14 @@ fn compile_element(
             .or_else(|| parse_f32_attr(attrs, "max_items"))
             .and_then(|n| (n >= 0.0 && n <= f32::from(u16::MAX)).then_some(n as u16));
 
+        if find_attr(attrs, "empty").is_some() {
+            ctx.error(
+                offset,
+                "template.list.empty",
+                "`list.empty` is removed in Schema 5; use a conditional sibling node (`v-if`) instead",
+            );
+        }
+
         let mut item_path = node_path.to_vec();
         item_path.push(NodeStep::ListItem);
 
@@ -740,7 +747,6 @@ fn compile_element(
             reverse,
             max_items,
             item: Box::new(item_node),
-            empty: None,
         };
     }
 
@@ -848,6 +854,20 @@ fn compile_concrete_element(
             }
         }
         "box" => {
+            if find_attr(attrs, "child").is_some() {
+                ctx.error(
+                    offset,
+                    "template.box.child",
+                    "`box.child` is removed in Schema 5; nest child elements directly inside `<Box>` instead",
+                );
+            }
+            if find_attr(attrs, "tail").is_some() {
+                ctx.error(
+                    offset,
+                    "template.box.tail",
+                    "`box.tail` is removed in Schema 5",
+                );
+            }
             let surface = find_attr(attrs, "surface")
                 .and_then(|a| a.value.as_deref())
                 .and_then(|s| SurfaceRole::parse(s).ok())
@@ -859,8 +879,6 @@ fn compile_concrete_element(
                 when,
                 layout,
                 surface,
-                tail: None,
-                child: None,
                 children: compiled_children,
             }
         }
@@ -899,8 +917,6 @@ fn compile_concrete_element(
                 when,
                 layout,
                 surface: SurfaceRole::Transparent,
-                tail: None,
-                child: None,
                 children: Vec::new(),
             }
         }
@@ -1027,7 +1043,16 @@ fn compile_concrete_element(
                 .or(style.border_radius)
                 .unwrap_or(0.0);
             let fallback = find_attr(attrs, "fallback").and_then(|a| a.value.clone());
-            let blur = parse_f32_attr(attrs, "blur");
+            if find_attr(attrs, "blur").is_some()
+                || find_attr(attrs, ":blur").is_some()
+                || find_attr(attrs, "v-bind:blur").is_some()
+            {
+                ctx.error(
+                    offset,
+                    "template.image.blur",
+                    "`<Image blur>` is not supported",
+                );
+            }
             let tint = find_attr(attrs, "tint")
                 .and_then(|a| a.value.as_deref())
                 .and_then(ThemeColor::parse);
@@ -1039,7 +1064,6 @@ fn compile_concrete_element(
                 fit,
                 radius,
                 fallback,
-                blur,
                 tint,
             }
         }
@@ -1708,7 +1732,7 @@ fn extract_text_template(
         let raw = a.value.as_deref().unwrap_or("").trim();
         let rewritten = rewrite_loop_var(raw, loop_alias);
         return match BindingPath::parse(&rewritten) {
-            Ok(bp) => TextTemplate(format!("{{{}}}", bp.as_str())),
+            Ok(bp) => TextTemplate::from_binding(bp),
             Err(e) => {
                 ctx.error(a.value_offset, "template.text", e);
                 TextTemplate::default()
@@ -1789,7 +1813,7 @@ fn parse_mustache_text(
         rest = &after_open[close_rel + 2..];
     }
     push_escaped_braces(&mut out, rest);
-    TextTemplate(out)
+    TextTemplate::from(out)
 }
 
 fn push_escaped_braces(out: &mut String, text: &str) {

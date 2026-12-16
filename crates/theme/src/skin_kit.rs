@@ -18,7 +18,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use toml::{Table, Value};
 
 use crate::design_system::{
-    DesignSystem, SurfaceSpec, TextRole, TextStyleSpec, ThemeColor, valid_role_id,
+    DesignSystem, DesignSystemPatch, SurfacePatch, SurfaceSpec, TextRole, TextStylePatch,
+    TextStyleSpec, ThemeColor, valid_role_id,
 };
 use crate::load::{
     BaseResolver, SkinDiagnostic, check_borders, check_decor, check_shape, deep_merge,
@@ -329,6 +330,10 @@ pub struct KitTextSlot {
     pub role: Option<TextRole>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<TextStyleSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
 }
 
 impl KitTextSlot {
@@ -336,6 +341,8 @@ impl KitTextSlot {
         Self {
             role: Some(role),
             style: None,
+            color: None,
+            opacity: None,
         }
     }
 
@@ -343,20 +350,34 @@ impl KitTextSlot {
         Self {
             role: None,
             style: Some(style),
+            color: None,
+            opacity: None,
         }
+    }
+
+    pub fn effective_color(&self) -> Option<ThemeColor> {
+        self.color.or_else(|| self.style.as_ref().map(|s| s.color))
     }
 
     /// Resolve this slot against a [`DesignSystem`], falling back to `default_role`.
     pub fn resolve(&self, ds: &DesignSystem, default_role: TextRole) -> TextStyleSpec {
-        if let Some(style) = &self.style {
-            return style.clone();
+        let mut resolved = if let Some(style) = &self.style {
+            style.clone()
+        } else {
+            let role = self.role.as_ref().unwrap_or(&default_role);
+            ds.resolve_text_style(role).cloned().unwrap_or_else(|| {
+                ds.resolve_text_style(&default_role)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+        };
+        if let Some(color) = self.color {
+            resolved.color = color;
         }
-        let role = self.role.as_ref().unwrap_or(&default_role);
-        ds.resolve_text_style(role).cloned().unwrap_or_else(|| {
-            ds.resolve_text_style(&default_role)
-                .cloned()
-                .unwrap_or_default()
-        })
+        if let Some(opacity) = self.opacity {
+            resolved.opacity = (resolved.opacity * opacity).clamp(0.0, 1.0);
+        }
+        resolved
     }
 }
 
@@ -444,31 +465,7 @@ impl KitComponentStyle {
         let Some(patch) = self.variants.get(variant) else {
             return out;
         };
-        if let Some(color) = patch.color {
-            out.surface.color = color;
-        }
-        if let Some(border_color) = patch.border_color {
-            out.surface.border_color = border_color;
-        }
-        if let Some(border_width) = patch.border_width {
-            out.surface.border_width = border_width;
-        }
-        if let Some(glow) = patch.glow {
-            out.surface.glow = Some(glow);
-        }
-        apply_slot_color(&mut out.heading, patch.heading_color, TextRole::Heading);
-        apply_slot_color(&mut out.body, patch.body_color, TextRole::Body);
-        apply_slot_color(&mut out.meta, patch.meta_color, TextRole::Meta);
-        if let Some(opacity) = patch.opacity {
-            for slot in [&mut out.heading, &mut out.body, &mut out.meta]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(style) = &mut slot.style {
-                    style.opacity = (style.opacity * opacity).clamp(0.0, 1.0);
-                }
-            }
-        }
+        apply_variant_patch(&mut out, patch);
         out
     }
 
@@ -575,6 +572,51 @@ impl KitComponentStyle {
     }
 }
 
+fn apply_variant_patch(out: &mut KitComponentStyle, patch: &KitVariantPatch) {
+    if let Some(color) = patch.color {
+        out.surface.color = color;
+    }
+    if let Some(border_color) = patch.border_color {
+        out.surface.border_color = border_color;
+    }
+    if let Some(border_width) = patch.border_width {
+        out.surface.border_width = border_width;
+    }
+    if let Some(glow) = patch.glow {
+        out.surface.glow = Some(glow);
+    }
+    apply_slot_color(&mut out.heading, patch.heading_color, TextRole::Heading);
+    apply_slot_color(&mut out.body, patch.body_color, TextRole::Body);
+    apply_slot_color(&mut out.meta, patch.meta_color, TextRole::Meta);
+    if let Some(opacity) = patch.opacity {
+        let clamped = opacity.clamp(0.0, 1.0);
+        for (slot, default_role) in [
+            (&mut out.heading, TextRole::Heading),
+            (&mut out.body, TextRole::Body),
+            (&mut out.meta, TextRole::Meta),
+        ] {
+            match slot {
+                Some(existing) => {
+                    if let Some(style) = &mut existing.style {
+                        style.opacity = (style.opacity * clamped).clamp(0.0, 1.0);
+                    } else {
+                        let next = existing.opacity.unwrap_or(1.0) * clamped;
+                        existing.opacity = Some(next.clamp(0.0, 1.0));
+                    }
+                }
+                None => {
+                    *slot = Some(KitTextSlot {
+                        role: Some(default_role),
+                        style: None,
+                        color: None,
+                        opacity: Some(clamped),
+                    });
+                }
+            }
+        }
+    }
+}
+
 fn apply_slot_color(
     slot: &mut Option<KitTextSlot>,
     color: Option<ThemeColor>,
@@ -582,24 +624,126 @@ fn apply_slot_color(
 ) {
     let Some(color) = color else { return };
     match slot {
-        Some(existing) => match &mut existing.style {
-            Some(style) => style.color = color,
-            None => {
-                existing.style = Some(TextStyleSpec {
-                    color,
-                    ..TextStyleSpec::default()
-                });
+        Some(existing) => {
+            existing.color = Some(color);
+            if let Some(style) = &mut existing.style {
+                style.color = color;
             }
-        },
+        }
         None => {
             *slot = Some(KitTextSlot {
                 role: Some(default_role),
-                style: Some(TextStyleSpec {
-                    color,
-                    ..TextStyleSpec::default()
-                }),
+                style: None,
+                color: Some(color),
+                opacity: None,
             });
         }
+    }
+}
+
+/// Authoritative resolved Skin Kit component style produced by [`resolve_kit_style`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedKitStyle {
+    pub surface: SurfaceSpec,
+    pub heading: TextStyleSpec,
+    pub body: TextStyleSpec,
+    pub meta: TextStyleSpec,
+    pub padding: [f32; 4],
+    pub gap: f32,
+    pub item_gap: f32,
+    pub min_width: Option<f32>,
+    pub max_width: Option<f32>,
+    pub min_height: Option<f32>,
+    pub max_height: Option<f32>,
+}
+
+/// Single authoritative Skin Kit component resolver shared by preview, validation,
+/// and scene rendering.
+///
+/// Resolves `variant` (falling back to [`standard_variant_patch`] when `style.variants`
+/// omits a standard variant key) and `density` (falling back to [`standard_density_patch`]),
+/// normalizes rounding/clamping, and resolves `heading`/`body`/`meta` slots against `ds`
+/// without clobbering inherited font or size.
+pub fn resolve_kit_style(
+    ds: &DesignSystem,
+    component: KitComponent,
+    style: &KitComponentStyle,
+    variant: Option<&str>,
+    density: Option<KitDensity>,
+) -> ResolvedKitStyle {
+    let mut resolved = style.clone();
+    if let Some(v_name) = variant {
+        if let Some(patch) = style.variants.get(v_name) {
+            apply_variant_patch(&mut resolved, patch);
+        } else if let Some(std_var) = KitVariant::parse(v_name) {
+            let patch = standard_variant_patch(component, std_var);
+            apply_variant_patch(&mut resolved, &patch);
+        }
+    }
+
+    let density = density.unwrap_or(KitDensity::Normal);
+    let d_patch = resolved
+        .density
+        .get(&density)
+        .cloned()
+        .unwrap_or_else(|| standard_density_patch(density));
+
+    let base_pad = resolved.layout.padding.unwrap_or(resolved.surface.padding);
+    let padding = if let Some(pad) = d_patch.padding {
+        pad.map(|p| p.max(0.0).round())
+    } else {
+        let p_scale = d_patch.padding_scale.unwrap_or(1.0).max(0.0);
+        base_pad.map(|p| {
+            if p > 0.0 {
+                (p * p_scale).max(2.0).round()
+            } else {
+                0.0
+            }
+        })
+    };
+
+    let base_gap = resolved.layout.gap.unwrap_or(ds.spacing.sm).max(0.0);
+    let base_item_gap = resolved.layout.item_gap.unwrap_or(ds.spacing.xs).max(0.0);
+    let s_scale = d_patch.spacing_scale.unwrap_or(1.0).max(0.0);
+    let gap = d_patch
+        .gap
+        .map(|g| g.max(0.0).round())
+        .unwrap_or_else(|| (base_gap * s_scale).max(2.0).round());
+    let item_gap = d_patch
+        .item_gap
+        .map(|g| g.max(0.0).round())
+        .unwrap_or_else(|| (base_item_gap * s_scale).max(1.0).round());
+
+    resolved.surface.padding = padding;
+
+    let heading = resolved
+        .heading
+        .as_ref()
+        .map(|s| s.resolve(ds, TextRole::Heading))
+        .unwrap_or_else(|| ds.typography.heading.clone());
+    let body = resolved
+        .body
+        .as_ref()
+        .map(|s| s.resolve(ds, TextRole::Body))
+        .unwrap_or_else(|| ds.typography.body.clone());
+    let meta = resolved
+        .meta
+        .as_ref()
+        .map(|s| s.resolve(ds, TextRole::Meta))
+        .unwrap_or_else(|| ds.typography.meta.clone());
+
+    ResolvedKitStyle {
+        surface: resolved.surface,
+        heading,
+        body,
+        meta,
+        padding,
+        gap,
+        item_gap,
+        min_width: resolved.layout.min_width,
+        max_width: resolved.layout.max_width,
+        min_height: resolved.layout.min_height,
+        max_height: resolved.layout.max_height,
     }
 }
 
@@ -633,14 +777,163 @@ pub enum KitImportSource {
     External(Box<KitComponentStyle>),
 }
 
+/// Typed patch for a [`KitTextSlot`] override under `[components.*]`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitTextSlotPatch {
+    pub role: Option<TextRole>,
+    pub style: Option<TextStylePatch>,
+    pub color: Option<ThemeColor>,
+    pub opacity: Option<f32>,
+}
+
+impl KitTextSlotPatch {
+    pub fn apply_to(&self, slot: &mut Option<KitTextSlot>, default_role: TextRole) {
+        let entry = slot.get_or_insert_with(|| KitTextSlot::from_role(default_role.clone()));
+        if let Some(role) = &self.role {
+            entry.role = Some(role.clone());
+        }
+        if let Some(style_patch) = &self.style {
+            let role = entry.role.clone().unwrap_or(default_role);
+            let st = entry.style.get_or_insert_with(|| TextStyleSpec {
+                font: match role {
+                    TextRole::Heading => crate::manifest::FontRole::Name,
+                    TextRole::Meta => crate::manifest::FontRole::Accent,
+                    _ => crate::manifest::FontRole::Body,
+                },
+                ..TextStyleSpec::default()
+            });
+            style_patch.apply_to(st);
+        }
+        if let Some(color) = self.color {
+            entry.color = Some(color);
+            if let Some(st) = &mut entry.style {
+                st.color = color;
+            }
+        }
+        if let Some(opacity) = self.opacity {
+            entry.opacity = Some(opacity);
+            if let Some(st) = &mut entry.style {
+                st.opacity = opacity;
+            }
+        }
+    }
+}
+
+/// Typed override patch for `[components.<snake_case_name>]` (Schema 5),
+/// replacing raw `toml::Table` overrides and double TOML serialization round-trips.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitComponentPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<SurfacePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<KitTextSlotPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<KitTextSlotPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<KitTextSlotPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<KitLayoutHints>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, KitVariantPatch>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub density: BTreeMap<KitDensity, KitDensityPatch>,
+}
+
+impl KitComponentPatch {
+    pub fn apply_to(&self, dst: &mut KitComponentStyle) {
+        if let Some(surf) = &self.surface {
+            surf.apply_to(&mut dst.surface);
+        }
+        if let Some(heading) = &self.heading {
+            heading.apply_to(&mut dst.heading, TextRole::Heading);
+        }
+        if let Some(body) = &self.body {
+            body.apply_to(&mut dst.body, TextRole::Body);
+        }
+        if let Some(meta) = &self.meta {
+            meta.apply_to(&mut dst.meta, TextRole::Meta);
+        }
+        if let Some(layout) = &self.layout {
+            if let Some(v) = layout.min_width {
+                dst.layout.min_width = Some(v);
+            }
+            if let Some(v) = layout.max_width {
+                dst.layout.max_width = Some(v);
+            }
+            if let Some(v) = layout.min_height {
+                dst.layout.min_height = Some(v);
+            }
+            if let Some(v) = layout.max_height {
+                dst.layout.max_height = Some(v);
+            }
+            if let Some(v) = layout.padding {
+                dst.layout.padding = Some(v);
+            }
+            if let Some(v) = layout.gap {
+                dst.layout.gap = Some(v);
+            }
+            if let Some(v) = layout.item_gap {
+                dst.layout.item_gap = Some(v);
+            }
+        }
+        for (name, vp) in &self.variants {
+            let entry = dst.variants.entry(name.clone()).or_default();
+            if let Some(v) = vp.color {
+                entry.color = Some(v);
+            }
+            if let Some(v) = vp.border_color {
+                entry.border_color = Some(v);
+            }
+            if let Some(v) = vp.border_width {
+                entry.border_width = Some(v);
+            }
+            if let Some(v) = vp.glow {
+                entry.glow = Some(v);
+            }
+            if let Some(v) = vp.heading_color {
+                entry.heading_color = Some(v);
+            }
+            if let Some(v) = vp.body_color {
+                entry.body_color = Some(v);
+            }
+            if let Some(v) = vp.meta_color {
+                entry.meta_color = Some(v);
+            }
+            if let Some(v) = vp.opacity {
+                entry.opacity = Some(v);
+            }
+        }
+        for (&density, dp) in &self.density {
+            let entry = dst.density.entry(density).or_default();
+            if let Some(v) = dp.padding {
+                entry.padding = Some(v);
+            }
+            if let Some(v) = dp.padding_scale {
+                entry.padding_scale = Some(v);
+            }
+            if let Some(v) = dp.gap {
+                entry.gap = Some(v);
+            }
+            if let Some(v) = dp.item_gap {
+                entry.item_gap = Some(v);
+            }
+            if let Some(v) = dp.spacing_scale {
+                entry.spacing_scale = Some(v);
+            }
+        }
+    }
+}
+
 /// Parsed Skin Kit overlay specification (`[skin.kit]` imports + explicit
 /// `[components.*]` overrides) retained on [`Skin`] so [`crate::finalize_skin`]
-/// can recompute `provided_components` whenever `resolved_design_system` or
+/// can recompute `provided_components` whenever `design_system` or
 /// component params change.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SkinKitOverlay {
     pub imports: BTreeMap<KitComponent, KitImportSource>,
-    pub overrides: BTreeMap<KitComponent, Table>,
+    pub overrides: BTreeMap<KitComponent, KitComponentPatch>,
 }
 
 impl SkinKitOverlay {
@@ -664,18 +957,14 @@ impl SkinKitOverlay {
             provided.insert(comp, style);
         }
         let mut resolved_overrides = BTreeMap::new();
-        for (&comp, comp_tbl) in &self.overrides {
-            let base_style = provided
+        for (&comp, patch) in &self.overrides {
+            let mut style = provided
                 .get(&comp)
                 .cloned()
                 .unwrap_or_else(|| resolve_base_kit_component(effective_ds, comp));
-            if let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) {
-                deep_merge(&mut merged_tbl, comp_tbl);
-                if let Ok(style) = Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
-                    provided.insert(comp, style.clone());
-                    resolved_overrides.insert(comp, style);
-                }
-            }
+            patch.apply_to(&mut style);
+            provided.insert(comp, style.clone());
+            resolved_overrides.insert(comp, style);
         }
         (provided, resolved_overrides)
     }
@@ -1235,7 +1524,7 @@ pub(crate) fn extract_skin_kit_table(
 pub(crate) fn extract_components_table(
     merged: &mut Table,
     out: &mut Vec<SkinDiagnostic>,
-) -> BTreeMap<KitComponent, Table> {
+) -> BTreeMap<KitComponent, KitComponentPatch> {
     let mut parsed = BTreeMap::new();
     let Some(val) = merged.remove("components") else {
         return parsed;
@@ -1255,6 +1544,18 @@ pub(crate) fn extract_components_table(
             ));
             continue;
         };
+        if matches!(
+            component,
+            KitComponent::NanaDialogue | KitComponent::NanaLog
+        ) {
+            out.push(SkinDiagnostic::error(
+                format!("components.{key}"),
+                format!(
+                    "`[components.{key}]` is removed in Schema 5; use `[dialogue]` / `[history]` and `[design_system]` instead"
+                ),
+            ));
+            continue;
+        }
         let Value::Table(comp_tbl) = value else {
             out.push(SkinDiagnostic::error(
                 format!("components.{key}"),
@@ -1262,7 +1563,17 @@ pub(crate) fn extract_components_table(
             ));
             continue;
         };
-        parsed.insert(component, comp_tbl);
+        match Value::Table(comp_tbl).try_into::<KitComponentPatch>() {
+            Ok(patch) => {
+                parsed.insert(component, patch);
+            }
+            Err(e) => {
+                out.push(SkinDiagnostic::error(
+                    format!("components.{key}"),
+                    e.to_string().trim().to_owned(),
+                ));
+            }
+        }
     }
     parsed
 }
@@ -1271,7 +1582,7 @@ pub(crate) fn extract_components_table(
 pub(crate) fn resolve_skin_kit_for_load(
     skin: &mut Skin,
     skin_kit: Option<SkinKitConfig>,
-    explicit_components: BTreeMap<KitComponent, Table>,
+    explicit_components: BTreeMap<KitComponent, KitComponentPatch>,
     chain: &[Table],
     effective_ds: &DesignSystem,
     resolver: &dyn BaseResolver,
@@ -1332,32 +1643,15 @@ pub(crate) fn resolve_skin_kit_for_load(
 
     // 3. Merge explicit `[components.<snake_case_name>]` overrides (already deep-merged across `chain`).
     let mut resolved_overrides = BTreeMap::new();
-    for (component, comp_tbl) in explicit_components {
-        let base_style = provided
+    for (component, patch) in explicit_components {
+        let mut style = provided
             .get(&component)
             .cloned()
             .unwrap_or_else(|| resolve_base_kit_component(effective_ds, component));
-        let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) else {
-            out.push(SkinDiagnostic::error(
-                format!("components.{}", component.snake_case_name()),
-                "failed to initialize base kit component style",
-            ));
-            continue;
-        };
-        deep_merge(&mut merged_tbl, &comp_tbl);
-        match Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
-            Ok(style) => {
-                provided.insert(component, style.clone());
-                resolved_overrides.insert(component, style);
-                overlay.overrides.insert(component, comp_tbl);
-            }
-            Err(e) => {
-                out.push(SkinDiagnostic::error(
-                    format!("components.{}", component.snake_case_name()),
-                    e.to_string().trim().to_owned(),
-                ));
-            }
-        }
+        patch.apply_to(&mut style);
+        provided.insert(component, style.clone());
+        resolved_overrides.insert(component, style);
+        overlay.overrides.insert(component, patch);
     }
 
     skin.skin_kit = skin_kit;
@@ -1488,8 +1782,18 @@ fn resolve_external_skin_components(
     let cfg = extract_skin_kit_table(&mut merged, &mut dummy_diags);
     let explicit_comps = extract_components_table(&mut merged, &mut dummy_diags);
     let ds = merged
-        .get("design_system")
-        .and_then(|v| v.clone().try_into::<DesignSystem>().ok())
+        .remove("design_system")
+        .and_then(|v| v.try_into::<DesignSystemPatch>().ok())
+        .map(|patch| {
+            let mut base = Value::Table(merged.clone())
+                .try_into::<Skin>()
+                .ok()
+                .map(|skin| crate::lower::lower_design_system(&skin))
+                .unwrap_or_default();
+            let mut dummy = Vec::new();
+            patch.apply_to(&mut base, &mut dummy);
+            base
+        })
         .or_else(|| {
             Value::Table(merged.clone())
                 .try_into::<Skin>()
@@ -1516,17 +1820,13 @@ fn resolve_external_skin_components(
     if let Some(cfg) = &cfg {
         resolve_imports_into(cfg, &ds, resolver, visited, &mut result, None, out, true);
     }
-    for (comp, comp_tbl) in explicit_comps {
-        let base_style = result
+    for (comp, patch) in explicit_comps {
+        let mut style = result
             .get(&comp)
             .cloned()
             .unwrap_or_else(|| resolve_base_kit_component(&ds, comp));
-        if let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) {
-            deep_merge(&mut merged_tbl, &comp_tbl);
-            if let Ok(style) = Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
-                result.insert(comp, style);
-            }
-        }
+        patch.apply_to(&mut style);
+        result.insert(comp, style);
     }
 
     visited.remove(source_id);
@@ -1752,8 +2052,7 @@ mod tests {
             badge_accent
                 .body
                 .as_ref()
-                .and_then(|s| s.style.as_ref())
-                .map(|st| st.color),
+                .and_then(|s| s.effective_color()),
             Some(ThemeColor::TextOnAccent),
         );
 
@@ -1772,7 +2071,7 @@ mod tests {
 
     fn skin_files(id: &str, skin_toml: &'static [u8]) -> MemoryFiles {
         let pkg = format!(
-            "format = 1\nschema = 4\nid = \"{id}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
+            "format = 1\nschema = 5\nid = \"{id}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
         );
         let pkg_bytes: &'static [u8] = Box::leak(pkg.into_bytes().into_boxed_slice());
         MemoryFiles::new(&[("package.toml", pkg_bytes), ("skin.toml", skin_toml)])
@@ -1784,7 +2083,7 @@ mod tests {
             "user.kit_partial",
             br#"
 [meta]
-schema = 4
+schema = 5
 id = "user.kit_partial"
 version = "1.0.0"
 
@@ -1847,7 +2146,7 @@ radius = 22
             "user.no_kit",
             br#"
 [meta]
-schema = 4
+schema = 5
 id = "user.no_kit"
 version = "1.0.0"
 "#,
@@ -1868,7 +2167,7 @@ version = "1.0.0"
             "user.bad_kit_ver",
             br#"
 [meta]
-schema = 4
+schema = 5
 id = "user.bad_kit_ver"
 version = "1.0.0"
 
@@ -1884,7 +2183,7 @@ import = ["nana_card"]
             "user.bad_comp",
             br#"
 [meta]
-schema = 4
+schema = 5
 id = "user.bad_comp"
 version = "1.0.0"
 
@@ -1928,7 +2227,7 @@ version = "1.0.0"
     fn child_skin_inherits_parent_provided_components_without_silent_extras() {
         let parent_toml: &'static str = r#"
 [meta]
-schema = 4
+schema = 5
 id = "user.parent_kit"
 version = "1.0.0"
 
@@ -1941,7 +2240,7 @@ radius = 18
 "#;
         let child_toml: &'static str = r#"
 [meta]
-schema = 4
+schema = 5
 id = "user.child_kit"
 base = "user.parent_kit"
 version = "1.0.0"
@@ -1987,7 +2286,7 @@ import = ["nana_badge"]
     fn import_from_external_skin_succeeds_and_rejects_missing_component() {
         let source_toml: &'static str = r#"
 [meta]
-schema = 4
+schema = 5
 id = "user.source_kit"
 version = "1.0.0"
 
@@ -2000,7 +2299,7 @@ radius = 14
 "#;
         let ok_toml: &'static str = r#"
 [meta]
-schema = 4
+schema = 5
 id = "user.consumer_ok"
 version = "1.0.0"
 
@@ -2011,7 +2310,7 @@ import = ["nana_alert"]
 "#;
         let missing_toml: &'static str = r#"
 [meta]
-schema = 4
+schema = 5
 id = "user.consumer_missing"
 version = "1.0.0"
 
@@ -2123,7 +2422,7 @@ import = ["nana_card"]
         let reg = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*reg.load("nanatype.halo").unwrap().skin).clone();
         let new_accent = Rgba8::rgb(12, 198, 134);
-        skin.design_system.as_mut().unwrap().palette.accent = new_accent;
+        skin.design_system_mut().palette.accent = new_accent;
         crate::finalize_skin(&mut skin);
 
         let ds_resolved = skin.effective_design_system();
@@ -2133,5 +2432,59 @@ import = ["nana_card"]
             .get(&KitComponent::NanaBadge)
             .expect("halo provides NanaBadge");
         assert_eq!(badge, &skin.components[&KitComponent::NanaBadge]);
+    }
+
+    #[test]
+    fn schema5_rejects_components_nana_dialogue_and_nana_log() {
+        let bad_dialogue = skin_files(
+            "user.bad_nana_dialogue",
+            br#"
+[meta]
+schema = 5
+id = "user.bad_nana_dialogue"
+version = "1.0.0"
+
+[components.nana_dialogue.surface]
+radius = 8
+"#,
+        );
+        let errs = load(Arc::new(bad_dialogue), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
+        assert!(errs.iter().any(|d| d.field == "components.nana_dialogue"));
+
+        let bad_log = skin_files(
+            "user.bad_nana_log",
+            br#"
+[meta]
+schema = 5
+id = "user.bad_nana_log"
+version = "1.0.0"
+
+[components.nana_log.surface]
+radius = 8
+"#,
+        );
+        let errs = load(Arc::new(bad_log), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
+        assert!(errs.iter().any(|d| d.field == "components.nana_log"));
+    }
+
+    #[test]
+    fn resolve_kit_style_preserves_slot_font_and_falls_back_to_standard_variant() {
+        let mut ds = DesignSystem::default();
+        ds.typography.heading.font = crate::manifest::FontRole::Name;
+        ds.typography.heading.size = 22.0;
+
+        let mut card = resolve_base_kit_component(&ds, KitComponent::NanaCard);
+        card.variants.remove("accent");
+        let resolved = resolve_kit_style(
+            &ds,
+            KitComponent::NanaCard,
+            &card,
+            Some("accent"),
+            Some(KitDensity::Compact),
+        );
+        assert_eq!(resolved.surface.border_color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(resolved.heading.font, crate::manifest::FontRole::Name);
+        assert_eq!(resolved.heading.size, 22.0);
+        assert_eq!(resolved.padding, [9.0, 8.0, 9.0, 8.0]);
     }
 }

@@ -572,15 +572,6 @@ fn assign(table: &mut Table, path: &[Seg], leaf: Value) -> bool {
     assign_value(next, rest, leaf)
 }
 
-pub(crate) fn patch_toml_table(
-    table: &mut Table,
-    path: &[Seg],
-    value: &Resolved,
-    integer: bool,
-) -> bool {
-    assign(table, path, value.leaf(integer))
-}
-
 fn assign_value(value: &mut Value, path: &[Seg], leaf: Value) -> bool {
     match (path.split_first(), value) {
         (None, slot) => {
@@ -633,11 +624,6 @@ fn walk(
                     return;
                 }
             };
-            let in_template = matches!(path.first(), Some(Seg::Key(k)) if k == "templates");
-            if in_template && !schema.params.contains_key(&id) {
-                // A template's own param: the template fills it per overlay.
-                return;
-            }
             let Some(spec) = schema.params.get(&id) else {
                 out.push(SkinDiagnostic::error(
                     field,

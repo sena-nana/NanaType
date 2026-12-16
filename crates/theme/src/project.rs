@@ -414,22 +414,19 @@ pub(crate) fn write_zip_atomic(
     comment: &str,
     write_entries: impl FnOnce(&mut zip::ZipWriter<&mut std::fs::File>) -> Result<(), FileError>,
 ) -> Result<(), FileError> {
-    let parent = dest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut staging = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
-    {
-        let mut zip = zip::ZipWriter::new(staging.as_file_mut());
-        if !comment.is_empty() {
-            zip.set_comment(comment).map_err(error)?;
-        }
-        write_entries(&mut zip)?;
-        zip.finish().map_err(error)?;
-    }
-    staging.as_file().sync_all().map_err(error)?;
-    staging.persist(dest).map_err(error)?;
-    Ok(())
+    nanatype_model::write_atomic_with(
+        dest,
+        |file| {
+            let mut zip = zip::ZipWriter::new(file);
+            if !comment.is_empty() {
+                zip.set_comment(comment).map_err(error)?;
+            }
+            write_entries(&mut zip)?;
+            zip.finish().map_err(error)?;
+            Ok(())
+        },
+        error,
+    )
 }
 
 #[cfg(test)]
@@ -438,7 +435,7 @@ mod tests {
     fn project() -> PackageProject {
         PackageProject {
             files: BTreeMap::from([
-                (PACKAGE_MANIFEST.into(),b"format=1\nschema=4\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
+                (PACKAGE_MANIFEST.into(),b"format=1\nschema=5\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
                 ("skin.toml".into(),b"[chrome]\naccent='#123456'\n".to_vec()),
                 ("templates/widget.vue".into(),b"<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n".to_vec()),
                 ("notes.txt".into(),b"editable".to_vec()),
@@ -580,7 +577,7 @@ onEvent("line_start", () => { state.count += 1; });
             files: BTreeMap::from([
                 (
                     PACKAGE_MANIFEST.into(),
-                    b"format=1\nschema=4\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
+                    b"format=1\nschema=5\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
                         .to_vec(),
                 ),
                 ("templates/counter.vue".into(), ts_vue.to_vec()),

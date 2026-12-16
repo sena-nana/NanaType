@@ -6,15 +6,16 @@ use serde::de::DeserializeOwned;
 use serde::de::value::{Error as DeError, StrDeserializer};
 
 use crate::design_system::{
-    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles, SurfaceSpec, TextRole,
-    TextStyleSpec, ThemeColor, TypographyRoles,
+    DesignSystem, MotionTokens, PaletteSpec, ShapePatch, SpacingTokens, SurfacePatch, SurfaceRole,
+    SurfaceRoles, SurfaceSpec, TextRole, TextStylePatch, TextStyleSpec, ThemeColor,
+    TypographyRoles,
 };
 use crate::manifest::*;
 use crate::params::{Resolved, Seg};
 use crate::responsive::{DialogueLayout, DialogueLayoutRule, ResponsiveDialogue};
 use crate::skin_kit::{
-    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
-    KitVariantPatch,
+    KitComponent, KitComponentPatch, KitComponentStyle, KitDensity, KitDensityPatch,
+    KitLayoutHints, KitTextSlot, KitTextSlotPatch, KitVariantPatch,
 };
 use crate::wgsl::{ShaderActive, ShaderEffect, ShaderSpec, ShaderTarget, SlotBinding};
 
@@ -186,6 +187,20 @@ impl PatchField for ThemeColor {
     }
 }
 
+impl PatchField for SurfaceRole {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, _integer: bool) -> Result<(), String> {
+        if !path.is_empty() {
+            return Err("unexpected path".into());
+        }
+        let text = match value {
+            Resolved::Enum { id, .. } | Resolved::Text(id) => id.as_str(),
+            _ => return Err(leaf_err("surface role")),
+        };
+        *self = SurfaceRole::parse(text)?;
+        Ok(())
+    }
+}
+
 impl PatchField for TextRole {
     fn patch(&mut self, path: &[Seg], value: &Resolved, _integer: bool) -> Result<(), String> {
         if !path.is_empty() {
@@ -261,6 +276,12 @@ impl<T: PatchField> PatchField for Option<T> {
 impl PatchField for SlotBinding {
     fn patch(&mut self, _path: &[Seg], _value: &Resolved, _integer: bool) -> Result<(), String> {
         Err("shader bindings cannot be param sites".into())
+    }
+}
+
+impl<T: PatchField + Clone> PatchField for std::sync::Arc<T> {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, integer: bool) -> Result<(), String> {
+        std::sync::Arc::make_mut(self).patch(path, value, integer)
     }
 }
 
@@ -471,6 +492,7 @@ impl_patch_struct!(DecorSpec, flatten: shape {
 });
 
 impl_patch_struct!(BoxSpec, flatten: shape {
+    "surface" => surface,
     "color" => color,
     "border_color" => border_color,
     "border_width" => border_width,
@@ -726,12 +748,28 @@ impl_patch_struct!(HistoryNamePlate, flatten: shape {
 });
 
 impl_patch_struct!(HistoryPanel, flatten: shape {
+    "surface" => surface,
     "color" => color,
     "border_color" => border_color,
     "border_width" => border_width,
     "radius" => radius,
     "padding" => padding,
     "margin" => margin,
+});
+
+impl_patch_struct!(HistoryBubble {
+    "surface" => surface,
+    "color" => color,
+    "border" => border,
+    "border_width" => border_width,
+    "radius" => radius,
+    "padding" => padding,
+    "frame" => frame,
+    "material" => material,
+    "contour" => contour,
+    "gradient" => gradient,
+    "radii" => radii,
+    "shadows" => shadows,
 });
 
 impl_patch_struct!(HistoryTitle {
@@ -780,6 +818,7 @@ impl_patch_struct!(History {
     "time_size" => time_size,
     "time_seconds" => time_seconds,
     "panel" => panel,
+    "bubble" => bubble,
     "title" => title,
     "decor" => decor,
     "hide_latest" => hide_latest,
@@ -864,6 +903,7 @@ impl_patch_struct!(TypographyRoles {
 });
 
 impl_patch_struct!(SurfaceSpec, flatten: shape {
+    "inherits" => inherits,
     "color" => color,
     "border_color" => border_color,
     "border_width" => border_width,
@@ -917,6 +957,66 @@ impl_patch_struct!(DesignSystem {
 impl_patch_struct!(KitTextSlot {
     "role" => role,
     "style" => style,
+    "color" => color,
+    "opacity" => opacity,
+});
+
+impl_patch_struct!(ShapePatch {
+    "material" => material,
+    "border_material" => border_material,
+    "contour" => contour,
+    "gradient" => gradient,
+    "radii" => radii,
+    "border_widths" => border_widths,
+    "border_style" => border_style,
+    "shadows" => shadows,
+});
+
+impl_patch_struct!(TextStylePatch {
+    "font" => font,
+    "color" => color,
+    "size" => size,
+    "line_height" => line_height,
+    "letter_spacing" => letter_spacing,
+    "align" => align,
+    "stroke" => stroke,
+    "shadow" => shadow,
+    "material" => material,
+    "opacity" => opacity,
+});
+
+impl_patch_struct!(SurfacePatch, flatten: shape {
+    "inherits" => inherits,
+    "color" => color,
+    "border_color" => border_color,
+    "border_width" => border_width,
+    "radius" => radius,
+    "padding" => padding,
+    "inner_border_color" => inner_border_color,
+    "inner_border_width" => inner_border_width,
+    "glow" => glow,
+    "glow_blur" => glow_blur,
+    "shadow" => shadow,
+    "frame" => frame,
+    "shader_effects" => shader_effects,
+    "decor" => decor,
+});
+
+impl_patch_struct!(KitTextSlotPatch {
+    "role" => role,
+    "style" => style,
+    "color" => color,
+    "opacity" => opacity,
+});
+
+impl_patch_struct!(KitComponentPatch {
+    "surface" => surface,
+    "heading" => heading,
+    "body" => body,
+    "meta" => meta,
+    "layout" => layout,
+    "variants" => variants,
+    "density" => density,
 });
 
 impl_patch_struct!(KitLayoutHints {
@@ -973,12 +1073,7 @@ impl PatchField for Skin {
             "design_system" => self.design_system.patch(rest, value, integer),
             "components" => {
                 self.components.patch(rest, value, integer)?;
-                if let Some((Seg::Key(comp_key), comp_rest)) = rest.split_first()
-                    && let Some(comp) = KitComponent::from_snake_case(comp_key)
-                    && let Some(tbl) = self.kit_overlay.overrides.get_mut(&comp)
-                {
-                    crate::params::patch_toml_table(tbl, comp_rest, value, integer);
-                }
+                let _ = self.kit_overlay.overrides.patch(rest, value, integer);
                 Ok(())
             }
             _ => Err(format!("unknown field `{k}`")),

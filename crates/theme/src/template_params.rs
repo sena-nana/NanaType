@@ -27,10 +27,8 @@ fn whole_numbers(spec: &ParamSpec) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeStep {
     Root,
-    BoxChild,
     Child(usize),
     ListItem,
-    ListEmpty,
     KitSlot { slot: String, index: usize },
 }
 
@@ -60,7 +58,6 @@ pub enum ParamField {
     Ellipsis,
     ImageFit,
     ImageRadius,
-    ImageBlur,
     ImageTint,
     MarqueeSpeed,
     MarqueeReverse,
@@ -293,7 +290,6 @@ fn resolve_node_mut<'a>(
     };
     for step in rest {
         current = match (step, current) {
-            (NodeStep::BoxChild, TemplateNode::Box { child, .. }) => child.as_deref_mut()?,
             (
                 NodeStep::Child(idx),
                 TemplateNode::Box { children, .. }
@@ -302,7 +298,6 @@ fn resolve_node_mut<'a>(
                 | TemplateNode::Marquee { children, .. },
             ) => children.get_mut(*idx)?,
             (NodeStep::ListItem, TemplateNode::List { item, .. }) => item.as_mut(),
-            (NodeStep::ListEmpty, TemplateNode::List { empty, .. }) => empty.as_deref_mut()?,
             (NodeStep::KitSlot { slot, index }, TemplateNode::KitComponent { slots, .. }) => {
                 slots.get_mut(slot)?.get_mut(*index)?
             }
@@ -487,13 +482,6 @@ fn patch_node_field(
             let v = coerce_number(spec, value, integer).map(|n| n as f32);
             match node {
                 TemplateNode::Image { radius, .. } => patch_val(radius, v),
-                _ => false,
-            }
-        }
-        ParamField::ImageBlur => {
-            let v = coerce_number(spec, value, integer).map(|n| n as f32);
-            match node {
-                TemplateNode::Image { blur, .. } => patch_opt(blur, v),
                 _ => false,
             }
         }

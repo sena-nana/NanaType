@@ -536,7 +536,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         .len();
     write_skin(
         &tmp.path().join("skins/my.merge"),
-        "[meta]\nschema=4\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
+        "[meta]\nschema=5\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
         &[(
             "extra.wgsl",
             b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.accent.rgb,.1);}".to_vec(),
@@ -699,9 +699,9 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
 fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
     let tmp = tempfile::tempdir().unwrap();
     let shader = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(0.);}".to_vec();
-    let good = "[meta]\nschema=4\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=5\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     for manifest in [
-        good.replace("schema=4", "schema=1"),
+        good.replace("schema=5", "schema=1"),
         good.replace("effect.wgsl", "../effect.wgsl"),
         good.replace("effect.wgsl", "missing.wgsl"),
         good.replace(
@@ -737,7 +737,7 @@ fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
 fn shaders_declare_when_they_move() {
     let tmp = tempfile::tempdir().unwrap();
     let still = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.line_age);}".to_vec();
-    let good = "[meta]\nschema=4\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=5\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     let with = |fields: &str| good.replace("source=", &format!("{fields}\nsource="));
     for bad in [
         "active=['sometimes']",
@@ -2585,7 +2585,7 @@ fn schema4_skin_with_design_system_and_now_playing_override_loads_without_warnin
     let dir = tempfile::tempdir().unwrap();
     let package_toml = r##"
 format = 1
-schema = 4
+schema = 5
 id = "user.vinyl_studio"
 version = "1.0.0"
 capabilities = ["skin", "template"]
@@ -2594,7 +2594,7 @@ license = "CC0-1.0"
 "##;
     let skin_toml = r##"
 [meta]
-schema = 4
+schema = 5
 id = "user.vinyl_studio"
 
 [design_system.palette]
@@ -2695,8 +2695,8 @@ defineParams({
 }
 
 #[test]
-fn only_schema_4_loads() {
-    for (schema, ok) in [(3, false), (4, true), (5, false)] {
+fn only_schema_5_loads() {
+    for (schema, ok) in [(4, false), (5, true), (6, false)] {
         let dir = tempfile::tempdir().unwrap();
         let pkg = format!(
             "format = 1\nschema = {schema}\nid = \"user.schema_{schema}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
@@ -2721,8 +2721,8 @@ fn only_schema_4_loads() {
 fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindings() {
     // 1. Undeclared shader
     let dir_shader = tempfile::tempdir().unwrap();
-    let pkg_shader = "format = 1\nschema = 4\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_shader = "[meta]\nschema = 4\nid = \"user.bad_shader\"\n";
+    let pkg_shader = "format = 1\nschema = 5\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_shader = "[meta]\nschema = 5\nid = \"user.bad_shader\"\n";
     let vue_shader = "<template><Shader id=\"s1\" shader=\"missing_shader\" target=\"background\" /></template>\n";
     write_skin(
         dir_shader.path(),
@@ -2736,8 +2736,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 2. Undeclared material
     let dir_mat = tempfile::tempdir().unwrap();
-    let pkg_mat = "format = 1\nschema = 4\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_mat = "[meta]\nschema = 4\nid = \"user.bad_mat\"\n";
+    let pkg_mat = "format = 1\nschema = 5\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_mat = "[meta]\nschema = 5\nid = \"user.bad_mat\"\n";
     let vue_mat = "<template><Decor id=\"d1\" material=\"missing_mat\" /></template>\n";
     write_skin(
         dir_mat.path(),
@@ -2751,8 +2751,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 3. Invalid binding type (image bound to media.title)
     let dir_bind = tempfile::tempdir().unwrap();
-    let pkg_bind = "format = 1\nschema = 4\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_bind = "[meta]\nschema = 4\nid = \"user.bad_bind\"\n";
+    let pkg_bind = "format = 1\nschema = 5\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_bind = "[meta]\nschema = 5\nid = \"user.bad_bind\"\n";
     let vue_bind = "<template><Img id=\"img1\" :src=\"media.title\" /></template>\n";
     write_skin(
         dir_bind.path(),
@@ -2766,8 +2766,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 4. Exceeds MAX_TEMPLATE_DEPTH
     let dir_depth = tempfile::tempdir().unwrap();
-    let pkg_depth = "format = 1\nschema = 4\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_depth = "[meta]\nschema = 4\nid = \"user.bad_depth\"\n";
+    let pkg_depth = "format = 1\nschema = 5\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_depth = "[meta]\nschema = 5\nid = \"user.bad_depth\"\n";
     let mut vue_depth = String::from("<template>\n");
     for i in 0..=MAX_TEMPLATE_DEPTH {
         vue_depth.push_str(&format!("<Box id=\"n{i}\">"));
@@ -2794,7 +2794,7 @@ fn flagship_builtins_use_schema4_design_system_and_now_playing_template() {
         let loaded = registry.load(id).unwrap();
         let skin = &loaded.skin;
         assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{id}");
-        assert!(skin.design_system.is_some(), "{id} missing design_system");
+        assert!(skin.has_explicit_design_system(), "{id} missing design_system");
         let resolved = crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, skin, None).unwrap();
         if id == "nanatype.halo" {
             assert!(
@@ -2828,7 +2828,7 @@ fn partial_schema4_design_system_inherits_lowered_skin_tokens() {
 [meta]
 id = "test.partial_ds"
 version = "0.1.0"
-schema = 4
+schema = 5
 name = { en-US = "Partial DS" }
 description = { en-US = "Partial DS" }
 
@@ -2870,7 +2870,7 @@ fn design_system_unknown_keys_warn() {
 [meta]
 id = "test.ds_unknown"
 version = "0.1.0"
-schema = 4
+schema = 5
 name = { en-US = "DS Unknown" }
 description = { en-US = "DS Unknown" }
 
@@ -2894,5 +2894,50 @@ bogus_color = "#ffffff"
             .any(|w| w.field == "design_system.palette.bogus_color"),
         "expected warning for unknown key under design_system.palette: {:?}",
         loaded.warnings
+    );
+}
+
+#[test]
+fn schema5_rejects_skin_toml_templates_table_and_surface_inherits_cycle() {
+    let dir_tmpl = tempfile::tempdir().unwrap();
+    write_skin(
+        dir_tmpl.path(),
+        r#"
+[meta]
+schema = 5
+id = "user.legacy_templates"
+
+[templates.foo]
+default_size = [300, 120]
+"#,
+        &[],
+    );
+    let errs = load_dir(dir_tmpl.path()).unwrap_err();
+    assert!(
+        errs.iter().any(|d| d.field == "templates"),
+        "expected templates table rejection, got {errs:?}"
+    );
+
+    let dir_cycle = tempfile::tempdir().unwrap();
+    write_skin(
+        dir_cycle.path(),
+        r#"
+[meta]
+schema = 5
+id = "user.cycle_surfaces"
+
+[design_system.surfaces.primary]
+inherits = "panel"
+
+[design_system.surfaces.panel]
+inherits = "primary"
+"#,
+        &[],
+    );
+    let errs = load_dir(dir_cycle.path()).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.field.contains("inherits") && d.message.contains("cycle")),
+        "expected surface inherits cycle diagnostic, got {errs:?}"
     );
 }

@@ -1,4 +1,4 @@
-//! Universal Visual Design System for NanaType Schema 4 skins.
+//! Universal Visual Design System for NanaType Schema 5 skins.
 //!
 //! Decouples a skin's visual tokens (palette, typography roles, surface roles,
 //! spacing, and motion) from any specific scene template (dialogue, history,
@@ -12,8 +12,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::load::SkinDiagnostic;
 use crate::manifest::{
-    Appearance, ColorRef, ColorRole, DecorSpec, FileKind, FontRole, NineSlice, ShapeSpec, Skin,
-    TextAlign, TextShadowSpec, TextStrokeSpec,
+    Appearance, BorderStyleSpec, ColorRef, ColorRole, ContourPreset, DecorSpec, FileKind,
+    FontRole, GradientSpec, NineSlice, ShadowSpec, ShapeSpec, Skin, TextAlign, TextShadowSpec,
+    TextStrokeSpec,
 };
 use crate::wgsl::ShaderEffect;
 
@@ -134,7 +135,7 @@ impl<'de> Deserialize<'de> for ThemeColor {
 }
 
 /// Named surface role in the universal design system.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum SurfaceRole {
     #[default]
     Primary,
@@ -341,6 +342,8 @@ impl Default for TextStyleSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SurfaceSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherits: Option<SurfaceRole>,
     pub color: ThemeColor,
     pub border_color: ThemeColor,
     pub border_width: f32,
@@ -367,6 +370,7 @@ pub struct SurfaceSpec {
 impl Default for SurfaceSpec {
     fn default() -> Self {
         Self {
+            inherits: None,
             color: ThemeColor::Surface,
             border_color: ThemeColor::Legacy(ColorRole::Border),
             border_width: 0.0,
@@ -718,6 +722,9 @@ impl DesignSystem {
         }
         for (name, surf) in self.all_surfaces() {
             let prefix = format!("design_system.surfaces.{name}");
+            if let Some(parent) = &surf.inherits {
+                self.validate_surface_inherits(&prefix, name, parent, out);
+            }
             if !valid_role_id(name) {
                 out.push(SkinDiagnostic::error(
                     &prefix,
@@ -773,6 +780,541 @@ impl DesignSystem {
                 "design_system.motion",
                 "motion durations must be 0–2000 ms",
             ));
+        }
+    }
+
+    fn validate_surface_inherits(
+        &self,
+        prefix: &str,
+        start_name: &str,
+        parent: &SurfaceRole,
+        out: &mut Vec<SkinDiagnostic>,
+    ) {
+        if *parent == SurfaceRole::Transparent {
+            out.push(SkinDiagnostic::error(
+                format!("{prefix}.inherits"),
+                "surface cannot inherit from `transparent`",
+            ));
+            return;
+        }
+        let Some(mut cur_spec) = self.resolve_surface(parent) else {
+            out.push(SkinDiagnostic::error(
+                format!("{prefix}.inherits"),
+                format!("unknown surface role `{}`", parent.as_str()),
+            ));
+            return;
+        };
+        let mut visited = std::collections::BTreeSet::new();
+        visited.insert(start_name.to_owned());
+        let mut cur_name = surface_role_key(parent);
+        loop {
+            if !visited.insert(cur_name.clone()) {
+                out.push(SkinDiagnostic::error(
+                    format!("{prefix}.inherits"),
+                    format!("surface inheritance cycle involving `{cur_name}`"),
+                ));
+                return;
+            }
+            let Some(next) = &cur_spec.inherits else {
+                return;
+            };
+            if *next == SurfaceRole::Transparent {
+                return;
+            }
+            let Some(next_spec) = self.resolve_surface(next) else {
+                return;
+            };
+            cur_name = surface_role_key(next);
+            cur_spec = next_spec;
+        }
+    }
+}
+
+fn surface_role_key(role: &SurfaceRole) -> String {
+    match role {
+        SurfaceRole::Primary => "primary".into(),
+        SurfaceRole::Card => "card".into(),
+        SurfaceRole::Pill => "pill".into(),
+        SurfaceRole::Panel => "panel".into(),
+        SurfaceRole::Track => "track".into(),
+        SurfaceRole::Fill => "fill".into(),
+        SurfaceRole::Transparent => "transparent".into(),
+        SurfaceRole::Custom(id) => format!("custom.{id}"),
+    }
+}
+
+/// Typed partial `[design_system]` patch deserialized directly from TOML without
+/// a `DesignSystem -> toml::Table -> DesignSystem` round-trip.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesignSystemPatch {
+    pub palette: Option<PalettePatch>,
+    pub typography: Option<TypographyPatch>,
+    pub surfaces: Option<SurfaceRolesPatch>,
+    pub spacing: Option<SpacingPatch>,
+    pub motion: Option<MotionPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PalettePatch {
+    pub appearance: Option<Appearance>,
+    pub accent: Option<Rgba8>,
+    pub surface: Option<Rgba8>,
+    pub surface_alt: Option<Rgba8>,
+    pub surface_subtle: Option<Rgba8>,
+    pub border: Option<Rgba8>,
+    pub text: Option<Rgba8>,
+    pub text_muted: Option<Rgba8>,
+    pub text_on_accent: Option<Rgba8>,
+    pub success: Option<Rgba8>,
+    pub warning: Option<Rgba8>,
+    pub danger: Option<Rgba8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextStylePatch {
+    pub font: Option<FontRole>,
+    pub color: Option<ThemeColor>,
+    pub size: Option<f32>,
+    pub line_height: Option<f32>,
+    pub letter_spacing: Option<f32>,
+    pub align: Option<TextAlign>,
+    pub stroke: Option<TextStrokeSpec>,
+    pub shadow: Option<TextShadowSpec>,
+    pub material: Option<String>,
+    pub opacity: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShapePatch {
+    pub material: Option<String>,
+    pub border_material: Option<String>,
+    pub contour: Option<ContourPreset>,
+    pub gradient: Option<GradientSpec>,
+    pub radii: Option<[f32; 4]>,
+    pub border_widths: Option<[f32; 4]>,
+    pub border_style: Option<BorderStyleSpec>,
+    pub shadows: Option<Vec<ShadowSpec>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SurfacePatch {
+    pub inherits: Option<SurfaceRole>,
+    pub color: Option<ThemeColor>,
+    pub border_color: Option<ThemeColor>,
+    pub border_width: Option<f32>,
+    pub radius: Option<f32>,
+    pub padding: Option<[f32; 4]>,
+    pub inner_border_color: Option<ThemeColor>,
+    pub inner_border_width: Option<f32>,
+    pub glow: Option<ThemeColor>,
+    pub glow_blur: Option<f32>,
+    pub shadow: Option<TextShadowSpec>,
+    pub frame: Option<NineSlice>,
+    #[serde(flatten)]
+    pub shape: ShapePatch,
+    pub shader_effects: Option<Vec<ShaderEffect>>,
+    pub decor: Option<Vec<DecorSpec>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TypographyPatch {
+    pub body: Option<TextStylePatch>,
+    pub heading: Option<TextStylePatch>,
+    pub caption: Option<TextStylePatch>,
+    pub meta: Option<TextStylePatch>,
+    pub custom: BTreeMap<String, TextStylePatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SurfaceRolesPatch {
+    pub primary: Option<SurfacePatch>,
+    pub card: Option<SurfacePatch>,
+    pub pill: Option<SurfacePatch>,
+    pub panel: Option<SurfacePatch>,
+    pub track: Option<SurfacePatch>,
+    pub fill: Option<SurfacePatch>,
+    pub custom: BTreeMap<String, SurfacePatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpacingPatch {
+    pub xs: Option<f32>,
+    pub sm: Option<f32>,
+    pub md: Option<f32>,
+    pub lg: Option<f32>,
+    pub xl: Option<f32>,
+    pub radius_sm: Option<f32>,
+    pub radius_md: Option<f32>,
+    pub radius_lg: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MotionPatch {
+    pub entrance: Option<EntranceKind>,
+    pub entrance_ms: Option<u32>,
+    pub transition_ms: Option<u32>,
+}
+
+impl TextStylePatch {
+    pub fn apply_to(&self, dst: &mut TextStyleSpec) {
+        if let Some(v) = self.font {
+            dst.font = v;
+        }
+        if let Some(v) = self.color {
+            dst.color = v;
+        }
+        if let Some(v) = self.size {
+            dst.size = v;
+        }
+        if let Some(v) = self.line_height {
+            dst.line_height = v;
+        }
+        if let Some(v) = self.letter_spacing {
+            dst.letter_spacing = v;
+        }
+        if let Some(v) = self.align {
+            dst.align = Some(v);
+        }
+        if let Some(v) = &self.stroke {
+            dst.stroke = Some(v.clone());
+        }
+        if let Some(v) = &self.shadow {
+            dst.shadow = Some(v.clone());
+        }
+        if let Some(v) = &self.material {
+            dst.material = Some(v.clone());
+        }
+        if let Some(v) = self.opacity {
+            dst.opacity = v;
+        }
+    }
+}
+
+impl ShapePatch {
+    pub fn apply_to(&self, dst: &mut ShapeSpec) {
+        if let Some(v) = &self.material {
+            dst.material = Some(v.clone());
+        }
+        if let Some(v) = &self.border_material {
+            dst.border_material = Some(v.clone());
+        }
+        if let Some(v) = self.contour {
+            dst.contour = Some(v);
+        }
+        if let Some(v) = &self.gradient {
+            dst.gradient = Some(v.clone());
+        }
+        if let Some(v) = self.radii {
+            dst.radii = Some(v);
+        }
+        if let Some(v) = self.border_widths {
+            dst.border_widths = Some(v);
+        }
+        if let Some(v) = self.border_style {
+            dst.border_style = v;
+        }
+        if let Some(v) = &self.shadows {
+            dst.shadows = v.clone();
+        }
+    }
+}
+
+impl SurfacePatch {
+    pub fn apply_to(&self, dst: &mut SurfaceSpec) {
+        if let Some(v) = &self.inherits {
+            dst.inherits = Some(v.clone());
+        }
+        if let Some(v) = self.color {
+            dst.color = v;
+        }
+        if let Some(v) = self.border_color {
+            dst.border_color = v;
+        }
+        if let Some(v) = self.border_width {
+            dst.border_width = v;
+        }
+        if let Some(v) = self.radius {
+            dst.radius = v;
+        }
+        if let Some(v) = self.padding {
+            dst.padding = v;
+        }
+        if let Some(v) = self.inner_border_color {
+            dst.inner_border_color = Some(v);
+        }
+        if let Some(v) = self.inner_border_width {
+            dst.inner_border_width = v;
+        }
+        if let Some(v) = self.glow {
+            dst.glow = Some(v);
+        }
+        if let Some(v) = self.glow_blur {
+            dst.glow_blur = v;
+        }
+        if let Some(v) = &self.shadow {
+            dst.shadow = Some(v.clone());
+        }
+        if let Some(v) = &self.frame {
+            dst.frame = Some(v.clone());
+        }
+        self.shape.apply_to(&mut dst.shape);
+        if let Some(v) = &self.shader_effects {
+            dst.shader_effects = v.clone();
+        }
+        if let Some(v) = &self.decor {
+            dst.decor = v.clone();
+        }
+    }
+}
+
+impl DesignSystemPatch {
+    /// Applies explicit `[design_system]` tokens onto a base `DesignSystem`,
+    /// expanding `[design_system.surfaces.*].inherits` acyclically and reporting
+    /// any cycle or unknown target as `SkinDiagnostic::error`.
+    pub fn apply_to(&self, ds: &mut DesignSystem, out: &mut Vec<SkinDiagnostic>) {
+        if let Some(p) = &self.palette {
+            if let Some(v) = p.appearance {
+                ds.palette.appearance = v;
+            }
+            if let Some(v) = p.accent {
+                ds.palette.accent = v;
+            }
+            if let Some(v) = p.surface {
+                ds.palette.surface = v;
+            }
+            if let Some(v) = p.surface_alt {
+                ds.palette.surface_alt = v;
+            }
+            if let Some(v) = p.surface_subtle {
+                ds.palette.surface_subtle = v;
+            }
+            if let Some(v) = p.border {
+                ds.palette.border = v;
+            }
+            if let Some(v) = p.text {
+                ds.palette.text = v;
+            }
+            if let Some(v) = p.text_muted {
+                ds.palette.text_muted = v;
+            }
+            if let Some(v) = p.text_on_accent {
+                ds.palette.text_on_accent = v;
+            }
+            if let Some(v) = p.success {
+                ds.palette.success = Some(v);
+            }
+            if let Some(v) = p.warning {
+                ds.palette.warning = Some(v);
+            }
+            if let Some(v) = p.danger {
+                ds.palette.danger = Some(v);
+            }
+        }
+        if let Some(t) = &self.typography {
+            if let Some(p) = &t.body {
+                p.apply_to(&mut ds.typography.body);
+            }
+            if let Some(p) = &t.heading {
+                p.apply_to(&mut ds.typography.heading);
+            }
+            if let Some(p) = &t.caption {
+                p.apply_to(&mut ds.typography.caption);
+            }
+            if let Some(p) = &t.meta {
+                p.apply_to(&mut ds.typography.meta);
+            }
+            for (name, patch) in &t.custom {
+                let entry = ds.typography.custom.entry(name.clone()).or_default();
+                patch.apply_to(entry);
+            }
+        }
+        if let Some(s) = &self.spacing {
+            if let Some(v) = s.xs {
+                ds.spacing.xs = v;
+            }
+            if let Some(v) = s.sm {
+                ds.spacing.sm = v;
+            }
+            if let Some(v) = s.md {
+                ds.spacing.md = v;
+            }
+            if let Some(v) = s.lg {
+                ds.spacing.lg = v;
+            }
+            if let Some(v) = s.xl {
+                ds.spacing.xl = v;
+            }
+            if let Some(v) = s.radius_sm {
+                ds.spacing.radius_sm = v;
+            }
+            if let Some(v) = s.radius_md {
+                ds.spacing.radius_md = v;
+            }
+            if let Some(v) = s.radius_lg {
+                ds.spacing.radius_lg = v;
+            }
+        }
+        if let Some(m) = &self.motion {
+            if let Some(v) = m.entrance {
+                ds.motion.entrance = v;
+            }
+            if let Some(v) = m.entrance_ms {
+                ds.motion.entrance_ms = v;
+            }
+            if let Some(v) = m.transition_ms {
+                ds.motion.transition_ms = v;
+            }
+        }
+        if let Some(surfaces) = &self.surfaces {
+            let mut roles = vec![
+                SurfaceRole::Primary,
+                SurfaceRole::Card,
+                SurfaceRole::Pill,
+                SurfaceRole::Panel,
+                SurfaceRole::Track,
+                SurfaceRole::Fill,
+            ];
+            for name in ds.surfaces.custom.keys() {
+                roles.push(SurfaceRole::Custom(name.clone()));
+            }
+            for name in surfaces.custom.keys() {
+                let role = SurfaceRole::Custom(name.clone());
+                if !roles.contains(&role) {
+                    roles.push(role);
+                }
+            }
+
+            #[derive(Clone)]
+            enum State {
+                Visiting,
+                Done(SurfaceSpec),
+            }
+            let mut memo: BTreeMap<SurfaceRole, State> = BTreeMap::new();
+
+            fn patch_for<'a>(
+                surfaces: &'a SurfaceRolesPatch,
+                role: &SurfaceRole,
+            ) -> Option<&'a SurfacePatch> {
+                match role {
+                    SurfaceRole::Primary => surfaces.primary.as_ref(),
+                    SurfaceRole::Card => surfaces.card.as_ref(),
+                    SurfaceRole::Pill => surfaces.pill.as_ref(),
+                    SurfaceRole::Panel => surfaces.panel.as_ref(),
+                    SurfaceRole::Track => surfaces.track.as_ref(),
+                    SurfaceRole::Fill => surfaces.fill.as_ref(),
+                    SurfaceRole::Custom(id) => surfaces.custom.get(id),
+                    SurfaceRole::Transparent => None,
+                }
+            }
+
+            fn base_for(ds: &DesignSystem, role: &SurfaceRole) -> Option<SurfaceSpec> {
+                match role {
+                    SurfaceRole::Primary => Some(ds.surfaces.primary.clone()),
+                    SurfaceRole::Card => Some(ds.surfaces.card.clone()),
+                    SurfaceRole::Pill => Some(ds.surfaces.pill.clone()),
+                    SurfaceRole::Panel => Some(ds.surfaces.panel.clone()),
+                    SurfaceRole::Track => Some(ds.surfaces.track.clone()),
+                    SurfaceRole::Fill => Some(ds.surfaces.fill.clone()),
+                    SurfaceRole::Custom(id) => ds.surfaces.custom.get(id).cloned(),
+                    SurfaceRole::Transparent => None,
+                }
+            }
+
+            fn resolve_role(
+                role: &SurfaceRole,
+                ds: &DesignSystem,
+                surfaces: &SurfaceRolesPatch,
+                memo: &mut BTreeMap<SurfaceRole, State>,
+                out: &mut Vec<SkinDiagnostic>,
+            ) -> SurfaceSpec {
+                if let Some(state) = memo.get(role) {
+                    return match state {
+                        State::Done(spec) => spec.clone(),
+                        State::Visiting => SurfaceSpec::default(),
+                    };
+                }
+                memo.insert(role.clone(), State::Visiting);
+                let patch = patch_for(surfaces, role);
+                let inherits = patch
+                    .and_then(|p| p.inherits.as_ref())
+                    .or_else(|| match role {
+                        SurfaceRole::Primary => ds.surfaces.primary.inherits.as_ref(),
+                        SurfaceRole::Card => ds.surfaces.card.inherits.as_ref(),
+                        SurfaceRole::Pill => ds.surfaces.pill.inherits.as_ref(),
+                        SurfaceRole::Panel => ds.surfaces.panel.inherits.as_ref(),
+                        SurfaceRole::Track => ds.surfaces.track.inherits.as_ref(),
+                        SurfaceRole::Fill => ds.surfaces.fill.inherits.as_ref(),
+                        SurfaceRole::Custom(id) => {
+                            ds.surfaces.custom.get(id).and_then(|s| s.inherits.as_ref())
+                        }
+                        SurfaceRole::Transparent => None,
+                    });
+
+                let mut spec = if let Some(parent_role) = inherits {
+                    let field = format!("design_system.surfaces.{}.inherits", surface_role_key(role));
+                    if *parent_role == SurfaceRole::Transparent {
+                        out.push(SkinDiagnostic::error(
+                            field,
+                            "surface cannot inherit from `transparent`",
+                        ));
+                        base_for(ds, role).unwrap_or_default()
+                    } else if matches!(memo.get(parent_role), Some(State::Visiting)) {
+                        out.push(SkinDiagnostic::error(
+                            field,
+                            format!(
+                                "surface inheritance cycle involving `{}`",
+                                parent_role.as_str()
+                            ),
+                        ));
+                        base_for(ds, role).unwrap_or_default()
+                    } else if base_for(ds, parent_role).is_none()
+                        && patch_for(surfaces, parent_role).is_none()
+                    {
+                        out.push(SkinDiagnostic::error(
+                            field,
+                            format!("unknown surface role `{}`", parent_role.as_str()),
+                        ));
+                        base_for(ds, role).unwrap_or_default()
+                    } else {
+                        let mut parent_spec = resolve_role(parent_role, ds, surfaces, memo, out);
+                        parent_spec.inherits = Some(parent_role.clone());
+                        parent_spec
+                    }
+                } else {
+                    base_for(ds, role).unwrap_or_default()
+                };
+
+                if let Some(p) = patch {
+                    p.apply_to(&mut spec);
+                }
+                memo.insert(role.clone(), State::Done(spec.clone()));
+                spec
+            }
+
+            for role in roles {
+                let resolved = resolve_role(&role, ds, surfaces, &mut memo, out);
+                match role {
+                    SurfaceRole::Primary => ds.surfaces.primary = resolved,
+                    SurfaceRole::Card => ds.surfaces.card = resolved,
+                    SurfaceRole::Pill => ds.surfaces.pill = resolved,
+                    SurfaceRole::Panel => ds.surfaces.panel = resolved,
+                    SurfaceRole::Track => ds.surfaces.track = resolved,
+                    SurfaceRole::Fill => ds.surfaces.fill = resolved,
+                    SurfaceRole::Custom(id) => {
+                        ds.surfaces.custom.insert(id, resolved);
+                    }
+                    SurfaceRole::Transparent => {}
+                }
+            }
         }
     }
 }
@@ -855,5 +1397,60 @@ radius = 999
         let encoded = toml::to_string(&ds).unwrap();
         let decoded: DesignSystem = toml::from_str(&encoded).unwrap();
         assert_eq!(ds, decoded);
+    }
+
+    #[test]
+    fn surface_inherits_expands_acyclically_and_rejects_cycles() {
+        let patch: DesignSystemPatch = toml::from_str(
+            r##"
+[surfaces.primary]
+color = "#101828ee"
+border_color = "#7c8fff88"
+border_width = 2
+radius = 16
+padding = [20, 24, 18, 24]
+
+[surfaces.panel]
+inherits = "primary"
+radius = 12
+
+[surfaces.custom.elevated]
+inherits = "panel"
+border_width = 3
+"##,
+        )
+        .unwrap();
+        let mut ds = DesignSystem::default();
+        let mut diags = Vec::new();
+        patch.apply_to(&mut ds, &mut diags);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+        assert_eq!(ds.surfaces.panel.color, ds.surfaces.primary.color);
+        assert_eq!(ds.surfaces.panel.border_width, 2.0);
+        assert_eq!(ds.surfaces.panel.radius, 12.0);
+        assert_eq!(ds.surfaces.panel.padding, [20.0, 24.0, 18.0, 24.0]);
+        let elevated = ds.surfaces.custom.get("elevated").unwrap();
+        assert_eq!(elevated.color, ds.surfaces.primary.color);
+        assert_eq!(elevated.radius, 12.0);
+        assert_eq!(elevated.border_width, 3.0);
+
+        let cycle_patch: DesignSystemPatch = toml::from_str(
+            r##"
+[surfaces.primary]
+inherits = "panel"
+
+[surfaces.panel]
+inherits = "primary"
+"##,
+        )
+        .unwrap();
+        let mut cycle_ds = DesignSystem::default();
+        let mut cycle_diags = Vec::new();
+        cycle_patch.apply_to(&mut cycle_ds, &mut cycle_diags);
+        assert!(
+            cycle_diags
+                .iter()
+                .any(|d| d.severity == crate::load::Severity::Error && d.message.contains("cycle")),
+            "expected cycle diagnostic, got {cycle_diags:?}"
+        );
     }
 }

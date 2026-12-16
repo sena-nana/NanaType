@@ -8,8 +8,9 @@ use crate::load::DiagnosticTarget;
 use crate::manifest::ColorRole;
 use crate::package::{PackageCapability, PackageManifest};
 use crate::skin_kit::{KitComponent, KitDensity};
+use crate::BindingNamespace;
 use crate::template::{
-    AxisAlign, BindingNamespace, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode,
+    AxisAlign, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode,
     SizeSpec, TemplateNode,
 };
 use crate::template_params::{NodeStep, ParamField};
@@ -154,7 +155,7 @@ definePresets({
         panic!("expected playing Text");
     };
     assert_eq!(*color, Some(ThemeColor::Legacy(ColorRole::Accent)));
-    assert_eq!(text.0, "PLAYING {media.position_ms|mm:ss}");
+    assert_eq!(text.as_str(), "PLAYING {media.position_ms|mm:ss}");
 
     let TemplateNode::Text {
         when,
@@ -352,7 +353,7 @@ fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
     let TemplateNode::Text { text, .. } = &badge_slots["default"][0] else {
         panic!("expected Text inside badge");
     };
-    assert_eq!(text.0, "{item.amount}");
+    assert_eq!(text.as_str(), "{item.amount}");
 }
 
 #[test]
@@ -548,7 +549,7 @@ defineParams({
 fn package_capability_script_parses_and_validates() {
     let raw = "\
 format = 1
-schema = 4
+schema = 5
 id = \"user.vue_widget\"
 version = \"1.0.0\"
 capabilities = [\"template\", \"script\"]
@@ -737,7 +738,7 @@ defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
             component: KitComponent::NanaLog,
             props,
             ..
-        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.0 == "danmaku")
+        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.as_str() == "danmaku")
     ));
 
     for removed in [
@@ -837,4 +838,86 @@ const summary = computed(() => `${state.nestedLabel}:${state.dynamicCount}`);
     assert!(declared_state_keys.contains(&"dynamicCount".to_owned()));
     assert!(declared_state_keys.contains(&"nestedLabel".to_owned()));
     assert!(declared_state_keys.contains(&"summary".to_owned()));
+}
+
+#[test]
+fn strips_nanatype_vue_imports_and_rejects_unsupported_esm() {
+    let ok_sfc = r#"<script setup>
+import { defineMeta, reactive } from '@nanatype/vue';
+defineMeta({ name: { "en-US": "ImportedMacros" }, default_size: [320, 120] });
+const s = reactive({ count: 1 });
+</script>
+<template>
+  <Col><Text>{{ state.count }}</Text></Col>
+</template>
+"#;
+    let compiled = compile_sfc_with_policy("ok_import.vue", ok_sfc, ScriptPolicy::AllowRuntime)
+        .expect("named @nanatype/vue import should strip cleanly");
+    let ScriptArtifact::Module { source, .. } = &compiled.script else {
+        panic!("expected runtime module");
+    };
+    assert!(
+        !source.contains("@nanatype/vue"),
+        "@nanatype/vue import must be stripped from runtime script: {source}"
+    );
+    assert!(source.contains("reactive("));
+
+    let bad_ext_import = r#"<script setup>
+import { foo } from './helper.js';
+</script>
+<template><Box><Text>hi</Text></Box></template>
+"#;
+    let errs = compile_sfc_with_policy("bad_ext.vue", bad_ext_import, ScriptPolicy::AllowRuntime)
+        .unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "script.esm"));
+
+    let bad_export = r#"<script setup>
+export const x = 1;
+</script>
+<template><Box><Text>hi</Text></Box></template>
+"#;
+    let errs = compile_sfc_with_policy("bad_export.vue", bad_export, ScriptPolicy::AllowRuntime)
+        .unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "script.esm"));
+
+    let bad_dyn_import = r#"<script setup>
+const m = import('./lazy.js');
+</script>
+<template><Box><Text>hi</Text></Box></template>
+"#;
+    let errs = compile_sfc_with_policy("bad_dyn.vue", bad_dyn_import, ScriptPolicy::AllowRuntime)
+        .unwrap_err();
+    assert!(errs.iter().any(|d| d.message.contains("dynamic `import()`")));
+}
+
+#[test]
+fn sfc_allows_skin_params_when_compiled_standalone_and_rejects_removed_box_list_attrs() {
+    let sfc_with_skin_param = r#"<script setup>
+defineMeta({ name: { "en-US": "SkinParamTest" }, default_size: [300, 120] });
+</script>
+<template>
+  <Col><Text>{{ param.skin_declared_label }}</Text></Col>
+</template>
+"#;
+    let compiled = compile_sfc("skin_param.vue", sfc_with_skin_param)
+        .expect("standalone SFC compilation should defer undeclared skin param checks");
+    let mut diags = Vec::new();
+    crate::validate_template("skin_param", &compiled.spec, &BTreeMap::new(), &mut diags);
+    assert!(diags.iter().any(|d| d.message.contains("undeclared param")));
+
+    let bad_box_child = r#"<template><Box child="legacy"><Text>hi</Text></Box></template>"#;
+    let errs = compile_sfc("bad_box_child.vue", bad_box_child).unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "template.box.child"));
+
+    let bad_box_tail = r#"<template><Box tail="bottom"><Text>hi</Text></Box></template>"#;
+    let errs = compile_sfc("bad_box_tail.vue", bad_box_tail).unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "template.box.tail"));
+
+    let bad_list_empty = r#"<template><Row v-for="m in chat.messages" empty="none"><Text>{{ item.text }}</Text></Row></template>"#;
+    let errs = compile_sfc("bad_list_empty.vue", bad_list_empty).unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "template.list.empty"));
+
+    let bad_image_blur = r#"<template><Image src="bind:media.cover" blur="8" /></template>"#;
+    let errs = compile_sfc("bad_image_blur.vue", bad_image_blur).unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "template.image.blur"));
 }

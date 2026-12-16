@@ -687,6 +687,9 @@ pub(crate) fn qualify_resources(table: &mut toml::Table, owner: &str) {
     }
     if let Some(toml::Value::Table(history)) = table.get_mut("history") {
         qualify_frame(history, "bubble_frame", owner);
+        if let Some(toml::Value::Table(bubble)) = history.get_mut("bubble") {
+            qualify_frame(bubble, "frame", owner);
+        }
         qualify_decor_array(history, owner);
     }
     if let Some(toml::Value::Table(sounds)) = table.get_mut("sounds") {
@@ -952,7 +955,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("wrapped.ntpkg");
         let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
-        let metadata = "format=1\nschema=4\nid='example.function'\nversion='1.0.0'\ncapabilities=['template','script']\n";
+        let metadata = "format=1\nschema=5\nid='example.function'\nversion='1.0.0'\ncapabilities=['template','script']\n";
         let vue = "<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ n: 0 });\n</script>\n<template><Text id=\"t\">{{ state.n }}</Text></template>\n";
         for (path, bytes) in [
             ("wrapper/package.toml", metadata),
@@ -1016,7 +1019,7 @@ mod tests {
                     path, PACKAGE_MANIFEST,
                     "oversized payload must never be read"
                 );
-                Ok(b"format=1\nschema=4\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n".to_vec())
+                Ok(b"format=1\nschema=5\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n".to_vec())
             }
             fn file_len(&self, path: &str) -> Result<u64, FileError> {
                 Ok(if path == PACKAGE_MANIFEST {
@@ -1038,7 +1041,7 @@ mod tests {
 
     #[test]
     fn unknown_manifest_keys_are_rejected() {
-        let valid = "format=1\nschema=4\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
+        let valid = "format=1\nschema=5\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
         assert!(PackageManifest::parse(valid).is_ok());
         for typo in [
             "licenced_to='Someone'",
@@ -1103,7 +1106,7 @@ mod tests {
         fs::create_dir_all(dir.path().join("script")).unwrap();
         fs::write(
             dir.path().join("script").join(PACKAGE_MANIFEST),
-            "format=1\nschema=4\nid='script'\nversion='1.0.0'\ncapabilities=['script']\n",
+            "format=1\nschema=5\nid='script'\nversion='1.0.0'\ncapabilities=['script']\n",
         )
         .unwrap();
         assert!(fails("script").contains("templates/*.vue"));
@@ -1167,7 +1170,7 @@ mod tests {
         // Missing templates/*.vue must fail validate_content
         let pkg_toml = "\
 format = 1
-schema = 4
+schema = 5
 id = \"user.mini_player\"
 version = \"1.0.0\"
 capabilities = [\"template\"]
@@ -1216,7 +1219,7 @@ defineMeta({
         fs::create_dir_all(no_cap_dir.join("templates")).unwrap();
         fs::write(
             no_cap_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 4\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
+            "format = 1\nschema = 5\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
         )
         .unwrap();
         fs::write(no_cap_dir.join("note.txt"), "hi").unwrap();
@@ -1234,7 +1237,7 @@ defineMeta({
     fn script_spec_reads_and_memory_mb_validate() {
         let valid = "\
 format = 1
-schema = 4
+schema = 5
 id = \"user.meter\"
 version = \"1.0.0\"
 capabilities = [\"resources\", \"template\", \"script\"]

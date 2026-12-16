@@ -27,7 +27,7 @@ fn write_package(root: &std::path::Path, id: &str, extra: &str) {
     fs::write(
         dir.join(PACKAGE_MANIFEST),
         format!(
-            "format=1\nschema=4\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
+            "format=1\nschema=5\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
         ),
     )
     .unwrap();
@@ -356,7 +356,7 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
     fs::create_dir_all(&app).unwrap();
     fs::write(
         app.join(PACKAGE_MANIFEST),
-        "format=1\nschema=4\nid='example.app'\nversion='1.0.0'\ncapabilities=['template','script','resources']\n\
+        "format=1\nschema=5\nid='example.app'\nversion='1.0.0'\ncapabilities=['template','script','resources']\n\
          [dependencies]\n'example.words'='1.0.0'\n\
          [script]\nreads=['pkg:example.words/common']\n\
          [data.hidden]\npath='hidden.txt'\nformat='text'\nformat_version=1\nsource='s'\nlicense='l'\n",

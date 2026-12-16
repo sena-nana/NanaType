@@ -478,10 +478,16 @@ pub enum DataQuery {
 }
 
 impl LoadedData {
-    pub fn query(&self, query: &DataQuery) -> Result<serde_json::Value, String> {
+    pub fn query_bytes(&self, query: &DataQuery) -> Result<Vec<u8>, String> {
         use serde_json::{Value, json};
         let unsupported = || format!("query not supported for {} data", self.format.name());
-        let value = match (query, &self.value) {
+        let check_depth = |value: &Value, offset: usize| -> Result<(), String> {
+            if depth(value) + offset > MAX_RESULT_DEPTH {
+                return Err(format!("result nesting exceeds {MAX_RESULT_DEPTH}"));
+            }
+            Ok(())
+        };
+        match (query, &self.value) {
             (DataQuery::Info {}, value) => {
                 let count = match value {
                     DataValue::Text(t) => json!({"lines": t.lines()}),
@@ -498,15 +504,12 @@ impl LoadedData {
                 if let (Value::Object(info), Value::Object(count)) = (&mut info, count) {
                     info.extend(count);
                 }
-                info
+                bounded_to_vec(&info)
             }
-            (DataQuery::Whole {}, DataValue::Text(t)) => {
-                bounded(&t.text)?;
-                Value::String(t.text.to_string())
-            }
+            (DataQuery::Whole {}, DataValue::Text(t)) => bounded_to_vec(&*t.text),
             (DataQuery::Whole {}, DataValue::Json(v)) => {
-                bounded(v)?;
-                v.clone()
+                check_depth(v, 0)?;
+                bounded_to_vec(v)
             }
             (DataQuery::Lines { start, count }, DataValue::Text(t)) => {
                 let count = rows(*count)?;
@@ -514,13 +517,12 @@ impl LoadedData {
                     .take(count)
                     .map_while(|i| t.line(i))
                     .collect();
-                bounded(&lines)?;
-                json!(lines)
+                bounded_to_vec(&lines)
             }
             (DataQuery::Pointer { pointer }, DataValue::Json(v)) => {
                 let found = point(v, pointer)?;
-                bounded(found)?;
-                found.clone()
+                check_depth(found, 0)?;
+                bounded_to_vec(found)
             }
             (
                 DataQuery::Slice {
@@ -535,20 +537,29 @@ impl LoadedData {
                 match point(v, pointer)? {
                     Value::Array(a) => {
                         let items: Vec<_> = a.iter().skip(start).take(count).collect();
-                        bounded(&items)?;
-                        json!(items)
+                        for item in &items {
+                            check_depth(item, 1)?;
+                        }
+                        bounded_to_vec(&items)
                     }
                     Value::Object(o) => {
+                        #[derive(Serialize)]
+                        struct SliceEntry<'a> {
+                            key: &'a str,
+                            value: &'a Value,
+                        }
                         let entries: Vec<_> = o
                             .iter()
                             .skip(start)
                             .take(count)
-                            .map(|(k, v)| json!({"key": k, "value": v}))
+                            .map(|(key, value)| SliceEntry { key, value })
                             .collect();
-                        bounded(&entries)?;
-                        json!(entries)
+                        for entry in &entries {
+                            check_depth(entry.value, 2)?;
+                        }
+                        bounded_to_vec(&entries)
                     }
-                    _ => return Err("slice needs an array or object".into()),
+                    _ => Err("slice needs an array or object".into()),
                 }
             }
             (DataQuery::Glyph { character }, DataValue::Strokes(s)) => {
@@ -557,7 +568,7 @@ impl LoadedData {
                     return Err("glyph needs exactly one character".into());
                 };
                 match s.glyph(c) {
-                    None => Value::Null,
+                    None => Ok(b"null".to_vec()),
                     Some(glyph) => {
                         let strokes: Vec<Vec<Value>> = glyph
                             .strokes
@@ -565,17 +576,18 @@ impl LoadedData {
                             .map(|stroke| stroke.iter().map(command).collect())
                             .collect();
                         let value = json!({"strokes": strokes, "medians": glyph.medians});
-                        bounded(&value)?;
-                        value
+                        check_depth(&value, 0)?;
+                        bounded_to_vec(&value)
                     }
                 }
             }
-            _ => return Err(unsupported()),
-        };
-        if depth(&value) > MAX_RESULT_DEPTH {
-            return Err(format!("result nesting exceeds {MAX_RESULT_DEPTH}"));
+            _ => Err(unsupported()),
         }
-        Ok(value)
+    }
+
+    pub fn query(&self, query: &DataQuery) -> Result<serde_json::Value, String> {
+        let bytes = self.query_bytes(query)?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
     }
 }
 
@@ -623,25 +635,26 @@ fn depth(value: &serde_json::Value) -> usize {
     max
 }
 
-/// Serialize into a counter that stops at the result budget, so an oversized
-/// value is refused before it is copied.
-fn bounded(value: &impl Serialize) -> Result<(), String> {
-    struct Budget(usize);
-    impl std::io::Write for Budget {
+/// Serialize once into a bounded `Vec<u8>` buffer that stops at the result budget.
+fn bounded_to_vec(value: &(impl Serialize + ?Sized)) -> Result<Vec<u8>, String> {
+    struct BudgetVec(Vec<u8>);
+    impl std::io::Write for BudgetVec {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0 += buf.len();
-            if self.0 > MAX_QUERY_RESULT_BYTES {
+            if self.0.len().saturating_add(buf.len()) > MAX_QUERY_RESULT_BYTES {
                 return Err(std::io::Error::other("budget"));
             }
+            self.0.extend_from_slice(buf);
             Ok(buf.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }
-    serde_json::to_writer(Budget(0), value).map_err(|_| {
+    let mut writer = BudgetVec(Vec::new());
+    serde_json::to_writer(&mut writer, value).map_err(|_| {
         format!("result exceeds {MAX_QUERY_RESULT_BYTES} bytes; query a smaller range")
-    })
+    })?;
+    Ok(writer.0)
 }
 
 /// What the consent screen shows for one declared read.
@@ -779,12 +792,12 @@ impl DataAccess {
     pub fn disclosures(&self) -> impl Iterator<Item = &DataDisclosure> {
         self.items.values().map(|i| &i.disclosure)
     }
-    /// Answer one script request; parsing happens on first use.
-    pub fn answer(
+    /// Answer one script request as bounded JSON bytes; parsing happens on first use.
+    pub fn answer_bytes(
         &self,
         reference: &str,
         query: &serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
+    ) -> Result<Vec<u8>, String> {
         let item = self
             .items
             .get(reference)
@@ -796,7 +809,17 @@ impl DataAccess {
             .get_or_init(|| parse_data(&item.spec, &item.bytes, false))
             .as_ref()
             .map_err(Clone::clone)?;
-        loaded.query(&query)
+        loaded.query_bytes(&query)
+    }
+
+    /// Answer one script request; parsing happens on first use.
+    pub fn answer(
+        &self,
+        reference: &str,
+        query: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let bytes = self.answer_bytes(reference, query)?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
     }
 }
 

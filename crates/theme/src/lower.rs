@@ -13,11 +13,13 @@ use std::sync::Arc;
 use nanatype_model::Rgba8;
 
 use crate::design_system::{
-    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles, SurfaceSpec,
-    TextStyleSpec, ThemeColor, TypographyRoles,
+    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRole, SurfaceRoles,
+    SurfaceSpec, TextStyleSpec, ThemeColor, TypographyRoles,
 };
+use crate::load::SkinDiagnostic;
 use crate::manifest::{
-    Appearance, ColorRole, FontRole, HistoryEntrance, ShapeSpec, Skin, TextAlign,
+    Appearance, BoxSpec, BoxSurfaceAuthored, ColorRole, FontRole, HistoryBubbleAuthored,
+    HistoryEntrance, HistoryPanel, HistoryPanelAuthored, ShapeSpec, Skin, TextAlign,
 };
 
 fn contrasting_text(bg: Rgba8) -> Rgba8 {
@@ -143,6 +145,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     };
 
     let primary = SurfaceSpec {
+        inherits: None,
         color: ThemeColor::Rgba(b.color),
         border_color: ThemeColor::Rgba(b.border_color),
         border_width: b.border_width,
@@ -169,6 +172,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     };
 
     let card = SurfaceSpec {
+        inherits: None,
         color: ThemeColor::Rgba(if h.bubble_color.a > 0 {
             h.bubble_color
         } else {
@@ -203,6 +207,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
 
     let pill = if let Some(np) = &h.name_plate {
         SurfaceSpec {
+            inherits: None,
             color: np.color.into(),
             border_color: np
                 .border_color
@@ -223,6 +228,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
         }
     } else {
         SurfaceSpec {
+            inherits: None,
             color: ThemeColor::Rgba(if d.nameplate.color.a > 0 {
                 d.nameplate.color
             } else {
@@ -255,6 +261,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
 
     let panel = if let Some(hp) = &h.panel {
         SurfaceSpec {
+            inherits: None,
             color: ThemeColor::Rgba(hp.color),
             border_color: hp
                 .border_color
@@ -282,6 +289,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
 
     let track_radius = if b.radius > 0.0 { 999.0 } else { 0.0 };
     let track = SurfaceSpec {
+        inherits: None,
         color: ThemeColor::SurfaceSubtle,
         border_color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
         border_width: 0.0,
@@ -342,15 +350,303 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     }
 }
 
-/// Populate `resolved_design_system` on `skin` and refresh `provided_components`
+fn resolve_aligned_surface(
+    ds: &DesignSystem,
+    role: &SurfaceRole,
+    field: &str,
+    diags: &mut Option<&mut Vec<SkinDiagnostic>>,
+) -> Option<SurfaceSpec> {
+    if *role == SurfaceRole::Transparent {
+        return Some(SurfaceSpec {
+            color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
+            border_color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
+            border_width: 0.0,
+            radius: 0.0,
+            padding: [0.0; 4],
+            glow_blur: 0.0,
+            ..SurfaceSpec::default()
+        });
+    }
+    let resolved = ds.resolve_surface(role).cloned();
+    if resolved.is_none()
+        && let Some(out) = diags.as_deref_mut()
+    {
+        out.push(SkinDiagnostic::error(
+            field.to_owned(),
+            format!("unknown surface role `{}`", role.as_str()),
+        ));
+    }
+    resolved
+}
+
+fn sync_shape_from_surface(
+    dst: &mut ShapeSpec,
+    src: &ShapeSpec,
+    material: bool,
+    border_material: bool,
+    contour: bool,
+    gradient: bool,
+    radii: bool,
+    border_widths: bool,
+    border_style: bool,
+    shadows: bool,
+) {
+    if !material {
+        dst.material = src.material.clone();
+    }
+    if !border_material {
+        dst.border_material = src.border_material.clone();
+    }
+    if !contour {
+        dst.contour = src.contour;
+    }
+    if !gradient {
+        dst.gradient = src.gradient.clone();
+    }
+    if !radii {
+        dst.radii = src.radii;
+    }
+    if !border_widths {
+        dst.border_widths = src.border_widths;
+    }
+    if !border_style {
+        dst.border_style = src.border_style;
+    }
+    if !shadows {
+        dst.shadows = src.shadows.clone();
+    }
+}
+
+fn sync_box_from_surface(
+    box_: &mut BoxSpec,
+    authored: &BoxSurfaceAuthored,
+    ds: &DesignSystem,
+    surf: &SurfaceSpec,
+) {
+    if !authored.color {
+        box_.color = ds.resolve_color(surf.color);
+    }
+    if !authored.border_color {
+        box_.border_color = ds.resolve_color(surf.border_color);
+    }
+    if !authored.border_width {
+        box_.border_width = surf.border_width;
+    }
+    if !authored.inner_border_color {
+        box_.inner_border_color = surf.inner_border_color.map(|c| ds.resolve_color(c));
+    }
+    if !authored.inner_border_width {
+        box_.inner_border_width = surf.inner_border_width;
+    }
+    if !authored.radius {
+        box_.radius = surf.radius;
+    }
+    if !authored.glow {
+        box_.glow = surf.glow.map(|c| ds.resolve_color(c));
+    }
+    if !authored.glow_blur {
+        box_.glow_blur = surf.glow_blur;
+    }
+    if !authored.shadow {
+        box_.shadow = surf.shadow.clone();
+    }
+    if !authored.frame {
+        box_.frame = surf.frame.clone();
+    }
+    sync_shape_from_surface(
+        &mut box_.shape,
+        &surf.shape,
+        authored.shape_material,
+        authored.shape_border_material,
+        authored.shape_contour,
+        authored.shape_gradient,
+        authored.shape_radii,
+        authored.shape_border_widths,
+        authored.shape_border_style,
+        authored.shape_shadows,
+    );
+}
+
+fn sync_panel_from_surface(
+    panel: &mut HistoryPanel,
+    authored: &HistoryPanelAuthored,
+    ds: &DesignSystem,
+    surf: &SurfaceSpec,
+) {
+    if !authored.color {
+        panel.color = ds.resolve_color(surf.color);
+    }
+    if !authored.border_color {
+        let c = ds.resolve_color(surf.border_color);
+        panel.border_color = if c.a > 0 || surf.border_width > 0.0 {
+            Some(c.into())
+        } else {
+            None
+        };
+    }
+    if !authored.border_width {
+        panel.border_width = surf.border_width;
+    }
+    if !authored.radius {
+        panel.radius = surf.radius;
+    }
+    if !authored.padding {
+        panel.padding = surf.padding;
+    }
+    sync_shape_from_surface(
+        &mut panel.shape,
+        &surf.shape,
+        authored.shape_material,
+        authored.shape_border_material,
+        authored.shape_contour,
+        authored.shape_gradient,
+        authored.shape_radii,
+        authored.shape_border_widths,
+        authored.shape_border_style,
+        authored.shape_shadows,
+    );
+}
+
+/// Synchronize surface-aligned `[dialogue.box]`, `[dialogue.responsive.*.box]`,
+/// `[history.panel]`, and `[history.bubble]` fields from `skin.design_system`,
+/// preserving any explicitly authored field overrides.
+pub fn apply_surface_alignment(skin: &mut Skin, mut diags: Option<&mut Vec<SkinDiagnostic>>) {
+    let ds = Arc::clone(&skin.design_system);
+    let alignment = skin.surface_alignment.clone();
+
+    if let Some(role) = skin.dialogue.box_.surface.clone()
+        && let Some(surf) =
+            resolve_aligned_surface(&ds, &role, "dialogue.box.surface", &mut diags)
+    {
+        sync_box_from_surface(&mut skin.dialogue.box_, &alignment.dialogue_box, &ds, &surf);
+        if !alignment.dialogue_box.padding {
+            skin.dialogue.padding = surf.padding;
+        }
+    }
+
+    if let Some(responsive) = &mut skin.dialogue.responsive {
+        let default_authored = BoxSurfaceAuthored::default();
+        let mut sync_layout_box = |key: &str, layout: &mut crate::DialogueLayout| {
+            if let Some(box_) = &mut layout.box_
+                && let Some(role) = box_.surface.clone()
+            {
+                let field = format!("dialogue.responsive.{key}.box.surface");
+                if let Some(surf) = resolve_aligned_surface(&ds, &role, &field, &mut diags) {
+                    let authored = alignment
+                        .responsive_boxes
+                        .get(key)
+                        .unwrap_or(&default_authored);
+                    sync_box_from_surface(box_, authored, &ds, &surf);
+                }
+            }
+        };
+        sync_layout_box("landscape", &mut responsive.landscape);
+        sync_layout_box("portrait", &mut responsive.portrait);
+        sync_layout_box("single_line", &mut responsive.single_line);
+        for (i, rule) in responsive.rules.iter_mut().enumerate() {
+            let key = format!("rules.{i}");
+            sync_layout_box(&key, &mut rule.layout);
+        }
+    }
+
+    if let Some(panel) = &mut skin.history.panel
+        && let Some(role) = panel.surface.clone()
+        && let Some(surf) =
+            resolve_aligned_surface(&ds, &role, "history.panel.surface", &mut diags)
+    {
+        sync_panel_from_surface(panel, &alignment.history_panel, &ds, &surf);
+    }
+
+    if let Some(bubble) = skin.history.bubble.clone() {
+        let authored: &HistoryBubbleAuthored = &alignment.history_bubble;
+        if let Some(role) = &bubble.surface
+            && let Some(surf) =
+                resolve_aligned_surface(&ds, role, "history.bubble.surface", &mut diags)
+        {
+            if !authored.color {
+                skin.history.bubble_color = ds.resolve_color(surf.color);
+            }
+            if !authored.border {
+                let c = ds.resolve_color(surf.border_color);
+                skin.history.bubble_border = if c.a > 0 || surf.border_width > 0.0 {
+                    Some(c)
+                } else {
+                    None
+                };
+            }
+            if !authored.border_width {
+                skin.history.bubble_border_width = surf.border_width;
+            }
+            if !authored.radius {
+                skin.history.bubble_radius = surf.radius;
+            }
+            if !authored.padding {
+                skin.history.bubble_padding = [surf.padding[0], surf.padding[1]];
+            }
+            if !authored.frame {
+                skin.history.bubble_frame = surf.frame.clone();
+            }
+            if !authored.material {
+                skin.history.bubble_material = surf.shape.material.clone();
+            }
+            if !authored.contour {
+                skin.history.bubble_contour = surf.shape.contour;
+            }
+            if !authored.gradient {
+                skin.history.bubble_gradient = surf.shape.gradient.clone();
+            }
+            if !authored.radii {
+                skin.history.bubble_radii = surf.shape.radii;
+            }
+            if !authored.shadows {
+                skin.history.bubble_shadows = surf.shape.shadows.clone();
+            }
+        }
+        if let Some(v) = bubble.color {
+            skin.history.bubble_color = v;
+        }
+        if let Some(v) = bubble.border {
+            skin.history.bubble_border = Some(v);
+        }
+        if let Some(v) = bubble.border_width {
+            skin.history.bubble_border_width = v;
+        }
+        if let Some(v) = bubble.radius {
+            skin.history.bubble_radius = v;
+        }
+        if let Some(v) = bubble.padding {
+            skin.history.bubble_padding = v;
+        }
+        if let Some(v) = bubble.frame {
+            skin.history.bubble_frame = Some(v);
+        }
+        if let Some(v) = bubble.material {
+            skin.history.bubble_material = Some(v);
+        }
+        if let Some(v) = bubble.contour {
+            skin.history.bubble_contour = Some(v);
+        }
+        if let Some(v) = bubble.gradient {
+            skin.history.bubble_gradient = Some(v);
+        }
+        if let Some(v) = bubble.radii {
+            skin.history.bubble_radii = Some(v);
+        }
+        if let Some(v) = bubble.shadows {
+            skin.history.bubble_shadows = v;
+        }
+    }
+}
+
+/// Recompute `design_system` (when derived), keep surface-aligned `[dialogue.box]`,
+/// `[history.panel]`, and `[history.bubble]` in sync, and refresh `provided_components`
 /// from the skin's parsed Skin Kit overlay spec.
 pub fn finalize_skin(skin: &mut Skin) {
-    let ds = match &skin.design_system {
-        Some(ds) => ds.clone(),
-        None => lower_design_system(skin),
-    };
-    let ds = Arc::new(ds);
-    skin.resolved_design_system = Arc::clone(&ds);
+    if !skin.has_explicit_design_system {
+        skin.design_system = Arc::new(lower_design_system(skin));
+    }
+    apply_surface_alignment(skin, None);
+    let ds = Arc::clone(&skin.design_system);
     if !skin.kit_overlay.is_empty() {
         let (provided, components) = skin.kit_overlay.resolve(&ds);
         skin.provided_components = Arc::new(provided);
@@ -435,5 +731,86 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn surface_alignment_resolves_and_resyncs_dialogue_box_panel_and_bubble() {
+        let files = crate::MemoryFiles::new(&[
+            (
+                "package.toml",
+                br#"
+format = 1
+schema = 5
+id = "user.surface_aligned"
+version = "1.0.0"
+capabilities = ["skin"]
+"#,
+            ),
+            (
+                "skin.toml",
+                br##"
+[meta]
+schema = 5
+id = "user.surface_aligned"
+version = "1.0.0"
+
+[design_system.palette]
+appearance = "dark"
+surface = "#111827ee"
+border = "#38bdf899"
+
+[design_system.surfaces.primary]
+color = "surface"
+border_color = "border"
+border_width = 2
+radius = 18
+padding = [20, 26, 20, 26]
+
+[design_system.surfaces.panel]
+inherits = "primary"
+radius = 12
+
+[design_system.surfaces.card]
+inherits = "primary"
+radius = 10
+padding = [12, 14, 12, 14]
+
+[dialogue.box]
+surface = "primary"
+radius = 6
+
+[history.panel]
+surface = "panel"
+
+[history.bubble]
+surface = "card"
+"##,
+            ),
+        ]);
+        let loaded = crate::load(std::sync::Arc::new(files), crate::SkinOrigin::Builtin, &(), "0.1.0")
+            .unwrap();
+        let mut skin = (*loaded.skin).clone();
+        assert_eq!(
+            skin.dialogue.box_.color,
+            nanatype_model::Rgba8::rgba(0x11, 0x18, 0x27, 0xee)
+        );
+        // Explicitly authored radius override is preserved!
+        assert_eq!(skin.dialogue.box_.radius, 6.0);
+        assert_eq!(skin.dialogue.box_.border_width, 2.0);
+        assert_eq!(skin.dialogue.padding, [20.0, 26.0, 20.0, 26.0]);
+        assert_eq!(skin.history.panel.as_ref().unwrap().radius, 12.0);
+        assert_eq!(skin.history.panel.as_ref().unwrap().color, skin.dialogue.box_.color);
+        assert_eq!(skin.history.bubble_radius, 10.0);
+        assert_eq!(skin.history.bubble_padding, [12.0, 14.0]);
+
+        // Mutating design_system.surfaces.primary.color and finalizing re-syncs aligned box!
+        skin.design_system_mut().surfaces.primary.color =
+            crate::ThemeColor::Rgba(nanatype_model::Rgba8::rgb(10, 20, 30));
+        crate::finalize_skin(&mut skin);
+        assert_eq!(
+            skin.dialogue.box_.color,
+            nanatype_model::Rgba8::rgb(10, 20, 30)
+        );
+        assert_eq!(skin.dialogue.box_.radius, 6.0);
     }
 }

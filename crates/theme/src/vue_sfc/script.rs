@@ -7,8 +7,8 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, BindingPattern, CallExpression,
     ChainElement, Declaration, ExportDefaultDeclarationKind, Expression, ForStatementInit,
-    ForStatementLeft, MemberExpression, ObjectPropertyKind, PropertyKey, Statement, UnaryOperator,
-    VariableDeclaration,
+    ForStatementLeft, ImportDeclarationSpecifier, MemberExpression, ObjectPropertyKind,
+    PropertyKey, Statement, UnaryOperator, VariableDeclaration,
 };
 use oxc_parser::Source;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -197,6 +197,53 @@ pub fn analyze_script(
 
     for stmt in &parsed.program.body {
         if matches!(stmt, Statement::EmptyStatement(_)) {
+            continue;
+        }
+        if let Statement::ImportDeclaration(decl) = stmt {
+            if decl.source.value == "@nanatype/vue" {
+                let valid_specifiers = decl.specifiers.as_ref().is_none_or(|specs| {
+                    specs
+                        .iter()
+                        .all(|s| matches!(s, ImportDeclarationSpecifier::ImportSpecifier(_)))
+                });
+                if valid_specifiers {
+                    macro_spans.push(MacroSpan {
+                        start: decl.span.start as usize,
+                        end: decl.span.end as usize,
+                    });
+                } else {
+                    diags.push(map.error(
+                        full_source,
+                        base + decl.span.start as usize,
+                        "script.esm",
+                        "default and namespace imports from `@nanatype/vue` are not supported; use named imports",
+                    ));
+                }
+            } else {
+                diags.push(map.error(
+                    full_source,
+                    base + decl.span.start as usize,
+                    "script.esm",
+                    format!(
+                        "ESM `import` from `{}` is not supported in `<script setup>`; only `@nanatype/vue` imports are allowed",
+                        decl.source.value.as_str().unwrap_or("")
+                    ),
+                ));
+            }
+            continue;
+        }
+        if matches!(
+            stmt,
+            Statement::ExportDefaultDeclaration(_)
+                | Statement::ExportDeclaration(_)
+                | Statement::ExportAllDeclaration(_)
+        ) {
+            diags.push(map.error(
+                full_source,
+                base + stmt.span().start as usize,
+                "script.esm",
+                "ESM `export` statements are not supported in `<script setup>`",
+            ));
             continue;
         }
         if let Some((macro_name, call, span)) = macro_call_from_stmt(stmt) {
@@ -702,6 +749,12 @@ impl RuntimeScanner {
                 for arg in &call.arguments {
                     self.scan_argument(arg);
                 }
+            }
+            Expression::ImportExpression(imp) => {
+                self.macro_errors.push((
+                    imp.span.start as usize,
+                    "dynamic `import()` is not supported in `<script setup>`".into(),
+                ));
             }
             Expression::NewExpression(n) => {
                 self.scan_expression(&n.callee, None);

@@ -8,6 +8,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bindings;
+pub use bindings::{
+    BindingKind, BindingNamespace, BindingPath, CHAT_SLOT_FIELDS, HOST_BINDINGS, HostBindingSpec,
+    TextPart, TextTemplate, ValueFormatter, all_host_binding_paths, host_binding_kind,
+};
 mod contour;
 mod data;
 pub use data::{
@@ -17,9 +22,9 @@ pub use data::{
 };
 mod design_system;
 pub use design_system::{
-    DesignSystem, MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MotionTokens, PaletteSpec,
-    SpacingTokens, SurfaceRole, SurfaceRoles, SurfaceSpec, TextRole, TextStyleSpec, ThemeColor,
-    TypographyRoles,
+    DesignSystem, DesignSystemPatch, MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MotionTokens,
+    PaletteSpec, SpacingTokens, SurfacePatch, SurfaceRole, SurfaceRoles, SurfaceSpec, TextRole,
+    TextStyleSpec, ThemeColor, TypographyRoles,
 };
 mod files;
 mod fonts;
@@ -62,16 +67,16 @@ mod shipped;
 mod template;
 mod template_params;
 pub use template::{
-    AxisAlign, BindingKind, BindingNamespace, BindingPath, Condition, ConditionLiteral, ImageFit,
-    ImageSource, JustifyContent, KitPropValue, ListDirection, MAX_CONDITION_DEPTH,
-    MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE,
-    NodeLayout, PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
-    TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU,
-    TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
+    AxisAlign, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent, KitPropValue,
+    ListDirection, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH,
+    MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode, ProgressVariant,
+    ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK,
+    TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
+    TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
     TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
     TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode,
-    TemplateSpec, TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
-    load_templates_bundle, resolve_template, validate_template,
+    TemplateSpec, builtin_templates, load_templates_bundle, resolve_template, validate_template,
+    validate_template_without_skin_params,
 };
 pub use template_params::TypedParamBinding;
 mod vue_sfc;
@@ -108,10 +113,11 @@ pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };
 pub use skin_kit::{
-    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitImportSource, KitLayoutHints,
-    KitTextSlot, KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
-    SkinKitOverlay, SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
-    density_padding_scale, density_spacing_scale, resolve_base_kit_component,
+    KitComponent, KitComponentPatch, KitComponentStyle, KitDensity, KitDensityPatch,
+    KitImportSource, KitLayoutHints, KitTextSlot, KitTextSlotPatch, KitVariant, KitVariantPatch,
+    ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig, SkinKitOverlay,
+    SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
+    density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
     standard_density_patch, standard_variant_patch, validate_override_params,
 };
 pub use toml::Table as TomlTable;

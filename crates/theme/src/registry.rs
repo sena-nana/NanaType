@@ -345,6 +345,62 @@ impl SkinRegistry {
         out
     }
 
+    fn template_bundle_from_skin_entry(
+        package_id: String,
+        origin: SkinOrigin,
+        entry: &SkinEntry,
+    ) -> TemplateBundleEntry {
+        if !entry.errors.is_empty() {
+            return TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: BTreeMap::new(),
+                errors: entry.errors.clone(),
+            };
+        }
+        let Some(skin) = &entry.skin else {
+            return TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: BTreeMap::new(),
+                errors: vec![SkinDiagnostic::error(
+                    "templates",
+                    "template package failed to load skin",
+                )],
+            };
+        };
+        if skin.templates.is_empty() {
+            return TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: BTreeMap::new(),
+                errors: vec![SkinDiagnostic::error(
+                    "templates",
+                    "template package must define at least one templates/*.vue entry",
+                )],
+            };
+        }
+        let collisions = check_template_state_collisions(&skin.templates);
+        if !collisions.is_empty() {
+            return TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: BTreeMap::new(),
+                errors: collisions,
+            };
+        }
+        TemplateBundleEntry {
+            package_id,
+            origin,
+            templates: skin
+                .templates
+                .iter()
+                .map(|(k, v)| (k.clone(), Arc::new(v.clone())))
+                .collect(),
+            errors: Vec::new(),
+        }
+    }
+
     fn read_template_bundle(
         &self,
         package_id: String,
@@ -356,16 +412,27 @@ impl SkinRegistry {
             .map_err(diagnostics)
             .and_then(|files| crate::load_templates_bundle(&*files))
         {
-            Ok(bundle) => TemplateBundleEntry {
-                package_id,
-                origin,
-                templates: bundle
-                    .templates
-                    .into_iter()
-                    .map(|(k, v)| (k, Arc::new(v)))
-                    .collect(),
-                errors: Vec::new(),
-            },
+            Ok(bundle) => {
+                let collisions = check_template_state_collisions(&bundle.templates);
+                if !collisions.is_empty() {
+                    return TemplateBundleEntry {
+                        package_id,
+                        origin,
+                        templates: BTreeMap::new(),
+                        errors: collisions,
+                    };
+                }
+                TemplateBundleEntry {
+                    package_id,
+                    origin,
+                    templates: bundle
+                        .templates
+                        .into_iter()
+                        .map(|(k, v)| (k, Arc::new(v)))
+                        .collect(),
+                    errors: Vec::new(),
+                }
+            }
             Err(errors) => TemplateBundleEntry {
                 package_id,
                 origin,
@@ -448,7 +515,11 @@ impl SkinRegistry {
         if package.capabilities.contains(&PackageCapability::Template)
             || package.capabilities.contains(&PackageCapability::Script)
         {
-            crate::load_templates_bundle(&*files)?;
+            let bundle = crate::load_templates_bundle(&*files)?;
+            let collisions = check_template_state_collisions(&bundle.templates);
+            if !collisions.is_empty() {
+                return Err(collisions);
+            }
         }
         // Imports validate every declared resource completely; nothing executes.
         let mut references: Vec<String> = package.data.keys().cloned().collect();
@@ -636,31 +707,40 @@ impl SkinRegistry {
 
         for b in builtins() {
             let files = builtin_files(b);
+            // Built-in packages do not change during this process. Keep both
+            // their static catalogue and any lazily prepared GPU programs.
+            let entry = match self.entry(&b.id) {
+                Some(entry) => entry.clone(),
+                None => self.describe(b.id.clone(), files.clone(), SkinOrigin::Builtin),
+            };
             if let Ok(package) = PackageManifest::read(&*files) {
                 if package.capabilities.contains(&PackageCapability::Template)
                     || package.capabilities.contains(&PackageCapability::Script)
                 {
                     let has_skin = package.capabilities.contains(&PackageCapability::Skin);
-                    let entry = self.read_template_bundle(
-                        package.meta.id.clone(),
-                        SkinOrigin::Builtin,
-                        files.clone(),
-                    );
+                    let bundle_entry = if has_skin {
+                        Self::template_bundle_from_skin_entry(
+                            package.meta.id.clone(),
+                            SkinOrigin::Builtin,
+                            &entry,
+                        )
+                    } else {
+                        self.read_template_bundle(
+                            package.meta.id.clone(),
+                            SkinOrigin::Builtin,
+                            files.clone(),
+                        )
+                    };
                     if !has_skin
-                        || !entry.errors.is_empty()
-                        || entry.templates.values().any(|t| t.overrides.is_none())
+                        || !bundle_entry.errors.is_empty()
+                        || bundle_entry.templates.values().any(|t| t.overrides.is_none())
                     {
-                        templates.push(entry);
+                        templates.push(bundle_entry);
                     }
                 }
                 packages.push((package, SkinOrigin::Builtin));
             }
-            // Built-in packages do not change during this process. Keep both
-            // their static catalogue and any lazily prepared GPU programs.
-            entries.push(match self.entry(&b.id) {
-                Some(entry) => entry.clone(),
-                None => self.describe(b.id.clone(), files, SkinOrigin::Builtin),
-            });
+            entries.push(entry);
         }
 
         struct UserFolder {
@@ -719,12 +799,18 @@ impl SkinRegistry {
                 let name = pkg.meta.name.clone();
                 let author = pkg.meta.author.clone();
                 packages.push((pkg, origin.clone()));
-                if has_skin {
-                    entries.push(self.describe(id.clone(), files.clone(), origin.clone()));
+                let skin_entry =
+                    has_skin.then(|| self.describe(id.clone(), files.clone(), origin.clone()));
+                if let Some(entry) = &skin_entry {
+                    entries.push(entry.clone());
                 }
                 if has_templates {
-                    let entry =
-                        self.read_template_bundle(id.clone(), origin.clone(), files.clone());
+                    let entry = match &skin_entry {
+                        Some(se) => {
+                            Self::template_bundle_from_skin_entry(id.clone(), origin.clone(), se)
+                        }
+                        None => self.read_template_bundle(id.clone(), origin.clone(), files.clone()),
+                    };
                     if !has_skin
                         || !entry.errors.is_empty()
                         || entry.templates.values().any(|t| t.overrides.is_none())
@@ -933,7 +1019,11 @@ impl SkinRegistry {
         let Some(user_dir) = self.user_dir.clone() else {
             return Err(err("meta.id", "no user skin folder".into()));
         };
-        let previous = self.entry(&id).map(|e| e.version.clone());
+        let previous = self
+            .packages
+            .iter()
+            .find(|(pkg, _)| pkg.meta.id == id)
+            .map(|(pkg, _)| pkg.meta.version.clone());
         let staging = user_dir.join(format!(".{id}.installing"));
         let _ = fs::remove_dir_all(&staging);
         let write = || -> Result<(), FileError> {
@@ -1116,6 +1206,34 @@ impl SkinRegistry {
     }
 }
 
+fn check_template_state_collisions(
+    templates: &BTreeMap<String, crate::TemplateSpec>,
+) -> Vec<SkinDiagnostic> {
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (tmpl_id, spec) in templates {
+        if let crate::ScriptArtifact::Module {
+            declared_state_keys,
+            ..
+        } = &spec.script
+        {
+            for key in declared_state_keys {
+                if let Some(prev) = owners.get(key) {
+                    out.push(SkinDiagnostic::error(
+                        format!("templates.{tmpl_id}"),
+                        format!(
+                            "state key `{key}` declared by multiple templates (`{prev}` and `{tmpl_id}`)"
+                        ),
+                    ));
+                } else {
+                    owners.insert(key.clone(), tmpl_id.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod registry_tests {
     use super::*;
@@ -1148,7 +1266,7 @@ mod registry_tests {
         fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         fs::write(
             pkg_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 4\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 5\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         fs::write(
@@ -1189,5 +1307,83 @@ defineMeta({
         assert_eq!(bad_reg.template_packages().len(), 1);
         assert!(!bad_reg.template_packages()[0].errors.is_empty());
         assert!(bad_reg.external_templates(&[]).is_empty());
+    }
+
+    #[test]
+    fn install_reports_replaced_for_non_skin_package_and_rejects_state_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg_dir = dir.path().join("src_pkg");
+        fs::create_dir_all(pkg_dir.join("templates")).unwrap();
+        fs::write(
+            pkg_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 5\nid = \"user.tpl_only\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            pkg_dir.join("templates/one.vue"),
+            "<template><Text id=\"t\">{{ media.title }}</Text></template>\n",
+        )
+        .unwrap();
+        let archive1 = dir.path().join("v1.ntpkg");
+        crate::PackageProject::capture(&DirFiles::new(&pkg_dir))
+            .unwrap()
+            .export(&archive1)
+            .unwrap();
+
+        fs::write(
+            pkg_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 5\nid = \"user.tpl_only\"\nversion = \"1.1.0\"\ncapabilities = [\"template\"]\n",
+        )
+        .unwrap();
+        let archive2 = dir.path().join("v2.ntpkg");
+        crate::PackageProject::capture(&DirFiles::new(&pkg_dir))
+            .unwrap()
+            .export(&archive2)
+            .unwrap();
+
+        let install_dir = dir.path().join("installed");
+        let mut reg = SkinRegistry::new(Some(install_dir), "1.0.0");
+        assert_eq!(
+            reg.install(&archive1).unwrap(),
+            InstallOutcome::Installed {
+                id: "user.tpl_only".into()
+            }
+        );
+        assert_eq!(
+            reg.install(&archive2).unwrap(),
+            InstallOutcome::Replaced {
+                id: "user.tpl_only".into(),
+                previous: "1.0.0".into(),
+            }
+        );
+
+        // Cross-SFC declared_state_keys collision within a package must be rejected.
+        let collide_dir = dir.path().join("user.collide");
+        fs::create_dir_all(collide_dir.join("templates")).unwrap();
+        fs::write(
+            collide_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 5\nid = \"user.collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            collide_dir.join("templates/a.vue"),
+            "<script setup>\nconst state = reactive({ count: 0 });\n</script>\n<template><Text id=\"a\">{{ state.count }}</Text></template>\n",
+        )
+        .unwrap();
+        fs::write(
+            collide_dir.join("templates/b.vue"),
+            "<script setup>\nconst state = reactive({ count: 1 });\n</script>\n<template><Text id=\"b\">{{ state.count }}</Text></template>\n",
+        )
+        .unwrap();
+        let proj = crate::PackageProject::capture(&DirFiles::new(&collide_dir)).unwrap();
+        assert!(reg.inspect_project(&proj).is_err());
+
+        let collide_reg = SkinRegistry::new(Some(dir.path().to_path_buf()), "1.0.0");
+        let entry = collide_reg
+            .template_packages()
+            .iter()
+            .find(|b| b.package_id == "user.collide")
+            .unwrap();
+        assert!(!entry.errors.is_empty());
     }
 }

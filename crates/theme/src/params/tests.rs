@@ -429,6 +429,8 @@ fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
         restored.kit_overlay = skin.kit_overlay.clone();
         restored.provided_components = skin.provided_components.clone();
         restored.templates = skin.templates.clone();
+        restored.has_explicit_design_system = skin.has_explicit_design_system;
+        restored.surface_alignment = skin.surface_alignment.clone();
         crate::finalize_skin(&mut restored);
         assert_eq!(restored, *skin, "{}", entry.id);
     }
