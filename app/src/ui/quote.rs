@@ -7,7 +7,7 @@ use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
 use nana_ui_core::{AlignSpec, LengthSpec};
 use nanatype_model::{ChatRef, Rgba8};
-use nanatype_skin::{ReplySpec, Skin, TextSpec};
+use nanatype_skin::{PreparedSkin, ReplySpec, Skin, TextSpec};
 use nanatype_template::TextStrokeSpec;
 
 use super::{Stage, c};
@@ -55,7 +55,7 @@ pub fn colors(
     backdrop: Option<Rgba8>,
 ) -> (Rgba8, Rgba8) {
     let text = spec.color.map_or(text_color, |col| skin.color(col));
-    let name = skin.chrome.accent;
+    let name = skin.palette().accent;
     match backdrop {
         Some(bg) => (legible(name, bg, QUOTE_PICK), legible(text, bg, QUOTE_PICK)),
         _ => (text, text),
@@ -66,7 +66,7 @@ pub fn colors(
 /// Transparent overlays need a contrasting outline when no skin outline exists.
 pub fn quote_view(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
@@ -78,7 +78,7 @@ pub fn quote_view(
 /// Display quotes follow their own window; history quotes always stay horizontal.
 pub fn display_quote_view(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
@@ -101,7 +101,7 @@ pub fn column_width(spec: &ReplySpec, text: &TextSpec) -> f32 {
 
 fn quote_view_on(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
@@ -161,9 +161,9 @@ fn quote_view_on(
         reply.user.avatar.as_ref().map(ToString::to_string),
         &reply.user.name,
         (size * 1.4).round(),
-        c(skin.chrome.accent),
+        c(skin.palette().accent),
     ));
-    let mut bar = c(skin.chrome.accent);
+    let mut bar = c(skin.palette().accent);
     bar[3] *= opacity;
     widget(
         Stack::row((size * 0.4).round())

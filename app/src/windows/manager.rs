@@ -21,7 +21,12 @@ pub(crate) fn set_input_visibility(s: &mut Settings, input_visible: &mut bool, v
     }
 }
 
-pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_visible: bool) -> Desired {
+pub fn desired(
+    kind: WindowKind,
+    skin: &PreparedSkin,
+    s: &Settings,
+    input_visible: bool,
+) -> Desired {
     desired_window(
         &ManagedWindow::from(kind),
         s,
@@ -577,7 +582,7 @@ impl WindowManager {
     /// resulting platform commands.
     pub fn reconcile(
         &mut self,
-        skin: &Skin,
+        skin: &PreparedSkin,
         settings: &Settings,
         locale: crate::i18n::Locale,
         system_text: Option<f32>,
@@ -600,8 +605,8 @@ impl WindowManager {
     #[allow(clippy::too_many_arguments)]
     pub fn reconcile_with_scenes(
         &mut self,
-        skin: &Skin,
-        lyrics_skin: &Skin,
+        skin: &PreparedSkin,
+        lyrics_skin: &PreparedSkin,
         external_templates: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
         custom_skins: &crate::ui::stage::CustomOverlaySkins,
         settings: &Settings,

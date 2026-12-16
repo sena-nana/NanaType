@@ -1,8 +1,11 @@
-//! `skin.toml`. Every table and field has a default, so a skin only states
-//! what differs from its `base`. Inheritance is a deep merge of TOML tables
-//! before this schema is applied (see [`crate::load`]).
+//! `skin.toml`. Pure serializable skin manifest data (Schema 6).
+//!
+//! Runtime-loaded state (`shader_programs`, `material_programs`, `templates`,
+//! `provided_components`, `param_sites`, `param_values`, etc.) lives on
+//! [`crate::PreparedSkin`], keeping [`Skin`] free of `#[serde(skip)]` runtime bags.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use nanatype_model::{PacingParams, Rgba8};
 use serde::{Deserialize, Serialize};
@@ -18,28 +21,6 @@ pub use history::*;
 pub use nanatype_pkg::sounds::{EffectDefaults, KeystrokeSounds, Sounds, TypingSound};
 pub use nanatype_pkg::{Localized, Meta, SKIN_SCHEMA, localized};
 pub use nanatype_template::style::*;
-
-/// Content colours and the appearance used to classify skins in the picker.
-/// Operator controls use an independent application theme.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Chrome {
-    pub appearance: Appearance,
-    pub accent: Rgba8,
-    pub surface: Rgba8,
-    pub text: Rgba8,
-}
-
-impl Default for Chrome {
-    fn default() -> Self {
-        Self {
-            appearance: Appearance::Light,
-            accent: Rgba8::rgb(0, 0, 0),
-            surface: Rgba8::rgb(255, 255, 255),
-            text: Rgba8::rgb(0, 0, 0),
-        }
-    }
-}
 
 /// A font role: a packaged file and/or system families, tried in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,121 +101,28 @@ impl Fonts {
     }
 }
 
-/// Tracks which fields of a surface-aligned section were explicitly authored in the
-/// manifest so `finalize_skin` keeps inherited fields synced with `DesignSystem`
-/// across param/personalization updates without clobbering explicit overrides.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoxSurfaceAuthored {
-    pub color: bool,
-    pub border_color: bool,
-    pub border_width: bool,
-    pub inner_border_color: bool,
-    pub inner_border_width: bool,
-    pub radius: bool,
-    pub glow: bool,
-    pub glow_blur: bool,
-    pub shadow: bool,
-    pub frame: bool,
-    pub shape_material: bool,
-    pub shape_border_material: bool,
-    pub shape_contour: bool,
-    pub shape_gradient: bool,
-    pub shape_radii: bool,
-    pub shape_border_widths: bool,
-    pub shape_border_style: bool,
-    pub shape_shadows: bool,
-    pub padding: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HistoryPanelAuthored {
-    pub color: bool,
-    pub border_color: bool,
-    pub border_width: bool,
-    pub radius: bool,
-    pub padding: bool,
-    pub shape_material: bool,
-    pub shape_border_material: bool,
-    pub shape_contour: bool,
-    pub shape_gradient: bool,
-    pub shape_radii: bool,
-    pub shape_border_widths: bool,
-    pub shape_border_style: bool,
-    pub shape_shadows: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HistoryBubbleAuthored {
-    pub color: bool,
-    pub border: bool,
-    pub border_width: bool,
-    pub radius: bool,
-    pub padding: bool,
-    pub frame: bool,
-    pub material: bool,
-    pub contour: bool,
-    pub gradient: bool,
-    pub radii: bool,
-    pub shadows: bool,
-}
-
-#[derive(Debug, Clone, Default, Eq)]
-pub struct SurfaceAlignment {
-    pub dialogue_box: BoxSurfaceAuthored,
-    pub responsive_boxes: BTreeMap<String, BoxSurfaceAuthored>,
-    pub history_panel: HistoryPanelAuthored,
-    pub history_bubble: HistoryBubbleAuthored,
-}
-
-impl PartialEq for SurfaceAlignment {
-    fn eq(&self, _other: &Self) -> bool {
-        true
-    }
-}
-
-fn is_default_design_system(ds: &std::sync::Arc<crate::DesignSystem>) -> bool {
+fn is_default_design_system(ds: &Arc<crate::DesignSystem>) -> bool {
     **ds == crate::DesignSystem::default()
 }
 
-/// A complete, resolved skin description.
+/// Pure serializable Schema 6 skin manifest data.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Skin {
-    /// Original declaration indices after responsive visibility filtering.
-    #[serde(skip)]
-    pub decor_indices: Vec<usize>,
-    /// The user's ornament scale, for ornaments the responsive layout sizes
-    /// from the window; `None` is 1.
-    #[serde(skip)]
-    pub decor_scale: Option<f32>,
-    /// The user's name plate scale, for a name plate the responsive layout
-    /// replaces; `None` is 1.
-    #[serde(skip)]
-    pub name_scale: Option<f32>,
-    /// The user hid the name plate: ornaments shown only with a speaker
-    /// ([`DecorWhen::Speaker`]) go with it.
-    #[serde(skip)]
-    pub speaker_decor_hidden: bool,
-    /// Declarative host processing feeding material inputs.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub pipelines: BTreeMap<String, crate::PipelineSpec>,
-    /// Data-bound processors per material, prepared with the GPU payload.
-    #[serde(skip)]
-    pub material_bindings: BTreeMap<String, std::sync::Arc<crate::MaterialBinding>>,
-    pub materials: BTreeMap<String, crate::MaterialSpec>,
-    #[serde(skip)]
-    pub material_programs: BTreeMap<String, std::sync::Arc<crate::ShaderProgram>>,
-    pub shaders: BTreeMap<String, crate::ShaderSpec>,
-    #[serde(skip)]
-    pub shader_programs: BTreeMap<String, std::sync::Arc<crate::ShaderProgram>>,
     pub meta: Meta,
-    pub chrome: Chrome,
     pub fonts: Fonts,
     pub dialogue: Dialogue,
     pub history: History,
     pub sounds: Sounds,
     pub effects: EffectDefaults,
     pub mention: MentionSpec,
+    /// Declarative host processing feeding material inputs.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pipelines: BTreeMap<String, crate::PipelineSpec>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, crate::MaterialSpec>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shaders: BTreeMap<String, crate::ShaderSpec>,
     /// User-configurable parameters (`[params.<id>]`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, crate::ParamSpec>,
@@ -244,37 +132,15 @@ pub struct Skin {
     pub presets: BTreeMap<String, crate::PresetSpec>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub param_checks: Vec<crate::ParamCheck>,
-    /// Where `{ param = … }` placeholders stood, compiled at load.
-    #[serde(skip)]
-    pub param_sites: std::sync::Arc<[crate::ParamSite]>,
-    /// Universal visual design system (`[design_system]`, Schema 5).
+    /// Universal visual design system (`[design_system]`).
     #[serde(default, skip_serializing_if = "is_default_design_system")]
-    pub design_system: std::sync::Arc<crate::DesignSystem>,
-    /// True when `[design_system]` was explicitly authored by this skin (vs derived).
-    #[serde(skip)]
-    pub has_explicit_design_system: bool,
-    /// Surface-role alignment metadata for `dialogue.box`, `history.panel`, `history.bubble`.
-    #[serde(skip)]
-    pub surface_alignment: SurfaceAlignment,
-    /// Scene templates declared or overridden by this skin (`templates/*.vue`).
-    #[serde(skip)]
-    pub templates: BTreeMap<String, crate::TemplateSpec>,
-    /// The param values this skin currently shows (defaults after load).
-    #[serde(skip)]
-    pub param_values: std::sync::Arc<BTreeMap<String, crate::Resolved>>,
+    pub design_system: Arc<crate::DesignSystem>,
     /// Skin Kit v1 configuration (`[skin.kit]`).
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub skin_kit: Option<crate::SkinKitConfig>,
-    /// Parsed Skin Kit overlay spec (`[skin.kit]` imports + explicit `[components.*]` overrides).
-    #[serde(skip)]
-    pub kit_overlay: crate::skin_kit::SkinKitOverlay,
     /// Explicit Skin Kit component overrides (`[components.<snake_case_name>]`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
-    /// Resolved Skin Kit components (only explicitly imported, overridden, or inherited).
-    #[serde(skip)]
-    pub provided_components:
-        std::sync::Arc<BTreeMap<crate::KitComponent, crate::KitComponentStyle>>,
 }
 
 impl Skin {
@@ -282,51 +148,21 @@ impl Skin {
         &self.design_system
     }
 
-    pub fn has_explicit_design_system(&self) -> bool {
-        self.has_explicit_design_system
+    pub fn palette(&self) -> &crate::PaletteSpec {
+        &self.design_system.palette
     }
 
     pub fn design_system_mut(&mut self) -> &mut crate::DesignSystem {
-        std::sync::Arc::make_mut(&mut self.design_system)
+        Arc::make_mut(&mut self.design_system)
     }
 
-    pub fn kit_component(
-        &self,
-        component: crate::KitComponent,
-    ) -> Option<&crate::KitComponentStyle> {
-        self.provided_components.get(&component)
-    }
-
-    pub fn has_kit_component(&self, component: crate::KitComponent) -> bool {
-        self.provided_components.contains_key(&component)
-    }
-
-    pub fn provided_kit_components(
-        &self,
-    ) -> &BTreeMap<crate::KitComponent, crate::KitComponentStyle> {
-        &self.provided_components
-    }
-
-    pub fn template_override(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
-        self.templates.get(template_id).or_else(|| {
-            self.templates
-                .values()
-                .find(|t| t.overrides.as_deref() == Some(template_id))
-        })
-    }
-
-    pub fn material_references(&self) -> Vec<(&'static str, &str)> {
+    pub fn material_references(&self, include_design_system: bool) -> Vec<(&'static str, &str)> {
         let mut refs = Vec::new();
-        if self.has_explicit_design_system {
+        if include_design_system {
             refs.extend(self.design_system.material_references());
         }
-        for style in self.provided_components.values() {
+        for style in self.components.values() {
             refs.extend(style.material_references());
-        }
-        for (comp, style) in &self.components {
-            if !self.provided_components.contains_key(comp) {
-                refs.extend(style.material_references());
-            }
         }
         if let Some(name) = &self.dialogue.reveal.entrance.material {
             refs.push(("dialogue.reveal.entrance.material", name.as_str()));
@@ -340,19 +176,9 @@ impl Skin {
         {
             refs.push(("dialogue.reveal.exit.material", name.as_str()));
         }
-
-        if let Some(value) = self
-            .history
-            .bubble
-            .as_ref()
-            .and_then(|b| b.material.as_deref())
-        {
-            refs.push(("history.bubble.material", value));
-        }
         for (field, value) in [
             ("dialogue.text.material", &self.dialogue.text.material),
             ("history.text.material", &self.history.text.material),
-            ("history.bubble_material", &self.history.bubble_material),
         ] {
             if let Some(value) = value {
                 refs.push((field, value.as_str()));
@@ -367,6 +193,11 @@ impl Skin {
             "dialogue.nameplate.material",
             "dialogue.nameplate.border_material",
             &self.dialogue.nameplate.shape,
+        )))
+        .chain(std::iter::once((
+            "history.bubble.material",
+            "history.bubble.border_material",
+            &self.history.bubble.shape,
         )))
         .chain(self.dialogue.decor.iter().map(|d| {
             (
@@ -452,16 +283,33 @@ impl Skin {
     }
 
     /// The concrete colour of `c` in this skin.
-    pub fn color(&self, c: ColorRef) -> Rgba8 {
+    pub fn color(&self, c: ThemeColor) -> Rgba8 {
         let d = &self.dialogue;
         match c {
-            ColorRef::Rgba(c) => c,
-            ColorRef::Role(ColorRole::Box) => d.box_.color,
-            ColorRef::Role(ColorRole::Border) => d.box_.border_color,
-            ColorRef::Role(ColorRole::Accent) => self.chrome.accent,
-            ColorRef::Role(ColorRole::Text) => d.text.color,
-            ColorRef::Role(ColorRole::Name) => d.nameplate.color,
-            ColorRef::Role(ColorRole::NameText) => d.nameplate.text_color,
+            ThemeColor::Rgba(c) => c,
+            ThemeColor::Surface => {
+                if d.box_.color.a > 0 {
+                    d.box_.color
+                } else {
+                    self.design_system.palette.surface
+                }
+            }
+            ThemeColor::Border => {
+                if d.box_.border_color.a > 0 {
+                    d.box_.border_color
+                } else {
+                    self.design_system.palette.border
+                }
+            }
+            ThemeColor::Accent => self.design_system.palette.accent,
+            ThemeColor::Text => d.text.color,
+            ThemeColor::Name => d.nameplate.color,
+            ThemeColor::NameText => d.nameplate.text_color,
+            other => self.design_system.resolve_color_with_dynamic(
+                other,
+                None,
+                Some((d.nameplate.color, d.nameplate.text_color)),
+            ),
         }
     }
 
@@ -480,7 +328,10 @@ impl Skin {
     }
 
     /// Every packaged file the manifest refers to, with the field that names it.
-    pub fn referenced_files(&self) -> Vec<(&'static str, &str, FileKind)> {
+    pub fn referenced_files(
+        &self,
+        include_design_system: bool,
+    ) -> Vec<(&'static str, &str, FileKind)> {
         let mut out: Vec<(&'static str, &str, FileKind)> = Vec::new();
         for spec in self.materials.values().take(16) {
             out.push(("materials.source", &spec.source, FileKind::Shader));
@@ -507,7 +358,7 @@ impl Skin {
         for (field, slice) in [
             ("dialogue.box.frame", &self.dialogue.box_.frame),
             ("dialogue.nameplate.frame", &self.dialogue.nameplate.frame),
-            ("history.bubble_frame", &self.history.bubble_frame),
+            ("history.bubble.frame", &self.history.bubble.frame),
         ] {
             if let Some(s) = slice {
                 out.push((field, s.image.as_str(), FileKind::NineSlice(s.slice)));
@@ -591,26 +442,11 @@ impl Skin {
         for s in self.sounds.se.values() {
             out.push(("sounds.se", s.as_str(), FileKind::Sound));
         }
-        if self.has_explicit_design_system {
+        if include_design_system {
             out.extend(self.design_system.referenced_files());
         }
-        if let Some(frame) = self.history.bubble.as_ref().and_then(|b| b.frame.as_ref()) {
-            out.push((
-                "history.bubble.frame",
-                frame.image.as_str(),
-                FileKind::NineSlice(frame.slice),
-            ));
-        }
-        for tmpl in self.templates.values() {
-            out.extend(tmpl.referenced_files());
-        }
-        for style in self.provided_components.values() {
+        for style in self.components.values() {
             out.extend(style.referenced_files());
-        }
-        for (comp, style) in &self.components {
-            if !self.provided_components.contains_key(comp) {
-                out.extend(style.referenced_files());
-            }
         }
         out
     }

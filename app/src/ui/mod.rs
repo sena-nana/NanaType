@@ -57,7 +57,7 @@ use crate::i18n::Locale;
 use nana_ui::runtime::view::Signal;
 use nanatype_chat::blive::BliveStatus;
 use nanatype_settings::CloseAction;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 
 use crate::msg::{Msg, WindowMsg};
 
@@ -230,7 +230,7 @@ pub struct SkinRow {
     pub dark: bool,
     pub tags: Vec<String>,
     /// The loaded skin, for the picker's preview.
-    pub skin: Option<Arc<Skin>>,
+    pub skin: Option<Arc<PreparedSkin>>,
     pub author: String,
     pub version: String,
     pub builtin: bool,
@@ -439,7 +439,7 @@ pub fn close_action_label_key(action: CloseAction) -> &'static str {
 }
 
 fn picker_image_urls(entry: &nanatype_skin::SkinEntry) -> Arc<HashMap<String, String>> {
-    type Cached = (Weak<Skin>, Arc<HashMap<String, String>>);
+    type Cached = (Weak<PreparedSkin>, Arc<HashMap<String, String>>);
     static BUILTIN_IMAGES: LazyLock<Mutex<HashMap<String, Cached>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
     let (Some(skin), Some(files)) = (&entry.skin, entry.files()) else {
@@ -493,12 +493,12 @@ pub fn skin_rows(registry: &nanatype_skin::SkinRegistry, locale: Locale) -> Vec<
                 let b = &s.dialogue.box_;
                 row.name = s.display_name(locale.tag());
                 row.description = s.description(locale.tag());
-                row.dark = s.chrome.appearance == nanatype_template::Appearance::Dark;
+                row.dark = s.palette().appearance == nanatype_template::Appearance::Dark;
                 row.tags = (s.meta.tags.iter())
                     .filter(|t| nanatype_skin::SKIN_TAGS.contains(&t.as_str()))
                     .cloned()
                     .collect();
-                row.accent = c(s.chrome.accent);
+                row.accent = c(s.palette().accent);
                 // A gradient box shows its first stop.
                 let first = b.shape.gradient.as_ref().and_then(|g| g.stops.first());
                 row.box_color = c(first.map_or(b.color, |(_, col)| s.color(*col)));

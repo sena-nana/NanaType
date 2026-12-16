@@ -15,7 +15,7 @@ use nanatype_settings::{
     CaptureBackground, GeometryStore, InputPresence, Lock, MonitorInfo, OverlaySettings,
     OverlayWindowConfig, Placement, Settings, SpoutOutput,
 };
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::TemplateSpec;
 
 mod descriptor;
@@ -480,8 +480,8 @@ impl OverlayId {
 
     pub fn size_with_templates(
         &self,
-        skin: &Skin,
-        lyrics_skin: &Skin,
+        skin: &PreparedSkin,
+        lyrics_skin: &PreparedSkin,
         external_templates: &BTreeMap<String, TemplateSpec>,
         custom_skins: &crate::ui::stage::CustomOverlaySkins,
         s: &Settings,
@@ -687,7 +687,7 @@ mod tests {
 
     use super::*;
 
-    fn skin() -> Skin {
+    fn skin() -> PreparedSkin {
         nanatype_skin::SkinRegistry::new(None, "1.0.0")
             .load("nanatype.halo")
             .unwrap()

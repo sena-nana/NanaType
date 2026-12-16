@@ -19,7 +19,7 @@ fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
 
 pub(super) fn custom_overlay_template_options(
     ui: Ui,
-    skin: &nanatype_skin::Skin,
+    skin: &nanatype_skin::PreparedSkin,
     force_universal: bool,
     locale: Locale,
 ) -> Vec<SelectOption> {
@@ -129,7 +129,7 @@ fn effective_custom_skin(
     ui: Ui,
     custom_id: &str,
     skin_override: Option<&str>,
-) -> Arc<nanatype_skin::Skin> {
+) -> Arc<nanatype_skin::PreparedSkin> {
     if let Some(override_id) = skin_override.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(row_skin) = ui.media.skins.with_untracked(|rows| {
             rows.iter()

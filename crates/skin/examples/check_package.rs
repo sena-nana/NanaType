@@ -35,11 +35,12 @@ fn main() {
         Ok((resolved_files, Some(loaded))) => {
             let s = &loaded.skin;
             println!(
-                "{} params, {} presets, {} placeholders, {}/14 kit components",
+                "{} params, {} presets, {} placeholders, {}/{} kit components",
                 s.params.len(),
                 s.presets.len(),
                 s.param_sites.len(),
                 s.provided_components.len(),
+                nanatype_template::KitComponent::ALL.len(),
             );
             let _ = resolved_files;
             loaded.warnings

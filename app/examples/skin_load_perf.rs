@@ -40,7 +40,7 @@ fn main() {
             .unwrap()
             .to_string()
             .len();
-        expanded_export_bytes += nanatype_skin::TomlTable::try_from(&*a.skin)
+        expanded_export_bytes += nanatype_skin::TomlTable::try_from(&a.skin.skin)
             .unwrap()
             .to_string()
             .len();

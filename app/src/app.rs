@@ -1579,7 +1579,7 @@ impl App {
     fn resolve_custom_overlay_template(
         cfg: &nanatype_settings::SceneOverlayConfig,
         settings: &nanatype_settings::Settings,
-        active_skin: &nanatype_skin::Skin,
+        active_skin: &nanatype_skin::PreparedSkin,
         overlay_skins: &HashMap<String, appearance::PreparedOverlaySkin>,
         external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
     ) -> Option<nanatype_template::TemplateSpec> {
@@ -5276,7 +5276,7 @@ mod tests {
             crate::windows::ManagedWindow::from(crate::windows::WindowKind::Display);
         let custom_id = WindowId(crate::windows::CUSTOM_OVERLAY_WINDOW_ID_BASE);
         let display_id = crate::windows::WindowKind::Display.id();
-        let skin = nanatype_skin::Skin::default();
+        let skin = nanatype_skin::PreparedSkin::default();
         let ext = std::collections::BTreeMap::new();
         let custom_skins = std::collections::HashMap::new();
 
@@ -5392,10 +5392,10 @@ mod tests {
             .unwrap();
         settings.overlays.custom[0].overlay.skin = Some("skin.override".into());
 
-        let mut main_skin = nanatype_skin::Skin::default();
+        let mut main_skin = nanatype_skin::PreparedSkin::default();
         main_skin.meta.id = settings.skin.id.clone();
 
-        let mut override_skin = nanatype_skin::Skin::default();
+        let mut override_skin = nanatype_skin::PreparedSkin::default();
         override_skin.meta.id = "skin.override".into();
         let custom_spec = nanatype_template::TemplateSpec {
             id: "override.now_playing".into(),
@@ -5407,7 +5407,7 @@ mod tests {
             .templates
             .insert("override.now_playing".into(), custom_spec);
 
-        let mut bogus_by_overlay_id = nanatype_skin::Skin::default();
+        let mut bogus_by_overlay_id = nanatype_skin::PreparedSkin::default();
         let bogus_spec = nanatype_template::TemplateSpec {
             id: "bogus.now_playing".into(),
             overrides: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),

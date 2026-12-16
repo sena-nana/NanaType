@@ -251,7 +251,7 @@ fn placeholders_cannot_reach_files_or_mismatch_their_field() {
         ),
         (
             "[dialogue.nameplate]\ncolor={ param = 'tail' }",
-            "cannot fill this field",
+            "expected a string",
         ),
         (
             "[dialogue.nameplate]\ncolor={ param = 'missing' }",
@@ -421,21 +421,12 @@ fn shader_param_helper_is_host_owned() {
 fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
     let registry = SkinRegistry::new(None, APP);
     for entry in registry.entries() {
-        let skin = registry.load(&entry.id).unwrap().skin;
-        let mut restored: Skin = toml::Value::try_from(&*skin).unwrap().try_into().unwrap();
-        restored.material_bindings = skin.material_bindings.clone();
-        restored.material_programs = skin.material_programs.clone();
-        restored.shader_programs = skin.shader_programs.clone();
-        restored.param_sites = skin.param_sites.clone();
-        restored.param_values = skin.param_values.clone();
-        restored.skin_kit = skin.skin_kit.clone();
-        restored.kit_overlay = skin.kit_overlay.clone();
-        restored.provided_components = skin.provided_components.clone();
-        restored.templates = skin.templates.clone();
-        restored.has_explicit_design_system = skin.has_explicit_design_system;
-        restored.surface_alignment = skin.surface_alignment.clone();
-        crate::finalize_skin(&mut restored);
-        assert_eq!(restored, *skin, "{}", entry.id);
+        let prepared = registry.load(&entry.id).unwrap().skin;
+        let restored: Skin = toml::Value::try_from(&prepared.skin)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(restored, prepared.skin, "{}", entry.id);
     }
 }
 

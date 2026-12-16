@@ -430,7 +430,7 @@ mod tests {
         settings.general.onboarding_done = true;
         let ui = Ui::new(
             Arc::new(settings),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             Locale::ZhCn,
         );
         ui.input.close_prompt_open.set(true);

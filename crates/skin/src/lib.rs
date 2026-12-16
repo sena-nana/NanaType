@@ -1,5 +1,5 @@
 //! Skin packages: manifest loading, inheritance, validation, installation,
-//! registry, and design system lowering.
+//! registry, and 3-stage design system lowering (Schema 6).
 
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,8 @@ mod lower;
 pub mod manifest;
 mod params;
 mod pipeline;
+mod prepared;
+mod raw;
 mod registry;
 pub mod responsive;
 pub mod skin_kit;
@@ -25,24 +27,27 @@ pub use fonts::{
 };
 pub use geometry::*;
 pub use load::{BaseResolver, LoadedSkin, MAX_IMAGE_SIDE, SKIN_TAGS, load, standalone_manifest};
-pub use lower::{finalize_skin, lower_design_system};
+pub use lower::{
+    SkinLoweringOptions, SurfaceTextOverrides, lower_design_system, lower_skin, scale_nameplate,
+};
 pub use manifest::*;
 pub use params::{
     ParamSite, coerce_values, resolve as resolve_params, retain_valid as retain_valid_params,
 };
 pub use pipeline::{BoundInput, BoundNode, MaterialBinding};
+pub use prepared::PreparedSkin;
+pub use raw::RawSkinManifest;
 pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };
 pub use responsive::*;
 pub use skin_kit::{
-    BASE_KIT_SOURCE, KitComponent, KitComponentPatch, KitComponentStyle, KitDensity,
-    KitDensityPatch, KitImportSource, KitLayoutHints, KitTextSlot, KitTextSlotPatch, KitVariant,
-    KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
-    SkinKitOverlay, SkinTemplateCompat, all_base_kit_components, check_kit_compatibility,
-    check_skin_template_compat, density_padding_scale, density_spacing_scale,
-    resolve_base_kit_component, resolve_kit_style, standard_density_patch, standard_variant_patch,
-    validate_component_style, validate_override_params,
+    BASE_KIT_SOURCE, KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints,
+    KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION,
+    STANDARD_VARIANTS, SkinKitConfig, SkinTemplateCompat, all_base_kit_components,
+    check_kit_compatibility, check_skin_template_compat, density_padding_scale,
+    density_spacing_scale, resolve_base_kit_component, resolve_kit_style, standard_density_patch,
+    standard_variant_patch, validate_component_style, validate_override_params,
 };
 pub use toml::Table as TomlTable;
 
@@ -62,19 +67,19 @@ pub use nanatype_pkg::{
     verify_integrity,
 };
 pub use nanatype_template::{
-    AxisAlign, Condition, ConditionLiteral, DesignSystem, DesignSystemPatch, EnumOption, ImageFit,
-    ImageSource, JustifyContent, KitPropValue, ListDirection, MAX_CONDITION_DEPTH,
+    AxisAlign, Condition, ConditionLiteral, DesignSystem, Edges, EnumOption, ImageFit, ImageSource,
+    JustifyContent, KitPropValue, LegacyHostStageKind, ListDirection, MAX_CONDITION_DEPTH,
     MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MAX_DECOR, MAX_INTERPOLATION_PARTS, MAX_PARAMS,
     MAX_SHADOWS, MAX_STOPS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE,
     MotionTokens, NodeLayout, PaletteSpec, ParamCheck, ParamError, ParamGroup, ParamGroupListing,
     ParamSet, ParamSpec, ParamType, PositionMode, PresetSpec, ProgressVariant, Resolved,
-    ResolvedTemplate, RevealBindingMode, SizeSpec, SpacingTokens, SurfacePatch, SurfaceRole,
-    SurfaceRoles, SurfaceSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN,
-    TEMPLATE_COUNTER, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR,
-    TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE,
-    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE,
-    TemplateBundle, TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextPart,
-    TextRole, TextTemplate, ThemeColor, TypedParamBinding, TypographyRoles, ValueFormatter,
+    ResolvedTemplate, RevealBindingMode, SizeSpec, SpacingTokens, SurfaceRole, SurfaceRoles,
+    SurfaceSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
+    TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY,
+    TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD,
+    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle,
+    TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextPart, TextRole,
+    TextTemplate, ThemeColor, TypedParamBinding, TypographyRoles, ValueFormatter,
     all_host_binding_paths, builtin_templates, host_binding_kind, is_typescript_lang,
     load_templates_bundle, sfc_has_typescript, strip_sfc_typescript, strip_typescript_script,
     text_len, validate_template, validate_template_without_skin_params,
@@ -113,7 +118,7 @@ pub fn resolve_color_with_skin(
 /// 3. Built-in universal templates (`builtin_templates()`)
 pub fn resolve_template<'a>(
     template_id: &str,
-    skin: &'a Skin,
+    skin: &'a PreparedSkin,
     extra_templates: Option<&'a BTreeMap<String, TemplateSpec>>,
 ) -> Option<ResolvedTemplate<'a>> {
     resolve_template_with_owners(template_id, skin, extra_templates, None)
@@ -122,7 +127,7 @@ pub fn resolve_template<'a>(
 /// Resolve `template_id` while attributing external templates to their owning package ID.
 pub fn resolve_template_with_owners<'a>(
     template_id: &str,
-    skin: &'a Skin,
+    skin: &'a PreparedSkin,
     extra_templates: Option<&'a BTreeMap<String, TemplateSpec>>,
     extra_owners: Option<&'a BTreeMap<String, String>>,
 ) -> Option<ResolvedTemplate<'a>> {

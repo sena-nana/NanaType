@@ -18,7 +18,7 @@ pub fn registry() -> SkinRegistry {
 }
 
 /// A built-in skin by id.
-pub fn skin(id: &str) -> Arc<nanatype_skin::Skin> {
+pub fn skin(id: &str) -> Arc<nanatype_skin::PreparedSkin> {
     registry().load(id).unwrap().skin
 }
 

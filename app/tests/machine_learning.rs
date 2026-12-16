@@ -242,12 +242,12 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
 fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
     let skin = common::skin("nanatype.machine_learning");
     assert_eq!(
-        skin.history.bubble_contour,
+        skin.history.bubble.shape.contour,
         skin.dialogue.box_.shape.contour
     );
-    assert_eq!(skin.history.bubble_color, skin.dialogue.box_.color);
+    assert_eq!(skin.history.bubble.color, skin.dialogue.box_.color);
     assert_eq!(
-        skin.history.bubble_border,
+        skin.history.bubble.border,
         Some(skin.dialogue.box_.border_color)
     );
     assert_eq!(
@@ -255,7 +255,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
         nanatype_skin::HistoryEntrance::SlideLeft
     );
     for size in [[300., 240.], [280., 600.], [160., 600.], [400., 401.]] {
-        let resolved = nanatype_skin::responsive_dialogue(&skin, size);
+        let resolved = skin.resolve_dialogue((size[0], size[1]));
         assert_eq!(
             resolved.dialogue.nameplate.color.a, 0,
             "{size:?}: nameplate lost its transparent fill"

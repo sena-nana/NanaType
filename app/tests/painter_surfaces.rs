@@ -32,7 +32,7 @@ fn vector_alpha_tail_and_same_node_palette_updates_survive_dpi_changes() {
     b.border_color = Rgba8::rgb(0x2b, 0x2b, 0x3a);
     b.border_width = 4.0;
     b.radius = 30.0;
-    b.margin = [0.0, 0.0, 26.0, 0.0];
+    b.margin = nanatype_template::Edges::trbl(0.0, 0.0, 26.0, 0.0);
     b.shape.contour = Some(ContourPreset::Rounded);
     b.shape.shadows = vec![nanatype_template::ShadowSpec {
         color: Rgba8::rgba(0x2b, 0x2b, 0x3a, 0x40).into(),

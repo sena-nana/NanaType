@@ -1,5 +1,5 @@
 format = 1
-schema = 5
+schema = 6
 id = "example.phrases"
 version = "1.0.0"
 name = { zh-CN = "随行短句", en-US = "Phrase card", ja-JP = "ひとことカード" }

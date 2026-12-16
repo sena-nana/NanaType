@@ -22,10 +22,10 @@ use nana_ui_core::{
 };
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::{
-    ColorRole, DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec,
-    SurfaceRole, SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
+    DecorLayer, DecorWhen, DesignSystem, LegacyHostStageKind, NodeLayout, ProgressVariant,
+    SizeSpec, SurfaceRole, SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
 };
 
 use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
@@ -46,7 +46,7 @@ pub use nanatype_template::{
 /// Shared host context passed to Skin Kit renderers.
 #[derive(Clone)]
 pub struct KitContext {
-    pub skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
     pub ds: Arc<DesignSystem>,
     pub urls: Arc<HashMap<String, String>>,
     pub materials_enabled: bool,
@@ -58,7 +58,7 @@ pub struct KitContext {
 }
 
 impl KitContext {
-    pub fn new(skin: Arc<Skin>) -> Self {
+    pub fn new(skin: Arc<PreparedSkin>) -> Self {
         let ds = Arc::new(skin.effective_design_system().clone());
         let overrides = Arc::clone(&skin.provided_components);
         Self {
@@ -322,7 +322,8 @@ pub fn apply_kit_layout_safety(
     min_h: Option<f32>,
     max_h: Option<f32>,
 ) {
-    let [mut pad_l, mut pad_t, mut pad_r, mut pad_b] = nl.padding.unwrap_or(default_padding);
+    let [mut pad_l, mut pad_t, mut pad_r, mut pad_b] =
+        nl.padding.map(|p| p.to_ltrb()).unwrap_or(default_padding);
     if let Some(SizeSpec::Px(w)) = nl.width {
         let w = w.max(0.0);
         let horiz = pad_l + pad_r;
@@ -488,7 +489,7 @@ fn build_surface_container(
 
     let nl = props.layout.clone();
     let clearance = decor_clearance(&resolved.surface.decor);
-    let base_pad = nl.padding.unwrap_or(resolved.padding);
+    let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
     let pad = [
         base_pad[0].max(clearance[0]),
         base_pad[1].max(clearance[1]),
@@ -565,7 +566,7 @@ fn build_surface_container(
                 if component == KitComponent::NanaListItem
                     && reader.bool("active").unwrap_or(static_active)
                 {
-                    resolved.surface.border_color = ThemeColor::Legacy(ColorRole::Accent);
+                    resolved.surface.border_color = ThemeColor::Accent;
                     resolved.surface.border_width = resolved.surface.border_width.max(1.0);
                 }
                 let mut ctx_eval = ctx.clone();
@@ -600,11 +601,11 @@ fn decor_clearance(decor: &[nanatype_template::DecorSpec]) -> [f32; 4] {
         .iter()
         .filter(|d| d.when != DecorWhen::Speaker && !is_backdrop(d))
     {
-        if let Some([t, r, b, left]) = d.inset {
+        if let Some(inset) = d.inset {
             // A keyline: a ring `inset` in from each edge.
             if d.border_width > 0.0 {
                 let w = d.border_width;
-                for (i, v) in [left, t, r, b].into_iter().enumerate() {
+                for (i, v) in inset.to_ltrb().into_iter().enumerate() {
                     clear[i] = clear[i].max(v + w + DECOR_GAP);
                 }
             }
@@ -780,12 +781,12 @@ fn variant_accent_color(ctx: &KitContext, variant: Option<&str>) -> Rgba8 {
         Some(KitVariant::Warning) => ThemeColor::Warning,
         Some(KitVariant::Danger) => ThemeColor::Danger,
         Some(KitVariant::Muted) => ThemeColor::TextMuted,
-        _ => ThemeColor::Legacy(ColorRole::Accent),
+        _ => ThemeColor::Accent,
     };
     ctx.resolve_color(tc)
 }
 
-/// Render any of the 14 Skin Kit v1 components using `ctx`, `props`, and `slots`.
+/// Render any of the 12 Skin Kit v1 components using `ctx`, `props`, and `slots`.
 pub fn render_kit_component(
     component: KitComponent,
     ctx: &KitContext,
@@ -804,9 +805,20 @@ pub fn render_kit_component(
         KitComponent::NanaListItem => render_nana_list_item(ctx, props, slots),
         KitComponent::NanaAlert => render_nana_alert(ctx, props, slots),
         KitComponent::NanaStat => render_nana_stat(ctx, props, slots),
-        KitComponent::NanaDialogue => render_nana_dialogue(ctx, props, slots),
-        KitComponent::NanaLog => render_nana_log(ctx, props, slots),
         KitComponent::NanaCanvas => render_nana_canvas(ctx, props, slots),
+    }
+}
+
+/// Temporary Wave-4 bridge for built-in `<NanaDialogue>` / `<NanaLog>` host stages.
+pub fn render_legacy_host_stage(
+    kind: LegacyHostStageKind,
+    ctx: &KitContext,
+    props: &KitProps,
+    slots: KitSlots,
+) -> AnyView {
+    match kind {
+        LegacyHostStageKind::Dialogue => render_nana_dialogue(ctx, props, slots),
+        LegacyHostStageKind::Log => render_nana_log(ctx, props, slots),
     }
 }
 
@@ -1526,13 +1538,12 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
 fn avatar_ring(ctx: &KitContext, spec: &SurfaceSpec) -> Option<AnyView> {
     let border = ctx.resolve_color(spec.border_color);
     let has_border = spec.border_width > 0.0 && border.a > 0;
-    let has_inner_border = spec.inner_border_width > 0.0 && spec.inner_border_color.is_some();
-    if !has_border && !has_inner_border && spec.glow.is_none() && spec.shape.shadows.is_empty() {
+    if !has_border && spec.shape.shadows.is_empty() {
         return None;
     }
     let ring_spec = SurfaceSpec {
         color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
-        padding: [0.0; 4],
+        padding: nanatype_template::Edges::ZERO,
         frame: None,
         decor: Vec::new(),
         shader_effects: Vec::new(),
@@ -1636,7 +1647,7 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
         props.variant.as_deref(),
     );
     if props.active {
-        resolved.surface.border_color = ThemeColor::Legacy(ColorRole::Accent);
+        resolved.surface.border_color = ThemeColor::Accent;
         resolved.surface.border_width = resolved.surface.border_width.max(1.0);
     }
     let mut row_children = Vec::new();
@@ -1927,7 +1938,7 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
 
     // Static fallback when mounted without a live Stage (e.g. isolated unit render).
     let resolved = ctx.resolve_component(
-        KitComponent::NanaDialogue,
+        KitComponent::NanaFrame,
         props.density,
         props.variant.as_deref(),
     );
@@ -1952,7 +1963,7 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
     }
     build_surface_container(
         ctx,
-        KitComponent::NanaDialogue,
+        KitComponent::NanaFrame,
         &resolved,
         Stack::column(resolved.gap),
         props,
@@ -2291,7 +2302,7 @@ pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> A
 
     // Static fallback when mounted without a live Stage (e.g. isolated unit render).
     let resolved = ctx.resolve_component(
-        KitComponent::NanaLog,
+        KitComponent::NanaPanel,
         props.density,
         props.variant.as_deref(),
     );
@@ -2316,7 +2327,7 @@ pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> A
     }
     build_surface_container(
         ctx,
-        KitComponent::NanaLog,
+        KitComponent::NanaPanel,
         &resolved,
         Stack::column(resolved.gap),
         props,
@@ -2339,7 +2350,7 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     let above_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, true);
     let clearance = decor_clearance(&resolved.surface.decor);
     let nl = props.layout.clone();
-    let base_pad = nl.padding.unwrap_or(resolved.padding);
+    let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
     let pad = [
         base_pad[0].max(clearance[0]),
         base_pad[1].max(clearance[1]),
@@ -2418,7 +2429,7 @@ mod tests {
 
     #[test]
     fn kit_component_names_and_density_variants_parse_cleanly() {
-        assert_eq!(KitComponent::ALL.len(), 14);
+        assert_eq!(KitComponent::ALL.len(), 12);
         for c in KitComponent::ALL {
             assert_eq!(
                 KitComponent::from_pascal_case(c.pascal_case_name()),
@@ -2595,8 +2606,8 @@ mod tests {
                                                     },
                                                     KitSlots::default(),
                                                 ),
-                                                render_kit_component(
-                                                    KitComponent::NanaDialogue,
+                                                render_legacy_host_stage(
+                                                    LegacyHostStageKind::Dialogue,
                                                     &ctx_render,
                                                     &KitProps {
                                                         text: Some("Dialogue line".into()),
@@ -2604,8 +2615,8 @@ mod tests {
                                                     },
                                                     KitSlots::default(),
                                                 ),
-                                                render_kit_component(
-                                                    KitComponent::NanaLog,
+                                                render_legacy_host_stage(
+                                                    LegacyHostStageKind::Log,
                                                     &ctx_render,
                                                     &KitProps {
                                                         title: Some("Log title".into()),
@@ -2712,15 +2723,15 @@ mod tests {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
 
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         let mut log_style =
-            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaLog);
+            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaPanel);
         log_style.surface.border_width = 7.0;
         let mut dlg_style =
-            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaDialogue);
+            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaFrame);
         dlg_style.surface.border_width = 5.0;
-        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaLog, log_style);
-        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaDialogue, dlg_style);
+        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaPanel, log_style);
+        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaFrame, dlg_style);
 
         let ctx = KitContext::new(Arc::new(skin));
         let has_border = |view: AnyView, expected_width: f32| -> bool {
@@ -2771,7 +2782,7 @@ mod tests {
         );
         assert!(
             has_border(log_view, 7.0),
-            "render_nana_log static fallback should pass KitComponent::NanaLog"
+            "render_nana_log static fallback should pass KitComponent::NanaPanel"
         );
 
         let dlg_view = render_nana_dialogue(
@@ -2784,7 +2795,7 @@ mod tests {
         );
         assert!(
             has_border(dlg_view, 5.0),
-            "render_nana_dialogue static fallback should pass KitComponent::NanaDialogue"
+            "render_nana_dialogue static fallback should pass KitComponent::NanaFrame"
         );
     }
 }

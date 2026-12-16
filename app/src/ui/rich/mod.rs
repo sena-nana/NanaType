@@ -110,7 +110,7 @@ impl BoxInk {
         let inks = [
             base.color,
             skin.dialogue.text.color,
-            skin.chrome.text,
+            skin.palette().text,
             skin.dialogue.box_.border_color,
         ]
         .map(|c| c.with_alpha(255));
@@ -204,7 +204,7 @@ pub struct MarkerLook {
 
 impl MarkerLook {
     pub fn from_skin(skin: &nanatype_skin::Skin) -> Self {
-        let c = &skin.chrome;
+        let c = skin.palette();
         let fill = c
             .surface
             .with_alpha(255)

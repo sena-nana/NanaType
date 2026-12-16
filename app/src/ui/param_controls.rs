@@ -17,7 +17,7 @@ use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
 use nanatype_pkg::localized;
 use nanatype_settings::OverlayWindowConfig;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::{ParamError, ParamSet, ParamSpec, ParamType, Resolved, TemplateSpec};
 
 use super::kit::{Type, field, gap};
@@ -71,7 +71,10 @@ impl OverlayRef {
 #[derive(Clone)]
 enum Source {
     /// A skin preview's unsaved draft.
-    Skin { skin_id: Arc<str>, skin: Arc<Skin> },
+    Skin {
+        skin_id: Arc<str>,
+        skin: Arc<PreparedSkin>,
+    },
     /// An overlay's saved template params. Typed text that does not parse
     /// yet stays on the page in `raw`.
     Overlay {
@@ -507,7 +510,7 @@ fn presets(ui: Stage, source: Source) -> AnyView {
 }
 
 /// Contrast checks the draft currently fails, one caption each.
-fn warnings(ui: Stage, source: Source, skin: Arc<Skin>) -> AnyView {
+fn warnings(ui: Stage, source: Source, skin: Arc<PreparedSkin>) -> AnyView {
     let read_skin = skin.clone();
     dynamic(
         move || {
@@ -562,7 +565,7 @@ fn warnings(ui: Stage, source: Source, skin: Arc<Skin>) -> AnyView {
 
 /// The params section of skin `id`'s preview controls, or nothing when the
 /// skin declares none.
-pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
+pub fn view(ui: Stage, id: &str, skin: Arc<PreparedSkin>) -> Option<AnyView> {
     let source = Source::Skin {
         skin_id: id.into(),
         skin: skin.clone(),
@@ -589,7 +592,7 @@ pub fn overlay_view(
 }
 
 /// Title, presets, the params by group and, for a skin, its contrast checks.
-fn panel(ui: Stage, source: Source, checks: Option<Arc<Skin>>) -> Option<AnyView> {
+fn panel(ui: Stage, source: Source, checks: Option<Arc<PreparedSkin>>) -> Option<AnyView> {
     let set = source.set();
     if set.is_empty() {
         return None;

@@ -9,15 +9,15 @@ use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
 use nanatype_pkg::ShaderTarget;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_wgsl::{ShaderSpec, validate_shader};
 use std::sync::Arc;
 
 const W: u32 = 260;
 const H: u32 = 120;
 
-fn skin() -> Arc<Skin> {
-    let mut skin = Skin::default();
+fn skin() -> Arc<PreparedSkin> {
+    let mut skin = PreparedSkin::default();
     let program = validate_shader(
         "fn effect(i:EffectInput)->vec4<f32>{\
            let w = 0.5 + 0.5 * sin(i.phase * 6.2831853 + i.uv.x * 9.);\

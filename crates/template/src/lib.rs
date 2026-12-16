@@ -16,9 +16,9 @@ pub use bindings::{
     TextPart, TextTemplate, ValueFormatter, all_host_binding_paths, host_binding_kind,
 };
 pub use design_system::{
-    DesignSystem, DesignSystemPatch, MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MotionTokens,
-    PaletteSpec, ShapePatch, SpacingTokens, SurfacePatch, SurfaceRole, SurfaceRoles, SurfaceSpec,
-    TextRole, TextStylePatch, TextStyleSpec, ThemeColor, TypographyRoles, valid_role_id,
+    DesignSystem, MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MotionTokens, PaletteSpec,
+    SpacingTokens, SurfaceRole, SurfaceRoles, SurfaceSpec, TextRole, TextStyleSpec, ThemeColor,
+    TypographyRoles, valid_role_id,
 };
 pub use params::{
     EnumOption, MAX_CHECKS, MAX_GROUPS, MAX_OPTIONS, MAX_PARAMS, MAX_PRESETS, MAX_TEXT_GRAPHEMES,
@@ -26,26 +26,25 @@ pub use params::{
     PresetSpec, Resolved, Schema, coerce_values_for_schema, read_schema, text_len, validate_schema,
 };
 pub use skin_kit::{
-    BASE_KIT_SOURCE, KitComponent, KitComponentPatch, KitComponentStyle, KitDensity,
-    KitDensityPatch, KitImportSource, KitLayoutHints, KitTextSlot, KitTextSlotPatch, KitVariant,
-    KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
-    SkinKitOverlay, SkinTemplateCompat, all_base_kit_components, check_kit_compatibility,
-    density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
-    standard_density_patch, standard_variant_patch, validate_component_style,
-    validate_override_params,
+    BASE_KIT_SOURCE, KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints,
+    KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION,
+    STANDARD_VARIANTS, SkinKitConfig, SkinTemplateCompat, all_base_kit_components,
+    check_kit_compatibility, density_padding_scale, density_spacing_scale,
+    resolve_base_kit_component, resolve_kit_style, standard_density_patch, standard_variant_patch,
+    validate_component_style, validate_override_params,
 };
 pub use style::{
-    Anchor, Appearance, BorderStyleSpec, ColorRef, ColorRole, ContourPreset, DecorLayer,
-    DecorMotionKind, DecorMotionSpec, DecorSpec, DecorWhen, Edge, FileKind, FontRole, GradientKind,
+    Anchor, Appearance, BorderStyleSpec, ContourPreset, DecorLayer, DecorMotionKind,
+    DecorMotionSpec, DecorSpec, DecorWhen, Edge, Edges, FileKind, FontRole, GradientKind,
     GradientSpec, Len, MAX_DECOR, MAX_SHADOWS, MAX_STOPS, MotifPreset, NineSlice, ShadowSpec,
     ShapeSpec, TextAlign, TextShadowSpec, TextStrokeSpec, check_borders, check_corners,
     check_decor, check_gradient, check_shadows, check_shape, in_range,
 };
 pub use template::{
     AxisAlign, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent, KitPropValue,
-    ListDirection, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH,
-    MAX_TEMPLATE_NODES, MAX_TEMPLATE_SFC_BYTES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout,
-    PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
+    LegacyHostStageKind, ListDirection, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS,
+    MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATE_SFC_BYTES, MAX_TEMPLATES_PER_PACKAGE,
+    NodeLayout, PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
     TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU,
     TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
     TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,

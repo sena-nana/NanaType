@@ -69,7 +69,7 @@ fn main() {
                 skin.dialogue.region.map(|v| v as u32)
             } else {
                 let d = &skin.dialogue;
-                let [mt, mr, mb, ml] = d.box_.margin;
+                let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
                 [
                     ((d.region[0] - ml - mr) * d.box_.width_fraction).round() as u32,
                     (d.region[1] - mt - mb).round() as u32,
@@ -116,7 +116,7 @@ impl nanatype_pkg::SkinFiles for ArtworkFiles {
 
 /// Render `skin`'s `artwork` shader at `w`×`h` into the PNG at `path`.
 fn bake(
-    skin: Arc<nanatype_skin::Skin>,
+    skin: Arc<nanatype_skin::PreparedSkin>,
     [w, h]: [u32; 2],
     scale: f32,
     path: &std::path::Path,

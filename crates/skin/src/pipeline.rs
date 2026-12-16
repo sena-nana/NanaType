@@ -1,7 +1,7 @@
 //! Declarative host processing. Registered processors turn declared data and
 //! explicit render context into material textures and uniforms; there are no
 //! expressions, dynamic parsers or scripts, and nothing here starts scripts.
-use crate::{Skin, SkinDiagnostic, SkinFiles};
+use crate::{PreparedSkin, Skin, SkinDiagnostic, SkinFiles};
 use nanatype_pkg::data::{LoadedData, load_data, resolve_data, split_reference};
 pub use nanatype_pkg::pipeline::{
     MAX_MATERIAL_VEC4, MAX_PIPELINE_DEPTH, MAX_PIPELINES, PipelineOutput, PortSource, PortType,
@@ -101,7 +101,10 @@ impl Skin {
 }
 
 /// Check the declarations against `signatures` without loading data.
-pub(crate) fn validate(skin: &Skin, signatures: &[ProcessorSignature]) -> Vec<SkinDiagnostic> {
+pub(crate) fn validate(
+    skin: &PreparedSkin,
+    signatures: &[ProcessorSignature],
+) -> Vec<SkinDiagnostic> {
     let mut out = Vec::new();
     let mut error =
         |field: String, message: String| out.push(SkinDiagnostic::error(field, message));
@@ -302,7 +305,7 @@ pub(crate) fn validate(skin: &Skin, signatures: &[ProcessorSignature]) -> Vec<Sk
 /// Load declared data for every material fed by pipelines. Imports pass
 /// `full` to validate block-compressed data completely.
 pub(crate) fn bind(
-    skin: &mut Skin,
+    skin: &mut PreparedSkin,
     files: &dyn SkinFiles,
     full: bool,
     out: &mut Vec<SkinDiagnostic>,

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use nanatype_settings::{NameSide, OverlaySettings, Settings};
-use nanatype_skin::{Skin, resolve_template_with_owners};
+use nanatype_skin::{PreparedSkin, Skin, resolve_template_with_owners};
 use nanatype_template::{
     ResolvedTemplate, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
 };
@@ -45,7 +45,7 @@ impl Canvas {
     pub fn template<'a>(
         self,
         s: &Settings,
-        skin: &'a Skin,
+        skin: &'a PreparedSkin,
         external: Option<&'a BTreeMap<String, TemplateSpec>>,
     ) -> ResolvedTemplate<'a> {
         self.template_with_owners(s, skin, external, None)
@@ -54,7 +54,7 @@ impl Canvas {
     pub fn template_with_owners<'a>(
         self,
         s: &Settings,
-        skin: &'a Skin,
+        skin: &'a PreparedSkin,
         external: Option<&'a BTreeMap<String, TemplateSpec>>,
         external_owners: Option<&'a BTreeMap<String, String>>,
     ) -> ResolvedTemplate<'a> {
@@ -87,7 +87,7 @@ impl Canvas {
 /// favor of the universal external or built-in template.
 pub fn resolve_overlay_template<'a>(
     template_id: &str,
-    skin: &'a Skin,
+    skin: &'a PreparedSkin,
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
     force_universal: bool,
 ) -> Option<ResolvedTemplate<'a>> {
@@ -96,7 +96,7 @@ pub fn resolve_overlay_template<'a>(
 
 pub fn resolve_overlay_template_with_owners<'a>(
     template_id: &str,
-    skin: &'a Skin,
+    skin: &'a PreparedSkin,
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
     external_owners: Option<&'a BTreeMap<String, String>>,
     force_universal: bool,
@@ -154,7 +154,7 @@ pub fn resolve_overlay_template_with_owners<'a>(
 pub fn resolve_window_template_with_owners<'a>(
     chosen: Option<&str>,
     standard: &str,
-    skin: &'a Skin,
+    skin: &'a PreparedSkin,
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
     external_owners: Option<&'a BTreeMap<String, String>>,
     force_universal: bool,
@@ -186,7 +186,7 @@ pub fn resolve_window_template_with_owners<'a>(
 /// template registry.
 pub fn size_of_with_templates(
     canvas: Canvas,
-    skin: &Skin,
+    skin: &PreparedSkin,
     s: &Settings,
     external: Option<&BTreeMap<String, TemplateSpec>>,
 ) -> (f32, f32) {
@@ -235,7 +235,7 @@ pub fn size_of_with_templates(
 }
 
 /// Logical size of `canvas` for the current skin and settings.
-pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
+pub fn size_of(canvas: Canvas, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
     size_of_with_templates(canvas, skin, s, None)
 }
 
@@ -283,7 +283,7 @@ mod tests {
         std::fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         std::fs::write(
             pkg_dir.join("package.toml"),
-            "format=1\nschema=5\nid='com.example.overrideskin'\nversion='1.0.0'\ncapabilities=['skin','script']\n",
+            "format=1\nschema=6\nid='com.example.overrideskin'\nversion='1.0.0'\ncapabilities=['skin','script']\n",
         )
         .unwrap();
         std::fs::write(pkg_dir.join("skin.toml"), "[chrome]\naccent='#0876d0'\n").unwrap();

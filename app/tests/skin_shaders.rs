@@ -12,14 +12,14 @@ use nanatype::{
     ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep},
 };
 use nanatype_pkg::ShaderTarget;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_wgsl::{ShaderSpec, ShaderTexture, validate_shader};
 use std::sync::Arc;
 
 #[test]
 fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
     clock::capture_at(3000, || {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         let mut program =
             validate_shader("fn effect(i:EffectInput)->vec4<f32>{return sample0(i.uv);}").unwrap();
         program.textures.push(ShaderTexture {

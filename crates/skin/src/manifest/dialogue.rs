@@ -2,8 +2,8 @@
 //! `PortraitSpec`, `ContinueSpec`, `DecorSpec`, `TailSpec`, reveal/transition specs).
 
 use super::{
-    Anchor, ColorRef, ColorRole, DecorSpec, Edge, NineSlice, Rgba8, ShadowSpec, ShapeSpec,
-    TextAlign, TextShadowSpec, TextStrokeSpec,
+    Anchor, DecorSpec, Edge, Edges, NineSlice, Rgba8, ShapeSpec, TextAlign, TextShadowSpec,
+    TextStrokeSpec, ThemeColor,
 };
 use nanatype_model::{EntranceKind, Overflow, PacingParams, PunctPauses};
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ pub struct TailSpec {
     /// Shift of the tip along the side, px.
     pub lean: f32,
     /// Fill; the box colour when unset.
-    pub color: Option<ColorRef>,
+    pub color: Option<ThemeColor>,
     /// Repeat the box's hard (unblurred, outer) shadows under the tail.
     pub shadow: bool,
 }
@@ -59,23 +59,16 @@ pub struct BoxSpec {
     pub color: Rgba8,
     pub border_color: Rgba8,
     pub border_width: f32,
-    /// A second border inside the first (RPG windows).
-    pub inner_border_color: Option<Rgba8>,
-    pub inner_border_width: f32,
     pub radius: f32,
-    pub glow: Option<Rgba8>,
-    pub glow_blur: f32,
-    pub shadow: Option<TextShadowSpec>,
     /// Replaces the drawn box when present.
     pub frame: Option<NineSlice>,
     /// Box width as a fraction of the region (ADV boxes span the screen).
     pub width_fraction: f32,
-    /// Its `shadows` paint after `inner_border_color`, `glow` and `shadow`.
     #[serde(flatten)]
     pub shape: ShapeSpec,
-    /// Room kept free inside the region `[top, right, bottom, left]`, for tails
+    /// Room kept free inside the region (`top, right, bottom, left`), for tails
     /// and ornaments that reach past the box.
-    pub margin: [f32; 4],
+    pub margin: Edges,
 }
 
 impl Default for BoxSpec {
@@ -85,51 +78,16 @@ impl Default for BoxSpec {
             color: Rgba8::rgba(0, 0, 0, 0),
             border_color: Rgba8::rgba(0, 0, 0, 0),
             border_width: 0.0,
-            inner_border_color: None,
-            inner_border_width: 0.0,
             radius: 0.0,
-            glow: None,
-            glow_blur: 12.0,
-            shadow: None,
             frame: None,
             width_fraction: 1.0,
             shape: ShapeSpec::default(),
-            margin: [0.0; 4],
+            margin: Edges::ZERO,
         }
-    }
-}
-
-fn layer(color: ColorRef, dx: f32, dy: f32, blur: f32, spread: f32, inset: bool) -> ShadowSpec {
-    ShadowSpec {
-        color,
-        dx,
-        dy,
-        blur,
-        spread,
-        inset,
     }
 }
 
 impl BoxSpec {
-    /// Every shadow layer in paint order: the inner border, glow and shadow
-    /// fields as layers, then `shadows`.
-    pub fn shadow_layers(&self) -> Vec<ShadowSpec> {
-        let mut out = Vec::new();
-        if let Some(c) = self.inner_border_color {
-            // A second border drawn just inside the first.
-            let spread = self.inner_border_width.max(1.0);
-            out.push(layer(c.into(), 0.0, 0.0, 0.0, spread, true));
-        }
-        if let Some(c) = self.glow {
-            out.push(layer(c.into(), 0.0, 0.0, self.glow_blur, 0.0, false));
-        }
-        if let Some(s) = &self.shadow {
-            out.push(layer(s.color.into(), s.dx, s.dy, s.blur, 0.0, false));
-        }
-        out.extend(self.shape.shadows.iter().cloned());
-        out
-    }
-
     /// `[top, right, bottom, left]` border widths; none under a frame image.
     pub fn border_widths(&self) -> [f32; 4] {
         if self.frame.is_some() {
@@ -179,7 +137,7 @@ pub struct NameplateTypographySpec {
     /// Font-size multiplier (`em`) for the first grapheme of the speaker name.
     pub initial_scale: f32,
     /// Optional colour override for the first grapheme.
-    pub initial_color: Option<ColorRef>,
+    pub initial_color: Option<ThemeColor>,
     /// When true, a per-speaker colour tints only the initial grapheme while the
     /// remaining characters stay `nameplate.text_color`.
     pub speaker_color_on_initial: bool,
@@ -218,7 +176,7 @@ pub struct NameplateSpec {
     pub offset: [f32; 2],
     pub frame: Option<NineSlice>,
     pub stroke: Option<TextStrokeSpec>,
-    pub border_color: Option<ColorRef>,
+    pub border_color: Option<ThemeColor>,
     pub border_width: f32,
     #[serde(flatten)]
     pub shape: ShapeSpec,
@@ -458,8 +416,8 @@ pub struct Dialogue {
     pub region: [f32; 2],
     /// Transparent margin so jumping, shaking and glowing text is not clipped.
     pub overscan: f32,
-    /// Text inset inside the box: `[left, top, right, bottom]`.
-    pub padding: [f32; 4],
+    /// Text inset inside the box (`top, right, bottom, left`).
+    pub padding: Edges,
     #[serde(rename = "box")]
     pub box_: BoxSpec,
     pub text: TextSpec,
@@ -502,7 +460,7 @@ impl Default for Dialogue {
             shader_effects: Vec::new(),
             region: [760.0, 150.0],
             overscan: 18.0,
-            padding: [20.0, 22.0, 20.0, 14.0],
+            padding: Edges::ltrb(20.0, 22.0, 20.0, 14.0),
             box_: BoxSpec::default(),
             text: TextSpec::default(),
             nameplate: NameplateSpec::default(),
@@ -549,7 +507,7 @@ pub struct ReplySpec {
     /// Text size; `None` is 62% of the line's text.
     pub size: Option<f32>,
     /// Defaults to the text colour; the name takes the accent colour.
-    pub color: Option<ColorRef>,
+    pub color: Option<ThemeColor>,
     /// How strongly the quote's accent rule and avatar are drawn; its name
     /// and text stay at full strength, so they keep their contrast.
     pub opacity: f32,
@@ -572,8 +530,8 @@ impl Default for ReplySpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MentionSpec {
-    pub fill: ColorRef,
-    pub text_color: ColorRef,
+    pub fill: ThemeColor,
+    pub text_color: ThemeColor,
     /// Size relative to the text around it.
     pub scale: f32,
     pub avatar: bool,
@@ -582,8 +540,8 @@ pub struct MentionSpec {
 impl Default for MentionSpec {
     fn default() -> Self {
         Self {
-            fill: ColorRef::Role(ColorRole::Accent),
-            text_color: ColorRef::Rgba(Rgba8::rgb(255, 255, 255)),
+            fill: ThemeColor::Accent,
+            text_color: ThemeColor::Rgba(Rgba8::rgb(255, 255, 255)),
             scale: 0.82,
             avatar: true,
         }

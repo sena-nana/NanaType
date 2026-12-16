@@ -9,7 +9,7 @@ use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::Reveal;
 use nanatype_model::{Document, Entrance, EntranceKind, Inline, Rgba8};
 use nanatype_pkg::EffectDefaults;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::{TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke};
 
 use super::super::overflow;
@@ -55,7 +55,7 @@ pub struct Base {
 }
 
 pub(super) fn skin_mask(
-    skin: &Skin,
+    skin: &PreparedSkin,
     name: Option<&str>,
     scope: nanatype_skin::TransitionScope,
     ms: u64,
@@ -73,7 +73,7 @@ pub(super) fn skin_mask(
 
 impl Base {
     fn from_text(
-        skin: &Skin,
+        skin: &PreparedSkin,
         t: &nanatype_skin::TextSpec,
         fill: Rgba8,
         entrance: Entrance,
@@ -132,7 +132,7 @@ impl Base {
         }
     }
 
-    pub fn dialogue(skin: &Skin, entrance: Entrance, reduced: bool) -> Self {
+    pub fn dialogue(skin: &PreparedSkin, entrance: Entrance, reduced: bool) -> Self {
         let mut base = Self::from_text(
             skin,
             &skin.dialogue.text,
@@ -146,7 +146,7 @@ impl Base {
     }
 
     /// The input editor's text: the dialogue text, nothing animating in.
-    pub fn editor(skin: &Skin) -> Self {
+    pub fn editor(skin: &PreparedSkin) -> Self {
         let entrance = Entrance {
             kind: EntranceKind::None,
             ms: 0,
@@ -163,11 +163,11 @@ impl Base {
         }
     }
 
-    pub fn history(skin: &Skin, entrance: Entrance, reduced: bool) -> Self {
+    pub fn history(skin: &PreparedSkin, entrance: Entrance, reduced: bool) -> Self {
         let mut base = Self::from_text(
             skin,
             &skin.history.text,
-            skin.history.bubble_color,
+            skin.history.bubble.color,
             entrance,
             reduced,
         );

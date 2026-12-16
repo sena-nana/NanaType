@@ -686,7 +686,6 @@ pub fn qualify_resources(table: &mut toml::Table, owner: &str) {
         }
     }
     if let Some(toml::Value::Table(history)) = table.get_mut("history") {
-        qualify_frame(history, "bubble_frame", owner);
         if let Some(toml::Value::Table(bubble)) = history.get_mut("bubble") {
             qualify_frame(bubble, "frame", owner);
         }
@@ -739,7 +738,7 @@ mod tests {
 
     #[test]
     fn unknown_manifest_keys_are_rejected() {
-        let valid = "format=1\nschema=5\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
+        let valid = "format=1\nschema=6\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
         assert!(PackageManifest::parse(valid).is_ok());
         for typo in [
             "licenced_to='Someone'",
@@ -757,7 +756,7 @@ mod tests {
     fn script_spec_reads_and_memory_mb_validate() {
         let valid = "\
 format = 1
-schema = 5
+schema = 6
 id = \"user.meter\"
 version = \"1.0.0\"
 capabilities = [\"resources\", \"template\", \"script\"]

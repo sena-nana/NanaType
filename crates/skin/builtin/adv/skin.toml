@@ -1,13 +1,8 @@
-[chrome]
-accent = "#ffffff"
-appearance = "dark"
-surface = "#0d0d12"
-text = "#ffffff"
-
 [dialogue]
 overflow = "page"
-padding = [96.0, 82.0, 96.0, 20.0]
+padding = [82.0, 96.0, 20.0, 96.0]
 region = [1280.0, 228.0]
+reply = { color = "#b8bcc6", size = 18.0 }
 
 [[dialogue.decor]]
 anchor = "top_left"
@@ -15,14 +10,7 @@ color = "#ffffff"
 offset = [96.0, 53.0]
 size = [40.0, 2.0]
 when = "speaker"
-
-[[dialogue.decor.shadows]]
-blur = 5.0
-color = "#000000bf"
-dx = 0.0
-dy = 1.0
-inset = false
-spread = 0.0
+shadows = [{ blur = 5.0, color = "#000000bf", dx = 0.0, dy = 1.0, inset = false, spread = 0.0 }]
 
 [dialogue.box]
 color = "#05050700"
@@ -48,23 +36,117 @@ offset = [92.0, 14.0]
 padding = [4.0, 1.0]
 size = 26.0
 text_color = "#ffffff"
+text_shadow = { blur = 5.0, color = "#000000bf", dx = 0.0, dy = 1.0 }
 
-[dialogue.nameplate.text_shadow]
-blur = 5.0
-color = "#000000bf"
-dx = 0.0
-dy = 1.0
+[[dialogue.responsive.rules]]
+max_height = 8192.0
+max_width = 600.0
+portrait = false
 
-[dialogue.reply]
-color = "#b8bcc6"
+[dialogue.responsive.rules.layout]
+decor = []
+padding = [46.0, 18.0, 14.0, 18.0]
+unset = ["box.frame"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "compact_print"
+target = "artwork"
+
+[dialogue.responsive.rules.layout.box]
+width_fraction = 1.0
+
+[dialogue.responsive.rules.layout.nameplate]
+color = "#3a3d46"
+offset = [18.0, 11.0]
+padding = [8.0, 2.0]
+size = 17.0
+
+[[dialogue.responsive.rules]]
+max_height = 160.0
+max_width = 8192.0
+portrait = false
+
+[dialogue.responsive.rules.layout]
+decor = []
+padding = [46.0, 18.0, 14.0, 18.0]
+unset = ["box.frame"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "compact_print"
+target = "artwork"
+
+[dialogue.responsive.rules.layout.box]
+width_fraction = 1.0
+
+[dialogue.responsive.rules.layout.nameplate]
+color = "#3a3d46"
+offset = [18.0, 11.0]
+padding = [8.0, 2.0]
+size = 17.0
+
+[[dialogue.responsive.rules]]
+max_height = 8192.0
+max_width = 240.0
+portrait = true
+
+[dialogue.responsive.rules.layout]
+decor = []
+padding = [16.0, 48.0, 48.0, 12.0]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "responsive_print"
+target = "artwork"
+
+[[dialogue.responsive.rules]]
+max_height = 480.0
+max_width = 8192.0
+portrait = true
+
+[dialogue.responsive.rules.layout]
+decor = []
+padding = [16.0, 48.0, 24.0, 12.0]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "responsive_print"
+target = "artwork"
+
+[[dialogue.responsive.rules]]
+max_height = 140.0
+max_width = 200.0
+
+[dialogue.responsive.rules.layout]
+decor = []
+padding = [12.0, 10.0, 12.0, 10.0]
+unset = ["box.frame"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "minimal_print"
+target = "artwork"
+
+[dialogue.responsive.rules.layout.box]
+width_fraction = 1.0
+
+[dialogue.responsive.rules.layout.nameplate]
+color = "#3a3d46"
+offset = [16.0, -12.0]
+padding = [10.0, 4.0]
+radius = 10.0
 size = 18.0
+text_color = "#ffffff"
+visible = false
+
+[dialogue.responsive.rules.layout.portrait]
 
 [dialogue.responsive.landscape]
 
 [dialogue.responsive.portrait]
 decor = []
-padding = [20.0, 24.0, 56.0, 72.0]
+padding = [24.0, 56.0, 72.0, 20.0]
 unset = ["box.frame"]
+
+[[dialogue.responsive.portrait.shader_effects]]
+shader = "responsive_print"
+target = "artwork"
 
 [dialogue.responsive.portrait.box]
 width_fraction = 1.0
@@ -82,14 +164,14 @@ size = 17.0
 
 [dialogue.responsive.portrait.portrait]
 
-[[dialogue.responsive.portrait.shader_effects]]
-shader = "responsive_print"
-target = "artwork"
-
 [dialogue.responsive.single_line]
 decor = []
-padding = [22.0, 10.0, 34.0, 10.0]
+padding = [10.0, 34.0, 10.0, 22.0]
 unset = ["box.frame"]
+
+[[dialogue.responsive.single_line.shader_effects]]
+shader = "single_line_print"
+target = "artwork"
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -105,134 +187,23 @@ visible = false
 [dialogue.responsive.single_line.portrait]
 visible = false
 
-[[dialogue.responsive.single_line.shader_effects]]
-shader = "single_line_print"
-target = "artwork"
-
-[[dialogue.responsive.rules]]
-max_height = 8192.0
-max_width = 600.0
-portrait = false
-
-[dialogue.responsive.rules.layout]
-decor = []
-padding = [18.0, 46.0, 18.0, 14.0]
-unset = ["box.frame"]
-
-[dialogue.responsive.rules.layout.box]
-width_fraction = 1.0
-
-[dialogue.responsive.rules.layout.nameplate]
-color = "#3a3d46"
-offset = [18.0, 11.0]
-padding = [8.0, 2.0]
-size = 17.0
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "compact_print"
-target = "artwork"
-
-[[dialogue.responsive.rules]]
-max_height = 160.0
-max_width = 8192.0
-portrait = false
-
-[dialogue.responsive.rules.layout]
-decor = []
-padding = [18.0, 46.0, 18.0, 14.0]
-unset = ["box.frame"]
-
-[dialogue.responsive.rules.layout.box]
-width_fraction = 1.0
-
-[dialogue.responsive.rules.layout.nameplate]
-color = "#3a3d46"
-offset = [18.0, 11.0]
-padding = [8.0, 2.0]
-size = 17.0
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "compact_print"
-target = "artwork"
-
-[[dialogue.responsive.rules]]
-max_height = 8192.0
-max_width = 240.0
-portrait = true
-
-[dialogue.responsive.rules.layout]
-decor = []
-padding = [12.0, 16.0, 48.0, 48.0]
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "responsive_print"
-target = "artwork"
-
-[[dialogue.responsive.rules]]
-max_height = 480.0
-max_width = 8192.0
-portrait = true
-
-[dialogue.responsive.rules.layout]
-decor = []
-padding = [12.0, 16.0, 48.0, 24.0]
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "responsive_print"
-target = "artwork"
-
-[[dialogue.responsive.rules]]
-max_height = 140.0
-max_width = 200.0
-
-[dialogue.responsive.rules.layout]
-decor = []
-padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame"]
-
-[dialogue.responsive.rules.layout.box]
-width_fraction = 1.0
-
-[dialogue.responsive.rules.layout.nameplate]
-color = "#3a3d46"
-offset = [16.0, -12.0]
-padding = [10.0, 4.0]
-radius = 10.0
-size = 18.0
-text_color = "#ffffff"
-visible = false
-
-[dialogue.responsive.rules.layout.portrait]
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "minimal_print"
-target = "artwork"
-
-[dialogue.reveal.entrance]
-kind = "fade"
-ms = 180
+[dialogue.reveal]
+entrance = { kind = "fade", ms = 180 }
 
 [dialogue.text]
 color = "#ffffff"
 line_height = 1.5
 size = 34.0
+shadow = { blur = 3.0, color = "#00000099", dx = 0.0, dy = 1.0 }
 
-[dialogue.text.shadow]
-blur = 3.0
-color = "#00000099"
-dx = 0.0
-dy = 1.0
+[fonts]
+name = { families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"], weight = 900 }
 
 [fonts.body]
 families = ["Source Han Sans SC", "思源黑体", "Noto Sans CJK SC", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC"]
 weight = 400
 
-[fonts.name]
-families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"]
-weight = 900
-
 [history]
-bubble_padding = [0.0, 2.0]
 entrance = "fade"
 entrance_ease = "gentle"
 entrance_ms = 320
@@ -241,30 +212,16 @@ name_color = "#ffffff"
 name_format = "【{name}】"
 name_size = 15.0
 time_color = "#b8bcc6"
-
-[history.avatar]
-shape = "none"
+avatar = { shape = "none" }
+recede = { floor = 0.55, step = 0.1 }
+reply = { color = "#b8bcc6" }
+separator = { color = "#ffffff30", fade = true, width = 1.0 }
 
 [history.panel]
 surface = "panel"
 margin = [0.0, 0.0, 0.0, 0.0]
-padding = [24.0, 14.0, 24.0, 20.0]
-
-[history.panel.gradient]
-angle = 180.0
-stops = [[0.0, "#0d0d12b8"], [1.0, "#050507f0"]]
-
-[history.recede]
-floor = 0.55
-step = 0.1
-
-[history.reply]
-color = "#b8bcc6"
-
-[history.separator]
-color = "#ffffff30"
-fade = true
-width = 1.0
+padding = [14.0, 24.0, 20.0, 24.0]
+gradient = { angle = 180.0, stops = [[0.0, "#0d0d12b8"], [1.0, "#050507f0"]] }
 
 [history.text]
 color = "#ffffff"
@@ -279,6 +236,7 @@ padding = [14.0, 10.0]
 icon = "◆"
 icon_color = "#ffffff"
 badge = { color = "#ffffff", text_color = "#0d0d12", radius = 1.0 }
+super_chat = { price_color = "border" }
 
 [history.event.gift]
 layout = "notice"
@@ -286,9 +244,6 @@ color = "#0d0d12b3"
 border_color = "#ffffff40"
 border_widths = [1.0, 0.0, 1.0, 0.0]
 radius = 0.0
-
-[history.event.super_chat]
-price_color = "border"
 
 [history.event.member]
 color = "#2a2415"
@@ -307,6 +262,9 @@ padding = 24.0
 size = 12.0
 text = "BACKLOG"
 weight = 400
+
+[history.bubble]
+padding = [2.0, 0.0]
 
 [mention]
 avatar = true
@@ -352,15 +310,12 @@ textures = []
 
 [skin.kit]
 version = 1
-import = [
-    "nana_dialogue",
-    "nana_frame",
-    "nana_divider",
-    "nana_badge",
-]
+import = ["nana_frame", "nana_divider", "nana_badge"]
 
-[design_system]
-motion = { entrance = "fade", entrance_ms = 180, transition_ms = 320 }
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 180
+transition_ms = 320
 
 [design_system.palette]
 accent = "#ffffff"
@@ -391,83 +346,93 @@ border_color = "#ffffff60"
 border_style = "solid"
 border_width = 1.0
 color = "#0d0d12d9"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [12.0, 8.0, 12.0, 8.0]
+padding = [8.0, 12.0, 8.0, 12.0]
 radius = 0.0
-shadows = []
 
 [design_system.surfaces.fill]
 border_color = "#00000000"
 border_style = "solid"
 border_width = 0.0
 color = "accent"
-glow_blur = 0.0
-inner_border_width = 0.0
 padding = [0.0, 0.0, 0.0, 0.0]
 radius = 0.0
-shadows = []
 
 [design_system.surfaces.panel]
 inherits = "primary"
 decor = []
 border_color = "border"
-glow_blur = 0.0
-gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#0d0d12b8"], [1.0, "#050507f0"]] }
+
+[design_system.surfaces.panel.gradient]
+angle = 180.0
+center = [50.0, 50.0]
+circle = false
+kind = "linear"
+stops = [[0.0, "#0d0d12b8"], [1.0, "#050507f0"]]
 
 [design_system.surfaces.pill]
 border_color = "border"
 border_style = "solid"
 border_width = 0.0
 color = "#2a2a2f"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [8.0, 3.0, 8.0, 3.0]
+padding = [3.0, 8.0, 3.0, 8.0]
 radius = 6.0
-shadows = []
 
 [design_system.surfaces.primary]
 border_color = "#00000000"
 border_style = "solid"
 border_width = 0.0
 color = "#0d0d12d9"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [16.0, 12.0, 16.0, 12.0]
+padding = [12.0, 16.0, 12.0, 16.0]
 radius = 0.0
-shadows = []
 gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#0d0d12a8"], [1.0, "#050507f0"]] }
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top"
 offset = [0.0, 5.0]
 size = ["94%", 1.0]
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffffff00"], [0.5, "#ffffffcc"], [1.0, "#ffffff00"]] }
 shadows = [{ color = "#000000bf", dy = 1.0, blur = 4.0 }]
 layer = "above"
+
+[design_system.surfaces.primary.decor.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#ffffff00"], [0.5, "#ffffffcc"], [1.0, "#ffffff00"]]
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom"
 offset = [0.0, -5.0]
 size = ["94%", 1.0]
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffffff00"], [0.5, "#ffffffcc"], [1.0, "#ffffff00"]] }
 shadows = [{ color = "#000000bf", dy = 1.0, blur = 4.0 }]
 layer = "above"
+
+[design_system.surfaces.primary.decor.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#ffffff00"], [0.5, "#ffffffcc"], [1.0, "#ffffff00"]]
 
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
 border_width = 0.0
 color = "#434347e6"
-glow_blur = 0.0
-inner_border_width = 0.0
 padding = [0.0, 0.0, 0.0, 0.0]
 radius = 0.0
-shadows = []
 
-[design_system.typography]
-caption = { color = "#b8bcc6", font = "body", letter_spacing = 0.0, line_height = 1.35, opacity = 0.8, size = 18.0 }
-meta = { color = "#b8bcc6", font = "accent", letter_spacing = 0.0, line_height = 1.25, opacity = 1.0, size = 12.0 }
+[design_system.typography.caption]
+color = "#b8bcc6"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.35
+opacity = 0.8
+size = 18.0
+
+[design_system.typography.meta]
+color = "#b8bcc6"
+font = "accent"
+letter_spacing = 0.0
+line_height = 1.25
+opacity = 1.0
+size = 12.0
 
 [design_system.typography.body]
 align = "start"
@@ -489,14 +454,11 @@ opacity = 1.0
 size = 26.0
 shadow = { blur = 5.0, color = "#000000bf", dx = 0.0, dy = 1.0 }
 
-# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
-
-[components.nana_divider]
-layout = { min_height = 1.0 }
+[components.nana_divider.layout]
+min_height = 1.0
 
 [components.nana_divider.surface]
 color = "#ffffffaa"
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffffff00"], [0.5, "#ffffffaa"], [1.0, "#ffffff00"]] }
 border_width = 0.0
 radius = 0.0
 
@@ -512,7 +474,17 @@ text_color = "#ffffff"
 text_size = 7.0
 font = "accent"
 
+[components.nana_divider.surface.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#ffffff00"], [0.5, "#ffffffaa"], [1.0, "#ffffff00"]]
+
 [components.nana_badge.surface]
 
-[components.nana_badge.body]
-style = { font = "body", color = "#ffffff", size = 13.0, line_height = 1.2, letter_spacing = 0.0, opacity = 1.0 }
+[components.nana_badge.body.style]
+font = "body"
+color = "#ffffff"
+size = 13.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

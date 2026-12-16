@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// The sample content, settings and fonts every mode captures.
 pub struct Scene {
     pub ui: Ui,
-    pub skin: Arc<nanatype_skin::Skin>,
+    pub skin: Arc<nanatype_skin::PreparedSkin>,
     pub settings: Settings,
     pub theme: Arc<nana_ui::CompiledTheme>,
     pub locale: Locale,

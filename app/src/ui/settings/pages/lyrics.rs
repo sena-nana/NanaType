@@ -419,7 +419,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         move |&(_, _, _, _, _, locale)| {
             let external = ui.external_templates.get_untracked();
             let global_skin = ui.skin.get_untracked();
-            let check_for_skin = |sk: &nanatype_skin::Skin| -> Option<String> {
+            let check_for_skin = |sk: &nanatype_skin::PreparedSkin| -> Option<String> {
                 let resolved = ui.settings.with_untracked(|s| {
                     crate::canvas::Canvas::Lyrics.template(s, sk, Some(&*external))
                 });

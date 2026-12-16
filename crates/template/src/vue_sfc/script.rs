@@ -68,8 +68,6 @@ const NANATYPE_VUE_EXPORTS: &[&str] = &[
     "NanaListItem",
     "NanaAlert",
     "NanaStat",
-    "NanaDialogue",
-    "NanaLog",
     "NanaCanvas",
     "Row",
     "Col",

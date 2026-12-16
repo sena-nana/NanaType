@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DialogueLayout {
-    pub padding: Option<[f32; 4]>,
+    pub padding: Option<Edges>,
     #[serde(rename = "box")]
     pub box_: Option<BoxSpec>,
     pub nameplate: Option<NameplateSpec>,
@@ -106,7 +106,17 @@ pub fn dialogue_is_portrait(skin: &Skin, [w, h]: [f32; 2]) -> bool {
 impl Skin {
     /// Resolve dialogue layout and responsive ornaments for `size` without
     /// cloning the full [`Skin`], [`History`], or GPU shader/material payloads.
-    pub fn resolve_dialogue(&self, (w, h): (f32, f32)) -> ResolvedDialogue {
+    pub fn resolve_dialogue(&self, size: (f32, f32)) -> ResolvedDialogue {
+        self.resolve_dialogue_with_scale(size, None)
+    }
+
+    /// Resolve dialogue layout and responsive ornaments for `size` with an optional
+    /// user `decor_scale`.
+    pub fn resolve_dialogue_with_scale(
+        &self,
+        (w, h): (f32, f32),
+        decor_scale: Option<f32>,
+    ) -> ResolvedDialogue {
         let single_line = self.dialogue.overflow.unwrapped();
         let portrait = dialogue_is_portrait(self, [w, h]);
         let mut d = self.dialogue.clone();
@@ -157,7 +167,7 @@ impl Skin {
                 }
             }
         }
-        let user_scale = self.decor_scale.unwrap_or(1.0);
+        let user_scale = decor_scale.unwrap_or(1.0);
         let retain_decor = |v: &DecorSpec| {
             (!single_line || v.when != DecorWhen::Speaker)
                 && v.min_window.is_none_or(|[mw, mh]| w >= mw && h >= mh)
@@ -191,9 +201,9 @@ impl Skin {
                 Len::Px(v) => v,
                 Len::Percent(v) => v * 0.01 * [w, h][i],
             });
-            if let Some([t, r, b, l]) = fitted_inset {
-                dw = (w - l - r).max(0.0);
-                dh = (h - t - b).max(0.0);
+            if let Some(ins) = fitted_inset {
+                dw = (w - ins.left - ins.right).max(0.0);
+                dh = (h - ins.top - ins.bottom).max(0.0);
             }
             if let Some(ratio) = dec.aspect_ratio {
                 if dw / dh.max(0.001) > ratio {
@@ -212,9 +222,12 @@ impl Skin {
             dw *= fit_scale;
             dh *= fit_scale;
             dec.size = [Len::Px(dw), Len::Px(dh)];
-            if let Some([t, r, b, l]) = fitted_inset {
+            if let Some(ins) = fitted_inset {
                 dec.anchor = Anchor::TopLeft;
-                dec.offset = [l + ((w - l - r) - dw) * 0.5, t + ((h - t - b) - dh) * 0.5];
+                dec.offset = [
+                    ins.left + ((w - ins.left - ins.right) - dw) * 0.5,
+                    ins.top + ((h - ins.top - ins.bottom) - dh) * 0.5,
+                ];
                 dec.inset = None;
             }
         }
@@ -224,17 +237,6 @@ impl Skin {
             portrait,
         }
     }
-}
-
-pub fn responsive_dialogue(skin: &Skin, [w, h]: [f32; 2]) -> Skin {
-    let mut result = skin.clone();
-    if skin.dialogue.responsive.is_none() && !skin.dialogue.overflow.unwrapped() {
-        return result;
-    }
-    let resolved = skin.resolve_dialogue((w, h));
-    result.dialogue = resolved.dialogue;
-    result.decor_indices = resolved.decor_indices;
-    result
 }
 
 #[cfg(test)]
@@ -256,12 +258,12 @@ mod tests {
                 [8192., 8192.],
                 [1200., 120.],
             ] {
-                let resolved = responsive_dialogue(skin, size);
-                assert_eq!(resolved.history, skin.history);
+                let resolved = skin.resolve_dialogue((size[0], size[1]));
                 assert_eq!(resolved.dialogue.text, skin.dialogue.text);
                 if size == [160., 96.] || size == [1200., 120.] {
                     assert_eq!(
-                        resolved.dialogue.box_.margin, [0.; 4],
+                        resolved.dialogue.box_.margin,
+                        Edges::ZERO,
                         "compact outer margins consume the text area: {}",
                         entry.id
                     );
@@ -331,15 +333,16 @@ mod tests {
                     entry.id
                 );
                 assert_eq!(
-                    d.box_.margin, [0.; 4],
+                    d.box_.margin,
+                    Edges::ZERO,
                     "{} {size:?}: single-line kept outer box margin",
                     entry.id
                 );
                 assert!(
-                    d.padding[1] <= 24.0
-                        && d.padding[3] <= 24.0
-                        && d.padding[0] <= 48.0
-                        && d.padding[2] <= 56.0,
+                    d.padding.top <= 24.0
+                        && d.padding.bottom <= 24.0
+                        && d.padding.left <= 48.0
+                        && d.padding.right <= 56.0,
                     "{} {size:?}: padding not compact single-line: {:?}",
                     entry.id,
                     d.padding
@@ -402,12 +405,6 @@ mod tests {
                 .iter()
                 .all(|d| d.when != DecorWhen::Speaker)
         );
-
-        let laid_out = responsive_dialogue(&skin, [920., 230.]);
-        assert!(!laid_out.dialogue.nameplate.visible);
-        assert!(!laid_out.dialogue.portrait.visible);
-        assert!(!laid_out.dialogue.reply.visible);
-        assert_eq!(laid_out.dialogue.decor.len(), 2);
     }
 
     #[test]
@@ -416,13 +413,13 @@ mod tests {
         for entry in registry.entries() {
             let skin = registry.load(&entry.id).unwrap().skin;
             for size in [[300., 1200.], [300., 240.], [160., 96.]] {
-                let resolved = responsive_dialogue(&skin, size);
+                let resolved = skin.resolve_dialogue((size[0], size[1]));
                 if skin.has_dialogue_artwork() {
                     assert!(
                         resolved.dialogue.shader_effects.iter().any(|e| {
                             e.target == ShaderTarget::Artwork
-                                && resolved.shaders[&e.shader].static_fallback
-                                && resolved.shader_programs.contains_key(&e.shader)
+                                && skin.shaders[&e.shader].static_fallback
+                                && skin.shader_programs.contains_key(&e.shader)
                         }),
                         "{} {size:?}: authored material was replaced by a plain surface",
                         entry.id
@@ -479,15 +476,29 @@ mod tests {
         let mut actual = String::new();
         for entry in registry.entries() {
             let skin = registry.load(&entry.id).unwrap().skin;
-            let mut hasher = blake3::Hasher::new();
+            let mut dialogue_hasher = blake3::Hasher::new();
             for size in probe_sizes(&skin) {
-                let mut dialogue = responsive_dialogue(&skin, size).dialogue;
+                let mut dialogue = skin.resolve_dialogue((size[0], size[1])).dialogue;
                 dialogue.responsive = None;
-                hasher.update(format!("{size:?}\n").as_bytes());
-                hasher.update(toml::to_string(&dialogue).unwrap().as_bytes());
+                dialogue_hasher.update(format!("{size:?}\n").as_bytes());
+                dialogue_hasher.update(toml::to_string(&dialogue).unwrap().as_bytes());
             }
-            let hash = hasher.finalize().to_hex();
-            actual.push_str(&format!("{} {}\n", entry.id, &hash[..16]));
+            let dialogue_hash = dialogue_hasher.finalize().to_hex();
+            let history_hash =
+                blake3::hash(toml::to_string(&skin.history).unwrap().as_bytes()).to_hex();
+            let ds_hash = blake3::hash(
+                toml::to_string(skin.effective_design_system())
+                    .unwrap()
+                    .as_bytes(),
+            )
+            .to_hex();
+            actual.push_str(&format!(
+                "{} {} {} {}\n",
+                entry.id,
+                &dialogue_hash[..16],
+                &history_hash[..16],
+                &ds_hash[..16],
+            ));
         }
         if std::env::var_os("NANATYPE_BLESS").is_some() {
             std::fs::write(fixture, &actual).unwrap();
@@ -506,17 +517,17 @@ mod tests {
     #[test]
     fn legacy_skins_are_unchanged_and_layout_rules_are_ordered() {
         let mut skin = Skin::default();
-        assert_eq!(responsive_dialogue(&skin, [160., 1200.]), skin);
+        assert_eq!(skin.resolve_dialogue((160., 1200.)).dialogue, skin.dialogue);
         assert!(!dialogue_is_portrait(&skin, [160., 1200.]));
         skin.dialogue.responsive = Some(ResponsiveDialogue {
             portrait: DialogueLayout {
-                padding: Some([24.; 4]),
+                padding: Some(Edges::all(24.)),
                 ..Default::default()
             },
             rules: vec![DialogueLayoutRule {
                 max_width: 200.,
                 layout: DialogueLayout {
-                    padding: Some([8.; 4]),
+                    padding: Some(Edges::all(8.)),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -524,24 +535,22 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            responsive_dialogue(&skin, [300., 1200.]).dialogue.padding,
-            [24.; 4]
+            skin.resolve_dialogue((300., 1200.)).dialogue.padding,
+            Edges::all(24.)
         );
         assert_eq!(
-            responsive_dialogue(&skin, [160., 1200.]).dialogue.padding,
-            [8.; 4]
+            skin.resolve_dialogue((160., 1200.)).dialogue.padding,
+            Edges::all(8.)
         );
     }
 
     #[test]
-    fn resolve_dialogue_matches_full_clone_helper_and_tracks_decor_indices() {
+    fn resolve_dialogue_tracks_portrait_and_decor_indices() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let skin = registry.load(&entry.id).unwrap().skin;
             for size in [[920., 220.], [300., 1200.], [160., 96.]] {
                 let resolved = skin.resolve_dialogue((size[0], size[1]));
-                let cloned = responsive_dialogue(&skin, size);
-                assert_eq!(resolved.dialogue, cloned.dialogue, "{} {size:?}", entry.id);
                 assert_eq!(
                     resolved.portrait,
                     size[1] > size[0],

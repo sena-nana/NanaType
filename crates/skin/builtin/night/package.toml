@@ -2,7 +2,7 @@ format = 1
 capabilities = ["skin", "template"]
 catalogue_order = 11
 
-schema = 5
+schema = 6
 id = "nanatype.night"
 version = "2.1.0"
 min_app = "0.1.0"

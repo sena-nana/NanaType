@@ -3,10 +3,10 @@
 //! A skin lists `[params.<id>]` with a type, a default and limits. Any other
 //! field may then hold `{ param = "<id>" }`, and a shader may bind params to
 //! uniform slots (`shaders.<id>.bindings`). Loading compiles every placeholder
-//! into a [`ParamSite`] and substitutes the default, so the skin validates as a
-//! plain manifest; [`resolve`] later writes a user's values into the same sites.
-//! Params never name files: placeholders under fonts, sounds, images or shader
-//! sources are refused, so a user's value cannot change what the skin loads.
+//! into a [`ParamSite`] while keeping the raw merged TOML table; Stage-2
+//! [`crate::lower_skin`] substitutes values directly onto the raw table so
+//! `surfaces.*.inherits` and design system token inheritance cascade cleanly
+//! with zero runtime struct reflection.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,10 +19,9 @@ pub use nanatype_template::params::{
 use toml::{Table, Value};
 
 use crate::load::{SkinDiagnostic, validate_values};
-use crate::manifest::{ColorRef, ColorRole, Skin};
-
-mod patch;
-use patch::PatchField;
+use crate::lower::{SkinLoweringOptions, lower_skin, lower_table};
+use crate::manifest::{Skin, ThemeColor};
+use crate::prepared::PreparedSkin;
 
 /// Top-level tables that declare params rather than consume them.
 const SCHEMA_ROOTS: [&str; 4] = ["params", "param_groups", "presets", "param_checks"];
@@ -36,10 +35,10 @@ pub(crate) enum Seg {
 /// A field holding `{ param = "<id>" }`, as a path from the manifest root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamSite {
-    path: Vec<Seg>,
+    pub(crate) path: Vec<Seg>,
     pub param: String,
     /// The field is an integer in the manifest, so numbers are rounded.
-    integer: bool,
+    pub(crate) integer: bool,
 }
 
 fn path_string(path: &[Seg]) -> String {
@@ -78,23 +77,8 @@ fn forbidden(path: &[Seg]) -> bool {
     })
 }
 
-/// The value at `path` in `table`, if every step exists.
-fn lookup<'a>(table: &'a Table, path: &[Seg]) -> Option<&'a Value> {
-    let (first, rest) = path.split_first()?;
-    let Seg::Key(k) = first else { return None };
-    let mut value = table.get(k)?;
-    for seg in rest {
-        value = match (seg, value) {
-            (Seg::Key(k), Value::Table(t)) => t.get(k)?,
-            (Seg::Index(i), Value::Array(a)) => a.get(*i)?,
-            _ => return None,
-        };
-    }
-    Some(value)
-}
-
 /// Write `leaf` at `path`, creating missing tables on the way.
-fn assign(table: &mut Table, path: &[Seg], leaf: Value) -> bool {
+pub(crate) fn assign(table: &mut Table, path: &[Seg], leaf: Value) -> bool {
     let Some((Seg::Key(first), rest)) = path.split_first() else {
         return false;
     };
@@ -124,23 +108,38 @@ fn assign_value(value: &mut Value, path: &[Seg], leaf: Value) -> bool {
     }
 }
 
-fn kind_matches(kind: ParamType, existing: &Value) -> bool {
-    match kind {
-        ParamType::Number => matches!(existing, Value::Integer(_) | Value::Float(_)),
-        ParamType::Bool => matches!(existing, Value::Boolean(_)),
-        ParamType::Color | ParamType::Enum | ParamType::Text => {
-            matches!(existing, Value::String(_))
-        }
-    }
+/// Known integer manifest fields so non-whole numeric params are rejected at compile time.
+fn is_integer_field(path: &[Seg]) -> bool {
+    let last = match path.last() {
+        Some(Seg::Key(k)) => k.as_str(),
+        _ => return false,
+    };
+    matches!(
+        last,
+        "weight"
+            | "initial_weight"
+            | "name_weight"
+            | "frames"
+            | "ms"
+            | "base_ms"
+            | "space_ms"
+            | "interval_ms"
+            | "entrance_ms"
+            | "exit_hold_ms"
+            | "exit_ms"
+            | "transition_ms"
+            | "overflow_auto_ms"
+            | "version"
+            | "schema"
+    )
 }
 
-/// Replace every placeholder in `value` with the param's default, recording
-/// where each one stood.
+/// Discover every `{ param = "<id>" }` placeholder in `value`, recording its
+/// [`ParamSite`] and substituting the default into `substituted` for validation.
 fn walk(
     value: &mut Value,
     path: &mut Vec<Seg>,
     schema: &Schema,
-    defaults: &Table,
     sites: &mut Vec<ParamSite>,
     out: &mut Vec<SkinDiagnostic>,
 ) {
@@ -175,30 +174,13 @@ fn walk(
                 ));
                 return;
             }
-            let existing = lookup(defaults, path);
-            if let Some(existing) = existing
-                && !kind_matches(spec.kind, existing)
-            {
-                out.push(SkinDiagnostic::error(
-                    field,
-                    format!("a {} param cannot fill this field", spec.kind.name()),
-                ));
-                return;
-            }
-            // Whole-number params stay integers where the field's type is
-            // unknown (arrays, absent options): floats parse into neither
-            // integer fields nor, here, anything else that a whole number
-            // would not.
             let whole = spec.kind == ParamType::Number
                 && [spec.min, spec.max, Some(spec.step.unwrap_or(1.0))]
                     .iter()
                     .flatten()
                     .all(|v| v.fract() == 0.0);
-            let integer = match existing {
-                Some(v) => matches!(v, Value::Integer(_)),
-                None => whole,
-            };
-            if integer && spec.kind == ParamType::Number && !whole {
+            let integer = is_integer_field(path) || (spec.kind == ParamType::Number && whole);
+            if is_integer_field(path) && spec.kind == ParamType::Number && !whole {
                 out.push(SkinDiagnostic::error(
                     field,
                     format!(
@@ -223,14 +205,14 @@ fn walk(
                     continue;
                 }
                 path.push(Seg::Key(key.clone()));
-                walk(v, path, schema, defaults, sites, out);
+                walk(v, path, schema, sites, out);
                 path.pop();
             }
         }
         Value::Array(a) => {
             for (i, v) in a.iter_mut().enumerate() {
                 path.push(Seg::Index(i));
-                walk(v, path, schema, defaults, sites, out);
+                walk(v, path, schema, sites, out);
                 path.pop();
             }
         }
@@ -238,31 +220,49 @@ fn walk(
     }
 }
 
-/// Validate the param schema in `merged` and replace its placeholders with
-/// defaults. Run between responsive expansion and deserialization.
+/// Validate the param schema in `merged` and collect every [`ParamSite`],
+/// returning a copy with default values substituted for Stage 1 parsing.
 pub(crate) fn compile(
-    merged: &mut Table,
-    defaults: &Table,
+    merged: &Table,
     out: &mut Vec<SkinDiagnostic>,
-) -> Arc<[ParamSite]> {
+) -> (Table, Arc<[ParamSite]>, BTreeMap<String, Resolved>) {
     let Some(schema) = read_schema(merged, out) else {
-        return Arc::from([]);
+        return (merged.clone(), Arc::from([]), BTreeMap::new());
     };
     validate_schema(&schema, out);
     let mut sites = Vec::new();
-    let mut root = Value::Table(std::mem::take(merged));
-    walk(
-        &mut root,
-        &mut Vec::new(),
-        &schema,
-        defaults,
-        &mut sites,
-        out,
-    );
-    if let Value::Table(t) = root {
-        *merged = t;
+    let mut root = Value::Table(merged.clone());
+    walk(&mut root, &mut Vec::new(), &schema, &mut sites, out);
+    let substituted = match root {
+        Value::Table(t) => t,
+        _ => merged.clone(),
+    };
+    let defaults = schema
+        .params
+        .iter()
+        .filter_map(|(k, s)| Some((k.clone(), s.default_resolved()?)))
+        .collect();
+    (substituted, sites.into(), defaults)
+}
+
+/// Substitute `values` directly into `table` at every compiled [`ParamSite`].
+pub(crate) fn substitute_into_table(
+    table: &mut Table,
+    sites: &[ParamSite],
+    values: &BTreeMap<String, Resolved>,
+) -> Result<(), String> {
+    for site in sites {
+        let Some(value) = values.get(&site.param) else {
+            continue;
+        };
+        if !assign(table, &site.path, value.to_toml_value(site.integer)) {
+            return Err(format!(
+                "{}: the field no longer exists",
+                path_string(&site.path)
+            ));
+        }
     }
-    sites.into()
+    Ok(())
 }
 
 impl Skin {
@@ -285,12 +285,14 @@ impl Skin {
         self.shaders.values().flat_map(|s| s.bound_params())
     }
 
-    /// `name` as a colour: a colour param's current value or a colour role.
+    /// `name` as a colour: a colour param's current value or a semantic colour role.
     fn check_color(&self, name: &str, values: &BTreeMap<String, Resolved>) -> Option<Rgba8> {
         match values.get(name) {
             Some(Resolved::Color(c)) => Some(*c),
             Some(_) => None,
-            None => ColorRole::parse(name).map(|r| self.color(ColorRef::Role(r))),
+            None => ThemeColor::parse(name)
+                .filter(|c| c.as_token().is_some())
+                .map(|c| self.color(c)),
         }
     }
 
@@ -340,83 +342,38 @@ pub fn retain_valid(skin: &Skin, values: &mut BTreeMap<String, ParamValue>) {
     skin.param_set().retain_valid(values)
 }
 
-/// `skin` with `values` written directly into its typed param sites without
-/// round-tripping through `toml::Value`.
-fn apply(skin: &Skin, values: &BTreeMap<String, Resolved>) -> Result<Skin, String> {
-    let mut out = skin.clone();
-    for site in skin.param_sites.iter() {
-        let Some(value) = values.get(&site.param) else {
-            continue;
-        };
-        if out.patch(&site.path, value, site.integer).is_err() {
-            return Err(format!(
-                "{}: the field no longer exists",
-                path_string(&site.path)
-            ));
-        }
-    }
-    out.param_values = Arc::new(values.clone());
-    crate::lower::finalize_skin(&mut out);
-    Ok(out)
-}
-
-/// `skin` with a user's `values`. Values that do not fit fall back to the
-/// default; a combination the skin cannot take leaves `skin` as it was. The
-/// shader programs are shared, never recompiled.
+/// `prepared` with a user's `values` applied via pure Stage-2 lowering.
+/// Values that do not fit fall back to the default; a combination the skin
+/// cannot take leaves `prepared` as it was. Shader programs are shared, never recompiled.
 pub fn resolve(
-    skin: &Skin,
+    prepared: &PreparedSkin,
     values: &BTreeMap<String, ParamValue>,
     app_version: &str,
-) -> (Skin, Vec<SkinDiagnostic>) {
-    let mut diagnostics = Vec::new();
-    if skin.params.is_empty() {
-        return (skin.clone(), diagnostics);
-    }
-    let resolved = coerce_values(skin, values, &mut diagnostics);
-    if *skin.param_values == resolved {
-        return (skin.clone(), diagnostics);
-    }
-    match apply(skin, &resolved) {
-        Ok(out) => {
-            let mut errors = Vec::new();
-            validate_values(&out, app_version, &mut errors);
-            errors.retain(|d| d.severity == crate::Severity::Error);
-            if errors.is_empty() {
-                return (out, diagnostics);
-            }
-            diagnostics.extend(errors.into_iter().map(|d| {
-                SkinDiagnostic::warning(d.field, format!("{}; params ignored", d.message))
-            }));
-        }
-        Err(e) => diagnostics.push(SkinDiagnostic::warning("params", e)),
-    }
-    (skin.clone(), diagnostics)
+) -> (PreparedSkin, Vec<SkinDiagnostic>) {
+    let options = SkinLoweringOptions {
+        params: Some(values.clone()),
+        ..SkinLoweringOptions::default()
+    };
+    lower_skin(prepared, &options, app_version)
 }
 
-/// Load-time checks on a deserialized skin: defaults recorded, unused params
-/// reported, and every value a param can take validated where it lands.
-pub(crate) fn finish(
-    skin: &mut Skin,
-    sites: Arc<[ParamSite]>,
-    app_version: &str,
-    out: &mut Vec<SkinDiagnostic>,
-) {
-    skin.param_sites = sites;
-    skin.param_values = Arc::new(skin.param_defaults());
-    if skin.params.is_empty() {
+/// Load-time checks on a prepared skin: unused params reported, contrast checks
+/// evaluated, and every extreme/preset value validated via Stage-2 lowering.
+pub(crate) fn finish(prepared: &PreparedSkin, app_version: &str, out: &mut Vec<SkinDiagnostic>) {
+    if prepared.params.is_empty() {
         return;
     }
-    let bound: Vec<&str> = skin.bound_params().collect();
-    for id in skin.params.keys() {
-        if !bound.contains(&id.as_str()) && !skin.param_sites.iter().any(|s| &s.param == id) {
+    let bound: Vec<&str> = prepared.bound_params().collect();
+    for id in prepared.params.keys() {
+        if !bound.contains(&id.as_str()) && !prepared.param_sites.iter().any(|s| &s.param == id) {
             out.push(SkinDiagnostic::warning(
                 format!("params.{id}"),
                 "is not used by any field or shader binding",
             ));
         }
     }
-    let defaults = skin.param_defaults();
-    for (check, ratio) in skin.failed_checks(&defaults) {
+    let defaults = prepared.param_defaults();
+    for (check, ratio) in prepared.failed_checks(&defaults) {
         out.push(SkinDiagnostic::warning(
             "param_checks",
             format!(
@@ -425,10 +382,10 @@ pub(crate) fn finish(
             ),
         ));
     }
-    // Every extreme a param can take, one param at a time, then each preset.
+
     let mut cases: Vec<(String, BTreeMap<String, Resolved>)> = Vec::new();
-    for (id, spec) in &skin.params {
-        if !skin.param_sites.iter().any(|s| &s.param == id) {
+    for (id, spec) in &prepared.params {
+        if !prepared.param_sites.iter().any(|s| &s.param == id) {
             continue;
         }
         let candidates: Vec<ParamValue> = match spec.kind {
@@ -449,7 +406,7 @@ pub(crate) fn finish(
                 }
                 v
             }
-            ParamType::Color => Vec::new(), // Every colour fits a colour field.
+            ParamType::Color => Vec::new(),
         };
         for value in candidates {
             if let Ok(r) = spec.coerce(&value) {
@@ -459,9 +416,9 @@ pub(crate) fn finish(
             }
         }
     }
-    for id in skin.presets.keys() {
-        if let Some(values) = skin.preset_values(id) {
-            for (check, ratio) in skin.failed_checks(&values) {
+    for id in prepared.presets.keys() {
+        if let Some(values) = prepared.preset_values(id) {
+            for (check, ratio) in prepared.failed_checks(&values) {
                 out.push(SkinDiagnostic::warning(
                     format!("presets.{id}"),
                     format!(
@@ -470,27 +427,48 @@ pub(crate) fn finish(
                     ),
                 ));
             }
-            if !skin.param_sites.is_empty() {
+            if !prepared.param_sites.is_empty() {
                 cases.push((format!("preset `{id}`"), values));
             }
         }
     }
-    let files: Vec<String> = skin
+
+    let Some(raw_table) = &prepared.raw_table else {
+        return;
+    };
+    let files: Vec<String> = prepared
         .referenced_files()
         .iter()
         .map(|(_, p, _)| (*p).to_owned())
         .collect();
+    let opts = SkinLoweringOptions::default();
     for (case, values) in cases {
-        let variant = match apply(skin, &values) {
+        let mut case_diags = Vec::new();
+        let lowered = match lower_table(
+            raw_table,
+            &prepared.param_sites,
+            &values,
+            prepared.skin_kit.clone(),
+            &prepared.inherited_kit_imports,
+            &prepared.external_kit_imports,
+            &opts,
+            &mut case_diags,
+        ) {
             Ok(v) => v,
             Err(e) => {
                 out.push(SkinDiagnostic::error("params", format!("with {case}: {e}")));
                 continue;
             }
         };
-        let mut errors = Vec::new();
-        validate_values(&variant, app_version, &mut errors);
-        for d in errors
+        let variant = PreparedSkin {
+            skin: lowered.skin,
+            has_explicit_design_system: lowered.has_explicit_design_system,
+            provided_components: Arc::new(lowered.provided_components),
+            templates: prepared.templates.clone(),
+            ..PreparedSkin::default()
+        };
+        validate_values(&variant, app_version, &mut case_diags);
+        for d in case_diags
             .into_iter()
             .filter(|d| d.severity == crate::Severity::Error)
         {
@@ -521,7 +499,7 @@ fn display(value: &ParamValue) -> String {
     }
 }
 
-/// Put the placeholders back into a serialized skin, for export.
+/// Put the placeholders back into a serialized skin table, for export.
 pub(crate) fn restore_placeholders(table: &mut Table, sites: &[ParamSite]) {
     for site in sites {
         let mut placeholder = Table::new();

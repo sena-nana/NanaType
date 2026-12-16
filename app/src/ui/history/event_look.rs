@@ -3,7 +3,8 @@ use std::sync::Arc;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
 use nanatype_model::{Document, EventKind, HistoryItem, Inline, Rgba8, SourceKind};
-use nanatype_skin::{EventPriceColor, HistoryEventLayout, Skin};
+use nanatype_skin::{EventPriceColor, HistoryEventLayout, PreparedSkin, Skin};
+use nanatype_template::{Edges, ThemeColor};
 
 use super::super::c;
 use super::super::surface::{self, Surface};
@@ -21,7 +22,7 @@ pub(super) struct EventLook {
     pub icon: Rgba8,
     pub opacity: f32,
     pub scale: f32,
-    pub pad: [f32; 2],
+    pub pad: Edges,
     /// The platform's colour for the amount, where the skin wants it.
     pub price: Option<(EventPriceColor, Rgba8)>,
     /// The amount in its pill: text, fill, lettering.
@@ -45,7 +46,7 @@ impl EventLook {
             .filter(|_| placement != EventPriceColor::None)
             .map(|rgb| Rgba8::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
         let filled = price.filter(|_| placement == EventPriceColor::Fill);
-        let fill = filled.unwrap_or(style.color.map_or(h.bubble_color, |col| skin.color(col)));
+        let fill = filled.unwrap_or(style.color.map_or(h.bubble.color, |col| skin.color(col)));
         // Only a fill that hides what is behind it can be measured against.
         let opaque = fill.a >= 128;
         let readable = |wanted: Rgba8, least: f32, otherwise: Rgba8| {
@@ -55,9 +56,8 @@ impl EventLook {
                 wanted
             }
         };
-        let pick = |col: Option<nanatype_template::ColorRef>, default: Rgba8| {
-            col.map_or(default, |col| skin.color(col))
-        };
+        let pick =
+            |col: Option<ThemeColor>, default: Rgba8| col.map_or(default, |col| skin.color(col));
         let text = readable(
             pick(style.text_color, h.text.color),
             4.5,
@@ -109,7 +109,9 @@ impl EventLook {
                 })
                 .clamp(0.0, 1.0),
             scale: style.text_scale.unwrap_or(h.chat.text_scale),
-            pad: style.padding.unwrap_or(h.bubble_padding),
+            pad: style
+                .padding
+                .map_or(h.bubble.padding, |[h, v]| Edges::vh(v, h)),
             price: price.map(|price| (placement, price)),
             badge,
             style,
@@ -117,12 +119,12 @@ impl EventLook {
     }
 
     /// The row's surface, the platform's colour laid where the skin put it.
-    pub(super) fn surface(&self, skin: &Skin, frame_url: Option<String>) -> Surface {
+    pub(super) fn surface(&self, skin: &PreparedSkin, frame_url: Option<String>) -> Surface {
         let mut surface = Surface::event(skin, &self.style, frame_url);
         match self.price {
             Some((EventPriceColor::Fill, price)) => {
                 if surface.frame.take().is_some() {
-                    surface.radii = [skin.history.bubble_radius; 4];
+                    surface.radii = [skin.history.bubble.radius; 4];
                 }
                 surface.fill = Some(c(price));
                 surface.gradient = None;

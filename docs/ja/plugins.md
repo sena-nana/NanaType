@@ -4,10 +4,10 @@
 
 > **対象**：Vue 3 SFC テンプレート（`.vue`）、Skin Kit v1、およびプロセス内 QuickJS-NG Wasm スクリプトの仕様・制限・セキュリティモデルを説明します。
 
-パッケージは `package.toml` で識別・権限を宣言し、`skin.toml`（Schema 5 DesignSystem + Skin Kit v1）で外観、`templates/*.vue` でテンプレートやスクリプトを提供します。`capabilities` には `skin`・`template`・`script`・`resources`・`sounds`（[サウンドパック](skins.md#サウンドパック)）を指定できます。
+パッケージは `package.toml` で識別・権限を宣言し、`skin.toml`（Schema 6 DesignSystem + Skin Kit v1）で外観、`templates/*.vue` でテンプレートやスクリプトを提供します。`capabilities` には `skin`・`template`・`script`・`resources`・`sounds`（[サウンドパック](skins.md#サウンドパック)）を指定できます。
 
-- 現在の形式は `format = 1`、`schema = 5` です（`schema != 5` は拒否されます）。
-- テンプレートはホスト提供の **Skin Kit v1** コンポーネント（`NanaFrame`〜`NanaCanvas`）を組み合わせ、事前検査で `template.used_components ⊆ skin.provided_components` を厳密検証します（Schema 5 では `skin.toml` の `[components.nana_dialogue]` と `[components.nana_log]` が拒否され、`[skin.kit].import` での機能互換チェック専用となります）。
+- 現在の形式は `format = 1`、`schema = 6` です（`schema != 6` は拒否されます）。
+- テンプレートはホスト提供の 12 種の **Skin Kit v1** コンポーネント（`NanaFrame`〜`NanaCanvas`）を組み合わせ、事前検査で `template.used_components ⊆ skin.provided_components` を厳密検証します（Schema 6 では `[skin.kit].import` と `[components.*]` の両方で `nana_dialogue` と `nana_log` が拒否されます。会話枠・履歴は `[dialogue]`・`[history]`・`[design_system]` で構成してください）。
 
 ## Vue SFC とスクリプト API
 

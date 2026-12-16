@@ -21,8 +21,8 @@ use nana_ui_core::{
     AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
     PositionSpec, RadiusTier, TransformOrigin,
 };
-use nanatype_skin::{Skin, place, tail_geometry};
-use nanatype_template::{ColorRef, ColorRole, DecorLayer, Edge, Len, TextAlign};
+use nanatype_skin::{PreparedSkin, place, tail_geometry};
+use nanatype_template::{DecorLayer, Edge, Len, TextAlign, ThemeColor};
 
 use crate::ui::surface::{Surface, affine};
 use crate::ui::{SkinRow, c};
@@ -128,7 +128,7 @@ fn part_bounds(part: &Part) -> Rect {
 impl Thumb {
     /// The miniature of a loaded skin. Frame images resolve against
     /// `urls` (`skin:<path>` → URL); without one the box takes its fill.
-    pub fn of(skin: &Skin, urls: &HashMap<String, String>) -> Self {
+    pub fn of(skin: &PreparedSkin, urls: &HashMap<String, String>) -> Self {
         let mut static_skin = skin.clone();
         static_skin.material_programs.clear();
         if static_skin.dialogue.overflow.unwrapped() {
@@ -142,7 +142,7 @@ impl Thumb {
         let skin = &static_skin;
         let d = &skin.dialogue;
         let url = |path: &str| urls.get(&format!("skin:{path}")).cloned();
-        let [mt, mr, mb, ml] = d.box_.margin;
+        let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
         let bh = (d.region[1] - mt - mb).max(24.0);
         let native_width = (d.region[0] - ml - mr) * d.box_.width_fraction;
         let artwork = d
@@ -186,7 +186,7 @@ impl Thumb {
         }
         let size = d.text.size.max(8.0);
         let pitch = size * d.text.line_height.max(1.0);
-        let [pl, pt, pr, pb] = d.padding;
+        let [pl, pt, pr, pb] = d.padding.to_ltrb();
         let room = (bh - pt - pb).max(pitch);
         let lines = ((room / pitch).floor() as usize).clamp(1, 2);
         let p = &d.nameplate;
@@ -231,7 +231,8 @@ impl Thumb {
             };
             if tail.shadow {
                 for shadow in b
-                    .shadow_layers()
+                    .shape
+                    .shadows
                     .iter()
                     .filter(|s| !s.inset && s.blur == 0.0 && s.spread == 0.0)
                 {
@@ -246,11 +247,12 @@ impl Thumb {
             if border > 0.0 {
                 above.push(part(0.0, 0.0, c(b.border_color), &g.outer));
             }
-            let fill = skin.color(tail.color.unwrap_or(ColorRef::Role(ColorRole::Box)));
+            let fill = skin.color(tail.color.unwrap_or(ThemeColor::Surface));
             above.push(part(0.0, 0.0, c(fill), &g.inner));
         }
         for dec in &d.decor {
-            let rect = if let Some([t, r, b, l]) = dec.inset {
+            let rect = if let Some(inset) = dec.inset {
+                let [t, r, b, l] = inset.to_trbl();
                 [
                     l * sx,
                     t,
@@ -391,7 +393,7 @@ type ThumbCache = Mutex<
         HashMap<
             String,
             (
-                std::sync::Weak<Skin>,
+                std::sync::Weak<PreparedSkin>,
                 Arc<Thumb>,
                 Arc<HashMap<String, String>>,
             ),

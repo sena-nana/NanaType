@@ -92,7 +92,7 @@ fn rows() -> Vec<Arc<HistoryRow>> {
 }
 
 fn render(
-    skin: Arc<nanatype_skin::Skin>,
+    skin: Arc<nanatype_skin::PreparedSkin>,
     urls: Option<Arc<std::collections::HashMap<String, String>>>,
     name: &str,
 ) -> Vec<u8> {

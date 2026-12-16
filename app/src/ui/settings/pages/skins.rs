@@ -168,7 +168,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                         None,
                         color(
                             ui,
-                            |sk| sk.chrome.accent,
+                            |sk| sk.palette().accent,
                             |s| s.skin.overrides.accent,
                             SettingsMsg::SetSkinOverrideAccent,
                         ),

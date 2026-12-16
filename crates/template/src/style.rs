@@ -1,9 +1,11 @@
-//! Shared visual style primitives (`NineSlice`, `ColorRef`, `Len`,
+//! Shared visual style primitives (`NineSlice`, `ThemeColor`, `Edges`, `Len`,
 //! `GradientSpec`, `ShadowSpec`, `ShapeSpec`, `ContourPreset`, `MotifPreset`).
+
+use std::fmt;
 
 use nanatype_model::Rgba8;
 use nanatype_pkg::SkinDiagnostic;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A nine-slice image: `slice` is `[top, right, bottom, left]` in image pixels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,86 +51,275 @@ pub struct TextStrokeSpec {
     pub width: f32,
 }
 
-/// A skin colour a newer field can follow instead of naming a hex value, so
-/// decorations and tails track the box colour (and the user's overrides).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColorRole {
-    /// `dialogue.box.color`
-    Box,
-    /// `dialogue.box.border_color`
-    Border,
-    /// `chrome.accent`
-    Accent,
-    /// `dialogue.text.color`
-    Text,
-    /// `dialogue.nameplate.color`
-    Name,
-    /// `dialogue.nameplate.text_color`
-    NameText,
-}
-
-impl ColorRole {
-    const ALL: [(Self, &'static str); 6] = [
-        (Self::Box, "box"),
-        (Self::Border, "border"),
-        (Self::Accent, "accent"),
-        (Self::Text, "text"),
-        (Self::Name, "name"),
-        (Self::NameText, "name_text"),
-    ];
-
-    pub fn name(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(r, _)| *r == self)
-            .map_or("", |(_, n)| n)
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.iter().find(|(_, n)| *n == name).map(|(r, _)| *r)
-    }
-}
-
-/// `"#rrggbbaa"` or a [`ColorRole`] name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColorRef {
+/// Semantic or literal colour reference used throughout Schema 6 skins,
+/// the universal design system, and scene templates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeColor {
     Rgba(Rgba8),
-    Role(ColorRole),
+    Surface,
+    SurfaceAlt,
+    SurfaceSubtle,
+    Border,
+    Accent,
+    #[default]
+    Text,
+    TextMuted,
+    TextOnAccent,
+    Name,
+    NameText,
+    Success,
+    Warning,
+    Danger,
+    DynamicCoverAccent,
 }
 
-impl From<Rgba8> for ColorRef {
+impl ThemeColor {
+    pub fn parse(text: &str) -> Option<Self> {
+        let trimmed = text.trim();
+        match trimmed {
+            "surface" => Some(Self::Surface),
+            "surface_alt" => Some(Self::SurfaceAlt),
+            "surface_subtle" => Some(Self::SurfaceSubtle),
+            "border" => Some(Self::Border),
+            "accent" => Some(Self::Accent),
+            "text" => Some(Self::Text),
+            "text_muted" => Some(Self::TextMuted),
+            "text_on_accent" => Some(Self::TextOnAccent),
+            "name" => Some(Self::Name),
+            "name_text" => Some(Self::NameText),
+            "success" => Some(Self::Success),
+            "warning" => Some(Self::Warning),
+            "danger" => Some(Self::Danger),
+            "dynamic_cover_accent" => Some(Self::DynamicCoverAccent),
+            _ => trimmed.parse::<Rgba8>().ok().map(Self::Rgba),
+        }
+    }
+
+    pub fn as_token(&self) -> Option<&'static str> {
+        match self {
+            Self::Rgba(_) => None,
+            Self::Surface => Some("surface"),
+            Self::SurfaceAlt => Some("surface_alt"),
+            Self::SurfaceSubtle => Some("surface_subtle"),
+            Self::Border => Some("border"),
+            Self::Accent => Some("accent"),
+            Self::Text => Some("text"),
+            Self::TextMuted => Some("text_muted"),
+            Self::TextOnAccent => Some("text_on_accent"),
+            Self::Name => Some("name"),
+            Self::NameText => Some("name_text"),
+            Self::Success => Some("success"),
+            Self::Warning => Some("warning"),
+            Self::Danger => Some("danger"),
+            Self::DynamicCoverAccent => Some("dynamic_cover_accent"),
+        }
+    }
+}
+
+impl From<Rgba8> for ThemeColor {
     fn from(c: Rgba8) -> Self {
         Self::Rgba(c)
     }
 }
 
-impl Serialize for ColorRef {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Rgba(c) => c.serialize(serializer),
-            Self::Role(r) => serializer.serialize_str(r.name()),
+impl fmt::Display for ThemeColor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.as_token() {
+            Some(tok) => f.write_str(tok),
+            None => match self {
+                Self::Rgba(c) => write!(f, "{}", c.to_hex()),
+                _ => unreachable!(),
+            },
         }
     }
 }
 
-impl ColorRef {
-    pub fn parse(text: &str) -> Option<Self> {
-        let trimmed = text.trim();
-        if let Some(role) = ColorRole::parse(trimmed) {
-            return Some(Self::Role(role));
+impl Serialize for ThemeColor {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.as_token() {
+            Some(tok) => serializer.serialize_str(tok),
+            None => match self {
+                Self::Rgba(c) => c.serialize(serializer),
+                _ => unreachable!(),
+            },
         }
-        trimmed.parse::<Rgba8>().ok().map(Self::Rgba)
     }
 }
 
-impl<'de> Deserialize<'de> for ColorRef {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+impl<'de> Deserialize<'de> for ThemeColor {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         Self::parse(&text).ok_or_else(|| {
             serde::de::Error::custom(format!(
-                "invalid colour `{text}`: use #rrggbb(aa) or one of box, border, accent, text, name, name_text"
+                "invalid theme colour `{text}`: use #rrggbb(aa) or a semantic colour role"
             ))
         })
+    }
+}
+
+/// Four-sided spacing/inset specification (`top`, `right`, `bottom`, `left`).
+///
+/// Accepts a scalar `v`, a two-element `[vertical, horizontal]` array,
+/// a four-element `[top, right, bottom, left]` array, or a `{ top, right, bottom, left }` table.
+/// Serializes canonically as `[top, right, bottom, left]`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Edges {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl Edges {
+    pub const ZERO: Self = Self {
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 0.0,
+    };
+
+    pub const fn all(v: f32) -> Self {
+        Self {
+            top: v,
+            right: v,
+            bottom: v,
+            left: v,
+        }
+    }
+
+    pub const fn vh(vertical: f32, horizontal: f32) -> Self {
+        Self {
+            top: vertical,
+            right: horizontal,
+            bottom: vertical,
+            left: horizontal,
+        }
+    }
+
+    pub const fn trbl(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    pub const fn ltrb(left: f32, top: f32, right: f32, bottom: f32) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    pub const fn to_trbl(self) -> [f32; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    pub const fn to_ltrb(self) -> [f32; 4] {
+        [self.left, self.top, self.right, self.bottom]
+    }
+
+    pub const fn horizontal(self) -> f32 {
+        self.left + self.right
+    }
+
+    pub const fn vertical(self) -> f32 {
+        self.top + self.bottom
+    }
+
+    pub fn map(self, mut f: impl FnMut(f32) -> f32) -> Self {
+        Self {
+            top: f(self.top),
+            right: f(self.right),
+            bottom: f(self.bottom),
+            left: f(self.left),
+        }
+    }
+
+    pub fn all_in_range(self, lo: f32, hi: f32) -> bool {
+        self.to_trbl().iter().all(|v| in_range(*v, lo, hi))
+    }
+}
+
+impl Serialize for Edges {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.to_trbl().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Edges {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Edges;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a number, [v, h], [t, r, b, l], or { top, right, bottom, left } table")
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Edges, E> {
+                Ok(Edges::all(v as f32))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Edges, E> {
+                Ok(Edges::all(v as f32))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Edges, E> {
+                Ok(Edges::all(v as f32))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Edges, A::Error> {
+                let mut vals = Vec::with_capacity(4);
+                while let Some(v) = seq.next_element::<f32>()? {
+                    vals.push(v);
+                    if vals.len() > 4 {
+                        return Err(serde::de::Error::invalid_length(
+                            vals.len(),
+                            &"1, 2, or 4 numbers",
+                        ));
+                    }
+                }
+                match vals.as_slice() {
+                    [a] => Ok(Edges::all(*a)),
+                    [v, h] => Ok(Edges::vh(*v, *h)),
+                    [t, r, b, l] => Ok(Edges::trbl(*t, *r, *b, *l)),
+                    _ => Err(serde::de::Error::invalid_length(
+                        vals.len(),
+                        &"1, 2, or 4 numbers",
+                    )),
+                }
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Edges, A::Error> {
+                let mut edges = Edges::ZERO;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "top" => edges.top = map.next_value()?,
+                        "right" => edges.right = map.next_value()?,
+                        "bottom" => edges.bottom = map.next_value()?,
+                        "left" => edges.left = map.next_value()?,
+                        other => {
+                            return Err(serde::de::Error::unknown_field(
+                                other,
+                                &["top", "right", "bottom", "left"],
+                            ));
+                        }
+                    }
+                }
+                Ok(edges)
+            }
+        }
+        deserializer.deserialize_any(V)
     }
 }
 
@@ -210,7 +401,7 @@ pub struct GradientSpec {
     /// Radial: a circle rather than an ellipse.
     pub circle: bool,
     /// `[[position 0–1, colour], …]`, 2–8 stops.
-    pub stops: Vec<(f32, ColorRef)>,
+    pub stops: Vec<(f32, ThemeColor)>,
 }
 
 impl Default for GradientSpec {
@@ -228,7 +419,7 @@ impl Default for GradientSpec {
 /// A box shadow layer (outer, or inset for inner glows and rules).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShadowSpec {
-    pub color: ColorRef,
+    pub color: ThemeColor,
     #[serde(default)]
     pub dx: f32,
     #[serde(default)]
@@ -520,10 +711,10 @@ pub struct DecorSpec {
     pub size: [Len; 2],
     /// `[top, right, bottom, left]` from the box edges (negative reaches
     /// outside); stretches the decor and replaces `anchor` and `size`.
-    pub inset: Option<[f32; 4]>,
-    pub color: Option<ColorRef>,
+    pub inset: Option<Edges>,
+    pub color: Option<ThemeColor>,
     pub radius: f32,
-    pub border_color: Option<ColorRef>,
+    pub border_color: Option<ThemeColor>,
     pub border_width: f32,
     #[serde(flatten)]
     pub shape: ShapeSpec,
@@ -534,7 +725,7 @@ pub struct DecorSpec {
     pub opacity: f32,
     /// A glyph or two drawn centred in the decor.
     pub text: String,
-    pub text_color: ColorRef,
+    pub text_color: ThemeColor,
     pub text_size: f32,
     pub font: FontRole,
     pub when: DecorWhen,
@@ -572,7 +763,7 @@ impl Default for DecorSpec {
             rotate: 0.0,
             opacity: 1.0,
             text: String::new(),
-            text_color: ColorRef::Role(ColorRole::Text),
+            text_color: ThemeColor::Text,
             text_size: 16.0,
             font: FontRole::Accent,
             when: DecorWhen::Always,
@@ -727,9 +918,7 @@ pub fn check_decor(field: &str, decor: &[DecorSpec], out: &mut Vec<SkinDiagnosti
                 "px sizes must be 0–4096 and percentages 0–400",
             ));
         }
-        if dec
-            .inset
-            .is_some_and(|i| !i.iter().all(|v| in_range(*v, -4096.0, 4096.0)))
+        if dec.inset.is_some_and(|i| !i.all_in_range(-4096.0, 4096.0))
             || !dec.offset.iter().all(|v| in_range(*v, -4096.0, 4096.0))
         {
             out.push(SkinDiagnostic::error(

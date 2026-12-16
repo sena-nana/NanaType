@@ -1,38 +1,36 @@
-//! Parse, inherit and validate a skin. Validation fails closed: a pack with an
-//! error is refused as a whole, the way NanaUI refuses a theme that does not
-//! compile. Unknown fields only warn so newer packs still load.
+//! 3-stage skin loader (Schema 6):
+//!
+//! - **Stage 1 (`RawSkinManifest`)**: Deep-merges the `meta.base` inheritance chain,
+//!   expands responsive layouts once, compiles `[params.*]` placeholders, and validates
+//!   the merged TOML table via `TrackedValue` unknown-key tracking.
+//! - **Stage 2 (`lower_table`)**: Pure lowering into typed [`Skin`], [`DesignSystem`],
+//!   surface-aligned sections, and resolved Skin Kit components in one pass.
+//! - **Stage 3 (`PreparedSkin`)**: Compiles Vue templates, validates values/files/pipelines,
+//!   and prepares GPU shader/material payloads into [`PreparedSkin`].
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use toml::{Table, Value};
 
 use crate::fonts::{BuiltinFonts, builtin_path, is_builtin_font};
-use crate::manifest::{
-    BoxSurfaceAuthored, FileKind, HistoryBubbleAuthored, HistoryPanelAuthored, SKIN_SCHEMA, Skin,
-    SurfaceAlignment,
-};
+use crate::lower::{SkinLoweringOptions, lower_table};
+use crate::manifest::{FileKind, SKIN_SCHEMA, Skin};
+use crate::prepared::PreparedSkin;
+use crate::raw::parse_raw_manifest;
 pub use nanatype_pkg::{
     DiagnosticTarget, LayeredFiles, MANIFEST, Severity, SkinDiagnostic, SkinOrigin, deep_merge,
 };
 use nanatype_pkg::{FileError, SkinFiles, read_package_meta, read_skin_table};
-use nanatype_template::{
-    check_borders, check_corners, check_decor, check_gradient, check_shadows, check_shape, in_range,
-};
+use nanatype_template::{check_borders, check_decor, check_shape, in_range};
 use nanatype_wgsl::{LoadMaterialsInput, LoadShadersInput, ShaderLayoutUsage, ShaderParamKind};
 
 pub const MAX_IMAGE_SIDE: usize = 8192;
 const MAX_BASE_DEPTH: usize = 8;
 
-/// [`Skin::default`] as a TOML table, the bottom layer every skin merges onto.
-static DEFAULT_TABLE: LazyLock<Table> = LazyLock::new(|| match Value::try_from(Skin::default()) {
-    Ok(Value::Table(t)) => t,
-    other => panic!("the default skin serializes to a table: {other:?}"),
-});
-
 #[derive(Debug, Clone)]
 pub struct LoadedSkin {
-    pub skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
     pub files: Arc<dyn SkinFiles>,
     pub origin: SkinOrigin,
     pub warnings: Vec<SkinDiagnostic>,
@@ -120,8 +118,6 @@ fn expand_responsive(merged: &mut Table, out: &mut Vec<SkinDiagnostic>) {
 
 /// Inverse of [`expand_responsive`]: reduce each layout's specs to the fields
 /// that differ from the base dialogue, listing dropped ones under `unset`.
-/// Spec keys stay even when empty: naming a spec resets it to the base over
-/// whatever an earlier matching layout set.
 fn prune_responsive(dialogue: &mut Table) {
     fn diff(over: &mut Table, base: &Table, path: &str, unset: &mut Vec<Value>) {
         for key in base.keys().filter(|k| !over.contains_key(*k)) {
@@ -154,22 +150,46 @@ fn prune_responsive(dialogue: &mut Table) {
 
 /// A self-contained manifest with contextual defaults omitted and responsive
 /// layouts reduced to their differences; `toml::to_string` writes it with
-/// short arrays on one line. Only use this on a resolved skin:
-/// removing defaults from a partial child would change inheritance (in
-/// particular explicit empty arrays).
-pub fn standalone_manifest(skin: &Skin) -> Result<Table, toml::ser::Error> {
-    standalone_manifest_inner(skin, true)
+/// short arrays on one line.
+pub fn standalone_manifest(prepared: &PreparedSkin) -> Result<Table, toml::ser::Error> {
+    standalone_manifest_inner(prepared, true)
 }
 
-pub(crate) fn standalone_skin_manifest(skin: &Skin) -> Result<Table, toml::ser::Error> {
-    standalone_manifest_inner(skin, false)
+pub(crate) fn standalone_skin_manifest(prepared: &PreparedSkin) -> Result<Table, toml::ser::Error> {
+    standalone_manifest_inner(prepared, false)
 }
 
-fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, toml::ser::Error> {
-    fn prune(table: &mut Table, defaults: &Table) {
+fn standalone_manifest_inner(
+    prepared: &PreparedSkin,
+    include_meta: bool,
+) -> Result<Table, toml::ser::Error> {
+    fn prune(table: &mut Table, defaults: &Table, path_depth: usize, preserve_empty_arrays: bool) {
         let has_surface_override = table.contains_key("surface");
+        let has_inherits = table.contains_key("inherits");
         table.retain(|key, value| {
+            if path_depth == 0
+                && matches!(
+                    key,
+                    "components"
+                        | "params"
+                        | "param_groups"
+                        | "presets"
+                        | "param_checks"
+                        | "shaders"
+                        | "materials"
+                        | "pipelines"
+                        | "skin"
+                )
+            {
+                return true;
+            }
             if has_surface_override && key != "margin" && key != "width_fraction" {
+                return true;
+            }
+            if (has_inherits || preserve_empty_arrays)
+                && matches!(key, "decor" | "shader_effects")
+                && matches!(value, Value::Array(a) if a.is_empty())
+            {
                 return true;
             }
             let Some(default) = defaults.get(key) else {
@@ -179,211 +199,99 @@ fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, t
                 return false;
             }
             if let (Value::Table(t), Value::Table(d)) = (value, default) {
-                prune(t, d);
+                let next_preserve = preserve_empty_arrays
+                    || key == "responsive"
+                    || key == "surfaces"
+                    || has_inherits;
+                prune(t, d, path_depth + 1, next_preserve);
                 return !t.is_empty();
             }
             true
         });
     }
-    let mut resolved = skin.clone();
+
+    let mut resolved = prepared.skin.clone();
     resolved.meta.base = None;
     let Value::Table(mut table) = Value::try_from(&resolved)? else {
         unreachable!()
     };
-    if !resolved.has_explicit_design_system {
+    if !prepared.has_explicit_design_system {
         table.remove("design_system");
-    }
-    strip_redundant_surface_aligned_fields(&resolved, &mut table);
-    if !resolved.kit_overlay.overrides.is_empty() {
-        let mut comp_tbl = Table::new();
-        for (comp, patch) in &resolved.kit_overlay.overrides {
-            if let Ok(val) = Value::try_from(patch) {
-                comp_tbl.insert(comp.snake_case_name().to_owned(), val);
+    } else if let Some(raw) = &prepared.raw_table {
+        // Preserve `surfaces.*.inherits` declarations instead of expanding inherited fields.
+        if let (Some(Value::Table(raw_ds)), Some(Value::Table(out_ds))) =
+            (raw.get("design_system"), table.get_mut("design_system"))
+            && let (Some(Value::Table(raw_surfs)), Some(Value::Table(out_surfs))) =
+                (raw_ds.get("surfaces"), out_ds.get_mut("surfaces"))
+        {
+            for (k, v) in raw_surfs {
+                if k == "custom" {
+                    if let (Some(rc), Some(oc)) = (
+                        v.as_table(),
+                        out_surfs.get_mut("custom").and_then(Value::as_table_mut),
+                    ) {
+                        for (ck, cv) in rc {
+                            if cv.as_table().is_some_and(|t| t.contains_key("inherits")) {
+                                oc.insert(ck.clone(), cv.clone());
+                            }
+                        }
+                    }
+                } else if v.as_table().is_some_and(|t| t.contains_key("inherits")) {
+                    out_surfs.insert(k.clone(), v.clone());
+                }
             }
         }
-        table.insert("components".into(), Value::Table(comp_tbl));
     }
-    crate::params::restore_placeholders(&mut table, &resolved.param_sites);
+    if let Some(raw) = &prepared.raw_table
+        && let Some(components) = raw.get("components")
+    {
+        table.insert("components".into(), components.clone());
+    }
+    if let Some(kit) = table.remove("skin_kit") {
+        let mut skin_tbl = Table::new();
+        skin_tbl.insert("kit".into(), kit);
+        table.insert("skin".into(), Value::Table(skin_tbl));
+    }
+    // Preserve inherited `[skin.kit]` imports when detaching from `meta.base`.
+    if !prepared.inherited_kit_imports.is_empty() {
+        let mut merged_imports: Vec<crate::KitComponent> =
+            prepared.inherited_kit_imports.iter().copied().collect();
+        let mut version = crate::SKIN_KIT_VERSION;
+        let mut import_from = None;
+        if let Some(cfg) = &prepared.skin_kit {
+            version = cfg.version;
+            import_from = cfg.import_from.clone();
+            for &comp in &cfg.import {
+                if !merged_imports.contains(&comp) {
+                    merged_imports.push(comp);
+                }
+            }
+        }
+        let combined = crate::SkinKitConfig {
+            version,
+            import_from,
+            import: merged_imports,
+        };
+        if let Ok(kit_val) = Value::try_from(&combined) {
+            let mut skin_tbl = Table::new();
+            skin_tbl.insert("kit".into(), kit_val);
+            table.insert("skin".into(), Value::Table(skin_tbl));
+        }
+    }
+
+    crate::params::restore_placeholders(&mut table, &prepared.param_sites);
     if !include_meta {
         table.remove("meta");
     }
     if let Some(Value::Table(dialogue)) = table.get_mut("dialogue") {
         prune_responsive(dialogue);
     }
-    if let Some(kit) = &resolved.skin_kit
-        && let Ok(kit_val) = Value::try_from(kit)
-    {
-        let mut skin_tbl = Table::new();
-        skin_tbl.insert("kit".into(), kit_val);
-        table.insert("skin".into(), Value::Table(skin_tbl));
-    }
-    prune(&mut table, &DEFAULT_TABLE);
+
+    let Value::Table(defaults) = Value::try_from(Skin::default())? else {
+        unreachable!()
+    };
+    prune(&mut table, &defaults, 0, false);
     Ok(table)
-}
-
-fn strip_box_non_authored(box_tbl: &mut Table, authored: &BoxSurfaceAuthored) {
-    let pairs = [
-        ("color", authored.color),
-        ("border_color", authored.border_color),
-        ("border_width", authored.border_width),
-        ("inner_border_color", authored.inner_border_color),
-        ("inner_border_width", authored.inner_border_width),
-        ("radius", authored.radius),
-        ("glow", authored.glow),
-        ("glow_blur", authored.glow_blur),
-        ("shadow", authored.shadow),
-        ("frame", authored.frame),
-        ("material", authored.shape_material),
-        ("border_material", authored.shape_border_material),
-        ("contour", authored.shape_contour),
-        ("gradient", authored.shape_gradient),
-        ("radii", authored.shape_radii),
-        ("border_widths", authored.shape_border_widths),
-        ("border_style", authored.shape_border_style),
-        ("shadows", authored.shape_shadows),
-    ];
-    for (k, was_authored) in pairs {
-        if !was_authored {
-            box_tbl.remove(k);
-        }
-    }
-}
-
-fn strip_redundant_surface_aligned_fields(skin: &Skin, table: &mut Table) {
-    if skin.dialogue.box_.surface.is_some()
-        && let Some(Value::Table(dialogue)) = table.get_mut("dialogue")
-    {
-        if !skin.surface_alignment.dialogue_box.padding {
-            dialogue.remove("padding");
-        }
-        if let Some(Value::Table(box_tbl)) = dialogue.get_mut("box") {
-            strip_box_non_authored(box_tbl, &skin.surface_alignment.dialogue_box);
-        }
-    }
-    if let Some(responsive) = &skin.dialogue.responsive
-        && let Some(Value::Table(dialogue)) = table.get_mut("dialogue")
-        && let Some(Value::Table(resp_tbl)) = dialogue.get_mut("responsive")
-    {
-        let strip_layout =
-            |key: &str, layout: &crate::DialogueLayout, layout_val: Option<&mut Value>| {
-                if let Some(box_) = &layout.box_
-                    && box_.surface.is_some()
-                    && let Some(Value::Table(lt)) = layout_val
-                    && let Some(Value::Table(box_tbl)) = lt.get_mut("box")
-                    && let Some(authored) = skin.surface_alignment.responsive_boxes.get(key)
-                {
-                    strip_box_non_authored(box_tbl, authored);
-                }
-            };
-        strip_layout(
-            "landscape",
-            &responsive.landscape,
-            resp_tbl.get_mut("landscape"),
-        );
-        strip_layout(
-            "portrait",
-            &responsive.portrait,
-            resp_tbl.get_mut("portrait"),
-        );
-        strip_layout(
-            "single_line",
-            &responsive.single_line,
-            resp_tbl.get_mut("single_line"),
-        );
-        if let Some(Value::Array(rules_arr)) = resp_tbl.get_mut("rules") {
-            for (i, (rule, rval)) in responsive
-                .rules
-                .iter()
-                .zip(rules_arr.iter_mut())
-                .enumerate()
-            {
-                let key = format!("rules.{i}");
-                let lt = rval.as_table_mut().and_then(|r| r.get_mut("layout"));
-                strip_layout(&key, &rule.layout, lt);
-            }
-        }
-    }
-    if let Some(panel) = &skin.history.panel
-        && panel.surface.is_some()
-        && let Some(Value::Table(history)) = table.get_mut("history")
-        && let Some(Value::Table(panel_tbl)) = history.get_mut("panel")
-    {
-        let a = &skin.surface_alignment.history_panel;
-        for (k, was_authored) in [
-            ("color", a.color),
-            ("border_color", a.border_color),
-            ("border_width", a.border_width),
-            ("radius", a.radius),
-            ("padding", a.padding),
-            ("material", a.shape_material),
-            ("border_material", a.shape_border_material),
-            ("contour", a.shape_contour),
-            ("gradient", a.shape_gradient),
-            ("radii", a.shape_radii),
-            ("border_widths", a.shape_border_widths),
-            ("border_style", a.shape_border_style),
-            ("shadows", a.shape_shadows),
-        ] {
-            if !was_authored {
-                panel_tbl.remove(k);
-            }
-        }
-    }
-    if skin.history.bubble.is_some()
-        && let Some(Value::Table(history)) = table.get_mut("history")
-    {
-        for k in [
-            "bubble_color",
-            "bubble_border",
-            "bubble_border_width",
-            "bubble_radius",
-            "bubble_padding",
-            "bubble_frame",
-            "bubble_material",
-            "bubble_contour",
-            "bubble_gradient",
-            "bubble_radii",
-            "bubble_shadows",
-        ] {
-            history.remove(k);
-        }
-    }
-    if skin.has_explicit_design_system
-        && let Some(Value::Table(ds_tbl)) = table.get_mut("design_system")
-        && let Some(Value::Table(surfs_tbl)) = ds_tbl.get_mut("surfaces")
-    {
-        let preserve_empty = |surf_spec: &crate::SurfaceSpec, tbl: &mut Table| {
-            if surf_spec.inherits.is_some() {
-                if surf_spec.decor.is_empty() {
-                    tbl.entry("decor")
-                        .or_insert_with(|| Value::Array(Vec::new()));
-                }
-                if surf_spec.shader_effects.is_empty() {
-                    tbl.entry("shader_effects")
-                        .or_insert_with(|| Value::Array(Vec::new()));
-                }
-            }
-        };
-        for (role_name, spec) in [
-            ("primary", &skin.design_system.surfaces.primary),
-            ("card", &skin.design_system.surfaces.card),
-            ("pill", &skin.design_system.surfaces.pill),
-            ("panel", &skin.design_system.surfaces.panel),
-            ("track", &skin.design_system.surfaces.track),
-            ("fill", &skin.design_system.surfaces.fill),
-        ] {
-            if let Some(Value::Table(role_tbl)) = surfs_tbl.get_mut(role_name) {
-                preserve_empty(spec, role_tbl);
-            }
-        }
-        if let Some(Value::Table(custom_tbl)) = surfs_tbl.get_mut("custom") {
-            for (name, spec) in &skin.design_system.surfaces.custom {
-                if let Some(Value::Table(role_tbl)) = custom_tbl.get_mut(name) {
-                    preserve_empty(spec, role_tbl);
-                }
-            }
-        }
-    }
 }
 
 fn base_id(table: &Table) -> Option<String> {
@@ -395,204 +303,61 @@ fn base_id(table: &Table) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn check_allowed_table_keys(
-    table: &Table,
-    allowed: &[&str],
-    prefix: &str,
-    out: &mut Vec<SkinDiagnostic>,
-) {
-    for key in table.keys() {
-        if !allowed.contains(&key.as_str()) {
-            out.push(SkinDiagnostic::warning(
-                format!("{prefix}.{key}"),
-                "unknown field is ignored",
-            ));
-        }
-    }
-}
-
-fn check_design_system_unknown_keys(ds: &Table, out: &mut Vec<SkinDiagnostic>) {
-    const ROOT_KEYS: &[&str] = &["palette", "typography", "surfaces", "spacing", "motion"];
-    const PALETTE_KEYS: &[&str] = &[
-        "appearance",
-        "accent",
-        "surface",
-        "surface_alt",
-        "surface_subtle",
-        "border",
-        "text",
-        "text_muted",
-        "text_on_accent",
-        "success",
-        "warning",
-        "danger",
-    ];
-    const TYPOGRAPHY_KEYS: &[&str] = &["body", "heading", "caption", "meta", "custom"];
-    const TEXT_STYLE_KEYS: &[&str] = &[
-        "font",
-        "color",
-        "size",
-        "line_height",
-        "letter_spacing",
-        "align",
-        "stroke",
-        "shadow",
-        "material",
-        "opacity",
-    ];
-    const SURFACES_KEYS: &[&str] = &[
-        "primary", "card", "pill", "panel", "track", "fill", "custom",
-    ];
-    const SURFACE_SPEC_KEYS: &[&str] = &[
-        "inherits",
-        "color",
-        "border_color",
-        "border_width",
-        "radius",
-        "padding",
-        "inner_border_color",
-        "inner_border_width",
-        "glow",
-        "glow_blur",
-        "shadow",
-        "frame",
-        "shader_effects",
-        "decor",
-        "material",
-        "border_material",
-        "contour",
-        "gradient",
-        "radii",
-        "border_widths",
-        "border_style",
-        "shadows",
-    ];
-    const SPACING_KEYS: &[&str] = &[
-        "xs",
-        "sm",
-        "md",
-        "lg",
-        "xl",
-        "radius_sm",
-        "radius_md",
-        "radius_lg",
-    ];
-    const MOTION_KEYS: &[&str] = &["entrance", "entrance_ms", "transition_ms"];
-
-    check_allowed_table_keys(ds, ROOT_KEYS, "design_system", out);
-    if let Some(Value::Table(p)) = ds.get("palette") {
-        check_allowed_table_keys(p, PALETTE_KEYS, "design_system.palette", out);
-    }
-    if let Some(Value::Table(t)) = ds.get("typography") {
-        check_allowed_table_keys(t, TYPOGRAPHY_KEYS, "design_system.typography", out);
-        for role in ["body", "heading", "caption", "meta"] {
-            if let Some(Value::Table(role_tbl)) = t.get(role) {
-                check_allowed_table_keys(
-                    role_tbl,
-                    TEXT_STYLE_KEYS,
-                    &format!("design_system.typography.{role}"),
-                    out,
-                );
-            }
-        }
-        if let Some(Value::Table(custom)) = t.get("custom") {
-            for (name, val) in custom {
-                if let Some(role_tbl) = val.as_table() {
-                    check_allowed_table_keys(
-                        role_tbl,
-                        TEXT_STYLE_KEYS,
-                        &format!("design_system.typography.custom.{name}"),
-                        out,
-                    );
-                }
-            }
-        }
-    }
-    if let Some(Value::Table(s)) = ds.get("surfaces") {
-        check_allowed_table_keys(s, SURFACES_KEYS, "design_system.surfaces", out);
-        for role in ["primary", "card", "pill", "panel", "track", "fill"] {
-            if let Some(Value::Table(role_tbl)) = s.get(role) {
-                check_allowed_table_keys(
-                    role_tbl,
-                    SURFACE_SPEC_KEYS,
-                    &format!("design_system.surfaces.{role}"),
-                    out,
-                );
-            }
-        }
-        if let Some(Value::Table(custom)) = s.get("custom") {
-            for (name, val) in custom {
-                if let Some(role_tbl) = val.as_table() {
-                    check_allowed_table_keys(
-                        role_tbl,
-                        SURFACE_SPEC_KEYS,
-                        &format!("design_system.surfaces.custom.{name}"),
-                        out,
-                    );
-                }
-            }
-        }
-    }
-    if let Some(Value::Table(sp)) = ds.get("spacing") {
-        check_allowed_table_keys(sp, SPACING_KEYS, "design_system.spacing", out);
-    }
-    if let Some(Value::Table(m)) = ds.get("motion") {
-        check_allowed_table_keys(m, MOTION_KEYS, "design_system.motion", out);
-    }
-}
-
-/// Report keys present in `raw` but absent from the canonical `known` form.
-fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiagnostic>) {
-    for (key, value) in raw {
-        let field = if prefix.is_empty() {
-            key.clone()
-        } else {
-            format!("{prefix}.{key}")
-        };
-        if prefix.is_empty() && matches!(key.as_str(), "design_system" | "skin" | "components") {
-            // Schema 5 `design_system`, `skin`, and `components` are parsed and
-            // validated directly into typed IR structs; skipping table-diff avoids
-            // false-positive warnings on optional fields.
-            continue;
-        }
-        match known.get(key) {
-            None => out.push(SkinDiagnostic::warning(field, "unknown field is ignored")),
-            Some(k) => unknown_in_value(value, k, &field, out),
-        }
-    }
-}
-
-fn unknown_in_value(raw: &Value, known: &Value, field: &str, out: &mut Vec<SkinDiagnostic>) {
-    match (raw, known) {
-        (Value::Table(r), Value::Table(k)) => unknown_keys(r, k, field, out),
-        // Arrays of tables (`[[dialogue.decor]]`) pair up item by item.
-        (Value::Array(r), Value::Array(k)) => {
-            for (i, (r, k)) in r.iter().zip(k).enumerate() {
-                unknown_in_value(r, k, &format!("{field}.{i}"), out);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Load and validate. `app_version` is this build's version (`CARGO_PKG_VERSION`).
+/// Load and validate a skin completely (Stage 1 -> Stage 2 -> Stage 3 including GPU prep & assets).
 pub fn load(
     files: Arc<dyn SkinFiles>,
     origin: SkinOrigin,
     resolver: &dyn BaseResolver,
     app_version: &str,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
-    load_impl(files, origin, resolver, app_version, true)
+    load_impl(
+        files,
+        origin,
+        resolver,
+        app_version,
+        true,
+        true,
+        &mut BTreeSet::new(),
+    )
 }
 
 /// Defer GPU program compilation/texture decoding until selection.
+/// Built-in packages during startup/rescan pass `validate_assets = false` (they are CI-tested).
 pub(crate) fn load_preview(
     files: Arc<dyn SkinFiles>,
     origin: SkinOrigin,
     resolver: &dyn BaseResolver,
     app_version: &str,
+    validate_assets: bool,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
-    load_impl(files, origin, resolver, app_version, false)
+    load_impl(
+        files,
+        origin,
+        resolver,
+        app_version,
+        false,
+        validate_assets,
+        &mut BTreeSet::new(),
+    )
+}
+
+/// Single-pipeline recursive entry used by `[skin.kit].import_from = "<skin_id>"`.
+pub(crate) fn load_for_kit_import(
+    files: Arc<dyn SkinFiles>,
+    resolver: &dyn BaseResolver,
+    app_version: &str,
+    visited: &mut BTreeSet<String>,
+) -> Result<Arc<PreparedSkin>, Vec<SkinDiagnostic>> {
+    load_impl(
+        files,
+        SkinOrigin::Builtin,
+        resolver,
+        app_version,
+        false,
+        false,
+        visited,
+    )
+    .map(|loaded| loaded.skin)
 }
 
 fn load_impl(
@@ -601,15 +366,17 @@ fn load_impl(
     resolver: &dyn BaseResolver,
     app_version: &str,
     prepare_shaders: bool,
+    validate_assets: bool,
+    kit_visited: &mut BTreeSet<String>,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
     let raw = read_skin_table(&*files).map_err(|d| vec![d])?;
     let own_meta = read_package_meta(&*files).map_err(|d| vec![d])?;
     let mut diagnostics = Vec::new();
 
-    // Inheritance: collect the base chain, then merge from the root down.
-    let mut chain = vec![raw.clone()];
+    // --- Stage 1: Merge base chain, expand responsive once, compile params, parse RawSkinManifest ---
+    let mut chain = vec![raw];
     let mut layers = vec![files.clone()];
-    let mut next = own_meta.base.clone().or_else(|| base_id(&raw));
+    let mut next = own_meta.base.clone().or_else(|| base_id(&chain[0]));
     let mut seen = Vec::new();
     while let Some(id) = next.take() {
         if seen.contains(&id) || seen.len() >= MAX_BASE_DEPTH {
@@ -633,13 +400,12 @@ fn load_impl(
             }
         }
     }
-    // Start from the full default skin so a partial nested table (say
-    // `[history.text]` with only a colour) keeps that field's own defaults
-    // rather than the generic ones of its type.
-    let mut merged = DEFAULT_TABLE.clone();
+
+    let mut merged = Table::new();
     for table in chain.iter().rev() {
         deep_merge(&mut merged, table);
     }
+
     let mut own = Value::try_from(&own_meta)
         .ok()
         .and_then(|v| match v {
@@ -660,15 +426,11 @@ fn load_impl(
     merged.insert("meta".into(), Value::Table(own));
 
     expand_responsive(&mut merged, &mut diagnostics);
-    let surface_alignment = record_surface_alignment(&chain);
-    let sites = crate::params::compile(&mut merged, &DEFAULT_TABLE, &mut diagnostics);
-    if diagnostics.iter().any(|d| d.severity == Severity::Error) {
-        return Err(diagnostics);
-    }
+
     if merged.contains_key("templates") {
         return Err(vec![SkinDiagnostic::error(
             "templates",
-            "`[templates]` in `skin.toml` is removed in Schema 5; define scenes in `templates/*.vue` instead",
+            "`[templates]` in `skin.toml` is removed; define scenes in `templates/*.vue` instead",
         )]);
     }
     if merged
@@ -683,20 +445,58 @@ fn load_impl(
              and feed the entrance material from a `text.stroke_time_map` pipeline",
         )]);
     }
-    let explicit_design_system = match merged.get("design_system") {
-        Some(Value::Table(_)) => merged.remove("design_system").and_then(|v| match v {
-            Value::Table(t) => Some(t),
-            _ => None,
-        }),
-        _ => None,
-    };
-    let parsed_skin_kit = crate::skin_kit::extract_skin_kit_table(&mut merged, &mut diagnostics);
-    let explicit_components =
-        crate::skin_kit::extract_components_table(&mut merged, &mut diagnostics);
-    let mut skin: Skin = match Value::Table(merged).try_into() {
-        Ok(skin) => skin,
-        Err(e) => {
-            let msg = e.to_string().trim().to_owned();
+
+    let (substituted, param_sites, default_params) =
+        crate::params::compile(&merged, &mut diagnostics);
+    if diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        return Err(diagnostics);
+    }
+
+    // Validate `[skin.kit]` and `[components.*]` keys early for clean field-targeted diagnostics.
+    let parsed_skin_kit = crate::skin_kit::extract_skin_kit_table(&substituted, &mut diagnostics);
+    crate::skin_kit::validate_components_keys(&substituted, &mut diagnostics);
+    if diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        return Err(diagnostics);
+    }
+
+    // Stage 1 deserialization with automatic unknown-key tracking across the entire manifest!
+    if let Err(msg) = parse_raw_manifest(&substituted, &mut diagnostics) {
+        let mut diag = SkinDiagnostic::error(MANIFEST, msg.clone());
+        if let Some(key) = msg.rsplit('`').nth(1)
+            && !key.is_empty()
+        {
+            diag = diag.with_target(DiagnosticTarget::Manifest {
+                file: MANIFEST.into(),
+                keys: key.split('.').map(str::to_owned).collect(),
+            });
+        }
+        return Err(vec![diag]);
+    }
+
+    // Resolve external/inherited `[skin.kit]` dependencies via the single loader path.
+    let (inherited_kit_imports, external_kit_imports) = crate::skin_kit::resolve_kit_dependencies(
+        &own_meta.id,
+        parsed_skin_kit.as_ref(),
+        &chain,
+        resolver,
+        app_version,
+        kit_visited,
+        &mut diagnostics,
+    );
+
+    // --- Stage 2: Pure lowering into Skin + DesignSystem + provided_components ---
+    let lowered = match lower_table(
+        &merged,
+        &param_sites,
+        &default_params,
+        parsed_skin_kit,
+        &inherited_kit_imports,
+        &external_kit_imports,
+        &SkinLoweringOptions::default(),
+        &mut diagnostics,
+    ) {
+        Ok(l) => l,
+        Err(msg) => {
             let mut diag = SkinDiagnostic::error(MANIFEST, msg.clone());
             if let Some(key) = msg.rsplit('`').nth(1)
                 && !key.is_empty()
@@ -709,62 +509,48 @@ fn load_impl(
             return Err(vec![diag]);
         }
     };
-    let mut base_ds = crate::lower::lower_design_system(&skin);
-    let mut has_explicit_ds = false;
-    if let Some(ds_table) = explicit_design_system {
-        check_design_system_unknown_keys(&ds_table, &mut diagnostics);
-        match Value::Table(ds_table).try_into::<crate::DesignSystemPatch>() {
-            Ok(patch) => {
-                patch.apply_to(&mut base_ds, &mut diagnostics);
-                has_explicit_ds = true;
-            }
-            Err(e) => diagnostics.push(SkinDiagnostic::error("design_system", e.to_string())),
-        }
-    }
-    let effective_ds = Arc::new(base_ds);
-    skin.design_system = Arc::clone(&effective_ds);
-    skin.has_explicit_design_system = has_explicit_ds;
-    skin.surface_alignment = surface_alignment;
-    crate::lower::apply_surface_alignment(&mut skin, Some(&mut diagnostics));
-    crate::skin_kit::resolve_skin_kit_for_load(
-        &mut skin,
-        parsed_skin_kit,
-        explicit_components,
-        &chain,
-        &effective_ds,
-        resolver,
-        &mut diagnostics,
-    );
-    if let Ok(Value::Table(known)) = Value::try_from(&skin) {
-        let mut raw = raw.clone();
-        if let Some(Value::Table(dialogue)) = raw.get_mut("dialogue") {
-            for layout in responsive_layouts(dialogue) {
-                layout.remove("unset");
-            }
-        }
-        unknown_keys(&raw, &known, "", &mut diagnostics);
-    }
+
+    // --- Stage 3: Assemble PreparedSkin, load templates, validate, prepare GPU ---
+    let mut prepared = PreparedSkin {
+        skin: lowered.skin,
+        raw_table: Some(Arc::new(merged)),
+        param_sites,
+        param_values: Arc::new(default_params),
+        has_explicit_design_system: lowered.has_explicit_design_system,
+        shader_programs: BTreeMap::new(),
+        material_programs: BTreeMap::new(),
+        material_bindings: BTreeMap::new(),
+        templates: BTreeMap::new(),
+        provided_components: Arc::new(lowered.provided_components),
+        external_kit_imports: Arc::new(external_kit_imports),
+        inherited_kit_imports: Arc::from(inherited_kit_imports),
+        decor_indices: Vec::new(),
+        decor_scale: lowered.decor_scale,
+        name_scale: lowered.name_scale,
+        speaker_decor_hidden: lowered.speaker_decor_hidden,
+    };
 
     let files: Arc<dyn SkinFiles> = if layers.len() == 1 {
         files
     } else {
         Arc::new(LayeredFiles::new(layers))
     };
-    crate::template::load_vue_templates_into(&*files, &mut skin.templates, &mut diagnostics);
-    validate_values(&skin, app_version, &mut diagnostics);
-    validate_files(&skin, &*files, &mut diagnostics);
-    crate::params::finish(&mut skin, sites, app_version, &mut diagnostics);
-    diagnostics.extend(crate::pipeline::validate(&skin, crate::PROCESSORS));
-    if prepare_shaders {
-        prepare_gpu(&mut skin, &*files, true, &mut diagnostics);
+    crate::template::load_vue_templates_into(&*files, &mut prepared.templates, &mut diagnostics);
+    validate_values(&prepared, app_version, &mut diagnostics);
+    if validate_assets {
+        validate_files(&prepared, &*files, &mut diagnostics);
     }
-    crate::lower::finalize_skin(&mut skin);
+    crate::params::finish(&prepared, app_version, &mut diagnostics);
+    diagnostics.extend(crate::pipeline::validate(&prepared, crate::PROCESSORS));
+    if prepare_shaders {
+        prepare_gpu(&mut prepared, &*files, true, &mut diagnostics);
+    }
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         diagnostics.sort_by_key(|d| std::cmp::Reverse(d.severity));
         return Err(diagnostics);
     }
     Ok(LoadedSkin {
-        skin: Arc::new(skin),
+        skin: Arc::new(prepared),
         files,
         origin,
         warnings: diagnostics,
@@ -772,7 +558,12 @@ fn load_impl(
 }
 
 /// Every check that needs no file: cheap enough to rerun per param change.
-pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<SkinDiagnostic>) {
+pub(crate) fn validate_values(
+    prepared: &PreparedSkin,
+    app_version: &str,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    let skin = &prepared.skin;
     let meta = &skin.meta;
     if meta.schema != SKIN_SCHEMA {
         out.push(SkinDiagnostic::error(
@@ -821,10 +612,7 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
             }
         }
         for layout in spec.layouts() {
-            if layout
-                .padding
-                .is_some_and(|p| p.iter().any(|v| !in_range(*v, 0.0, 4096.0)))
-            {
+            if layout.padding.is_some_and(|p| !p.all_in_range(0.0, 4096.0)) {
                 out.push(SkinDiagnostic::error(
                     "dialogue.responsive.padding",
                     "must be finite and within 0–4096",
@@ -961,15 +749,15 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
     validate_shapes(skin, out);
 
     skin.design_system.validate(out);
-    for (comp, style) in skin.provided_components.iter() {
+    for (comp, style) in prepared.provided_components.iter() {
         crate::skin_kit::validate_component_style(*comp, style, out);
     }
     for (comp, style) in &skin.components {
-        if !skin.provided_components.contains_key(comp) {
+        if !prepared.provided_components.contains_key(comp) {
             crate::skin_kit::validate_component_style(*comp, style, out);
         }
     }
-    if skin.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
+    if prepared.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
         out.push(SkinDiagnostic::error(
             "templates",
             format!(
@@ -979,11 +767,11 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
         ));
     }
     let builtins = crate::template::builtin_templates();
-    for (id, tmpl) in &skin.templates {
+    for (id, tmpl) in &prepared.templates {
         crate::validate_template(id, tmpl, &skin.params, out);
         if let Some(over) = &tmpl.overrides
             && let Some(base) = (over.as_str() != id.as_str())
-                .then(|| skin.templates.get(over.as_str()))
+                .then(|| prepared.templates.get(over.as_str()))
                 .flatten()
                 .or_else(|| builtins.get(over.as_str()))
             && let Err(errs) = crate::skin_kit::validate_override_params(&base.params, &tmpl.params)
@@ -998,116 +786,13 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
     }
 }
 
-fn box_authored_from_table(box_tbl: &Table, padding_authored: bool) -> BoxSurfaceAuthored {
-    let has = |k: &str| box_tbl.contains_key(k);
-    BoxSurfaceAuthored {
-        color: has("color"),
-        border_color: has("border_color"),
-        border_width: has("border_width"),
-        inner_border_color: has("inner_border_color"),
-        inner_border_width: has("inner_border_width"),
-        radius: has("radius"),
-        glow: has("glow"),
-        glow_blur: has("glow_blur"),
-        shadow: has("shadow"),
-        frame: has("frame"),
-        shape_material: has("material"),
-        shape_border_material: has("border_material"),
-        shape_contour: has("contour"),
-        shape_gradient: has("gradient"),
-        shape_radii: has("radii"),
-        shape_border_widths: has("border_widths"),
-        shape_border_style: has("border_style"),
-        shape_shadows: has("shadows"),
-        padding: padding_authored,
-    }
-}
-
-fn record_surface_alignment(chain: &[Table]) -> SurfaceAlignment {
-    let mut authored = Table::new();
-    for layer in chain.iter().rev() {
-        deep_merge(&mut authored, layer);
-    }
-    let mut dummy = Vec::new();
-    expand_responsive(&mut authored, &mut dummy);
-
-    let mut out = SurfaceAlignment::default();
-    if let Some(Value::Table(dialogue)) = authored.get("dialogue") {
-        let padding_authored = dialogue.contains_key("padding");
-        if let Some(Value::Table(box_tbl)) = dialogue.get("box") {
-            out.dialogue_box = box_authored_from_table(box_tbl, padding_authored);
-        } else {
-            out.dialogue_box.padding = padding_authored;
-        }
-        if let Some(Value::Table(resp)) = dialogue.get("responsive") {
-            for bp in ["landscape", "portrait", "single_line"] {
-                if let Some(Value::Table(layout)) = resp.get(bp)
-                    && let Some(Value::Table(box_tbl)) = layout.get("box")
-                {
-                    out.responsive_boxes.insert(
-                        bp.to_owned(),
-                        box_authored_from_table(box_tbl, layout.contains_key("padding")),
-                    );
-                }
-            }
-            if let Some(Value::Array(rules)) = resp.get("rules") {
-                for (i, rule) in rules.iter().enumerate() {
-                    if let Some(layout) = rule.get("layout").and_then(Value::as_table)
-                        && let Some(Value::Table(box_tbl)) = layout.get("box")
-                    {
-                        out.responsive_boxes.insert(
-                            format!("rules.{i}"),
-                            box_authored_from_table(box_tbl, layout.contains_key("padding")),
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(Value::Table(history)) = authored.get("history") {
-        if let Some(Value::Table(panel)) = history.get("panel") {
-            let has = |k: &str| panel.contains_key(k);
-            out.history_panel = HistoryPanelAuthored {
-                color: has("color"),
-                border_color: has("border_color"),
-                border_width: has("border_width"),
-                radius: has("radius"),
-                padding: has("padding"),
-                shape_material: has("material"),
-                shape_border_material: has("border_material"),
-                shape_contour: has("contour"),
-                shape_gradient: has("gradient"),
-                shape_radii: has("radii"),
-                shape_border_widths: has("border_widths"),
-                shape_border_style: has("border_style"),
-                shape_shadows: has("shadows"),
-            };
-        }
-        let bubble_tbl = history.get("bubble").and_then(Value::as_table);
-        let has_b = |short: &str, legacy: &str| {
-            bubble_tbl.is_some_and(|t| t.contains_key(short)) || history.contains_key(legacy)
-        };
-        out.history_bubble = HistoryBubbleAuthored {
-            color: has_b("color", "bubble_color"),
-            border: has_b("border", "bubble_border"),
-            border_width: has_b("border_width", "bubble_border_width"),
-            radius: has_b("radius", "bubble_radius"),
-            padding: has_b("padding", "bubble_padding"),
-            frame: has_b("frame", "bubble_frame"),
-            material: has_b("material", "bubble_material"),
-            contour: has_b("contour", "bubble_contour"),
-            gradient: has_b("gradient", "bubble_gradient"),
-            radii: has_b("radii", "bubble_radii"),
-            shadows: has_b("shadows", "bubble_shadows"),
-        };
-    }
-    out
-}
-
 /// Every referenced file exists, stays inside the package and parses.
-fn validate_files(skin: &Skin, files: &dyn SkinFiles, out: &mut Vec<SkinDiagnostic>) {
-    for (field, path, kind) in skin.referenced_files() {
+pub(crate) fn validate_files(
+    prepared: &PreparedSkin,
+    files: &dyn SkinFiles,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    for (field, path, kind) in prepared.referenced_files() {
         if kind == FileKind::Font && is_builtin_font(path) {
             validate_builtin_font(field, path, &BuiltinFonts::shipped(), out);
             continue;
@@ -1127,7 +812,7 @@ fn validate_files(skin: &Skin, files: &dyn SkinFiles, out: &mut Vec<SkinDiagnost
             }
         };
         match kind {
-            FileKind::Shader => {} // Parsed and checked by load_shaders.
+            FileKind::Shader => {}
             FileKind::Image | FileKind::NineSlice(_) => match imagesize::blob_size(&bytes) {
                 Ok(size) => {
                     if size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE {
@@ -1175,10 +860,7 @@ fn validate_files(skin: &Skin, files: &dyn SkinFiles, out: &mut Vec<SkinDiagnost
     }
 }
 
-/// Check a `builtin:` font reference against `fonts`. A font in
-/// `crates/skin/fonts/` that this build leaves out is fine (the role falls
-/// back to its families); a name that is not there at all is a warning, as
-/// it is most likely a typo.
+/// Check a `builtin:` font reference against `fonts`.
 pub(crate) fn validate_builtin_font(
     field: &str,
     reference: &str,
@@ -1217,13 +899,14 @@ pub const SKIN_TAGS: &[&str] = &[
 ];
 
 pub(crate) fn prepare_gpu(
-    skin: &mut Skin,
+    prepared: &mut PreparedSkin,
     files: &dyn SkinFiles,
     strict_pipeline_data: bool,
     diagnostics: &mut Vec<SkinDiagnostic>,
 ) {
-    crate::pipeline::bind(skin, files, strict_pipeline_data, diagnostics);
+    crate::pipeline::bind(prepared, files, strict_pipeline_data, diagnostics);
 
+    let skin = &prepared.skin;
     let param_kinds: BTreeMap<String, ShaderParamKind> = skin
         .params
         .iter()
@@ -1267,7 +950,7 @@ pub(crate) fn prepare_gpu(
         responsive_layouts,
         param_kinds: &param_kinds,
     };
-    let references: Vec<(String, &str)> = skin
+    let references: Vec<(String, &str)> = prepared
         .material_references()
         .into_iter()
         .map(|(field, name)| (field.to_owned(), name))
@@ -1284,12 +967,10 @@ pub(crate) fn prepare_gpu(
         files,
         diagnostics,
     );
-    skin.shader_programs = shader_programs;
-    skin.material_programs = material_programs;
+    prepared.shader_programs = shader_programs;
+    prepared.material_programs = material_programs;
 }
 
-/// Ranges of the drawn-shape fields: gradients, corners, borders, shadows,
-/// the tail, decorations, the continue indicator and the history panel.
 fn validate_dialogue_shapes(d: &crate::manifest::Dialogue, out: &mut Vec<SkinDiagnostic>) {
     let b = &d.box_;
     check_shape(
@@ -1297,18 +978,12 @@ fn validate_dialogue_shapes(d: &crate::manifest::Dialogue, out: &mut Vec<SkinDia
         &b.shape,
         b.radius,
         b.border_width,
-        &b.shadow_layers(),
+        &b.shape.shadows,
         out,
     );
-    check_borders(
-        "dialogue.box.inner_border_width",
-        [b.inner_border_width; 4],
-        out,
-    );
-    let [top, right, bottom, left] = b.margin;
-    if !b.margin.iter().all(|m| in_range(*m, 0.0, 1024.0))
-        || left + right >= d.region[0]
-        || top + bottom >= d.region[1]
+    if !b.margin.all_in_range(0.0, 1024.0)
+        || b.margin.horizontal() >= d.region[0]
+        || b.margin.vertical() >= d.region[1]
     {
         out.push(SkinDiagnostic::error(
             "dialogue.box.margin",
@@ -1405,11 +1080,8 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
     validate_dialogue_shapes(&skin.dialogue, out);
 
     let h = &skin.history;
-    if !h
-        .padding
-        .iter()
-        .chain(&h.margin)
-        .all(|v| in_range(*v, 0.0, 1024.0))
+    if !h.padding.all_in_range(0.0, 1024.0)
+        || !h.margin.all_in_range(0.0, 1024.0)
         || !in_range(h.row_padding, 0.0, 1024.0)
         || !in_range(h.column_inset, 0.0, 1024.0)
     {
@@ -1418,18 +1090,20 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
             "window spacing must be finite and within 0–1024",
         ));
     }
-    check_gradient("history.bubble_gradient", h.bubble_gradient.as_ref(), out);
-    check_corners(
-        "history.bubble_radius",
-        h.bubble_radii.unwrap_or([h.bubble_radius; 4]),
+    check_shape(
+        "history.bubble",
+        &h.bubble.shape,
+        h.bubble.radius,
+        h.bubble.border_width,
+        &h.bubble.shape.shadows,
         out,
     );
-    check_borders(
-        "history.bubble_border_width",
-        [h.bubble_border_width; 4],
-        out,
-    );
-    check_shadows("history.bubble_shadows", &h.bubble_shadows, out);
+    if !h.bubble.padding.all_in_range(0.0, 1024.0) {
+        out.push(SkinDiagnostic::error(
+            "history.bubble.padding",
+            "must be 0–1024",
+        ));
+    }
     if let Some(np) = &h.name_plate {
         check_shape(
             "history.name_plate",
@@ -1474,12 +1148,7 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
             &p.shape.shadows,
             out,
         );
-        if !p
-            .padding
-            .iter()
-            .chain(&p.margin)
-            .all(|v| in_range(*v, 0.0, 1024.0))
-        {
+        if !p.padding.all_in_range(0.0, 1024.0) || !p.margin.all_in_range(0.0, 1024.0) {
             out.push(SkinDiagnostic::error(
                 "history.panel.padding",
                 "padding and margin must be 0–1024",
@@ -1556,7 +1225,7 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
             out.push(SkinDiagnostic::error(f("text_scale"), "must be 0.3–3"));
         }
         if let Some(b) = &e.badge {
-            check_corners(&f("badge.radius"), [b.radius; 4], out);
+            nanatype_template::check_corners(&f("badge.radius"), [b.radius; 4], out);
             check_borders(&f("badge.border_width"), [b.border_width; 4], out);
         }
     }

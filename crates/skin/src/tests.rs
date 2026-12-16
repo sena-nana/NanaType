@@ -222,7 +222,7 @@ fn compact_standalone_manifests_preserve_all_builtin_designs() {
         let loaded = registry.load(&entry.id).unwrap();
         let table = standalone_manifest(&loaded.skin).unwrap();
         let compact = toml::to_string_pretty(&table).unwrap();
-        assert!(compact.len() < toml::to_string_pretty(&*loaded.skin).unwrap().len());
+        assert!(compact.len() < toml::to_string_pretty(&loaded.skin.skin).unwrap().len());
         let mut files = Vec::new();
         for path in loaded.files.list().into_iter().filter(|p| p != MANIFEST) {
             files.push((path.clone(), loaded.files.read(&path).unwrap()));
@@ -231,9 +231,9 @@ fn compact_standalone_manifests_preserve_all_builtin_designs() {
         let dir = tmp.path().join(&entry.id);
         write_skin(&dir, &compact, &refs);
         let restored = load(Arc::new(DirFiles::new(dir)), SkinOrigin::Builtin, &(), APP).unwrap();
-        let mut expected = (*loaded.skin).clone();
+        let mut expected = loaded.skin.skin.clone();
         expected.meta.base = None;
-        assert_eq!(*restored.skin, expected, "{}", entry.id);
+        assert_eq!(restored.skin.skin, expected, "{}", entry.id);
     }
 }
 
@@ -254,7 +254,16 @@ fn every_builtin_loads_without_warnings() {
             entry.id,
             entry.warnings
         );
-        let skin = registry.load(&entry.id).unwrap().skin;
+        let loaded = registry.load(&entry.id).unwrap();
+        // Full binary asset validation (startup rescan skips asset re-validation for built-ins).
+        let inspected = load(loaded.files.clone(), SkinOrigin::Builtin, &(), APP).unwrap();
+        assert!(
+            inspected.warnings.is_empty(),
+            "{} asset check warnings: {:?}",
+            entry.id,
+            inspected.warnings
+        );
+        let skin = loaded.skin;
         for locale in ["zh-CN", "en-US", "ja-JP"] {
             assert!(skin.meta.name.contains_key(locale), "{} {locale}", entry.id);
             assert!(
@@ -269,8 +278,8 @@ fn every_builtin_loads_without_warnings() {
         }
     }
     let night = registry.load("nanatype.night").unwrap();
-    assert_eq!(night.skin.chrome.appearance, Appearance::Dark);
-    assert_eq!(night.skin.chrome.accent, Rgba8::rgb(0xff, 0x4f, 0xb8));
+    assert_eq!(night.skin.palette().appearance, Appearance::Dark);
+    assert_eq!(night.skin.palette().accent, Rgba8::rgb(0xff, 0x4f, 0xb8));
     // A partial `[history.text]` keeps the history defaults, not the dialogue's.
     assert_eq!(night.skin.history.text.size, 18.0);
     let ink = registry.load("nanatype.ink").unwrap();
@@ -396,20 +405,14 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             ShaderTarget::Artwork
         );
         assert!(original.skin.shaders["artwork"].params.is_empty());
-        let responsive = responsive_dialogue(&original.skin, [952., 252.]);
-        assert_eq!(responsive.dialogue.shader_effects[0].shader, "artwork");
-        assert!(responsive.shaders["artwork"].static_fallback);
-        let portrait = responsive_dialogue(&original.skin, [300., 1200.]);
-        assert_eq!(
-            portrait.dialogue.shader_effects[0].shader,
-            "responsive_artwork"
-        );
-        assert_eq!(portrait.shaders["responsive_artwork"].params, [1., 1.]);
-        let compact = responsive_dialogue(&original.skin, [300., 240.]);
-        assert_eq!(
-            compact.dialogue.shader_effects[0].shader,
-            "responsive_compact"
-        );
+        let responsive = original.skin.resolve_dialogue((952., 252.)).dialogue;
+        assert_eq!(responsive.shader_effects[0].shader, "artwork");
+        assert!(original.skin.shaders["artwork"].static_fallback);
+        let portrait = original.skin.resolve_dialogue((300., 1200.)).dialogue;
+        assert_eq!(portrait.shader_effects[0].shader, "responsive_artwork");
+        assert_eq!(original.skin.shaders["responsive_artwork"].params, [1., 1.]);
+        let compact = original.skin.resolve_dialogue((300., 240.)).dialogue;
+        assert_eq!(compact.shader_effects[0].shader, "responsive_compact");
         // Gothic draws its glass procedurally; the others sample one ornament.
         assert!(original.skin.shaders["artwork"].textures.len() <= 1);
         let file = tmp.path().join(format!("{name}.ntpkg"));
@@ -475,7 +478,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     registry.install(&artwork_sample).unwrap();
     let sample = registry.load("example.lunar_atlas").unwrap();
     assert!(sample.skin.meta.base.is_none());
-    assert_eq!(sample.skin.provided_components.len(), 14);
+    assert_eq!(sample.skin.provided_components.len(), 12);
     for (tmpl_id, tmpl) in crate::builtin_templates() {
         let compat = crate::check_skin_template_compat(&sample.skin, &tmpl.used_components);
         assert!(
@@ -536,7 +539,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         .len();
     write_skin(
         &tmp.path().join("skins/my.merge"),
-        "[meta]\nschema=5\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
+        "[meta]\nschema=6\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
         &[(
             "extra.wgsl",
             b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.accent.rgb,.1);}".to_vec(),
@@ -699,9 +702,9 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
 fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
     let tmp = tempfile::tempdir().unwrap();
     let shader = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(0.);}".to_vec();
-    let good = "[meta]\nschema=5\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=6\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     for manifest in [
-        good.replace("schema=5", "schema=1"),
+        good.replace("schema=6", "schema=1"),
         good.replace("effect.wgsl", "../effect.wgsl"),
         good.replace("effect.wgsl", "missing.wgsl"),
         good.replace(
@@ -737,7 +740,7 @@ fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
 fn shaders_declare_when_they_move() {
     let tmp = tempfile::tempdir().unwrap();
     let still = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.line_age);}".to_vec();
-    let good = "[meta]\nschema=5\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=6\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     let with = |fields: &str| good.replace("source=", &format!("{fields}\nsource="));
     for bad in [
         "active=['sometimes']",
@@ -870,7 +873,7 @@ fn new_shape_fields_parse_without_warnings() {
 id = "x"
 tags = ["cute"]
 [dialogue.box]
-gradient = { kind = "radial", circle = true, stops = [[0, "#fff"], [0.5, "box"], [1.0, "#00000080"]] }
+gradient = { kind = "radial", circle = true, stops = [[0, "#fff"], [0.5, "surface"], [1.0, "#00000080"]] }
 radii = [4, 18, 18, 18]
 border_widths = [0, 0, 0, 4]
 border_style = "dashed"
@@ -903,9 +906,10 @@ motion = "pulse"
 [dialogue.text]
 align = "center"
 [history]
-bubble_radii = [0, 8, 8, 8]
 name_plate = { color = "accent", radius = 6 }
 avatar = { shape = "circle", ring_color = "#fff", ring_width = 2 }
+[history.bubble]
+radii = [0, 8, 8, 8]
 "##,
         &[],
     );
@@ -914,9 +918,9 @@ avatar = { shape = "circle", ring_color = "#fff", ring_width = 2 }
     let d = &loaded.skin.dialogue;
     let g = d.box_.shape.gradient.as_ref().unwrap();
     assert_eq!(g.kind, GradientKind::Radial);
-    assert_eq!(g.stops[1], (0.5, ColorRef::Role(ColorRole::Box)));
+    assert_eq!(g.stops[1], (0.5, ThemeColor::Surface));
     assert_eq!(d.decor[0].size, [Len::Px(4.0), Len::Percent(56.0)]);
-    assert_eq!(d.decor[0].text_color, ColorRef::Role(ColorRole::NameText));
+    assert_eq!(d.decor[0].text_color, ThemeColor::NameText);
     assert_eq!(d.tail.as_ref().unwrap().side, Edge::Left);
     assert_eq!(d.continue_.motion, ContinueMotion::Pulse);
     assert_eq!(d.text.align, TextAlign::Center);
@@ -930,7 +934,7 @@ fn default_dialogue_is_unstyled_and_has_no_continue_animation() {
     assert!(d.tail.is_none());
     assert!(d.decor.is_empty());
     assert!(d.box_.shape.gradient.is_none());
-    assert_eq!(d.box_.margin, [0.0; 4]);
+    assert_eq!(d.box_.margin, Edges::ZERO);
     assert_eq!(d.continue_.offset, [-14.0, -8.0]);
     assert_eq!(d.continue_.motion, ContinueMotion::None);
     assert_eq!(d.box_.color.a, 0);
@@ -943,7 +947,7 @@ fn default_dialogue_is_unstyled_and_has_no_continue_animation() {
 fn colour_refs_and_lengths_parse() {
     #[derive(serde::Deserialize)]
     struct T {
-        c: ColorRef,
+        c: ThemeColor,
         l: Len,
     }
     let t: T = toml::from_str(
@@ -951,17 +955,17 @@ fn colour_refs_and_lengths_parse() {
 l = 24"##,
     )
     .unwrap();
-    assert_eq!(t.c, ColorRef::Rgba(Rgba8::rgba(255, 0, 0, 128)));
+    assert_eq!(t.c, ThemeColor::Rgba(Rgba8::rgba(255, 0, 0, 128)));
     assert_eq!(t.l, Len::Px(24.0));
     let t: T = toml::from_str(
         r#"c = "name_text"
 l = "50%""#,
     )
     .unwrap();
-    assert_eq!(t.c, ColorRef::Role(ColorRole::NameText));
+    assert_eq!(t.c, ThemeColor::NameText);
     assert_eq!(t.l, Len::Percent(50.0));
     let t: T = toml::from_str(
-        r#"c = "box"
+        r#"c = "surface"
 l = 24.5"#,
     )
     .unwrap();
@@ -1187,11 +1191,11 @@ fn decoration_loops_are_periodic_bounded_and_rest_under_reduced_motion() {
 fn vector_presets_are_opt_in_and_unknown_presets_are_rejected() {
     let old: Skin = toml::from_str("[meta]\nid = 'old'").unwrap();
     assert!(old.dialogue.box_.shape.contour.is_none());
-    assert!(old.history.bubble_contour.is_none());
+    assert!(old.history.bubble.shape.contour.is_none());
     let tmp = tempfile::tempdir().unwrap();
     write_skin(
         tmp.path(),
-        "[meta]\nid='vector'\n[dialogue.box]\ncontour='cloud'\n[[dialogue.decor]]\nmotif='blossom'\n[history]\nbubble_contour='chat'\nname_plate={contour='ribbon'}\n",
+        "[meta]\nid='vector'\n[dialogue.box]\ncontour='cloud'\n[[dialogue.decor]]\nmotif='blossom'\n[history]\nname_plate={contour='ribbon'}\n[history.bubble]\ncontour='chat'\n",
         &[],
     );
     let loaded = load_dir(tmp.path()).unwrap();
@@ -1218,7 +1222,7 @@ fn vector_presets_are_opt_in_and_unknown_presets_are_rejected() {
     for invalid in [
         "[dialogue.box]\ncontour='missing'",
         "[[dialogue.decor]]\nmotif='script()'",
-        "[history]\nbubble_contour='missing'",
+        "[history.bubble]\ncontour='missing'",
     ] {
         write_skin(tmp.path(), &format!("[meta]\nid='bad'\n{invalid}"), &[]);
         assert!(load_dir(tmp.path()).is_err());
@@ -1599,10 +1603,7 @@ radii = [1, 2, -3, 4]
             r##"[meta]
 id = "x"
 [dialogue.box]
-glow = "#fff"
-inner_border_color = "#fff"
-shadow = { color = "#000" }
-shadows = [{ color = "#000" }, { color = "#000" }]
+shadows = [{ color = "#000" }, { color = "#000" }, { color = "#000" }, { color = "#000" }, { color = "#000" }]
 "##,
             &[],
         ),
@@ -2456,14 +2457,14 @@ fn archive_entries_cannot_inflate_past_their_declared_size() {
 fn responsive_layouts_merge_onto_the_base_dialogue() {
     let dir = tempfile::tempdir().unwrap();
     let base = "[meta]\nid='user.partial'\n[dialogue.box]\nradius=6\ncolor='#102030'\n\
-                glow='#ff0000'\nshadows=[{color='#000',dx=1},{color='#000',dx=2}]\n\
-                [dialogue.box.shadow]\ncolor='#000'\ndx=3\nblur=4\n\
+                border_color='#ff0000'\nshadows=[{color='#000',dx=1},{color='#000',dx=2}]\n\
+                [dialogue.box.gradient]\nangle=45\nstops=[[0,'#000'],[1,'#fff']]\n\
                 [dialogue.nameplate]\nborder_color='#ffffff'\n";
     write_skin(
         dir.path(),
         &format!(
             "{base}[dialogue.responsive.portrait]\nunset=['nameplate.border_color']\n\
-             nameplate={{}}\nbox={{radius=2, shadow={{dx=5}}, shadows=[{{color='#000',dx=9}}]}}\n\
+             nameplate={{}}\nbox={{radius=2, gradient={{angle=90}}, shadows=[{{color='#000',dx=9}}]}}\n\
              [[dialogue.responsive.rules]]\nmax_width=200\nlayout={{box={{}}}}\n"
         ),
         &[],
@@ -2471,20 +2472,20 @@ fn responsive_layouts_merge_onto_the_base_dialogue() {
     let loaded = load_dir(dir.path()).unwrap();
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let skin = &loaded.skin;
-    let portrait = responsive_dialogue(skin, [300., 1200.]).dialogue;
+    let portrait = skin.resolve_dialogue((300., 1200.)).dialogue;
     assert_eq!(portrait.box_.radius, 2.);
     assert_eq!(portrait.box_.color, skin.dialogue.box_.color);
-    assert_eq!(portrait.box_.glow, skin.dialogue.box_.glow);
-    let shadow = portrait.box_.shadow.as_ref().unwrap();
+    assert_eq!(portrait.box_.border_color, skin.dialogue.box_.border_color);
+    let grad = portrait.box_.shape.gradient.as_ref().unwrap();
     assert_eq!(
-        (shadow.dx, shadow.blur),
-        (5., 4.),
+        (grad.angle, grad.stops.len()),
+        (90., 2),
         "tables merge field by field"
     );
     assert_eq!(portrait.box_.shape.shadows.len(), 1, "arrays replace");
     assert!(portrait.nameplate.border_color.is_none());
     // Naming a spec, even empty, resets it to the base over the portrait variant.
-    let narrow = responsive_dialogue(skin, [200., 1200.]).dialogue;
+    let narrow = skin.resolve_dialogue((200., 1200.)).dialogue;
     assert_eq!(narrow.box_, skin.dialogue.box_);
     assert!(narrow.nameplate.border_color.is_none());
 
@@ -2494,7 +2495,7 @@ fn responsive_layouts_merge_onto_the_base_dialogue() {
         "{manifest}"
     );
     write_skin(dir.path(), &manifest, &[]);
-    assert_eq!(load_dir(dir.path()).unwrap().skin, loaded.skin);
+    assert_eq!(load_dir(dir.path()).unwrap().skin.skin, loaded.skin.skin);
 
     write_skin(
         dir.path(),
@@ -2534,7 +2535,7 @@ fn nameplate_typography_parses_resolves_and_validates() {
     assert_eq!(typo.initial_scale, 1.8);
     assert_eq!(
         typo.initial_color,
-        Some(ColorRef::Rgba(Rgba8::rgb(0xb5, 0xdf, 0x52)))
+        Some(ThemeColor::Rgba(Rgba8::rgb(0xb5, 0xdf, 0x52)))
     );
     assert!(typo.speaker_color_on_initial);
     assert_eq!(typo.initial_weight, Some(700));
@@ -2557,7 +2558,7 @@ fn nameplate_typography_parses_resolves_and_validates() {
     assert_eq!(typo.initial_scale, 2.1);
     assert_eq!(
         typo.initial_color,
-        Some(ColorRef::Rgba(Rgba8::rgb(0xff, 0x55, 0x77)))
+        Some(ThemeColor::Rgba(Rgba8::rgb(0xff, 0x55, 0x77)))
     );
     assert_eq!(typo.glyph_scales, vec![0.92, 1.4, 0.92]);
 
@@ -2588,7 +2589,7 @@ fn schema4_skin_with_design_system_and_now_playing_override_loads_without_warnin
     let dir = tempfile::tempdir().unwrap();
     let package_toml = r##"
 format = 1
-schema = 5
+schema = 6
 id = "user.vinyl_studio"
 version = "1.0.0"
 capabilities = ["skin", "template"]
@@ -2597,7 +2598,7 @@ license = "CC0-1.0"
 "##;
     let skin_toml = r##"
 [meta]
-schema = 5
+schema = 6
 id = "user.vinyl_studio"
 
 [design_system.palette]
@@ -2698,8 +2699,8 @@ defineParams({
 }
 
 #[test]
-fn only_schema_5_loads() {
-    for (schema, ok) in [(4, false), (5, true), (6, false)] {
+fn only_schema_6_loads() {
+    for (schema, ok) in [(5, false), (6, true), (7, false)] {
         let dir = tempfile::tempdir().unwrap();
         let pkg = format!(
             "format = 1\nschema = {schema}\nid = \"user.schema_{schema}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
@@ -2724,8 +2725,8 @@ fn only_schema_5_loads() {
 fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindings() {
     // 1. Undeclared shader
     let dir_shader = tempfile::tempdir().unwrap();
-    let pkg_shader = "format = 1\nschema = 5\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_shader = "[meta]\nschema = 5\nid = \"user.bad_shader\"\n";
+    let pkg_shader = "format = 1\nschema = 6\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_shader = "[meta]\nschema = 6\nid = \"user.bad_shader\"\n";
     let vue_shader = "<template><Shader id=\"s1\" shader=\"missing_shader\" target=\"background\" /></template>\n";
     write_skin(
         dir_shader.path(),
@@ -2739,8 +2740,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 2. Undeclared material
     let dir_mat = tempfile::tempdir().unwrap();
-    let pkg_mat = "format = 1\nschema = 5\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_mat = "[meta]\nschema = 5\nid = \"user.bad_mat\"\n";
+    let pkg_mat = "format = 1\nschema = 6\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_mat = "[meta]\nschema = 6\nid = \"user.bad_mat\"\n";
     let vue_mat = "<template><Decor id=\"d1\" material=\"missing_mat\" /></template>\n";
     write_skin(
         dir_mat.path(),
@@ -2754,8 +2755,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 3. Invalid binding type (image bound to media.title)
     let dir_bind = tempfile::tempdir().unwrap();
-    let pkg_bind = "format = 1\nschema = 5\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_bind = "[meta]\nschema = 5\nid = \"user.bad_bind\"\n";
+    let pkg_bind = "format = 1\nschema = 6\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_bind = "[meta]\nschema = 6\nid = \"user.bad_bind\"\n";
     let vue_bind = "<template><Img id=\"img1\" :src=\"media.title\" /></template>\n";
     write_skin(
         dir_bind.path(),
@@ -2769,8 +2770,8 @@ fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindi
 
     // 4. Exceeds MAX_TEMPLATE_DEPTH
     let dir_depth = tempfile::tempdir().unwrap();
-    let pkg_depth = "format = 1\nschema = 5\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
-    let skin_depth = "[meta]\nschema = 5\nid = \"user.bad_depth\"\n";
+    let pkg_depth = "format = 1\nschema = 6\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_depth = "[meta]\nschema = 6\nid = \"user.bad_depth\"\n";
     let mut vue_depth = String::from("<template>\n");
     for i in 0..=MAX_TEMPLATE_DEPTH {
         vue_depth.push_str(&format!("<Box id=\"n{i}\">"));
@@ -2834,13 +2835,9 @@ fn partial_schema4_design_system_inherits_lowered_skin_tokens() {
 [meta]
 id = "test.partial_ds"
 version = "0.1.0"
-schema = 5
+schema = 6
 name = { en-US = "Partial DS" }
 description = { en-US = "Partial DS" }
-
-[chrome]
-accent = "#3366ff"
-text = "#f0f4ff"
 
 [dialogue.box]
 color = "#101420ee"
@@ -2876,7 +2873,7 @@ fn design_system_unknown_keys_warn() {
 [meta]
 id = "test.ds_unknown"
 version = "0.1.0"
-schema = 5
+schema = 6
 name = { en-US = "DS Unknown" }
 description = { en-US = "DS Unknown" }
 
@@ -2904,13 +2901,13 @@ bogus_color = "#ffffff"
 }
 
 #[test]
-fn schema5_rejects_skin_toml_templates_table_and_surface_inherits_cycle() {
+fn schema6_rejects_skin_toml_templates_table_and_surface_inherits_cycle() {
     let dir_tmpl = tempfile::tempdir().unwrap();
     write_skin(
         dir_tmpl.path(),
         r#"
 [meta]
-schema = 5
+schema = 6
 id = "user.legacy_templates"
 
 [templates.foo]
@@ -2929,7 +2926,7 @@ default_size = [300, 120]
         dir_cycle.path(),
         r#"
 [meta]
-schema = 5
+schema = 6
 id = "user.cycle_surfaces"
 
 [design_system.surfaces.primary]

@@ -59,8 +59,6 @@ const NANATYPE_VUE_VALUE_EXPORTS: &[&str] = &[
     "NanaListItem",
     "NanaAlert",
     "NanaStat",
-    "NanaDialogue",
-    "NanaLog",
     "NanaCanvas",
     "Row",
     "Col",
@@ -1482,7 +1480,7 @@ const state = reactive<{ n: Count }>({ n: 1 as Count });
         project.files = BTreeMap::from([
             (
                 PACKAGE_MANIFEST.into(),
-                b"format=1\nschema=5\nid='example.ts.roundtrip'\nversion='1.0.0'\ncapabilities=['template','script']\n"
+                b"format=1\nschema=6\nid='example.ts.roundtrip'\nversion='1.0.0'\ncapabilities=['template','script']\n"
                     .to_vec(),
             ),
             ("templates/card.vue".into(), ts_vue.to_vec()),

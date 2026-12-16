@@ -10,9 +10,9 @@ use crate::canvas::{Canvas, resolve_overlay_template};
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nanatype_core::DisplayView;
 use nanatype_pkg::ShaderTarget;
-use nanatype_skin::{Skin, check_skin_template_compat};
+use nanatype_skin::{PreparedSkin, check_skin_template_compat};
 use nanatype_template::{
-    BindingNamespace, DesignSystem, KitComponent, KitComponentStyle, TemplateNode, TemplateSpec,
+    BindingNamespace, DesignSystem, KitComponentStyle, TemplateNode, TemplateSpec,
     resolve_base_kit_component, resolve_kit_style,
 };
 use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderSpec};
@@ -45,7 +45,7 @@ pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
     LazyLock::new(Default::default);
 static WARMING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn runnable(skin: &Skin, id: &str) -> bool {
+fn runnable(skin: &PreparedSkin, id: &str) -> bool {
     skin.shaders
         .get(id)
         .is_some_and(|s| s.intensity > 0. && s.animated)
@@ -254,7 +254,7 @@ pub fn wake(ui: Stage) -> Wake {
 
 fn wake_for_resolved_ids(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     dialogue_ids: &[String],
     kit_ids: &[String],
     display_empty: bool,
@@ -278,7 +278,7 @@ fn wake_for_resolved_ids(
 
 fn eval_ids(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     ids: &[String],
     events: &mut Option<[f32; 4]>,
     display_empty: bool,
@@ -319,7 +319,7 @@ fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
 
 fn collect_node_kit_shaders(
     node: &TemplateNode,
-    skin: &Skin,
+    skin: &PreparedSkin,
     ds: &DesignSystem,
     force_universal: bool,
     uses_dialogue: &mut bool,
@@ -344,33 +344,45 @@ fn collect_node_kit_shaders(
             slots,
             ..
         } => {
-            if *component == KitComponent::NanaDialogue {
-                *uses_dialogue = true;
-            } else if *component != KitComponent::NanaLog {
-                let base = skin
-                    .provided_components
-                    .get(component)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        if force_universal {
-                            resolve_base_kit_component(ds, *component)
-                        } else {
-                            KitComponentStyle::default()
-                        }
-                    });
-                let resolved = resolve_kit_style(
-                    ds,
-                    *component,
-                    &base,
-                    variant.as_deref(),
-                    Some(density.unwrap_or_default()),
-                );
-                for fx in &resolved.surface.shader_effects {
-                    if !matches!(fx.target, ShaderTarget::Artwork) && !kit_ids.contains(&fx.shader)
-                    {
-                        kit_ids.push(fx.shader.clone());
+            let base = skin
+                .provided_components
+                .get(component)
+                .cloned()
+                .unwrap_or_else(|| {
+                    if force_universal {
+                        resolve_base_kit_component(ds, *component)
+                    } else {
+                        KitComponentStyle::default()
                     }
+                });
+            let resolved = resolve_kit_style(
+                ds,
+                *component,
+                &base,
+                variant.as_deref(),
+                Some(density.unwrap_or_default()),
+            );
+            for fx in &resolved.surface.shader_effects {
+                if !matches!(fx.target, ShaderTarget::Artwork) && !kit_ids.contains(&fx.shader) {
+                    kit_ids.push(fx.shader.clone());
                 }
+            }
+            for slot_children in slots.values() {
+                for child in slot_children {
+                    collect_node_kit_shaders(
+                        child,
+                        skin,
+                        ds,
+                        force_universal,
+                        uses_dialogue,
+                        kit_ids,
+                    );
+                }
+            }
+        }
+        nanatype_template::TemplateNodeKind::LegacyHostStage { stage, slots, .. } => {
+            if *stage == nanatype_template::LegacyHostStageKind::Dialogue {
+                *uses_dialogue = true;
             }
             for slot_children in slots.values() {
                 for child in slot_children {
@@ -392,7 +404,7 @@ fn collect_node_kit_shaders(
 }
 
 fn resolve_template_shaders(
-    skin: &Skin,
+    skin: &PreparedSkin,
     tmpl: &TemplateSpec,
     size: [f32; 2],
     force_universal: bool,
@@ -437,7 +449,7 @@ enum ShaderCacheScope {
 
 struct CachedOverlayShaders {
     scope: ShaderCacheScope,
-    skin: Weak<Skin>,
+    skin: Weak<PreparedSkin>,
     ext_ptr: usize,
     template_id: Option<String>,
     force_universal: bool,
@@ -461,7 +473,7 @@ thread_local! {
 
 struct ShaderCacheQuery<'a> {
     scope: ShaderCacheScope,
-    skin: &'a Arc<Skin>,
+    skin: &'a Arc<PreparedSkin>,
     external: &'a Arc<BTreeMap<String, TemplateSpec>>,
     template_id: Option<&'a str>,
     force_universal: bool,
@@ -640,7 +652,7 @@ fn pack_slots(
 /// Returns `None` when the artwork shader is healthy (playing or frozen).
 pub fn artwork_error(
     ui: Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     resolved: &nanatype_skin::ResolvedDialogue,
 ) -> Option<String> {
     let _ = ui.shader_epoch.get();
@@ -665,7 +677,7 @@ pub fn artwork_error(
 
 /// The artwork draws its own continue indicator right now: it declares
 /// `owns_continue`, compiled, and is playing rather than frozen or off.
-pub fn owns_continue(ui: Stage, source: Source, skin: &Skin) -> bool {
+pub fn owns_continue(ui: Stage, source: Source, skin: &PreparedSkin) -> bool {
     let playing = !ui.reduced_motion.get()
         && ui
             .settings
@@ -725,7 +737,7 @@ fn color(c: nanatype_model::Rgba8) -> [f32; 4] {
 fn build_shader_view(
     ui: Stage,
     source: Source,
-    skin: &Skin,
+    skin: &PreparedSkin,
     id: &str,
     mut surface: Surface,
     target: ShaderTarget,
@@ -784,14 +796,14 @@ fn build_shader_view(
 pub fn view(
     ui: Stage,
     source: Source,
-    skin: &Skin,
+    skin: &PreparedSkin,
     id: &str,
     surface: Surface,
     target: ShaderTarget,
 ) -> Option<AnyView> {
     let palette = [
         color(skin.dialogue.box_.color),
-        color(skin.chrome.accent),
+        color(skin.palette().accent),
         color(skin.dialogue.box_.border_color),
         color(skin.dialogue.text.color),
     ];
@@ -814,7 +826,7 @@ pub fn view(
 pub fn scene_shader_view(
     ui: Stage,
     source: Source,
-    skin: &Skin,
+    skin: &PreparedSkin,
     id: &str,
     surface: Surface,
     target: ShaderTarget,
@@ -1410,6 +1422,7 @@ mod tests {
             shader: shader_id,
             target: ShaderTarget::Border,
         };
+        use nanatype_template::KitComponent;
         let mut card_style = nanatype_template::resolve_base_kit_component(
             skin.effective_design_system(),
             KitComponent::NanaCard,
@@ -1495,7 +1508,7 @@ mod tests {
 
         // Unfinalized Skin::default() (empty provided_components) on TEMPLATE_DIALOGUE still wakes
         // its dialogue shaders when display is non-empty (matches `shader_protection` test harness).
-        let mut raw_skin = Skin::default();
+        let mut raw_skin = PreparedSkin::default();
         let program = nanatype_wgsl::validate_shader(
             "fn effect(i: EffectInput) -> vec4<f32> { return vec4(1., 0., 0., 1.); }",
         )

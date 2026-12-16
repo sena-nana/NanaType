@@ -6,11 +6,11 @@
 >
 > **On this page:** [Vue SFC API](#vue-sfc-api) · [Declared data](#declared-data) · [Security and lifecycle](#security-and-lifecycle) · [Verification](#verification)
 
-A package's identity comes from `package.toml`, styling from `skin.toml` (Schema 5 DesignSystem + Skin Kit v1), and templates/scripts from `templates/*.vue`. `capabilities` can combine `skin`, `template`, `script`, `resources`, and `sounds` ([sound packs](../skins.md#sound-packs)).
+A package's identity comes from `package.toml`, styling from `skin.toml` (Schema 6 DesignSystem + Skin Kit v1), and templates/scripts from `templates/*.vue`. `capabilities` can combine `skin`, `template`, `script`, `resources`, and `sounds` ([sound packs](../skins.md#sound-packs)).
 
 - Built-in skins and user packages share the exact same format and strict validation rules.
-- The current format is `format = 1`, `schema = 5` (manifests with `schema != 5` are rejected).
-- Skin IDs only drive selection, indexing, and dependency resolution — never conditional rendering logic. Templates declare standard **Skin Kit v1** components (`<NanaFrame>` .. `<NanaCanvas>`), and preflight checks strictly verify `template.used_components ⊆ skin.provided_components` (zero silent fallback). Note that Schema 5 rejects `[components.nana_dialogue]` and `[components.nana_log]` in `skin.toml` (`[skin.kit].import` retains `nana_dialogue`/`nana_log` strictly for capability checks; style dialogue/history via `[dialogue]`, `[history]`, and `[design_system]`).
+- The current format is `format = 1`, `schema = 6` (manifests with `schema != 6` are rejected).
+- Skin IDs only drive selection, indexing, and dependency resolution — never conditional rendering logic. Templates declare the 12 standard **Skin Kit v1** components (`<NanaFrame>` .. `<NanaCanvas>`), and preflight checks strictly verify `template.used_components ⊆ skin.provided_components` (zero silent fallback). Schema 6 rejects `nana_dialogue` and `nana_log` in both `[skin.kit].import` and `[components.*]` (style dialogue/history via `[dialogue]`, `[history]`, and `[design_system]`).
 
 ## Vue SFC API
 

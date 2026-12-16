@@ -17,7 +17,7 @@ use nanatype_model::{
     ChatRef, ChatUser, EventInfo, EventKind, HistoryItem, Rgba8, SourceId, SourceKind,
 };
 use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 
 use super::kit::{gap, hint, inset};
 use super::{
@@ -239,7 +239,7 @@ impl Draft {
         }
     }
 
-    pub fn profile(&self, base: &Skin) -> Result<SkinPersonalization, InvalidProfile> {
+    pub fn profile(&self, base: &PreparedSkin) -> Result<SkinPersonalization, InvalidProfile> {
         Ok(SkinPersonalization {
             display: self
                 .display
@@ -261,7 +261,7 @@ impl Draft {
     }
 }
 
-pub fn default_size(skin: &Skin, history: bool) -> [f32; 2] {
+pub fn default_size(skin: &PreparedSkin, history: bool) -> [f32; 2] {
     if history {
         [skin.history.width, skin.history.height]
     } else {
@@ -310,7 +310,7 @@ pub fn animating(ui: Stage, now: u64) -> bool {
 /// One prepared skin and the private stage both windows draw from.
 struct SampleStage {
     preview: Stage,
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     urls: Arc<HashMap<String, String>>,
     display: [f32; 2],
     history: [f32; 2],
@@ -353,7 +353,7 @@ fn history_scene_view(ready: &SampleStage) -> AnyView {
 #[cfg(test)]
 pub fn sample_history(
     ui: Stage,
-    base: &Skin,
+    base: &PreparedSkin,
     id: &str,
     draft: &Draft,
 ) -> Option<(AnyView, [f32; 2])> {
@@ -372,7 +372,7 @@ pub fn sample_history(
 fn sample_stage(
     preview_stage: PreviewStage,
     chrome: ChromeStage,
-    base: &Skin,
+    base: &PreparedSkin,
     id: &str,
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
@@ -817,7 +817,7 @@ thread_local! {
 fn sample_both(
     preview: PreviewStage,
     chrome: ChromeStage,
-    base: &Skin,
+    base: &PreparedSkin,
     id: &str,
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
@@ -874,7 +874,7 @@ pub fn preview_font(
 /// registered and its font roles resolved. Building it reads and registers
 /// font files, so callers build it off the UI thread.
 pub struct StageAssets {
-    pub base: Arc<Skin>,
+    pub base: Arc<PreparedSkin>,
     fonts: Vec<Arc<PreviewFont>>,
     /// Built-in fonts a draft named by family, registered when first named.
     picked: Mutex<Vec<Arc<PreviewFont>>>,
@@ -884,7 +884,7 @@ impl StageAssets {
     /// `raw` with its fonts registered, read with `read_font` unless built
     /// in, and prepared for the UI `language`.
     pub fn prepare(
-        mut raw: Skin,
+        mut raw: PreparedSkin,
         read_font: impl Fn(&str) -> Option<Vec<u8>>,
         language: &str,
     ) -> Self {
@@ -957,10 +957,7 @@ impl StageAssets {
 }
 
 pub(crate) fn builtin_font_by_family(family: &str) -> Option<&'static nanatype_skin::BuiltinFont> {
-    nanatype_skin::BuiltinFonts::shipped()
-        .fonts()
-        .iter()
-        .find(|f| f.family().is_some_and(|g| g.eq_ignore_ascii_case(family)))
+    nanatype_skin::BuiltinFonts::shipped().resolve_by_family(family)
 }
 
 /// Prepare only the playing preview, preserving the active skin and the
@@ -969,7 +966,7 @@ pub(crate) fn builtin_font_by_family(family: &str) -> Option<&'static nanatype_s
 /// newer catalogue model or another language asks for a new one.
 pub struct SkinPreview {
     pub id: String,
-    pub source: Arc<Skin>,
+    pub source: Arc<PreparedSkin>,
     pub language: String,
     pub assets: Arc<StageAssets>,
 }
@@ -998,7 +995,7 @@ pub struct PreviewJob {
 }
 
 /// The fully loaded skin, with its preview images when not built in.
-type LoadedPreview = (Arc<Skin>, Option<HashMap<String, String>>);
+type LoadedPreview = (Arc<PreparedSkin>, Option<HashMap<String, String>>);
 
 /// A prepared skin preview, for [`apply_skin_preview`] on the UI thread.
 pub struct PreparedPreview {
@@ -1293,7 +1290,12 @@ fn scaled_stage(
     .into_any()
 }
 
-fn pane_size(preview: PreviewStage, chrome: ChromeStage, skin: &Skin, history: bool) -> [f32; 2] {
+fn pane_size(
+    preview: PreviewStage,
+    chrome: ChromeStage,
+    skin: &PreparedSkin,
+    history: bool,
+) -> [f32; 2] {
     let d = draft_in(preview, chrome, &skin.meta.id);
     let def = default_size(skin, history);
     d.pane(history)
@@ -1378,7 +1380,7 @@ pub fn stage_pair(
 }
 
 /// [`stage_pair`] at the size both windows will take, before the skin is prepared.
-pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> AnyView {
+pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>) -> AnyView {
     let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
     let display = pane_size(preview, chrome, skin, false);
     let history = pane_size(preview, chrome, skin, true);
@@ -1439,7 +1441,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> Any
 mod tests {
     use super::*;
 
-    fn skin(id: &str) -> Skin {
+    fn skin(id: &str) -> PreparedSkin {
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         (*registry.load(id).unwrap().skin).clone()
     }
@@ -1447,11 +1449,7 @@ mod tests {
     #[test]
     fn previews_register_only_the_fonts_they_use_once_and_share_them() {
         let mut halo = skin("nanatype.halo");
-        for role in [
-            &mut halo.fonts.body,
-            &mut halo.fonts.name,
-            &mut halo.fonts.accent,
-        ] {
+        for role in halo.fonts.roles_mut() {
             role.file = Some("fonts/body.ttf".into());
         }
         let read =
@@ -1470,9 +1468,8 @@ mod tests {
         a.pick_family("Arial");
         assert!(a.picked.lock().unwrap().is_empty());
         if let Some(other) = nanatype_skin::BuiltinFonts::shipped()
-            .fonts()
-            .iter()
-            .filter_map(|f| f.family())
+            .families()
+            .into_iter()
             .find(|f| !f.eq_ignore_ascii_case(&own))
         {
             a.pick_family(&other);
@@ -1485,13 +1482,13 @@ mod tests {
     fn sample_stage_follows_the_host_layout_epoch() {
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let ready = sample_stage(
             ui.preview_stage(),
             ui.chrome_stage(),
-            &Skin::default(),
+            &PreparedSkin::default(),
             "nanatype.love_letter",
             &Draft::default(),
             Default::default(),
@@ -1505,7 +1502,7 @@ mod tests {
     fn history_sample_reveals_one_message_at_a_time_and_then_repeats() {
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let script = designed_history(ui.chrome_stage());
@@ -1528,7 +1525,7 @@ mod tests {
     fn sample_line_replays_after_it_finishes_and_stays_still_without_effects() {
         let mut ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         ui.live_preview = nana_ui::runtime::view::computed(|| true);

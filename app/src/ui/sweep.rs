@@ -371,7 +371,7 @@ mod tests {
     fn invisible_sweeps_do_not_animate() {
         let ui = super::super::Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|d| Arc::make_mut(d).empty = false);

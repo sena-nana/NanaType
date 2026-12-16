@@ -12,7 +12,7 @@ use toml::Table;
 use crate::load::{
     BaseResolver, LoadedSkin, MANIFEST, Severity, SkinDiagnostic, SkinOrigin, load, load_preview,
 };
-use crate::manifest::Skin;
+use crate::prepared::PreparedSkin;
 use nanatype_pkg::data::{load_data, resolve_data, resolve_manifest};
 use nanatype_pkg::sound_pack::{LoadedSoundPack, SoundPackEntry, read_sounds};
 use nanatype_pkg::{
@@ -183,14 +183,14 @@ pub struct SkinEntry {
     pub warnings: Vec<SkinDiagnostic>,
     /// Static catalogue model from the last scan. Built-in GPU programs are
     /// prepared on selection, not while displaying thumbnails.
-    pub skin: Option<Arc<Skin>>,
+    pub skin: Option<Arc<PreparedSkin>>,
     files: Option<Arc<dyn SkinFiles>>,
     prepared: Arc<OnceLock<Result<LoadedSkin, Vec<SkinDiagnostic>>>>,
 }
 
 impl SkinEntry {
     /// An already prepared model, without triggering effect preparation.
-    pub fn prepared_skin(&self) -> Option<&Arc<Skin>> {
+    pub fn prepared_skin(&self) -> Option<&Arc<PreparedSkin>> {
         self.prepared
             .get()?
             .as_ref()
@@ -445,8 +445,11 @@ impl SkinRegistry {
     fn read_sound_pack(
         &self,
         root: Arc<dyn SkinFiles>,
+        verify: bool,
     ) -> Result<LoadedSoundPack, Vec<SkinDiagnostic>> {
-        let files = self.resolve_package(root).map_err(diagnostics)?;
+        let files = self
+            .resolve_package_with_verify(root, verify)
+            .map_err(diagnostics)?;
         let package = PackageManifest::read(&*files).map_err(diagnostics)?;
         if !package.capabilities.contains(&PackageCapability::Sounds) {
             return Err(diagnostics(FileError::Io(format!(
@@ -725,43 +728,64 @@ impl SkinRegistry {
 
         for b in builtins() {
             let files = builtin_files(b);
-            // Built-in packages do not change during this process. Keep both
-            // their static catalogue and any lazily prepared GPU programs.
-            let entry = match self.entry(&b.id) {
-                Some(entry) => entry.clone(),
-                None => self.describe(b.id.clone(), files.clone(), SkinOrigin::Builtin),
+            let package = &b.parsed.1;
+            let has_skin = package.capabilities.contains(&PackageCapability::Skin);
+            let has_templates = package.capabilities.contains(&PackageCapability::Template)
+                || package.capabilities.contains(&PackageCapability::Script);
+            let has_sounds = package.capabilities.contains(&PackageCapability::Sounds);
+
+            // Built-in packages do not change during this process and are CI-tested.
+            // Keep both their static catalogue and any lazily prepared GPU programs,
+            // and skip binary asset re-validation during startup/rescan.
+            let skin_entry = if has_skin {
+                let entry = match self.entry(&b.id) {
+                    Some(entry) => entry.clone(),
+                    None => self.describe(b.id.clone(), files.clone(), SkinOrigin::Builtin, false),
+                };
+                entries.push(entry.clone());
+                Some(entry)
+            } else {
+                None
             };
-            if let Ok(package) = PackageManifest::read(&*files) {
-                if package.capabilities.contains(&PackageCapability::Template)
-                    || package.capabilities.contains(&PackageCapability::Script)
+            if has_templates {
+                let bundle_entry = match &skin_entry {
+                    Some(se) => Self::template_bundle_from_skin_entry(
+                        package.meta.id.clone(),
+                        SkinOrigin::Builtin,
+                        se,
+                    ),
+                    None => self.read_template_bundle(
+                        package.meta.id.clone(),
+                        SkinOrigin::Builtin,
+                        files.clone(),
+                    ),
+                };
+                if !has_skin
+                    || !bundle_entry.errors.is_empty()
+                    || bundle_entry
+                        .templates
+                        .values()
+                        .any(|t| t.overrides.is_none())
                 {
-                    let has_skin = package.capabilities.contains(&PackageCapability::Skin);
-                    let bundle_entry = if has_skin {
-                        Self::template_bundle_from_skin_entry(
-                            package.meta.id.clone(),
-                            SkinOrigin::Builtin,
-                            &entry,
-                        )
-                    } else {
-                        self.read_template_bundle(
-                            package.meta.id.clone(),
-                            SkinOrigin::Builtin,
-                            files.clone(),
-                        )
-                    };
-                    if !has_skin
-                        || !bundle_entry.errors.is_empty()
-                        || bundle_entry
-                            .templates
-                            .values()
-                            .any(|t| t.overrides.is_none())
-                    {
-                        templates.push(bundle_entry);
-                    }
+                    templates.push(bundle_entry);
                 }
-                packages.push((package, SkinOrigin::Builtin));
             }
-            entries.push(entry);
+            if has_sounds {
+                let (pack, errors) = match self.read_sound_pack(files, false) {
+                    Ok(pack) => (Some(pack), Vec::new()),
+                    Err(errors) => (None, errors),
+                };
+                sound_packs.push(SoundPackEntry {
+                    pack,
+                    errors,
+                    id: package.meta.id.clone(),
+                    version: package.meta.version.clone(),
+                    name: package.meta.name.clone(),
+                    author: package.meta.author.clone(),
+                    origin: SkinOrigin::Builtin,
+                });
+            }
+            packages.push((package.clone(), SkinOrigin::Builtin));
         }
 
         struct UserFolder {
@@ -820,8 +844,8 @@ impl SkinRegistry {
                 let name = pkg.meta.name.clone();
                 let author = pkg.meta.author.clone();
                 packages.push((pkg, origin.clone()));
-                let skin_entry =
-                    has_skin.then(|| self.describe(id.clone(), files.clone(), origin.clone()));
+                let skin_entry = has_skin
+                    .then(|| self.describe(id.clone(), files.clone(), origin.clone(), true));
                 if let Some(entry) = &skin_entry {
                     entries.push(entry.clone());
                 }
@@ -842,7 +866,7 @@ impl SkinRegistry {
                     }
                 }
                 if has_sounds {
-                    let (pack, errors) = match self.read_sound_pack(files) {
+                    let (pack, errors) = match self.read_sound_pack(files, true) {
                         Ok(pack) => (Some(pack), Vec::new()),
                         Err(errors) => (None, errors),
                     };
@@ -859,7 +883,7 @@ impl SkinRegistry {
             } else if files.exists(MANIFEST) && !is_builtin_id(&folder_id) {
                 // Legacy/broken skin folder without a valid package.toml still
                 // surfaces its diagnostic entry.
-                entries.push(self.describe(folder_id, files, origin));
+                entries.push(self.describe(folder_id, files, origin, true));
             }
         }
 
@@ -869,13 +893,25 @@ impl SkinRegistry {
         self.packages = packages;
     }
 
-    fn describe(&self, id: String, files: Arc<dyn SkinFiles>, origin: SkinOrigin) -> SkinEntry {
+    fn describe(
+        &self,
+        id: String,
+        files: Arc<dyn SkinFiles>,
+        origin: SkinOrigin,
+        validate_assets: bool,
+    ) -> SkinEntry {
         let result = self
-            .resolve_package(files)
+            .resolve_package_with_verify(files, validate_assets)
             .map_err(diagnostics)
             .and_then(|files| {
                 let resolver = ScopedResolver(files.clone());
-                load_preview(files, origin.clone(), &resolver, &self.app_version)
+                load_preview(
+                    files,
+                    origin.clone(),
+                    &resolver,
+                    &self.app_version,
+                    validate_assets,
+                )
             });
         match result {
             Ok(loaded) => SkinEntry {
@@ -1303,7 +1339,7 @@ mod registry_tests {
         fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         fs::write(
             pkg_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 6\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         fs::write(
@@ -1353,7 +1389,7 @@ defineMeta({
         fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         fs::write(
             pkg_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"user.tpl_only\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 6\nid = \"user.tpl_only\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         fs::write(
@@ -1369,7 +1405,7 @@ defineMeta({
 
         fs::write(
             pkg_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"user.tpl_only\"\nversion = \"1.1.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 6\nid = \"user.tpl_only\"\nversion = \"1.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         let archive2 = dir.path().join("v2.ntpkg");
@@ -1399,7 +1435,7 @@ defineMeta({
         fs::create_dir_all(collide_dir.join("templates")).unwrap();
         fs::write(
             collide_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"user.collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
+            "format = 1\nschema = 6\nid = \"user.collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
         )
         .unwrap();
         fs::write(
@@ -1428,7 +1464,7 @@ defineMeta({
         fs::create_dir_all(cmd_collide_dir.join("templates")).unwrap();
         fs::write(
             cmd_collide_dir.join(PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"user.cmd_collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
+            "format = 1\nschema = 6\nid = \"user.cmd_collide\"\nversion = \"1.0.0\"\ncapabilities = [\"template\", \"script\"]\n",
         )
         .unwrap();
         fs::write(

@@ -222,7 +222,7 @@ fn fixture(root: &std::path::Path) -> nanatype_skin::SkinRegistry {
     std::fs::create_dir_all(root.join("example.assets")).unwrap();
     std::fs::write(
         root.join("example.assets/package.toml"),
-        "format=1\nschema=5\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
+        "format=1\nschema=6\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
          [data.words]\npath='words.json'\nformat='json'\nformat_version=1\nsource='Example word list'\nlicense='CC0-1.0'\n\
          [data.private]\npath='private.txt'\nformat='text'\nformat_version=1\nsource='Example'\nlicense='CC0-1.0'\n",
     )
@@ -232,7 +232,7 @@ fn fixture(root: &std::path::Path) -> nanatype_skin::SkinRegistry {
     std::fs::write(root.join("example.assets/private.txt"), "not granted").unwrap();
     std::fs::write(
         root.join("example.script/package.toml"),
-        "format=1\nschema=5\nid='example.script'\nversion='1.0.0'\ncapabilities=['template','script']\n\
+        "format=1\nschema=6\nid='example.script'\nversion='1.0.0'\ncapabilities=['template','script']\n\
          author='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n\
          [dependencies]\n'example.assets'='1.0.0'\n\
          [script]\nreads=['pkg:example.assets/words']\n",

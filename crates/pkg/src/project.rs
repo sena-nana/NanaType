@@ -481,7 +481,7 @@ mod tests {
     fn project() -> PackageProject {
         PackageProject {
             files: BTreeMap::from([
-                (PACKAGE_MANIFEST.into(),b"format=1\nschema=5\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
+                (PACKAGE_MANIFEST.into(),b"format=1\nschema=6\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
                 ("skin.toml".into(),b"[chrome]\naccent='#123456'\n".to_vec()),
                 ("templates/widget.vue".into(),b"<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n".to_vec()),
                 ("notes.txt".into(),b"editable".to_vec()),
@@ -608,7 +608,7 @@ mod tests {
             files: BTreeMap::from([
                 (
                     PACKAGE_MANIFEST.into(),
-                    b"format=1\nschema=5\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
+                    b"format=1\nschema=6\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
                         .to_vec(),
                 ),
                 (

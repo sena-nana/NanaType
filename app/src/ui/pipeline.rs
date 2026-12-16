@@ -187,7 +187,7 @@ impl PartialEq for LayoutMaterial {
 }
 impl LayoutMaterial {
     /// The bound entrance material of a skin, when it needs the text layout.
-    pub fn entrance(skin: &nanatype_skin::Skin) -> Option<Self> {
+    pub fn entrance(skin: &nanatype_skin::PreparedSkin) -> Option<Self> {
         let name = skin.dialogue.reveal.entrance.material.as_deref()?;
         let binding = skin.material_bindings.get(name)?.clone();
         let static_vec4 = skin.materials.get(name)?.params.len().div_ceil(4);

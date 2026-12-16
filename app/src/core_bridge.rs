@@ -1,12 +1,12 @@
 use nanatype_core::{Core, CoreConfig, DEFAULT_TYPING_VARIANTS, SkinCapabilities};
 use nanatype_model::Entrance;
 use nanatype_settings::Settings;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 
 /// Brief post-lock glyph flash duration added to scramble entrances (`text_scramble.rs`).
 const SCRAMBLE_FLASH_MS: u16 = 45;
 
-pub fn skin_capabilities(skin: &Skin) -> SkinCapabilities {
+pub fn skin_capabilities(skin: &PreparedSkin) -> SkinCapabilities {
     let mut typing_sound = skin.sounds.typing.rule(true);
     if skin.sounds.typing.files.is_empty() {
         typing_sound.variants = DEFAULT_TYPING_VARIANTS;
@@ -41,7 +41,7 @@ pub fn skin_capabilities(skin: &Skin) -> SkinCapabilities {
     }
 }
 
-pub fn core_from_settings(settings: &Settings, skin: &Skin) -> Core {
+pub fn core_from_settings(settings: &Settings, skin: &PreparedSkin) -> Core {
     Core::new(CoreConfig::from(settings), skin_capabilities(skin))
 }
 

@@ -20,7 +20,7 @@
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # 可组合 skin、resources、template、script、sounds
@@ -128,7 +128,7 @@ coin = "sounds/coin.ogg"
 
 ## 历史窗口的通用布局
 
-`history.group_speakers` 控制相邻同一说话人的消息是否共用姓名栏；`history.padding` 是无面板时的左、上、右、下内边距，`history.margin` 是上、右、下、左外边距；`history.row_padding` 是每行的水平留白，`history.column_inset` 是正文列旁额外预留的宽度。头像尺寸与 `history.text.size` 由皮肤配置，用户个性化设置正常覆盖，不存在按皮肤 ID 改写的流程。
+`history.group_speakers` 控制相邻同一说话人的消息是否共用姓名栏；`history.padding` 是无面板时的上、右、下、左内边距（也支持单值或 `[垂直, 水平]`），`history.margin` 是上、右、下、左外边距；`history.row_padding` 是每行的水平留白，`history.column_inset` 是正文列旁额外预留的宽度。头像尺寸与 `history.text.size` 由皮肤配置，用户个性化设置正常覆盖，不存在按皮肤 ID 改写的流程。
 
 新消息按 `history.entrance` 入场：`slide_up` 上移、`fade` 淡入、`slide_left`／`slide_right` 从左／右滑入、`drop` 从上方落下、`pop` 从下角弹出、`stamp` 由大到小盖下、`unfold` 自上沿展开、`tilt` 斜着放下再摆正；`none` 为直接出现。`history.entrance_ms` 是入场时长（默认 220），`history.entrance_ease` 是曲线：`smooth` 快出缓停、`gentle` 两头都慢、`overshoot` 略微冲过再回落、`linear` 匀速。已在屏幕上的消息用同样的时长滑到新位置（`overshoot` 时按 `smooth`）：新消息把列表顶上去时整体上移，最早一条因显示条数上限移出时下面的消息补上空位。框架默认 `none`，全部内置皮肤都按各自主题选了入场方式和节奏（气泡弹出、信纸展开、花灯落下、像素与终端近乎瞬间）。减弱动态时只保留淡入。
 
@@ -151,7 +151,7 @@ license = "CC-BY-4.0"
 preview = "preview.png"
 tags = ["cute", "streaming"]      # 选择器里的分类：classic streaming game retro cute elegant minimal
 
-[chrome]                          # 内容配色；不影响设置、工具栏等通用界面
+[design_system.palette]           # 内容配色；不影响设置、工具栏等通用界面
 appearance = "light"              # light | dark，皮肤选择器的明暗分类
 accent = "#e86a92"                # 装饰、引用昵称、行内标签等的强调色
 surface = "#ffffff"               # 编辑器行内标记的底色参考
@@ -165,7 +165,7 @@ weight = 500
 [dialogue]
 region = [760, 150]               # 对话区域（逻辑像素）
 overscan = 18                     # 四周透明边距，防止跳动 / 描边被裁切
-padding = [20, 22, 20, 14]        # 文字内边距：左 上 右 下
+padding = [22, 20, 14, 20]        # 文字内边距：上 右 下 左（也支持单值或 [垂直, 水平]）
 background = "images/bg.png"      # 可选
 overflow = "scroll"               # 长文本：clip 裁掉 / scroll 跟随滚动（默认）/ page 满页后等待并清空
                                   # / ticker 不自动换行，打到框尾时整行横向推进（竖排时沿列推进），显式换行仍按 scroll 上滚
@@ -178,11 +178,6 @@ color = "#ffffffee"
 border_color = "#f0cfdc"
 border_width = 2
 radius = 18
-inner_border_color = "#ffe4ee"    # 可选的内框
-inner_border_width = 2
-glow = "#e86a9260"                # 可选的外发光
-glow_blur = 12                    # 外发光的模糊半径
-shadow = { color = "#00000030", dy = 3, blur = 8 }
 frame = { image = "images/frame.png", slice = [24, 24, 24, 24], scale = 1 }   # 九宫格贴图，替代上面的绘制
 # repeat = false                 # 九宫格中心默认拉伸；true 使用平铺
 width_fraction = 1.0              # 框宽占区域的比例
@@ -190,9 +185,10 @@ gradient = { angle = 160, stops = [[0, "#ffffff"], [1, "#ffe9f1"]] }   # 渐变�
 radii = [4, 18, 18, 18]           # 四个角分别的圆角：左上 右上 右下 左下（替代 radius）
 border_widths = [0, 0, 0, 4]      # 四条边分别的宽度：上 右 下 左（替代 border_width）
 border_style = "solid"            # solid | dashed | dotted
-shadows = [                       # 更多阴影层；inset = true 为内阴影
-    { color = "#e86a9240", dy = 6, blur = 18 },
-    { color = "#ffffff", dy = 1, inset = true },
+shadows = [                       # 最多 4 层统一阴影/外发光/内框层；inset = true 为内阴影或内框
+    { color = "#e86a9260", blur = 12 },
+    { color = "#00000030", dy = 3, blur = 8 },
+    { color = "#ffe4ee", spread = 2, inset = true },
 ]
 margin = [0, 0, 26, 0]            # 在区域内为尾巴、装饰留出的空间：上 右 下 左
 
@@ -293,16 +289,6 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # 名字底板（可选）；支持 contour、gradient、border_widths 和 shadows
-# 也可使用 [history.bubble]（Schema 5）绑定 surface = "card" 并仅覆盖差异字段（color / border / border_width / radius / padding / frame / material / contour / gradient / radii / shadows）
-bubble_color = "#ffffffee"
-bubble_border = "#f0cfdc"
-bubble_border_width = 1
-bubble_radius = 14
-bubble_radii = [4, 14, 14, 14]
-bubble_gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
-bubble_shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread：阴影扩张距离，内阴影可用于双线压印
-bubble_padding = [12, 8]          # 气泡内边距：水平 垂直
-bubble_frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 gap = 10                         # 间距参考：stack 按字号控制在 12–20px；同作者连续消息 8–12px；inline 8–14px
 entrance = "slide_up"             # none | slide_up | fade | slide_left | slide_right | drop | pop | stamp | unfold | tilt
 entrance_ms = 220                 # 入场时长（毫秒，0–2000），屏幕上的消息让位也用它
@@ -318,8 +304,19 @@ time_color = "#8aa0b4"            # 时间与角色标签的颜色
 time_seconds = false              # true 显示 HH:MM:SS
 hide_latest = false               # true：展示框上还显示着的那句先不进历史（设置 › 历史记录 可覆盖）
 # 整个列表背后的面板（可选）；支持 surface = "panel" 对齐到设计系统，以及 gradient / radii / border_widths / border_style / shadows
-panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding 左上右下，margin 上右下左
+panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding 与 margin 均为 CSS 顺序：上 右 下 左
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # 面板顶部标题栏（可选）
+
+[history.bubble]                  # 可选：消息气泡；支持 surface = "card" 对齐设计系统并仅覆盖差异字段
+color = "#ffffffee"
+border = "#f0cfdc"
+border_width = 1
+radius = 14
+radii = [4, 14, 14, 14]
+gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
+shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread：阴影扩张距离，内阴影可用于双线压印
+padding = [8, 12]                 # 气泡内边距：垂直 水平（或单值 / [上, 右, 下, 左]）
+frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 
 [[history.decor]]                 # 面板上的装饰，字段同 [[dialogue.decor]]（when 和 motion 不适用；历史装饰保持静态）
 anchor = "top_right"
@@ -349,11 +346,11 @@ bubble_opacity = 0.7              # 整个弹幕气泡底板的不透明度（�
 [history.event]                   # 礼物、醒目留言、上舰等事件行；不写这一节时事件行与弹幕行完全相同
 layout = "card"                   # bubble：与消息行同样排版（默认） | card：整行宽的卡片，头像、昵称、金额都在卡片内 | notice：整行宽的一条通知，不带头像，昵称与内容同一行
 color = "#fff0f5"                 # 以下外观字段写了任意一个，事件行就画自己的底板而不是消息气泡；
-border_color = "#f2c4d5"          # 没写的那几项沿用气泡的 bubble_color、bubble_border、bubble_border_width、bubble_radius
+border_color = "#f2c4d5"          # 没写的那几项沿用 [history.bubble] 的 color、border、border_width、radius
 border_width = 1.5
 radius = 16
 # 也支持 gradient、radii、border_widths、border_style、shadows、contour、material、border_material
-padding = [14, 10]                # 水平 垂直，默认同 bubble_padding
+padding = [14, 10]                # 水平 垂直，默认同 history.bubble.padding
 text_color = "#6b2141"            # 默认同 history.text；与底色对比不足 4.5:1 时自动改用黑或白
 name_color = "#c2416f"            # 卡片和通知里的昵称；bubble 布局且没有 name_plate 时也用于气泡上方的昵称
 icon = "✿"                        # 正文前的标记，最多 8 个字，用 fonts.accent
@@ -409,12 +406,12 @@ contrast_guard = 3.0              # 自带颜色的文字与框色对比低于 3
 
 ## 受限 WGSL 动效
 
-包根目录的 `package.toml` 声明 `format = 1`、`schema = 5` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
+包根目录的 `package.toml` 声明 `format = 1`、`schema = 6` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
 
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -484,9 +481,9 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 `target = "artwork"` 用于完整画面：程序自行绘制透明轮廓、材质、边框和装饰，宿主提供展示框矩形画布，不再使用原有框体的覆盖遮罩。多个 artwork 实例按 `shader_effects` 的顺序叠加；单个程序超出节点上限时，可以拆成背层和前层。配置 `dialogue.box.frame` 作为完整静态回退；可以运行 `cargo run -p nanatype --example skin_artwork -- crates/theme/builtin` 重新烘焙内置图，用 `-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` 烘焙一个包（按顺序叠加它的全部 artwork 层；`--at` 渲染 16 秒循环中的其他时刻，用于检查动效；`--scale` 按高分屏倍数渲染，用于检查线宽和抗锯齿）。`cargo run -p nanatype-theme --example check_package -- <目录或 .ntpkg>` 按应用的方式校验包，并列出每个着色器的 IR 与展开成本；超出上限时也会报告。回退与 WGSL 都绘制在正文、引用和姓名之前；未声明静态回退的第三方程序在关闭动效时不提交用户代码；`static_fallback = true` 的响应式版画冻结时钟以保留完整材质和装饰，停止申请动画帧。
 
-## 内容配色参考（chrome）
+## 内容配色参考（design_system.palette）
 
-`[chrome]` 只包含 `appearance`、`accent`、`surface` 和 `text`。`appearance` 用于皮肤选择器的明暗分类；`accent` 提供装饰、引用昵称和行内标签等的强调色；`surface` 用于编辑器行内标记的底色；`text` 为内容文字的对比描边提供候选色。
+`[design_system.palette]` 定义皮肤的语义色板（`appearance`、`accent`、`surface`、`surface_alt`、`surface_subtle`、`border`、`text`、`text_muted`、`text_on_accent` 及可选的 `success`/`warning`/`danger`）。`appearance` 用于皮肤选择器的明暗分类；`accent` 提供装饰、引用昵称和行内标签等的强调色；`surface` 用于编辑器行内标记的底色；`text` 为内容文字的对比描边提供候选色。
 
 界面明暗由设置 › 常规 › 界面外观决定，默认跟随系统。历史记录是否显示时间由设置 › 历史记录决定，列表统一从内容区顶部排列。
 
@@ -496,7 +493,7 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 ![蜡笔画实际渲染](crayon-preview.png)
 
-Schema 5 皮肤可以使用 NanaUI 的通用片元材质，在框体或字形内部绘制纹理。蜡笔画皮肤使用静态纸纹、蜡笔边框和彩铅排线；正文、姓名、引用和注音采用对应区域的文字材质，编辑器不启用文字材质。
+Schema 6 皮肤可以使用 NanaUI 的通用片元材质，在框体或字形内部绘制纹理。蜡笔画皮肤使用静态纸纹、蜡笔边框和彩铅排线；正文、姓名、引用和注音采用对应区域的文字材质，编辑器不启用文字材质。
 
 2026-10-18 的 Windows 离屏 GPU 验收：材质参数变化不重新塑形、不重新栅格化、不上传字形；无材质及恒等材质的输出与原生路径逐像素一致。连续静态帧相同且不请求动画，关闭再开启高级效果恢复原像素；加入蜡笔画后原有 24 套展示框与基线逐像素一致。复查蜡笔画的展示框、历史、长姓名、引用、300px 窄窗与 2× 截图：
 
@@ -523,8 +520,8 @@ material = "paper"              # 背景填色材质
 [dialogue.text]
 material = "pencil"
 
-[history]
-bubble_material = "paper"
+[history.bubble]
+material = "paper"
 
 [history.text]
 material = "pencil"
@@ -564,7 +561,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 ## 文字效果与对比度
 
 - **发光**：文字的 `[shadow=颜色,0,0,模糊]`（无偏移即发光）画在亮色框上时，透明度最多 55%、模糊至少 10px，看起来是光而不是一团脏影。工具栏插入的发光默认使用皮肤的 `accent`。
-- **对比保护**（`effects.contrast_guard`）：自带颜色的一段文字与 `dialogue.box.color`（历史记录里为 `history.bubble_color`）对比低于该值时，在其下方加 1.5px 描边，颜色取皮肤文字、框线中离这段文字最远的那个墨色（pixel 为 `#0f380f`）。已有描边的文字不变；框色透明度低于 50% 时不判断。内置的亮色皮肤、pixel 与 terminal 默认为 3.0，其余为 0（关闭）。
+- **对比保护**（`effects.contrast_guard`）：自带颜色的一段文字与 `dialogue.box.color`（历史记录里为 `history.bubble.color`）对比低于该值时，在其下方加 1.5px 描边，颜色取皮肤文字、框线中离这段文字最远的那个墨色（pixel 为 `#0f380f`）。已有描边的文字不变；框色透明度低于 50% 时不判断。内置的亮色皮肤、pixel 与 terminal 默认为 3.0，其余为 0（关闭）。
 - **皮肤的文字阴影**：`dialogue.text.shadow` 是有色发光（如 terminal 的绿色、night 的蓝色）时，自带颜色的文字改用自己的颜色发光，不会再套上皮肤的绿光；黑色等中性投影保持不变。
 - 以上只作用于展示框、历史记录与皮肤预览；输入框里的文字始终按原样显示，以便原样保存。
 
@@ -574,14 +571,14 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 | 角色 | 对应 |
 |---|---|
-| `box` | `dialogue.box.color` |
-| `border` | `dialogue.box.border_color` |
-| `accent` | `chrome.accent` |
-| `text` | `dialogue.text.color` |
+| `surface` | `design_system.palette.surface` |
+| `border` | `design_system.palette.border` |
+| `accent` | `design_system.palette.accent` |
+| `text` | `design_system.palette.text` |
 | `name` | `dialogue.nameplate.color` |
 | `name_text` | `dialogue.nameplate.text_color` |
 
-框体、名牌、历史面板和装饰支持可选 `contour`；历史气泡使用 `bubble_contour`，历史名字胶囊也可在 `name_plate` 中写 `contour`。预设有 `rounded`（平滑圆角与连续曲线尾巴）、`orbit`（偏心圆角）、`hud`（仪表切角）、`parchment`（纸边）、`cinema`（宽幅切角）、`rpg`（阶梯框）、`slant`（斜切）、`cloud`（云朵）、`chat`（评论气泡）、`comic`（漫画分镜）、`terminal`（机壳）、`pixel`（像素凹槽）、`sakura`（花瓣边缘）、`ink`（不规则纸张）、`ribbon`（丝带）、`seal`（印章）。不写时保持原来的矩形、圆角和分边边框。异形框体的填充、描边与阴影共用同一路径；`dialogue.tail` 的位置、宽度、长度与倾斜会合入轮廓，尾巴共用框体填充与阴影，`tail.color` / `tail.shadow` 仅用于原来的独立三角尾巴。内容区域仍是矩形，轮廓不裁剪正文；在较小的历史气泡与名牌上，边缘起伏自动减小。
+框体、名牌、历史面板、历史气泡（`[history.bubble]`）和装饰支持可选 `contour`，历史名字胶囊也可在 `name_plate` 中写 `contour`。预设有 `rounded`（平滑圆角与连续曲线尾巴）、`orbit`（偏心圆角）、`hud`（仪表切角）、`parchment`（纸边）、`cinema`（宽幅切角）、`rpg`（阶梯框）、`slant`（斜切）、`cloud`（云朵）、`chat`（评论气泡）、`comic`（漫画分镜）、`terminal`（机壳）、`pixel`（像素凹槽）、`sakura`（花瓣边缘）、`ink`（不规则纸张）、`ribbon`（丝带）、`seal`（印章）。不写时保持原来的矩形、圆角和分边边框。异形框体的填充、描边与阴影共用同一路径；`dialogue.tail` 的位置、宽度、长度与倾斜会合入轮廓，尾巴共用框体填充与阴影，`tail.color` / `tail.shadow` 仅用于原来的独立三角尾巴。内容区域仍是矩形，轮廓不裁剪正文；在较小的历史气泡与名牌上，边缘起伏自动减小。
 
 装饰可选 `motif`：`orbit`（轨道弧线）、`sparkle`（曲线星芒）、`blossom`（五瓣缺口樱花）、`petal`（花瓣）、`flourish`（卷叶）、`rays`（放射线）、`halftone`（网点）、`fold`（折角）、`circuit`（电路线）。图形使用装饰已有的颜色、渐变和边框色。装饰也可用 `image` 引用包内 PNG、JPEG、WebP 或 GIF，按原始比例完整显示在 `size` 中；图片沿用 `opacity`、`rotate` 和动效，成功加载时覆盖该装饰的填充、渐变、`motif`、`contour` 和 `polygon`。图片随皮肤导出，继承皮肤也可直接使用原图。其余表面的优先级为可用的九宫格贴图、`motif`、`contour`、原有矩形／`polygon`；图片皮肤沿用原有绘制。预览、缩略图、历史和展示共用 Surface 表面绘制与 Painter，不加载外部脚本或 SVG。自定义轮廓和图形也遵循已有 `rotate`、`opacity`、装饰层级与颜色角色。
 
@@ -589,7 +586,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 渐变 `gradient = { kind, angle, center, circle, stops }`：`kind` 为 `linear`（默认，`angle` 与 CSS 相同，0 = 向上，90 = 向右，默认 180）或 `radial`（`center` 为百分比，默认 `[50, 50]`）；`stops` 为 2–8 个 `[位置 0–1, 颜色]`，位置不能递减。渐变不能画在边框上，需要渐变边框时可用一个 `layer = "below"`、`inset` 为负值的装饰垫在框下。
 
-每个框最多 4 层阴影，旧字段 `inner_border_color`、`glow`、`shadow` 也各占一层。
+每个框最多支持 4 层统一 `shadows`（外阴影、外发光用 `dx = 0, dy = 0, blur > 0`，内框/内阴影用 `inset = true`）。
 
 在设置里覆盖「展示框颜色」会关闭框的渐变，覆盖「名牌颜色」会关闭名牌的渐变，以便所选颜色可见。
 
@@ -857,9 +854,9 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` 是可选的有限字形光效层，配合已有逐字入场／整段退场材质使用。遮罩只改变覆盖率，辉光、短光丝与光尘由独立 GPU 层绘制。字形几何与模糊遮罩按文字布局缓存，动画帧只更新时间；没有此配置的皮肤沿用既有渲染路径。
 
-## Schema 5：通用设计系统、表面继承与场景模板
+## Schema 6：通用设计系统、表面继承与场景模板
 
-自 Schema 5（`schema = 5`，不再兼容旧版本）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；`[design_system.surfaces.*]` 支持 `inherits` 复用父表面（加载时无环展开，成环直接报错），`[dialogue.box]`、`[history.panel]` 与 `[history.bubble]` 支持通过 `surface` 对齐到对应的表面角色（如 `surface = "primary"` / `"panel"` / `"card"`），减少重复配置。
+自 Schema 6（`schema = 6`，不再兼容旧版本）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；`[design_system.surfaces.*]` 支持 `inherits` 复用父表面（加载时无环展开，成环直接报错），`[dialogue.box]`、`[history.panel]` 与 `[history.bubble]` 支持通过 `surface` 对齐到对应的表面角色（如 `surface = "primary"` / `"panel"` / `"card"`），减少重复配置。
 
 ```toml
 [design_system.palette]
@@ -878,12 +875,9 @@ text_on_accent = "#ffffff"
 color = "surface"
 border_color = "border"
 border_width = 1.0
-inner_border_color = "#ffffff"
-inner_border_width = 0.0
-glow = "#0876d033"
-glow_blur = 8.0
+shadows = [{ color = "#0876d033", blur = 8.0 }]
 radius = 20.0
-padding = [16.0, 12.0, 16.0, 12.0]
+padding = [12.0, 16.0, 12.0, 16.0]
 # 同时支持 card、pill、panel、track、fill，以及 inherits、gradient、shadows、frame、material
 
 [design_system.surfaces.panel]
@@ -921,7 +915,7 @@ import = [
   "nana_frame", "nana_panel", "nana_card", "nana_badge",
   "nana_progress", "nana_divider", "nana_avatar",
   "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_dialogue", "nana_log", "nana_canvas", # 注：nana_dialogue / nana_log 仅用于 [skin.kit].import 能力校验；Schema 5 禁止 [components.nana_dialogue] / [components.nana_log]
+  "nana_canvas",
 ]
 
 # 覆写单个 Skin Kit 组件样式（支持 surface、heading/body/meta、layout、variants、density）
@@ -929,8 +923,7 @@ import = [
 color = "surface"
 border_color = "accent"
 border_width = 1.5
-glow = "#0876d044"
-glow_blur = 8.0
+shadows = [{ color = "#0876d044", blur = 8.0 }]
 radius = 16.0
 
 [components.nana_header.layout]
@@ -940,7 +933,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 ### Skin Kit v1（`[skin.kit]` 与 `[components.*]`）
 
 - `[skin.kit]`：声明皮肤实现的组件契约版本（`version = 1`）、继承来源（`import_from`，默认 `"nanatype.base"`，也可引用任意已安装皮肤并支持经 `meta.base` 链合并）以及显式导入列表（`import`）。皮肤仅提供自身显式导入、覆写或继承的组件；缺少模板所需组件时，界面选择器和加载器会给出明确的兼容性提示（或由用户在叠加层设置中开启「强制使用通用模板」）。
-- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_canvas`；Schema 5 已移除 `[components.nana_dialogue]` 与 `[components.nana_log]`，请改用 `[dialogue]`、`[history]` 与 `[design_system]`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
+- `[components.<name>]`：按 `snake_case` 组件名定制 12 个标准组件外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_canvas`；Schema 6 已在 `[skin.kit].import` 与 `[components.*]` 中完全移除并拒绝 `nana_dialogue` 与 `nana_log`，请改用 `[dialogue]`、`[history]` 与 `[design_system]`），支持 `surface`（含 `decor`、`frame`、`material`、`shadows`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
 
 ### 组件装饰约定
 

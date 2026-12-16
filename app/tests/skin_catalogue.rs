@@ -207,7 +207,7 @@ fn material_input_textures_are_not_loaded_by_static_previews() {
     let png = include_bytes!("../../crates/skin/builtin/crayon/still.png");
     std::fs::write(root.join("fallback.png"), png).unwrap();
     std::fs::write(root.join("input.png"), png).unwrap();
-    let mut skin = nanatype_skin::Skin::default();
+    let mut skin = nanatype_skin::PreparedSkin::default();
     skin.meta.preview = Some("fallback.png".into());
     skin.materials.insert(
         "test".into(),
@@ -246,9 +246,9 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
                 .clone()
                 .unwrap()
         });
-        let portrait = nanatype_skin::responsive_dialogue(&preview, [300., 1200.]);
+        let portrait = preview.resolve_dialogue((300., 1200.));
         let effect = &portrait.dialogue.shader_effects[0];
-        assert!(portrait.shader_programs.contains_key(&effect.shader));
+        assert!(preview.shader_programs.contains_key(&effect.shader));
         assert!(Arc::ptr_eq(&ui.skin.get_untracked(), &active));
     }
     ui::prepare_skin_preview(ui, &registry, "nanatype.sakura", true).unwrap();

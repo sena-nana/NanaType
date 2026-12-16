@@ -956,30 +956,7 @@ export interface NanaStatSlots {
 }
 export declare const NanaStat: NanaComponent<NanaStatProps, NanaStatSlots>;
 
-// 12. NanaDialogue
-export interface NanaDialogueProps extends NanaKitBaseProps {
-  title?: string;
-  text?: string;
-}
-export interface NanaDialogueSlots {
-  default?: NanaSlot;
-  title?: NanaSlot;
-  decor?: NanaSlot;
-}
-export declare const NanaDialogue: NanaComponent<NanaDialogueProps, NanaDialogueSlots>;
-
-// 13. NanaLog
-export interface NanaLogProps extends NanaKitBaseProps {
-  feed?: "history" | "danmaku";
-}
-export interface NanaLogSlots {
-  default?: NanaSlot;
-  title?: NanaSlot;
-  decor?: NanaSlot;
-}
-export declare const NanaLog: NanaComponent<NanaLogProps, NanaLogSlots>;
-
-// 14. NanaCanvas
+// 12. NanaCanvas
 export interface NanaCanvasProps extends NanaKitBaseProps {
   id: string;
 }
@@ -1186,8 +1163,6 @@ declare global {
   const NanaListItem: typeof import("@nanatype/vue").NanaListItem;
   const NanaAlert: typeof import("@nanatype/vue").NanaAlert;
   const NanaStat: typeof import("@nanatype/vue").NanaStat;
-  const NanaDialogue: typeof import("@nanatype/vue").NanaDialogue;
-  const NanaLog: typeof import("@nanatype/vue").NanaLog;
   const NanaCanvas: typeof import("@nanatype/vue").NanaCanvas;
 
   const Row: typeof import("@nanatype/vue").Row;
@@ -1242,8 +1217,6 @@ export interface NanaGlobalComponents {
   NanaListItem: typeof NanaListItem;
   NanaAlert: typeof NanaAlert;
   NanaStat: typeof NanaStat;
-  NanaDialogue: typeof NanaDialogue;
-  NanaLog: typeof NanaLog;
   NanaCanvas: typeof NanaCanvas;
   Row: typeof Row;
   Col: typeof Col;

@@ -205,10 +205,10 @@ fn output_isolation(g: &GpuContext) {
     use nana_ui::runtime::{Stack, view::widget};
     use nana_ui_core::{LengthSpec, PositionSpec};
     use nanatype_pkg::ShaderTarget;
-    use nanatype_skin::{Skin, SweepSpec};
+    use nanatype_skin::{PreparedSkin, SweepSpec};
     use nanatype_wgsl::{ShaderSpec, validate_shader};
     for is_sweep in [false, true] {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         skin.shader_programs.insert(
             "probe".into(),
             Arc::new(

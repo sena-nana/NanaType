@@ -496,7 +496,7 @@ fn reveal_offsets_follow_the_frame_anchor_not_a_later_sample() {
     );
 }
 
-fn builtin(id: &str) -> nanatype_skin::Skin {
+fn builtin(id: &str) -> nanatype_skin::PreparedSkin {
     let reg = nanatype_skin::SkinRegistry::new(None, "test");
     (*reg
         .load(&format!("nanatype.{id}"))
@@ -505,7 +505,7 @@ fn builtin(id: &str) -> nanatype_skin::Skin {
         .clone()
 }
 
-fn display_spans(skin: &nanatype_skin::Skin, markup: &str) -> Vec<RichSpanStyle> {
+fn display_spans(skin: &nanatype_skin::PreparedSkin, markup: &str) -> Vec<RichSpanStyle> {
     let base = super::super::dialogue::Base::dialogue(
         skin,
         Entrance {

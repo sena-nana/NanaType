@@ -40,7 +40,7 @@ mod decor_tests {
 
     #[test]
     fn below_shader_decor_is_not_duplicated_across_decor_and_shader_art() {
-        let mut skin = nanatype_skin::Skin::default();
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.decor.push(nanatype_template::DecorSpec {
             layer: DecorLayer::Below,
             shader: Some("glow".into()),
@@ -96,7 +96,7 @@ mod decor_tests {
                     preview_name: name.into(),
                 };
                 let resolved = skin.resolve_dialogue((528.0, 220.0));
-                let right_pad = resolved.dialogue.padding[2];
+                let right_pad = resolved.dialogue.padding.right;
                 let plate_size = resolved.dialogue.nameplate.size;
                 let id = DocumentId::new(1).unwrap();
                 let mut doc = RuntimeDocument::new(id);
@@ -540,7 +540,7 @@ mod decor_tests {
                 .skin
                 .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
             let line_h = resolved.dialogue.text.size * resolved.dialogue.text.line_height;
-            let expected_h = line_h + resolved.dialogue.padding[1] + resolved.dialogue.padding[3];
+            let expected_h = line_h + resolved.dialogue.padding.vertical();
             assert!(
                 port.height <= line_h + 12.0 && expected_h <= 110.0,
                 "{}: compact single-line height exceeded (port={port:?}, line_h={line_h}, pad={:?})",
@@ -613,7 +613,7 @@ mod decor_tests {
         let resolved = ui
             .skin
             .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
-        let pad_bias = (resolved.dialogue.padding[0] - resolved.dialogue.padding[2]) * 0.5;
+        let pad_bias = (resolved.dialogue.padding.left - resolved.dialogue.padding.right) * 0.5;
         let short_center = short.x + short.width * 0.5 - pad_bias;
         let medium_center = medium.x + medium.width * 0.5 - pad_bias;
         assert!(
@@ -728,7 +728,7 @@ mod decor_tests {
             let resolved = ui
                 .skin
                 .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
-            let pad_bias = (resolved.dialogue.padding[0] - resolved.dialogue.padding[2]) * 0.5;
+            let pad_bias = (resolved.dialogue.padding.left - resolved.dialogue.padding.right) * 0.5;
             let short_center = short.x + short.width * 0.5 - pad_bias;
             let medium_center = medium.x + medium.width * 0.5 - pad_bias;
             assert!(

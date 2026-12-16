@@ -10,7 +10,7 @@ pub fn capture(scene: &Scene, out: &std::path::Path, ih: u32) {
     let d = &skin.dialogue;
     if std::env::var_os("NANATYPE_PAINTER_AUDIT").is_some() {
         let surface = nanatype::ui::surface::Surface::dialogue_box(skin, None);
-        let [mt, mr, mb, ml] = d.box_.margin;
+        let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
         let overscan = d.overscan;
         let fraction = d.box_.width_fraction;
         shot("shape-only", out, w, h, theme.clone(), |doc, id| {

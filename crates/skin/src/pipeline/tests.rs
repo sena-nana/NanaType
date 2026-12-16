@@ -44,12 +44,13 @@ const TEST: &[ProcessorSignature] = &[
     PROCESSORS[0],
 ];
 
-fn skin(toml: &str) -> Skin {
+fn skin(toml: &str) -> crate::PreparedSkin {
     let toml::Value::Table(mut table) = toml::Value::try_from(Skin::default()).unwrap() else {
         unreachable!()
     };
     crate::deep_merge(&mut table, &toml::from_str(toml).unwrap());
-    toml::Value::Table(table).try_into().unwrap()
+    let s: Skin = toml::Value::Table(table).try_into().unwrap();
+    crate::PreparedSkin::from(s)
 }
 
 fn errors(toml: &str) -> Vec<String> {
@@ -214,7 +215,7 @@ fn every_registered_processor_has_typed_ports() {
     }
 }
 
-fn love_letter_strokes(skin: &Skin) -> Arc<LoadedData> {
+fn love_letter_strokes(skin: &crate::PreparedSkin) -> Arc<LoadedData> {
     let binding = &skin.material_bindings["write"];
     assert!(binding.text_layout);
     assert_eq!(binding.textures.len(), 1);
@@ -310,7 +311,7 @@ fn missing_mistyped_or_corrupt_data_fails_the_skin() {
         std::fs::write(
             dir.path().join("package.toml"),
             format!(
-                "format=1\nschema=5\nid='test.letter'\nversion='1.0.0'\ncapabilities=['skin']\n\
+                "format=1\nschema=6\nid='test.letter'\nversion='1.0.0'\ncapabilities=['skin']\n\
                  [data.strokes]\npath='{path}'\nformat='{format}'\nformat_version=1\nsource='s'\nlicense='l'\n"
             ),
         )
@@ -343,7 +344,7 @@ fn removed_handwriting_key_fails_with_a_migration_hint() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("package.toml"),
-        "format = 1\ncapabilities = [\"skin\"]\nschema = 5\nid = \"test.old\"\nversion = \"1.0.0\"\nmin_app = \"1.0.0\"\n[name]\nen-US = \"Old\"\n",
+        "format = 1\ncapabilities = [\"skin\"]\nschema = 6\nid = \"test.old\"\nversion = \"1.0.0\"\nmin_app = \"1.0.0\"\n[name]\nen-US = \"Old\"\n",
     )
     .unwrap();
     std::fs::write(

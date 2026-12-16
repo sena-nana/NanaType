@@ -16,13 +16,13 @@
 - `resources`：图片、字体和声明式数据；
 - `sounds`：音效包。
 
-当前格式为 `format = 1`、`schema = 5`（不接受非 5 版本）。依赖使用精确三段版本，资源使用本包相对路径或 `pkg:<包ID>/<路径>`。依赖缺失、冲突、循环和越界路径会拒绝加载。
+当前格式为 `format = 1`、`schema = 6`（不接受非 6 版本）。依赖使用精确三段版本，资源使用本包相对路径或 `pkg:<包ID>/<路径>`。依赖缺失、冲突、循环和越界路径会拒绝加载。
 
 ### 最小脚本插件包
 
 ```toml
 format = 1
-schema = 5
+schema = 6
 id = "example.counter"
 version = "1.0.0"
 capabilities = ["template", "script"]
@@ -134,7 +134,7 @@ constraints = { type = "object", required = ["phrases"], max_depth = 3 }
 
 ### 模板组件与宿主数据绑定
 
-- 14 个 Skin Kit v1 组件接口（`[skin.kit].import` 能力门控包含 `nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_log`、`nana_canvas`；Schema 5 已拒绝 `skin.toml` 中的 `[components.nana_dialogue]` 与 `[components.nana_log]` 覆盖表，相关渲染请使用 `[dialogue]`、`[history]` 与 `[design_system]`）。
+- 12 个 Skin Kit v1 组件接口（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_canvas`；Schema 6 已在 `[skin.kit].import` 与 `[components.*]` 中完全移除并拒绝 `nana_dialogue` 与 `nana_log`，相关渲染请使用 `[dialogue]`、`[history]` 与 `[design_system]`）。
 - 布局原语：`Row`、`Col`、`Box`、`Overlay`、`Marquee`、`Spacer`、`Text`、`RichText`、`Image`、`Progress`、`Badge`、`Divider`。
 - 宿主数据命名空间：`dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*` 与跨包只读 `plugin.<pkg>.<key>`。
 

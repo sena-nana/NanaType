@@ -203,7 +203,7 @@ mod tests {
     use nanatype_settings::Settings;
     use nanatype_skin::SkinRegistry;
 
-    fn test_skin() -> Arc<nanatype_skin::Skin> {
+    fn test_skin() -> Arc<nanatype_skin::PreparedSkin> {
         SkinRegistry::new(None, "1.0.0")
             .load("nanatype.halo")
             .unwrap()

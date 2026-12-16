@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use nanatype_model::Rgba8;
 
 use crate::design_system::ThemeColor;
-use crate::style::ColorRole;
+use crate::style::Edges;
 use crate::template::{AxisAlign, JustifyContent, NodeLayout, PositionMode, SizeSpec};
 use nanatype_pkg::SkinDiagnostic;
 
@@ -45,8 +45,8 @@ impl CssColorToken {
 
     pub fn to_theme_color(self) -> ThemeColor {
         match self {
-            Self::Accent => ThemeColor::Legacy(ColorRole::Accent),
-            Self::Text => ThemeColor::Legacy(ColorRole::Text),
+            Self::Accent => ThemeColor::Accent,
+            Self::Text => ThemeColor::Text,
             Self::TextMuted => ThemeColor::TextMuted,
             Self::TextOnAccent => ThemeColor::TextOnAccent,
             Self::ScTier(1) => ThemeColor::Rgba(Rgba8::rgb(0x2a, 0x60, 0xb2)),
@@ -68,10 +68,8 @@ pub struct ScopedStyleRule {
     pub max_width: Option<f32>,
     pub min_height: Option<f32>,
     pub max_height: Option<f32>,
-    /// `[left, top, right, bottom]` matching [`NodeLayout::padding`].
-    pub padding: Option<[f32; 4]>,
-    /// `[left, top, right, bottom]` matching [`NodeLayout::margin`].
-    pub margin: Option<[f32; 4]>,
+    pub padding: Option<Edges>,
+    pub margin: Option<Edges>,
     pub gap: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
@@ -79,8 +77,7 @@ pub struct ScopedStyleRule {
     pub justify_content: Option<JustifyContent>,
     pub clip: Option<bool>,
     pub position: Option<PositionMode>,
-    /// `[top, right, bottom, left]` matching [`NodeLayout::inset`].
-    pub inset: Option<[f32; 4]>,
+    pub inset: Option<Edges>,
     pub z_index: Option<i16>,
     pub opacity: Option<f32>,
     pub border_radius: Option<f32>,
@@ -452,18 +449,20 @@ fn parse_declarations(
                 _ => diags.push(err_at(format!("invalid `max-height` value `{val}`"))),
             },
             "padding" => match parse_css_trbl(val, false) {
-                Some([top, right, bottom, left]) => rule.padding = Some([left, top, right, bottom]),
+                Some([top, right, bottom, left]) => {
+                    rule.padding = Some(Edges::trbl(top, right, bottom, left))
+                }
                 None => diags.push(err_at(format!("invalid `padding` value `{val}`"))),
             },
             "padding-left" | "padding-top" | "padding-right" | "padding-bottom" => {
                 match parse_px(val) {
                     Some(v) if v >= 0.0 => {
-                        let p = rule.padding.get_or_insert([0.0; 4]);
+                        let p = rule.padding.get_or_insert(Edges::ZERO);
                         match prop.as_str() {
-                            "padding-left" => p[0] = v,
-                            "padding-top" => p[1] = v,
-                            "padding-right" => p[2] = v,
-                            "padding-bottom" => p[3] = v,
+                            "padding-left" => p.left = v,
+                            "padding-top" => p.top = v,
+                            "padding-right" => p.right = v,
+                            "padding-bottom" => p.bottom = v,
                             _ => unreachable!(),
                         }
                     }
@@ -471,18 +470,20 @@ fn parse_declarations(
                 }
             }
             "margin" => match parse_css_trbl(val, true) {
-                Some([top, right, bottom, left]) => rule.margin = Some([left, top, right, bottom]),
+                Some([top, right, bottom, left]) => {
+                    rule.margin = Some(Edges::trbl(top, right, bottom, left))
+                }
                 None => diags.push(err_at(format!("invalid `margin` value `{val}`"))),
             },
             "margin-left" | "margin-top" | "margin-right" | "margin-bottom" => {
                 match parse_px(val) {
                     Some(v) => {
-                        let m = rule.margin.get_or_insert([0.0; 4]);
+                        let m = rule.margin.get_or_insert(Edges::ZERO);
                         match prop.as_str() {
-                            "margin-left" => m[0] = v,
-                            "margin-top" => m[1] = v,
-                            "margin-right" => m[2] = v,
-                            "margin-bottom" => m[3] = v,
+                            "margin-left" => m.left = v,
+                            "margin-top" => m.top = v,
+                            "margin-right" => m.right = v,
+                            "margin-bottom" => m.bottom = v,
                             _ => unreachable!(),
                         }
                     }
@@ -531,17 +532,19 @@ fn parse_declarations(
                 ))),
             },
             "inset" => match parse_css_trbl(val, true) {
-                Some(trbl) => rule.inset = Some(trbl),
+                Some([top, right, bottom, left]) => {
+                    rule.inset = Some(Edges::trbl(top, right, bottom, left))
+                }
                 None => diags.push(err_at(format!("invalid `inset` value `{val}`"))),
             },
             "top" | "right" | "bottom" | "left" => match parse_px(val) {
                 Some(v) => {
-                    let ins = rule.inset.get_or_insert([0.0; 4]);
+                    let ins = rule.inset.get_or_insert(Edges::ZERO);
                     match prop.as_str() {
-                        "top" => ins[0] = v,
-                        "right" => ins[1] = v,
-                        "bottom" => ins[2] = v,
-                        "left" => ins[3] = v,
+                        "top" => ins.top = v,
+                        "right" => ins.right = v,
+                        "bottom" => ins.bottom = v,
+                        "left" => ins.left = v,
                         _ => unreachable!(),
                     }
                 }

@@ -500,6 +500,54 @@ fn validate_node<'a>(
                 }
             }
         }
+        TemplateNodeKind::LegacyHostStage {
+            variant,
+            props,
+            slots,
+            ..
+        } => {
+            if let Some(v) = variant
+                && (v.trim().is_empty() || v.len() > 32)
+            {
+                out.push(SkinDiagnostic::error(
+                    format!("{prefix}.variant"),
+                    "host stage variant must be 1–32 characters",
+                ));
+            }
+            for (k, val) in props {
+                match val {
+                    KitPropValue::Bind(p) => {
+                        if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
+                            out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
+                        }
+                    }
+                    KitPropValue::Text(tmpl) => {
+                        validate_text_template(
+                            &format!("{prefix}.props.{k}"),
+                            tmpl,
+                            inside_list,
+                            ctx,
+                            out,
+                        );
+                    }
+                    KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
+                }
+            }
+            for (slot_name, children) in slots {
+                for (i, c) in children.iter().enumerate() {
+                    validate_node(
+                        &format!("{prefix}.slots.{slot_name}.{i}"),
+                        c,
+                        depth + 1,
+                        inside_list,
+                        node_count,
+                        seen_ids,
+                        ctx,
+                        out,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -553,20 +601,22 @@ fn validate_layout(field: &str, l: &NodeLayout, out: &mut Vec<SkinDiagnostic>) {
             ));
         }
     }
-    if l.padding
-        .is_some_and(|p| !p.iter().all(|v| in_range(*v, 0.0, 1024.0)))
-    {
+    if l.padding.is_some_and(|p| !p.all_in_range(0.0, 1024.0)) {
         out.push(SkinDiagnostic::error(
             format!("{field}.padding"),
             "must be 0–1024",
         ));
     }
-    if l.margin
-        .is_some_and(|m| !m.iter().all(|v| in_range(*v, -1024.0, 1024.0)))
-    {
+    if l.margin.is_some_and(|m| !m.all_in_range(-1024.0, 1024.0)) {
         out.push(SkinDiagnostic::error(
             format!("{field}.margin"),
             "must be -1024–1024",
+        ));
+    }
+    if l.inset.is_some_and(|i| !i.all_in_range(-4096.0, 4096.0)) {
+        out.push(SkinDiagnostic::error(
+            format!("{field}.inset"),
+            "must be -4096–4096",
         ));
     }
     if !in_range(l.opacity, 0.0, 1.0) {

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The one skin schema this app reads.
-pub const SKIN_SCHEMA: u32 = 5;
+pub const SKIN_SCHEMA: u32 = 6;
 
 /// Localized display strings keyed by BCP-47 tag (`zh-CN`, `en-US`, `ja-JP`).
 pub type Localized = BTreeMap<String, String>;

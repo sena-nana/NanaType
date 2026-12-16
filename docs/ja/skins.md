@@ -15,7 +15,7 @@
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # skin、resources、template、script、sounds を組み合わせ可能
@@ -123,7 +123,7 @@ coin = "sounds/coin.ogg"
 
 ## 履歴ウィンドウの共通レイアウト
 
-`history.group_speakers` は、隣り合う同じ話者のメッセージで名前欄を共有するかどうかを決めます。`history.padding` はパネルがないときの左・上・右・下の内側余白、`history.margin` は上・右・下・左の外側余白です。`history.row_padding` は各行の水平の余白、`history.column_inset` は本文カラムの横に追加で確保する幅です。アバターのサイズと `history.text.size` はスキンが設定し、ユーザーの個人設定で通常どおり上書きされます。スキン ID によって書き換える処理は存在しません。
+`history.group_speakers` は、隣り合う同じ話者のメッセージで名前欄を共有するかどうかを決めます。`history.padding` はパネルがないときの上・右・下・左の内側余白（単一値や `[上下, 左右]` も可）、`history.margin` は上・右・下・左の外側余白です。`history.row_padding` は各行の水平の余白、`history.column_inset` は本文カラムの横に追加で確保する幅です。アバターのサイズと `history.text.size` はスキンが設定し、ユーザーの個人設定で通常どおり上書きされます。スキン ID によって書き換える処理は存在しません。
 
 新しいメッセージは `history.entrance` で入場します：`slide_up` は下から、`fade` はフェードイン、`slide_left`／`slide_right` は左／右から、`drop` は上から落ち、`pop` は下の角から弾み出て、`stamp` は少し大きい状態から押され、`unfold` は上辺から開き、`tilt` は斜めに置かれてからまっすぐになります。`none` はそのまま表示します。`history.entrance_ms` は入場の長さ（既定 220）、`history.entrance_ease` はカーブです：`smooth`（速く出て柔らかく止まる）、`gentle`（両端がゆっくり）、`overshoot`（少し行き過ぎて戻る）、`linear`。すでに画面にあるメッセージは同じ時間で新しい位置へ滑ります（`overshoot` のときは `smooth`）。
 
@@ -148,7 +148,7 @@ license = "CC-BY-4.0"
 preview = "preview.png"
 tags = ["cute", "streaming"]      # 選択画面の分類：classic streaming game retro cute elegant minimal
 
-[chrome]                          # コンテンツの配色。設定やツールバーなどの共通 UI には影響しない
+[design_system.palette]           # コンテンツの配色。設定やツールバーなどの共通 UI には影響しない
 appearance = "light"              # light | dark、スキン選択画面での明暗の分類
 accent = "#e86a92"                # 装飾、引用のニックネーム、インラインタグなどのアクセントカラー
 surface = "#ffffff"               # エディタのインラインマークアップの下地色の参考
@@ -162,7 +162,7 @@ weight = 500
 [dialogue]
 region = [760, 150]               # 会話領域（論理ピクセル）
 overscan = 18                     # 四方の透明な余白。揺れ／縁取りが切れるのを防ぐ
-padding = [20, 22, 20, 14]        # 文字の内側余白：左 上 右 下
+padding = [22, 20, 14, 20]        # 文字の内側余白：上 右 下 左（単一値や [上下, 左右] も可）
 background = "images/bg.png"      # 任意
 overflow = "scroll"               # 長文：clip 切り捨て / scroll スクロールで追従（既定）/ page 満杯で待機してクリア
                                   # / ticker 折り返さず、枠の端まで打つと行ごと横に流す（縦書きでは列に沿って）。明示的な改行は scroll と同じく上へ送る
@@ -175,11 +175,6 @@ color = "#ffffffee"
 border_color = "#f0cfdc"
 border_width = 2
 radius = 18
-inner_border_color = "#ffe4ee"    # 任意の内枠
-inner_border_width = 2
-glow = "#e86a9260"                # 任意の外側の光彩
-glow_blur = 12                    # 外側の光彩のぼかし半径
-shadow = { color = "#00000030", dy = 3, blur = 8 }
 frame = { image = "images/frame.png", slice = [24, 24, 24, 24], scale = 1 }   # 9 スライス画像。上の描画の代わりに使う
 # repeat = false                 # 9 スライスの中央は既定で引き伸ばし。true でタイル
 width_fraction = 1.0              # 領域に対する枠の幅の割合
@@ -187,9 +182,10 @@ gradient = { angle = 160, stops = [[0, "#ffffff"], [1, "#ffe9f1"]] }   # グラ�
 radii = [4, 18, 18, 18]           # 四隅それぞれの角丸：左上 右上 右下 左下（radius の代わり）
 border_widths = [0, 0, 0, 4]      # 四辺それぞれの幅：上 右 下 左（border_width の代わり）
 border_style = "solid"            # solid | dashed | dotted
-shadows = [                       # 追加の影レイヤー。inset = true で内側の影
-    { color = "#e86a9240", dy = 6, blur = 18 },
-    { color = "#ffffff", dy = 1, inset = true },
+shadows = [                       # 最大 4 層の統一影／外側の光彩／内枠レイヤー。inset = true で内側の影や内枠
+    { color = "#e86a9260", blur = 12 },
+    { color = "#00000030", dy = 3, blur = 8 },
+    { color = "#ffe4ee", spread = 2, inset = true },
 ]
 margin = [0, 0, 26, 0]            # 領域内でしっぽや装飾のために空けるスペース：上 右 下 左
 
@@ -290,16 +286,6 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # 名前の下地（任意）。contour、gradient、border_widths、shadows に対応
-# Schema 5 では [history.bubble] で surface = "card" を指定して差分フィールドのみ上書きすることも可能
-bubble_color = "#ffffffee"
-bubble_border = "#f0cfdc"
-bubble_border_width = 1
-bubble_radius = 14
-bubble_radii = [4, 14, 14, 14]
-bubble_gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
-bubble_shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread：影の広がり。内側の影で二重線の型押しにも使える
-bubble_padding = [12, 8]          # 吹き出しの内側余白：水平 垂直
-bubble_frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 gap = 10                         # 間隔の目安：stack は文字サイズに応じて 12–20px、同じ発言者の連続メッセージは 8–12px、inline は 8–14px
 entrance = "slide_up"             # none | slide_up | fade | slide_left | slide_right | drop | pop | stamp | unfold | tilt
 entrance_ms = 220                 # 入場の長さ（ミリ秒、0–2000）。画面上の行が場所を空ける時間も同じ
@@ -315,8 +301,19 @@ time_color = "#8aa0b4"            # 時刻とロールタグの色
 time_seconds = false              # true で HH:MM:SS を表示
 hide_latest = false               # true：表示ウィンドウにまだ出ている台詞は履歴に入れない（設定 › 履歴 で上書き可）
 # 一覧全体の背後のパネル（任意）。surface = "panel" 整列および gradient / radii / border_widths / border_style / shadows にも対応
-panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding は左上右下、margin は上右下左
+panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding・margin ともに CSS 順（上 右 下 左）
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # パネル上部のタイトルバー（任意）
+
+[history.bubble]                  # 任意：メッセージの吹き出し。surface = "card" でデザインシステムに整列し差分のみ上書き可
+color = "#ffffffee"
+border = "#f0cfdc"
+border_width = 1
+radius = 14
+radii = [4, 14, 14, 14]
+gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
+shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread：影の広がり。内側の影で二重線の型押しにも使える
+padding = [8, 12]                 # 吹き出しの内側余白：上下 左右（単一値や [上, 右, 下, 左] も可）
+frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 
 [[history.decor]]                 # パネル上の装飾。フィールドは [[dialogue.decor]] と同じ（when と motion は無効。履歴の装飾は静的）
 anchor = "top_right"
@@ -346,11 +343,11 @@ bubble_opacity = 0.7              # コメント吹き出しの下地全体の�
 [history.event]                   # ギフト、スーパーチャット、メンバー加入などのイベント行。この節を書かなければコメント行と同じ見た目
 layout = "card"                   # bubble：メッセージ行と同じ配置（既定） | card：行いっぱいのカード。アバター、名前、金額をカード内に置く | notice：アバターなしの帯。名前と内容を一行に並べる
 color = "#fff0f5"                 # 以下の外観フィールドを一つでも書くと、吹き出しではなく専用の下地を描く。
-border_color = "#f2c4d5"          # 書かなかった項目は吹き出しの bubble_color、bubble_border、bubble_border_width、bubble_radius を使う
+border_color = "#f2c4d5"          # 書かなかった項目は [history.bubble] の color、border、border_width、radius を使う
 border_width = 1.5
 radius = 16
 # gradient、radii、border_widths、border_style、shadows、contour、material、border_material も使える
-padding = [14, 10]                # 水平 垂直。既定は bubble_padding
+padding = [14, 10]                # 水平 垂直。既定は history.bubble.padding
 text_color = "#6b2141"            # 既定は history.text。下地とのコントラストが 4.5:1 未満なら黒か白に切り替える
 name_color = "#c2416f"            # カードと通知の名前。bubble 配置で name_plate がない場合は吹き出し上の名前にも使う
 icon = "✿"                        # 本文の前の記号。最大 8 文字、fonts.accent で描く
@@ -406,12 +403,12 @@ contrast_guard = 3.0              # 色付き文字と枠の色のコントラ�
 
 ## 制限付き WGSL エフェクト
 
-パッケージのルートにある `package.toml` で `format = 1`、`schema = 5`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
+パッケージのルートにある `package.toml` で `format = 1`、`schema = 6`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
 
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -481,9 +478,9 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 `target = "artwork"` はフル画面の構図に使います。プログラムが透明な輪郭、マテリアル、枠、装飾を自分で描き、ホストは表示ウィンドウの矩形キャンバスを提供して、元の枠のカバレッジマスクは使いません。複数の artwork インスタンスは `shader_effects` の順に重なります。1 つのプログラムがノード上限を超える場合は、背面レイヤーと前面レイヤーに分けられます。`dialogue.box.frame` を完全な静的フォールバックとして設定してください。`cargo run -p nanatype --example skin_artwork -- crates/theme/builtin` で内蔵画像を焼き直せます。`-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` を付けると 1 つのパッケージを焼きます（すべての artwork レイヤーを順に重ねます。`--at` は 16 秒ループの別の時点を描いてアニメーションを確認するため、`--scale` は高 DPI 倍率で描いて線幅とアンチエイリアスを確認するためのものです）。`cargo run -p nanatype-theme --example check_package -- <目录或 .ntpkg>` はアプリと同じ方法でパッケージを検証し、各シェーダーの IR と展開コストを一覧表示します。上限を超えた場合も報告します。フォールバックと WGSL はどちらも本文、引用、名前より前に描かれます。静的フォールバックを宣言していないサードパーティのプログラムは、アニメーションオフ時にユーザーコードを送信しません。`static_fallback = true` のレスポンシブ版画は時計を凍結して完全なマテリアルと装飾を保ち、アニメーションフレームの要求を止めます。
 
-## コンテンツ配色の参考（chrome）
+## コンテンツ配色の参考（design_system.palette）
 
-`[chrome]` には `appearance`、`accent`、`surface`、`text` だけが含まれます。`appearance` はスキン選択画面での明暗の分類、`accent` は装飾・引用のニックネーム・インラインタグなどのアクセントカラー、`surface` はエディタのインラインマークアップの下地色に使われ、`text` はコンテンツ文字のコントラスト縁取りの候補色を提供します。
+`[design_system.palette]` でスキンの意味論的パレット（`appearance`、`accent`、`surface`、`surface_alt`、`surface_subtle`、`border`、`text`、`text_muted`、`text_on_accent`、任意の `success`/`warning`/`danger`）を定義します。`appearance` はスキン選択画面での明暗の分類、`accent` は装飾・引用のニックネーム・インラインタグなどのアクセントカラー、`surface` はエディタのインラインマークアップの下地色に使われ、`text` はコンテンツ文字のコントラスト縁取りの候補色を提供します。
 
 UI の明暗は 設定 › 一般 › 外観 で決まり、既定はシステムに従います。履歴に時刻を表示するかどうかは 設定 › 履歴 で決まり、一覧は常にコンテンツ領域の上端から並びます。
 
@@ -493,7 +490,7 @@ UI の明暗は 設定 › 一般 › 外観 で決まり、既定はシステ�
 
 ![クレヨンの実際のレンダリング](../crayon-preview.png)
 
-Schema 5 のスキンは NanaUI の汎用フラグメントマテリアルを使い、枠や字形の内側にテクスチャを描けます。クレヨンのスキンは静的な紙の目、クレヨンの枠、色鉛筆のハッチングを使います。本文、名前、引用、ルビには対応する領域の文字マテリアルを使い、エディタでは文字マテリアルを有効にしません。
+Schema 6 のスキンは NanaUI の汎用フラグメントマテリアルを使い、枠や字形の内側にテクスチャを描けます。クレヨンのスキンは静的な紙の目、クレヨンの枠、色鉛筆のハッチングを使います。本文、名前、引用、ルビには対応する領域の文字マテリアルを使い、エディタでは文字マテリアルを有効にしません。
 
 汎用マテリアルはパラメーターだけを更新し、シェーピングやグリフの再アップロードを避けます。マテリアルを使わない場合はネイティブ経路と同じ描画になり、静止フレームでは不要なアニメーション更新を要求しません。
 
@@ -516,8 +513,8 @@ material = "paper"              # 背景の塗りのマテリアル
 [dialogue.text]
 material = "pencil"
 
-[history]
-bubble_material = "paper"
+[history.bubble]
+material = "paper"
 
 [history.text]
 material = "pencil"
@@ -557,7 +554,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 ## 文字効果とコントラスト
 
 - **光彩**：文字の `[shadow=颜色,0,0,模糊]`（オフセットなし＝光彩）を明るい枠の上に描くと、不透明度は最大 55%、ぼかしは最低 10px になり、汚れた影ではなく光に見えるようになります。ツールバーから挿入する光彩は既定でスキンの `accent` を使います。
-- **コントラスト保護**（`effects.contrast_guard`）：色付きの文字と `dialogue.box.color`（履歴では `history.bubble_color`）のコントラストがこの値を下回ると、その下に 1.5px の縁取りを加えます。色はスキンの文字色と枠線色のうち、その文字から最も遠い墨色です（pixel は `#0f380f`）。すでに縁取りのある文字は変わりません。枠の色の不透明度が 50% 未満のときは判定しません。内蔵の明るいスキン、pixel、terminal は既定で 3.0、それ以外は 0（オフ）です。
+- **コントラスト保護**（`effects.contrast_guard`）：色付きの文字と `dialogue.box.color`（履歴では `history.bubble.color`）のコントラストがこの値を下回ると、その下に 1.5px の縁取りを加えます。色はスキンの文字色と枠線色のうち、その文字から最も遠い墨色です（pixel は `#0f380f`）。すでに縁取りのある文字は変わりません。枠の色の不透明度が 50% 未満のときは判定しません。内蔵の明るいスキン、pixel、terminal は既定で 3.0、それ以外は 0（オフ）です。
 - **スキンの文字の影**：`dialogue.text.shadow` が色付きの光彩（terminal の緑、night の青など）のとき、色付きの文字は自分の色で光るようになり、スキンの緑の光がかぶることはありません。黒などのニュートラルな影はそのままです。
 - 以上は表示ウィンドウ、履歴、スキンプレビューにだけ作用します。入力欄の文字は、そのまま保存できるよう常に元のとおり表示されます。
 
@@ -567,14 +564,14 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 | ロール | 対応 |
 |---|---|
-| `box` | `dialogue.box.color` |
-| `border` | `dialogue.box.border_color` |
-| `accent` | `chrome.accent` |
-| `text` | `dialogue.text.color` |
+| `surface` | `design_system.palette.surface` |
+| `border` | `design_system.palette.border` |
+| `accent` | `design_system.palette.accent` |
+| `text` | `design_system.palette.text` |
 | `name` | `dialogue.nameplate.color` |
 | `name_text` | `dialogue.nameplate.text_color` |
 
-枠、名前欄、履歴パネル、装飾は任意の `contour` に対応します。履歴の吹き出しは `bubble_contour` を使い、履歴の名前カプセルも `name_plate` の中に `contour` を書けます。プリセットは `rounded`（なめらかな角丸と連続した曲線のしっぽ）、`orbit`（偏心した角丸）、`hud`（計器風の面取り）、`parchment`（紙の縁）、`cinema`（ワイドの面取り）、`rpg`（階段状の枠）、`slant`（斜めカット）、`cloud`（雲）、`chat`（コメント吹き出し）、`comic`（漫画のコマ）、`terminal`（筐体）、`pixel`（ピクセルの溝）、`sakura`（花びらの縁）、`ink`（不規則な紙）、`ribbon`（リボン）、`seal`（印章）です。書かなければ従来の矩形、角丸、辺ごとの枠線のままです。異形の枠では塗り、縁取り、影が同じパスを共有します。`dialogue.tail` の位置、幅、長さ、傾きは輪郭に統合され、しっぽは枠の塗りと影を共有します。`tail.color` / `tail.shadow` は従来の独立した三角のしっぽにだけ使われます。コンテンツ領域は矩形のままで、輪郭が本文を切り抜くことはありません。小さな履歴の吹き出しや名前欄では、縁の起伏が自動的に小さくなります。
+枠、名前欄、履歴パネル、履歴の吹き出し（`[history.bubble]`）、装飾は任意の `contour` に対応し、履歴の名前カプセルも `name_plate` の中に `contour` を書けます。プリセットは `rounded`（なめらかな角丸と連続した曲線のしっぽ）、`orbit`（偏心した角丸）、`hud`（計器風の面取り）、`parchment`（紙の縁）、`cinema`（ワイドの面取り）、`rpg`（階段状の枠）、`slant`（斜めカット）、`cloud`（雲）、`chat`（コメント吹き出し）、`comic`（漫画のコマ）、`terminal`（筐体）、`pixel`（ピクセルの溝）、`sakura`（花びらの縁）、`ink`（不規則な紙）、`ribbon`（リボン）、`seal`（印章）です。書かなければ従来の矩形、角丸、辺ごとの枠線のままです。異形の枠では塗り、縁取り、影が同じパスを共有します。`dialogue.tail` の位置、幅、長さ、傾きは輪郭に統合され、しっぽは枠の塗りと影を共有します。`tail.color` / `tail.shadow` は従来の独立した三角のしっぽにだけ使われます。コンテンツ領域は矩形のままで、輪郭が本文を切り抜くことはありません。小さな履歴の吹き出しや名前欄では、縁の起伏が自動的に小さくなります。
 
 装飾には任意で `motif` を指定できます：`orbit`（軌道の弧）、`sparkle`（曲線の星の光）、`blossom`（切れ込みのある五弁の桜）、`petal`（花びら）、`flourish`（巻き葉）、`rays`（放射線）、`halftone`（網点）、`fold`（折り返し）、`circuit`（回路線）。図形は装飾の既存の色、グラデーション、枠線色を使います。装飾は `image` でパッケージ内の PNG、JPEG、WebP、GIF を参照することもでき、元の比率のまま `size` の中に完全に表示されます。画像は `opacity`、`rotate`、アニメーションを引き継ぎ、読み込みに成功するとその装飾の塗り、グラデーション、`motif`、`contour`、`polygon` を上書きします。画像はスキンと一緒にエクスポートされ、継承したスキンからも元の画像をそのまま使えます。それ以外のサーフェスの優先順位は、使用可能な 9 スライス画像、`motif`、`contour`、従来の矩形／`polygon` の順です。画像スキンは従来の描画のままです。プレビュー、サムネイル、履歴、表示はすべて Surface のサーフェス描画と Painter を共有し、外部スクリプトや SVG は読み込みません。独自の輪郭や図形も既存の `rotate`、`opacity`、装飾のレイヤー順、カラーロールに従います。
 
@@ -582,7 +579,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 グラデーション `gradient = { kind, angle, center, circle, stops }`：`kind` は `linear`（既定。`angle` は CSS と同じで 0 = 上向き、90 = 右向き、既定は 180）または `radial`（`center` は割合で、既定は `[50, 50]`）です。`stops` は 2–8 個の `[位置 0–1, 色]` で、位置は減ってはいけません。グラデーションは枠線には描けません。グラデーションの枠線が必要なら、`layer = "below"` で `inset` を負の値にした装飾を枠の下に敷いてください。
 
-枠ごとの影は最大 4 層で、旧フィールドの `inner_border_color`、`glow`、`shadow` もそれぞれ 1 層を占めます。
+枠ごとの統一 `shadows` は最大 4 層です（外側の影、外側の光彩は `dx = 0, dy = 0, blur > 0`、内枠／内側の影は `inset = true`）。
 
 設定で「ウィンドウの色」を上書きすると枠のグラデーションが、「名前欄の色」を上書きすると名前欄のグラデーションがオフになり、選んだ色が見えるようになります。
 
@@ -850,9 +847,9 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` は任意の有限な字形の光レイヤーで、既存の 1 文字ずつの入場／段落全体の退場マテリアルと組み合わせて使います。マスクが変えるのはカバレッジだけで、グロー、短い光糸、光の塵は独立した GPU レイヤーで描かれます。字形のジオメトリとぼかしマスクは文字レイアウトごとにキャッシュされ、アニメーションフレームでは時間だけが更新されます。この設定のないスキンは従来のレンダリング経路のままです。
 
-## Schema 5：汎用デザインシステム、サーフェス継承と Skin Kit v1
+## Schema 6：汎用デザインシステム、サーフェス継承と Skin Kit v1
 
-Schema 5（`schema = 5`。これ以外のバージョンは拒否されます）では、`[design_system]` で共通の視覚トークンを定義し、すべての内蔵シーンテンプレート（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）およびサードパーティ製テンプレートで再利用できます。`[design_system.surfaces.*]` は `inherits` による親サーフェスロールの非循環継承に対応し、`[dialogue.box]`、`[history.panel]`、`[history.bubble]` は `surface = "<role>"`（`"primary"`、`"panel"`、`"card"` 等）でデザインシステムに整列して差分のみを記述できます。
+Schema 6（`schema = 6`。これ以外のバージョンは拒否されます）では、`[design_system]` で共通の視覚トークンを定義し、すべての内蔵シーンテンプレート（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）およびサードパーティ製テンプレートで再利用できます。`[design_system.surfaces.*]` は `inherits` による親サーフェスロールの非循環継承に対応し、`[dialogue.box]`、`[history.panel]`、`[history.bubble]` は `surface = "<role>"`（`"primary"`、`"panel"`、`"card"` 等）でデザインシステムに整列して差分のみを記述できます。
 
 ```toml
 [design_system.surfaces.primary]
@@ -872,11 +869,11 @@ import = [
   "nana_frame", "nana_panel", "nana_card", "nana_badge",
   "nana_progress", "nana_divider", "nana_avatar",
   "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_dialogue", "nana_log", "nana_canvas", # nana_dialogue / nana_log は機能互換チェック専用
+  "nana_canvas",
 ]
 ```
 
-- **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。`[components.<name>]` で `nana_frame`〜`nana_canvas` をカスタマイズできますが、**Schema 5 では `[components.nana_dialogue]` と `[components.nana_log]` は拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください。`[skin.kit].import` 内の `nana_dialogue` / `nana_log` はテンプレート機能互換チェックのために残されています）。
+- **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。Skin Kit v1 は 12 種の標準コンポーネント（`nana_frame`〜`nana_canvas`）を提供し、**Schema 6 では `[skin.kit].import` と `[components.*]` の両方で `nana_dialogue` と `nana_log` が拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください）。
 
 ## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
 

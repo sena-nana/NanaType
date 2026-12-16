@@ -500,7 +500,7 @@ fn use_data_synchronously_queries_text_json_and_nthz_via_host_data_query() {
     .unwrap();
     std::fs::write(
         pkg.join("package.toml"),
-        "format=1\nschema=5\nid='example.multidata'\nversion='1.0.0'\n\
+        "format=1\nschema=6\nid='example.multidata'\nversion='1.0.0'\n\
          capabilities=['resources','template','script']\n\
          [script]\nreads=['lines','items','strokes']\n\
          [data.lines]\npath='data/lines.txt'\nformat='text'\nformat_version=1\nsource='test'\nlicense='MIT'\n\
@@ -662,7 +662,7 @@ fn skin_plus_script_override_resolves_script_package_for_and_renders() {
     std::fs::create_dir_all(pkg.join("templates")).unwrap();
     std::fs::write(
         pkg.join("package.toml"),
-        "format=1\nschema=5\nid='com.example.hybridskin'\nversion='1.0.0'\n\
+        "format=1\nschema=6\nid='com.example.hybridskin'\nversion='1.0.0'\n\
          capabilities=['skin','script']\n",
     )
     .unwrap();

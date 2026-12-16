@@ -68,7 +68,7 @@ fn write_data_package(root: &Path, id: &str, extra: &str) {
     fs::write(
         dir.join(PACKAGE_MANIFEST),
         format!(
-            "format=1\nschema=5\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
+            "format=1\nschema=6\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
         ),
     )
     .unwrap();
@@ -280,7 +280,7 @@ fn wrapped_function_packages_import_without_execution_or_skin_entries() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("wrapped.ntpkg");
     let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
-    let metadata = "format=1\nschema=5\nid='example.function'\nversion='1.0.0'\ncapabilities=['template','script']\n";
+    let metadata = "format=1\nschema=6\nid='example.function'\nversion='1.0.0'\ncapabilities=['template','script']\n";
     let vue = "<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ n: 0 });\n</script>\n<template><Text id=\"t\">{{ state.n }}</Text></template>\n";
     for (path, bytes) in [
         ("wrapper/package.toml", metadata),
@@ -321,7 +321,7 @@ fn package_budgets_are_checked_before_reading_large_resource_payloads() {
                 "oversized payload must never be read"
             );
             Ok(
-                b"format=1\nschema=5\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n"
+                b"format=1\nschema=6\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n"
                     .to_vec(),
             )
         }
@@ -395,7 +395,7 @@ fn capabilities_must_match_content() {
     fs::create_dir_all(dir.path().join("script")).unwrap();
     fs::write(
         dir.path().join("script").join(PACKAGE_MANIFEST),
-        "format=1\nschema=5\nid='script'\nversion='1.0.0'\ncapabilities=['script']\n",
+        "format=1\nschema=6\nid='script'\nversion='1.0.0'\ncapabilities=['script']\n",
     )
     .unwrap();
     assert!(fails("script").contains("templates/*.vue"));
@@ -458,7 +458,7 @@ fn standalone_template_package_validates_and_resolves_against_any_skin() {
 
     let pkg_toml = "\
 format = 1
-schema = 5
+schema = 6
 id = \"user.mini_player\"
 version = \"1.0.0\"
 capabilities = [\"template\"]
@@ -494,14 +494,14 @@ defineMeta({
     assert_eq!(resolved.owner_package.as_deref(), Some("user.mini_player"));
     assert_eq!(
         resolved.design_system.palette.accent,
-        parchment.chrome.accent
+        parchment.palette().accent
     );
 
     let no_cap_dir = dir.path().join("no_cap");
     fs::create_dir_all(no_cap_dir.join("templates")).unwrap();
     fs::write(
         no_cap_dir.join(PACKAGE_MANIFEST),
-        "format = 1\nschema = 5\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
+        "format = 1\nschema = 6\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
     )
     .unwrap();
     fs::write(no_cap_dir.join("note.txt"), "hi").unwrap();
@@ -519,7 +519,7 @@ defineMeta({
 fn signed_mixed_packages_roundtrip_without_rewriting_signed_bytes() {
     let mut p = PackageProject::default();
     p.files = BTreeMap::from([
-        (PACKAGE_MANIFEST.into(), b"format=1\nschema=5\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
+        (PACKAGE_MANIFEST.into(), b"format=1\nschema=6\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
         ("skin.toml".into(), b"[chrome]\naccent='#123456'\n".to_vec()),
         ("templates/widget.vue".into(), b"<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n".to_vec()),
         ("notes.txt".into(), b"editable".to_vec()),
@@ -563,7 +563,7 @@ onEvent("line_start", () => { state.count += 1; });
     project.files = BTreeMap::from([
         (
             PACKAGE_MANIFEST.into(),
-            b"format=1\nschema=5\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
+            b"format=1\nschema=6\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
                 .to_vec(),
         ),
         ("templates/counter.vue".into(), ts_vue.to_vec()),
@@ -593,7 +593,7 @@ fn installed_sound_packs_are_listed_with_what_keeps_them_from_loading() {
         fs::write(
             root.join("package.toml"),
             format!(
-                "format = 1\nschema = 5\nid = \"{id}\"\nversion = \"1.0.0\"\nmin_app = \"0.1.0\"\ncapabilities = [\"sounds\"]\n\n[name]\nen-US = \"Clicks\"\n"
+                "format = 1\nschema = 6\nid = \"{id}\"\nversion = \"1.0.0\"\nmin_app = \"0.1.0\"\ncapabilities = [\"sounds\"]\n\n[name]\nen-US = \"Clicks\"\n"
             ),
         )
         .unwrap();
@@ -695,7 +695,7 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
     fs::create_dir_all(&app).unwrap();
     fs::write(
         app.join(PACKAGE_MANIFEST),
-        "format=1\nschema=5\nid='example.app'\nversion='1.0.0'\ncapabilities=['template','script','resources']\n\
+        "format=1\nschema=6\nid='example.app'\nversion='1.0.0'\ncapabilities=['template','script','resources']\n\
          [dependencies]\n'example.words'='1.0.0'\n\
          [script]\nreads=['pkg:example.words/common']\n\
          [data.hidden]\npath='hidden.txt'\nformat='text'\nformat_version=1\nsource='s'\nlicense='l'\n",
@@ -835,7 +835,7 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
         let skin = &loaded.skin;
         assert_eq!(
             skin.meta.schema, SKIN_SCHEMA,
-            "{}: must use schema = 5",
+            "{}: must use schema = 6",
             entry.id
         );
         assert!(
@@ -899,10 +899,9 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
         )
         .compatible
     );
-    assert!(
-        !check_skin_template_compat(&livechat, &builtins[TEMPLATE_DIALOGUE].used_components)
-            .compatible
-    );
+    assert!(builtins[TEMPLATE_DIALOGUE].used_components.is_empty());
+    assert!(builtins[TEMPLATE_HISTORY].used_components.is_empty());
+    assert!(!check_skin_template_compat(&livechat, &[KitComponent::NanaCanvas]).compatible);
 
     let echo_void = registry.load("nanatype.echo_void").unwrap().skin;
     assert!(
@@ -920,14 +919,18 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
     assert!(
         night.provided_components[&KitComponent::NanaFrame]
             .surface
-            .glow
-            .is_some()
+            .shape
+            .shadows
+            .iter()
+            .any(|s| s.blur > 0.0 && !s.inset)
     );
     assert!(
         celestial.provided_components[&KitComponent::NanaFrame]
             .surface
-            .inner_border_width
-            > 0.0
+            .shape
+            .shadows
+            .iter()
+            .any(|s| s.inset && s.spread > 0.0)
     );
 
     for (id, skin) in [("night", &night), ("parchment", &parchment)] {

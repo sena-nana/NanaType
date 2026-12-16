@@ -2,7 +2,7 @@ format = 1
 capabilities = ["skin"]
 catalogue_order = 25
 
-schema = 5
+schema = 6
 id = "nanatype.echo_glass"
 version = "2.1.0"
 min_app = "0.1.0"

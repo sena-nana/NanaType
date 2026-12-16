@@ -23,7 +23,7 @@ mod tests {
     use nana_ui_core::LengthSpec;
     use nanatype_core::HistoryRow;
     use nanatype_model::{Document, HistoryItem, LineId, Rgba8, SourceKind};
-    use nanatype_skin::{HistoryEase, HistoryEntrance, Skin};
+    use nanatype_skin::{HistoryEase, HistoryEntrance};
 
     use super::super::surface::Surface;
     use super::super::{SceneFrameDemand, Stage, c};
@@ -54,7 +54,7 @@ mod tests {
         let settings = nanatype_settings::Settings::default();
         let ui = Stage::new(
             Arc::new(settings.clone()),
-            Arc::new(Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::EnUs,
         );
         let row = |key, author: &str, text: &str| {
@@ -127,7 +127,7 @@ mod tests {
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
         let ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::EnUs,
         );
         let id = DocumentId::new(1).unwrap();
@@ -172,19 +172,19 @@ mod tests {
     fn translucent_bubble_artwork_keeps_its_content_opaque() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        use nanatype_template::{ColorRef, ContourPreset, GradientSpec};
+        use nanatype_template::{ContourPreset, Edges, GradientSpec, ThemeColor};
 
         for contour in [None, Some(ContourPreset::Rounded)] {
             for opacity in [0.0, 0.35, 0.7, 1.0] {
-                let mut skin = Skin::default();
-                skin.history.bubble_color = Rgba8::rgb(160, 40, 60);
-                skin.history.bubble_border = Some(Rgba8::WHITE);
-                skin.history.bubble_border_width = 2.0;
-                skin.history.bubble_contour = contour;
-                skin.history.bubble_gradient = Some(GradientSpec {
+                let mut skin = nanatype_skin::PreparedSkin::default();
+                skin.history.bubble.color = Rgba8::rgb(160, 40, 60);
+                skin.history.bubble.border = Some(Rgba8::WHITE);
+                skin.history.bubble.border_width = 2.0;
+                skin.history.bubble.shape.contour = contour;
+                skin.history.bubble.shape.gradient = Some(GradientSpec {
                     stops: vec![
-                        (0.0, ColorRef::from(Rgba8::rgb(200, 80, 100))),
-                        (1.0, ColorRef::from(Rgba8::rgb(100, 20, 40))),
+                        (0.0, ThemeColor::from(Rgba8::rgb(200, 80, 100))),
+                        (1.0, ThemeColor::from(Rgba8::rgb(100, 20, 40))),
                     ],
                     ..Default::default()
                 });
@@ -206,7 +206,7 @@ mod tests {
                         widget(Stack::column(0.0).padding(12.0)).children(bubble_view(
                             surface,
                             opacity,
-                            [12.0, 8.0],
+                            Edges::vh(8.0, 12.0),
                             160.0,
                             false,
                             content,
@@ -281,7 +281,7 @@ mod tests {
         settings.history.hide_latest = HideLatest::Never;
         let ui = Stage::new(
             Arc::new(settings),
-            Arc::new(Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let base = crate::clock::unix_of(0);
@@ -326,7 +326,7 @@ mod tests {
         let mut settings = nanatype_settings::Settings::default();
         settings.history.visible_items = 5;
         settings.history.fade_after_s = Some(3);
-        let mut skin = Skin::default();
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.reveal.entrance.ms = 120;
         let ui = Stage::new(
             Arc::new(settings),
@@ -463,9 +463,9 @@ mod tests {
     ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        let mut skin = Skin::default();
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.history.entrance = HistoryEntrance::SlideUp;
-        skin.history.bubble_color = Rgba8::rgb(220, 30, 30);
+        skin.history.bubble.color = Rgba8::rgb(220, 30, 30);
         skin.history.group_speakers = false;
         dress(&mut skin.history);
         let mut settings = nanatype_settings::Settings::default();
@@ -696,7 +696,7 @@ mod tests {
     fn a_separator_is_ruled_between_rows_only() {
         let (_, mut session) = motion_log_with(300, 480, 3, 30, |h| {
             h.separator = Some(nanatype_skin::HistorySeparator {
-                color: nanatype_template::ColorRef::Rgba(Rgba8::rgb(0, 0, 200)),
+                color: nanatype_template::ThemeColor::Rgba(Rgba8::rgb(0, 0, 200)),
                 width: 2.0,
                 inset: 0.0,
                 fade: false,
@@ -957,7 +957,7 @@ mod tests {
             &settings
         ));
 
-        let skin = Arc::new(Skin::default());
+        let skin = Arc::new(nanatype_skin::PreparedSkin::default());
         let ui = Stage::new(
             Arc::new(settings.clone()),
             skin.clone(),

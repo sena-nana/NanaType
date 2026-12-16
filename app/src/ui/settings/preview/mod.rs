@@ -154,12 +154,11 @@ mod tests {
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
     use nanatype_settings::{Settings, SurfacePersonalization};
-    use nanatype_skin::Skin;
 
     use super::skin_editor::{follows_skin, line_marks};
     use super::*;
 
-    fn fixture() -> (Ui, Arc<Skin>) {
+    fn fixture() -> (Ui, Arc<nanatype_skin::PreparedSkin>) {
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
         let ui = Ui::new(
@@ -553,11 +552,11 @@ mod tests {
     }
 
     /// A standalone skin with one param of each kind and a preset.
-    fn param_skin() -> Arc<Skin> {
+    fn param_skin() -> Arc<nanatype_skin::PreparedSkin> {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join(nanatype_pkg::PACKAGE_MANIFEST),
-            "format = 1\nschema = 5\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
+            "format = 1\nschema = 6\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
         )
         .unwrap();
         std::fs::write(

@@ -110,7 +110,7 @@ impl Fixture {
         self.session.flush().unwrap();
     }
 
-    fn preview(&self, width: u32, skin: &nanatype_skin::Skin) -> f32 {
+    fn preview(&self, width: u32, skin: &nanatype_skin::PreparedSkin) -> f32 {
         let container = self.keyed("skin-preview").bounds;
         let column = self.keyed("skin-preview-stage-column").bounds;
         let display = self.keyed("skin-preview-display-box").bounds;

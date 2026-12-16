@@ -1,7 +1,7 @@
 //! Static skin materials. The framework owns their geometry and GPU resources.
 use super::Stage;
 use nana_ui_core::{MaterialInstance, MaterialProgram, MaterialRef, MaterialTexture};
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, Weak},
@@ -12,7 +12,7 @@ static INSTANCES: LazyLock<Mutex<HashMap<blake3::Hash, Weak<MaterialInstance>>>>
 pub fn enabled(ui: Stage) -> bool {
     ui.settings.with(|s| s.skin.advanced_effects)
 }
-pub fn resolve(skin: &Skin, name: Option<&str>) -> Option<MaterialRef> {
+pub fn resolve(skin: &PreparedSkin, name: Option<&str>) -> Option<MaterialRef> {
     let name = name?;
     let spec = skin.materials.get(name)?;
     let program = skin.material_programs.get(name)?;

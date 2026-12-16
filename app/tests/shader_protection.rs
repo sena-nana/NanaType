@@ -14,14 +14,14 @@ use nanatype::{
     ui::{Ui, dialogue::Source, materials, shader_effects, surface::Surface, sweep},
 };
 use nanatype_pkg::{ShaderEffect, ShaderTarget};
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_wgsl::{MaterialSpec, ShaderSpec, validate_material, validate_shader};
 use std::{sync::Arc, time::Duration};
 
 /// A skin with one animated program that paints `rgb` opaquely, with a
 /// frozen fallback so a throttled program still draws.
-fn painting(rgb: &str) -> Arc<Skin> {
-    let mut skin = Skin::default();
+fn painting(rgb: &str) -> Arc<PreparedSkin> {
+    let mut skin = PreparedSkin::default();
     let program = validate_shader(&format!(
         "fn effect(i: EffectInput) -> vec4<f32> {{ return vec4({rgb}, 1.); }}"
     ))
@@ -42,7 +42,7 @@ fn painting(rgb: &str) -> Arc<Skin> {
     Arc::new(skin)
 }
 
-fn mount(skin: &Arc<Skin>) -> (Ui, RuntimeAgentSession) {
+fn mount(skin: &Arc<PreparedSkin>) -> (Ui, RuntimeAgentSession) {
     let ui = Ui::new(
         Arc::new(nanatype_settings::Settings::default()),
         skin.clone(),
@@ -79,8 +79,8 @@ fn mount(skin: &Arc<Skin>) -> (Ui, RuntimeAgentSession) {
 }
 
 /// A skin whose material `m` paints `rgb` opaquely.
-fn material_skin(rgb: &str) -> Arc<Skin> {
-    let mut skin = Skin::default();
+fn material_skin(rgb: &str) -> Arc<PreparedSkin> {
+    let mut skin = PreparedSkin::default();
     let source =
         format!("fn material(i: MaterialInput) -> vec4<f32> {{ return vec4({rgb}, 1.); }}");
     let program = validate_material(&source, nana_ui_core::MATERIAL_ABI).unwrap();
@@ -96,7 +96,7 @@ fn material_skin(rgb: &str) -> Arc<Skin> {
 }
 
 /// A blue box under the skin's material `m`.
-fn mount_material(skin: &Skin) -> RuntimeAgentSession {
+fn mount_material(skin: &PreparedSkin) -> RuntimeAgentSession {
     let material = materials::resolve(skin, Some("m"));
     let mut session = common::session().mount(120, 80, move || {
         widget(

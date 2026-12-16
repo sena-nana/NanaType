@@ -21,7 +21,7 @@ use nana_ui_core::{
 };
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
     KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec, TemplateFit,
@@ -44,7 +44,7 @@ use crate::domain::live::{ChatSceneItem, ChatSceneState};
 #[derive(Clone)]
 pub struct SceneInput {
     pub stage: Stage,
-    pub skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
     pub template: Arc<TemplateSpec>,
     pub params: Arc<BTreeMap<String, ParamValue>>,
     pub urls: Arc<HashMap<String, String>>,
@@ -85,8 +85,11 @@ struct RenderCtx {
 fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
     spec.color == ThemeColor::DynamicCoverAccent
         || spec.border_color == ThemeColor::DynamicCoverAccent
-        || spec.inner_border_color == Some(ThemeColor::DynamicCoverAccent)
-        || spec.glow == Some(ThemeColor::DynamicCoverAccent)
+        || spec
+            .shape
+            .shadows
+            .iter()
+            .any(|s| s.color == ThemeColor::DynamicCoverAccent)
 }
 
 fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
@@ -106,7 +109,9 @@ fn kit_style_uses_dynamic_accent(style: &nanatype_template::KitComponentStyle) -
         || style.variants.values().any(|v| {
             v.color == Some(ThemeColor::DynamicCoverAccent)
                 || v.border_color == Some(ThemeColor::DynamicCoverAccent)
-                || v.glow == Some(ThemeColor::DynamicCoverAccent)
+                || v.shadows
+                    .as_ref()
+                    .is_some_and(|ss| ss.iter().any(|s| s.color == ThemeColor::DynamicCoverAccent))
                 || v.heading_color == Some(ThemeColor::DynamicCoverAccent)
                 || v.body_color == Some(ThemeColor::DynamicCoverAccent)
                 || v.meta_color == Some(ThemeColor::DynamicCoverAccent)
@@ -547,25 +552,25 @@ pub(crate) fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
     if let Some(v) = nl.flex_shrink {
         l.flex_shrink = Some(v);
     }
-    if let Some([left, top, right, bottom]) = nl.padding {
-        l.padding_left = Some(LengthSpec::Px(left));
-        l.padding_top = Some(LengthSpec::Px(top));
-        l.padding_right = Some(LengthSpec::Px(right));
-        l.padding_bottom = Some(LengthSpec::Px(bottom));
+    if let Some(p) = nl.padding {
+        l.padding_left = Some(LengthSpec::Px(p.left));
+        l.padding_top = Some(LengthSpec::Px(p.top));
+        l.padding_right = Some(LengthSpec::Px(p.right));
+        l.padding_bottom = Some(LengthSpec::Px(p.bottom));
     }
-    if let Some([left, top, right, bottom]) = nl.margin {
-        l.margin_left = Some(LengthSpec::Px(left));
-        l.margin_top = Some(LengthSpec::Px(top));
-        l.margin_right = Some(LengthSpec::Px(right));
-        l.margin_bottom = Some(LengthSpec::Px(bottom));
+    if let Some(m) = nl.margin {
+        l.margin_left = Some(LengthSpec::Px(m.left));
+        l.margin_top = Some(LengthSpec::Px(m.top));
+        l.margin_right = Some(LengthSpec::Px(m.right));
+        l.margin_bottom = Some(LengthSpec::Px(m.bottom));
     }
     if nl.position == PositionMode::Absolute {
         l.position = PositionSpec::Absolute;
-        if let Some([t, r, b, left]) = nl.inset {
-            l.offset_top = Some(LengthSpec::Px(t));
-            l.offset_right = Some(LengthSpec::Px(r));
-            l.offset_bottom = Some(LengthSpec::Px(b));
-            l.offset_left = Some(LengthSpec::Px(left));
+        if let Some(ins) = nl.inset {
+            l.offset_top = Some(LengthSpec::Px(ins.top));
+            l.offset_right = Some(LengthSpec::Px(ins.right));
+            l.offset_bottom = Some(LengthSpec::Px(ins.bottom));
+            l.offset_left = Some(LengthSpec::Px(ins.left));
         } else if let Some(anchor) = nl.anchor {
             use nanatype_template::Anchor;
             let [ox, oy] = nl.offset.unwrap_or([0.0, 0.0]);
@@ -810,6 +815,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         TemplateNodeKind::Image { .. } => render_image_node(node, ctx),
         TemplateNodeKind::List { .. } => render_list_node(node, ctx),
         TemplateNodeKind::KitComponent { .. } => render_kit_component_node(node, ctx),
+        TemplateNodeKind::LegacyHostStage { .. } => render_legacy_host_stage_node(node, ctx),
     }
 }
 
@@ -864,7 +870,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     if let Some(surface_spec) = &surface_spec_opt
         && nl.padding.is_none()
     {
-        let [left, top, right, bottom] = surface_spec.padding;
+        let [left, top, right, bottom] = surface_spec.padding.to_ltrb();
         stack = stack.with_layout(move |l| {
             l.padding_left = Some(LengthSpec::Px(left));
             l.padding_top = Some(LengthSpec::Px(top));
@@ -1831,6 +1837,87 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         } else {
             view
         }
+    };
+
+    if let Some(cond) = when.clone() {
+        let ctx_when = ctx.clone();
+        when_view(
+            move || ctx_when.eval_now(|ec| eval_condition(&cond, ec)),
+            render_once,
+        )
+        .into_any()
+    } else {
+        render_once()
+    }
+}
+
+#[inline(never)]
+fn render_legacy_host_stage_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::LegacyHostStage {
+        stage,
+        variant,
+        density,
+        props,
+        slots,
+    } = &node.kind
+    else {
+        unreachable!()
+    };
+    let id = id.clone();
+    let layout = layout.clone();
+    let kind = *stage;
+    let variant = variant.clone();
+    let density = *density;
+    let props = props.clone();
+    let slots = slots.clone();
+    let ctx_kit = ctx.clone();
+
+    let render_once = move || {
+        let mut kp = KitProps {
+            id: ctx_kit.scoped_key(id.as_ref()),
+            layout: layout.clone(),
+            density: density.unwrap_or_default(),
+            variant: variant.clone(),
+            ..Default::default()
+        };
+        untrack(|| {
+            ctx_kit.eval_now(|eval_ctx| {
+                for (name, val) in &props {
+                    let bv = match val {
+                        KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
+                        KitPropValue::Text(tmpl) => {
+                            BindingValue::String(eval_text_template(tmpl, eval_ctx))
+                        }
+                        KitPropValue::Number(n) => BindingValue::Number(*n),
+                        KitPropValue::Bool(b) => BindingValue::Bool(*b),
+                    };
+                    kp.apply_binding(name, &bv);
+                }
+            });
+        });
+        let kit_ctx = KitContext {
+            skin: ctx_kit.input.skin.clone(),
+            ds: ctx_kit.design_system.clone(),
+            urls: ctx_kit.input.urls.clone(),
+            materials_enabled: ctx_kit.materials_enabled,
+            dynamic_accent: None,
+            stage: Some(ctx_kit.input.stage),
+            dialogue_source: ctx_kit.input.dialogue_source,
+            overrides: Arc::clone(&ctx_kit.input.skin.provided_components),
+            force_universal: ctx_kit.force_universal,
+        };
+        let slot_views: BTreeMap<String, Vec<AnyView>> = slots
+            .iter()
+            .map(|(k, nodes)| {
+                (
+                    k.clone(),
+                    nodes.iter().map(|n| render_node(n, &ctx_kit)).collect(),
+                )
+            })
+            .collect();
+        let kit_slots = KitSlots::from_map(slot_views);
+        super::kit::render_legacy_host_stage(kind, &kit_ctx, &kp, kit_slots)
     };
 
     if let Some(cond) = when.clone() {

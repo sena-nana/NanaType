@@ -10,11 +10,11 @@ use nana_ui_core::{
     TextStrokeSpec,
 };
 use nanatype_model::Rgba8;
-use nanatype_skin::{Dialogue, NameplateSpec, Skin};
+use nanatype_skin::{Dialogue, NameplateSpec, PreparedSkin, Skin};
 use nanatype_template::{
-    BorderStyleSpec, ColorRef, DecorSpec, DesignSystem, GradientKind, GradientSpec, NineSlice,
-    ShadowSpec, ShapeSpec, SurfaceSpec, TextAlign, TextShadowSpec as SkinShadow,
-    TextStrokeSpec as SkinStroke, TextStyleSpec, ThemeColor,
+    BorderStyleSpec, DecorSpec, DesignSystem, GradientKind, GradientSpec, NineSlice, ShadowSpec,
+    ShapeSpec, SurfaceSpec, TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke,
+    TextStyleSpec, ThemeColor,
 };
 
 use super::c;
@@ -164,10 +164,8 @@ fn hash_tail<H: Hasher>(t: &nanatype_skin::TailSpec, state: &mut H) {
     t.color.is_some().hash(state);
     if let Some(c) = t.color {
         std::mem::discriminant(&c).hash(state);
-        if let ColorRef::Rgba(rgba) = c {
+        if let ThemeColor::Rgba(rgba) = c {
             [rgba.r, rgba.g, rgba.b, rgba.a].hash(state);
-        } else if let ColorRef::Role(role) = c {
-            std::mem::discriminant(&role).hash(state);
         }
     }
     t.shadow.hash(state);
@@ -283,7 +281,7 @@ pub fn gradient(skin: &Skin, g: &GradientSpec) -> BackgroundImage {
 
 fn gradient_with(
     g: &GradientSpec,
-    resolve: impl Fn(ColorRef) -> nanatype_model::Rgba8,
+    resolve: impl Fn(ThemeColor) -> nanatype_model::Rgba8,
 ) -> BackgroundImage {
     let stops = g
         .stops
@@ -312,7 +310,7 @@ pub fn shadow(skin: &Skin, s: &ShadowSpec) -> BoxShadowSpec {
 
 fn shadow_with(
     s: &ShadowSpec,
-    resolve: impl Fn(ColorRef) -> nanatype_model::Rgba8,
+    resolve: impl Fn(ThemeColor) -> nanatype_model::Rgba8,
 ) -> BoxShadowSpec {
     BoxShadowSpec {
         offset_x: s.dx,
@@ -404,11 +402,11 @@ impl Surface {
 
     /// A fill with the shape fields every part shares.
     fn shaped(
-        skin: &Skin,
-        fill: Option<ColorRef>,
+        skin: &PreparedSkin,
+        fill: Option<ThemeColor>,
         shape: &ShapeSpec,
         radius: f32,
-        border: Option<ColorRef>,
+        border: Option<ThemeColor>,
         border_width: f32,
         materials_enabled: bool,
     ) -> Self {
@@ -460,7 +458,11 @@ enum SurfaceBuildMode {
 }
 
 impl Surface {
-    fn build_from_spec(skin: &Skin, input: SurfaceSpecInput<'_>, mode: SurfaceBuildMode) -> Self {
+    fn build_from_spec(
+        skin: &PreparedSkin,
+        input: SurfaceSpecInput<'_>,
+        mode: SurfaceBuildMode,
+    ) -> Self {
         let SurfaceSpecInput {
             fill_rgba,
             border_rgba,
@@ -576,7 +578,7 @@ impl Surface {
 
     /// The dialogue box for a pre-resolved [`Dialogue`], with optional shader materials.
     pub fn dialogue_box_for(
-        skin: &Skin,
+        skin: &PreparedSkin,
         dialogue: &Dialogue,
         frame_url: Option<String>,
         materials_enabled: bool,
@@ -585,14 +587,11 @@ impl Surface {
         let fill = skin.color(b.color.into());
         let border = skin.color(b.border_color.into());
         let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
-        let layer_shadows = shadows(skin, &b.shadow_layers());
-        let (fill, shadows) = if b.shape.material.is_some() {
-            (
-                (fill.a > 0).then_some(fill),
-                shadows(skin, &b.shape.shadows),
-            )
+        let layer_shadows = shadows(skin, &b.shape.shadows);
+        let fill = if b.shape.material.is_some() {
+            (fill.a > 0).then_some(fill)
         } else {
-            (Some(fill), layer_shadows)
+            Some(fill)
         };
         Self::build_from_spec(
             skin,
@@ -605,7 +604,7 @@ impl Surface {
                 frame: b.frame.as_ref(),
                 frame_url,
                 gradient: grad,
-                shadows,
+                shadows: layer_shadows,
                 materials_enabled,
             },
             SurfaceBuildMode::Dialogue {
@@ -616,12 +615,12 @@ impl Surface {
     }
 
     /// The dialogue box: fill, gradient, border, shadow layers, or a frame image.
-    pub fn dialogue_box(skin: &Skin, frame_url: Option<String>) -> Self {
+    pub fn dialogue_box(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
         Self::dialogue_box_for(skin, &skin.dialogue, frame_url, true)
     }
 
     pub fn nameplate_for(
-        skin: &Skin,
+        skin: &PreparedSkin,
         p: &NameplateSpec,
         frame_url: Option<String>,
         materials_enabled: bool,
@@ -643,40 +642,26 @@ impl Surface {
         }
     }
 
-    pub fn nameplate(skin: &Skin, frame_url: Option<String>) -> Self {
+    pub fn nameplate(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
         Self::nameplate_for(skin, &skin.dialogue.nameplate, frame_url, true)
     }
 
     /// A history bubble.
-    pub fn bubble(skin: &Skin, frame_url: Option<String>) -> Self {
-        let h = &skin.history;
-        let shape = if h.bubble_material.is_some() {
-            ShapeSpec {
-                material: h.bubble_material.clone(),
-                ..Default::default()
-            }
-        } else {
-            ShapeSpec {
-                contour: h.bubble_contour,
-                gradient: h.bubble_gradient.clone(),
-                radii: h.bubble_radii,
-                shadows: h.bubble_shadows.clone(),
-                ..ShapeSpec::default()
-            }
-        };
-        let fill = Some(skin.color(h.bubble_color.into()));
-        let border = h.bubble_border.map(|cr| skin.color(ColorRef::from(cr)));
-        let grad = shape.gradient.as_ref().map(|g| gradient(skin, g));
-        let sh = shadows(skin, &shape.shadows);
+    pub fn bubble(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
+        let b = &skin.history.bubble;
+        let fill = Some(skin.color(b.color.into()));
+        let border = b.border.map(|cr| skin.color(ThemeColor::from(cr)));
+        let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
+        let sh = shadows(skin, &b.shape.shadows);
         Self::build_from_spec(
             skin,
             SurfaceSpecInput {
                 fill_rgba: fill,
                 border_rgba: border,
-                border_width: h.bubble_border_width,
-                shape: &shape,
-                radius: h.bubble_radius,
-                frame: h.bubble_frame.as_ref(),
+                border_width: b.border_width,
+                shape: &b.shape,
+                radius: b.radius,
+                frame: b.frame.as_ref(),
                 frame_url,
                 gradient: grad,
                 shadows: sh,
@@ -689,27 +674,27 @@ impl Surface {
     /// An event row: its own surface once the skin gives it any, else the
     /// message bubble.
     pub fn event(
-        skin: &Skin,
+        skin: &PreparedSkin,
         event: &nanatype_skin::HistoryEventStyle,
         frame_url: Option<String>,
     ) -> Self {
         if !event.has_surface() {
             return Self::bubble(skin, frame_url);
         }
-        let h = &skin.history;
+        let b = &skin.history.bubble;
         Self::shaped(
             skin,
-            Some(event.color.unwrap_or(h.bubble_color.into())),
+            Some(event.color.unwrap_or(b.color.into())),
             &event.shape,
-            event.radius.unwrap_or(h.bubble_radius),
-            event.border_color.or(h.bubble_border.map(ColorRef::from)),
-            event.border_width.unwrap_or(h.bubble_border_width),
+            event.radius.unwrap_or(b.radius),
+            event.border_color.or(b.border.map(ThemeColor::from)),
+            event.border_width.unwrap_or(b.border_width),
             true,
         )
     }
 
     /// The pill behind a history row's name, when the skin has one.
-    pub fn history_name_plate(skin: &Skin) -> Option<Self> {
+    pub fn history_name_plate(skin: &PreparedSkin) -> Option<Self> {
         let p = skin.history.name_plate.as_ref()?;
         Some(Self::shaped(
             skin,
@@ -723,7 +708,7 @@ impl Surface {
     }
 
     /// The surface behind the whole history list, when the skin has one.
-    pub fn history_panel(skin: &Skin) -> Option<Self> {
+    pub fn history_panel(skin: &PreparedSkin) -> Option<Self> {
         let p = skin.history.panel.as_ref()?;
         Some(Self::shaped(
             skin,
@@ -738,80 +723,30 @@ impl Surface {
 
     /// Build a [`Surface`] from a universal [`DesignSystem`] [`SurfaceSpec`].
     pub fn from_design_surface(
-        skin: &Skin,
+        skin: &PreparedSkin,
         ds: &DesignSystem,
         spec: &SurfaceSpec,
         dynamic_accent: Option<nanatype_model::Rgba8>,
         frame_url: Option<String>,
         materials_enabled: bool,
     ) -> Self {
-        let resolve_ref = |cr: ColorRef| {
-            nanatype_skin::resolve_color_with_skin(
-                ds,
-                ThemeColor::from(cr),
-                dynamic_accent,
-                Some(skin),
-            )
+        let resolve_color = |tc: ThemeColor| {
+            nanatype_skin::resolve_color_with_skin(ds, tc, dynamic_accent, Some(skin))
         };
-        let fill_rgba =
-            nanatype_skin::resolve_color_with_skin(ds, spec.color, dynamic_accent, Some(skin));
-        let border_rgba = nanatype_skin::resolve_color_with_skin(
-            ds,
-            spec.border_color,
-            dynamic_accent,
-            Some(skin),
-        );
-
-        let mut all_shadows = Vec::new();
-        if let Some(inner) = spec.inner_border_color {
-            all_shadows.push(BoxShadowSpec {
-                offset_x: 0.0,
-                offset_y: 0.0,
-                blur_radius: 0.0,
-                spread_radius: spec.inner_border_width.max(1.0),
-                color: nana_ui_core::PaintColor::srgb(c(nanatype_skin::resolve_color_with_skin(
-                    ds,
-                    inner,
-                    dynamic_accent,
-                    Some(skin),
-                ))),
-                inset: true,
-            });
-        }
-        if let Some(glow) = spec.glow {
-            all_shadows.push(BoxShadowSpec {
-                offset_x: 0.0,
-                offset_y: 0.0,
-                blur_radius: spec.glow_blur,
-                spread_radius: 0.0,
-                color: nana_ui_core::PaintColor::srgb(c(nanatype_skin::resolve_color_with_skin(
-                    ds,
-                    glow,
-                    dynamic_accent,
-                    Some(skin),
-                ))),
-                inset: false,
-            });
-        }
-        if let Some(sh) = &spec.shadow {
-            all_shadows.push(BoxShadowSpec {
-                offset_x: sh.dx,
-                offset_y: sh.dy,
-                blur_radius: sh.blur,
-                spread_radius: 0.0,
-                color: nana_ui_core::PaintColor::srgb(c(sh.color)),
-                inset: false,
-            });
-        }
-        for sh in &spec.shape.shadows {
-            all_shadows.push(shadow_with(sh, resolve_ref));
-        }
+        let fill_rgba = resolve_color(spec.color);
+        let border_rgba = resolve_color(spec.border_color);
+        let all_shadows: Vec<BoxShadowSpec> = spec
+            .shape
+            .shadows
+            .iter()
+            .map(|sh| shadow_with(sh, resolve_color))
+            .collect();
 
         let grad = spec
             .shape
             .gradient
             .as_ref()
-            .map(|g| gradient_with(g, resolve_ref));
+            .map(|g| gradient_with(g, resolve_color));
 
         Self::build_from_spec(
             skin,
@@ -831,7 +766,7 @@ impl Surface {
         )
     }
 
-    pub fn decor(skin: &Skin, d: &DecorSpec) -> Self {
+    pub fn decor(skin: &PreparedSkin, d: &DecorSpec) -> Self {
         Self {
             motif: d.motif,
             polygon: (d.polygon.len() >= 3).then(|| d.polygon.clone()),
@@ -850,7 +785,7 @@ impl Surface {
     }
 
     /// Artwork uses the same placement and transforms as vector decorations.
-    pub fn decor_image(skin: &Skin, d: &DecorSpec, image_url: Option<String>) -> Self {
+    pub fn decor_image(skin: &PreparedSkin, d: &DecorSpec, image_url: Option<String>) -> Self {
         let mut surface = Self::decor(skin, d);
         if let Some(url) = image_url {
             surface.fill = None;
@@ -1065,7 +1000,7 @@ pub fn calc(percent: f32, px: f32) -> LengthSpec {
 #[allow(clippy::too_many_arguments)]
 pub fn apply_text_style(
     l: &mut LayoutStyle,
-    skin: &Skin,
+    skin: &PreparedSkin,
     ds: &DesignSystem,
     style: &TextStyleSpec,
     dynamic_accent: Option<nanatype_model::Rgba8>,
@@ -1147,7 +1082,7 @@ mod tests {
             let Some(contour) = surface.contour else {
                 continue;
             };
-            let [mt, mr, mb, ml] = d.box_.margin;
+            let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
             let size = [
                 (d.region[0] - ml - mr) * d.box_.width_fraction,
                 d.region[1] - mt - mb,
@@ -1159,7 +1094,7 @@ mod tests {
                 0.0,
                 surface.tail.as_ref(),
             ));
-            let [l, t, r, b] = d.padding;
+            let [l, t, r, b] = d.padding.to_ltrb();
             for point in [
                 [l, t],
                 [size[0] - r, t],
@@ -1193,7 +1128,7 @@ mod tests {
         changes[2].motif = Some(nanatype_template::MotifPreset::Petal);
         changes[3].tail = Some(nanatype_skin::TailSpec::default());
         changes[4].shadows = vec![shadow(
-            &Skin::default(),
+            &PreparedSkin::default(),
             &ShadowSpec {
                 color: Rgba8::BLACK.into(),
                 dx: 4.0,
@@ -1291,23 +1226,39 @@ mod tests {
 
     #[test]
     fn box_surface_carries_gradient_radii_and_every_shadow_layer() {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         let b = &mut skin.dialogue.box_;
         b.shape.gradient = Some(GradientSpec {
             stops: vec![(0.0, Rgba8::WHITE.into()), (1.0, Rgba8::BLACK.into())],
             ..GradientSpec::default()
         });
         b.shape.radii = Some([4.0, 18.0, 18.0, 18.0]);
-        b.glow = Some(Rgba8::WHITE);
-        b.inner_border_color = Some(Rgba8::BLACK);
-        b.shape.shadows = vec![ShadowSpec {
-            color: Rgba8::BLACK.into(),
-            dx: 0.0,
-            dy: 4.0,
-            blur: 0.0,
-            spread: 0.0,
-            inset: false,
-        }];
+        b.shape.shadows = vec![
+            ShadowSpec {
+                color: Rgba8::BLACK.into(),
+                dx: 0.0,
+                dy: 0.0,
+                blur: 0.0,
+                spread: 1.0,
+                inset: true,
+            },
+            ShadowSpec {
+                color: Rgba8::WHITE.into(),
+                dx: 0.0,
+                dy: 0.0,
+                blur: 12.0,
+                spread: 0.0,
+                inset: false,
+            },
+            ShadowSpec {
+                color: Rgba8::BLACK.into(),
+                dx: 0.0,
+                dy: 4.0,
+                blur: 0.0,
+                spread: 0.0,
+                inset: false,
+            },
+        ];
         let s = Surface::dialogue_box(&skin, None);
         assert_eq!(s.shadows.len(), 3);
         assert!(s.shadows[0].inset);
@@ -1325,7 +1276,7 @@ mod tests {
 
     #[test]
     fn a_box_colour_override_turns_off_the_gradient() {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         skin.dialogue.box_.shape.gradient = Some(GradientSpec {
             stops: vec![(0.0, Rgba8::WHITE.into()), (1.0, Rgba8::BLACK.into())],
             ..GradientSpec::default()
@@ -1336,12 +1287,7 @@ mod tests {
         };
         let s = crate::skin_theme::with_overrides(&skin, &overrides);
         assert!(s.dialogue.box_.shape.gradient.is_none());
-        assert_eq!(
-            s.color(nanatype_template::ColorRef::Role(
-                nanatype_template::ColorRole::Box
-            )),
-            Rgba8::rgb(1, 2, 3)
-        );
+        assert_eq!(s.color(ThemeColor::Surface), Rgba8::rgb(1, 2, 3));
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let original = registry.load("nanatype.halo").unwrap().skin;
         let personalised = crate::skin_theme::with_overrides(&original, &overrides);
@@ -1353,7 +1299,7 @@ mod tests {
 
     #[test]
     fn overflow_overrides_set_the_mode_and_the_page_turn() {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         skin.dialogue.overflow_auto_ms = Some(900);
         let keep = crate::skin_theme::with_overrides(&skin, &Default::default());
         assert_eq!(keep.dialogue.overflow_auto_ms, Some(900));

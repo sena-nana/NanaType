@@ -10,8 +10,9 @@ use nanatype_core::HistoryRow;
 use nanatype_model::{Document, Entrance, Inline, Rgba8, SourceKind, Stroke};
 use nanatype_skin::{
     AvatarShape, HistoryAlign, HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout,
-    Skin,
+    PreparedSkin, Skin,
 };
+use nanatype_template::Edges;
 
 use super::super::dialogue::{Base, Timing, document};
 use super::super::surface::{self, Surface};
@@ -127,9 +128,9 @@ fn list_inset(h: &nanatype_skin::History) -> f32 {
     match &h.panel {
         Some(p) => {
             let [_, right, _, left] = p.shape.border_widths(p.border_width);
-            p.margin[1] + p.margin[3] + left + right + p.padding[0] + p.padding[2]
+            p.margin.horizontal() + left + right + p.padding.horizontal()
         }
-        None => h.margin[1] + h.margin[3] + h.padding[0] + h.padding[2],
+        None => h.margin.horizontal() + h.padding.horizontal(),
     }
 }
 
@@ -143,7 +144,7 @@ fn initial(name: &str) -> String {
 /// Width available to a row's text column.
 pub(super) fn column_width(
     log: LogStage,
-    skin: &nanatype_skin::Skin,
+    skin: &PreparedSkin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
     let w = viewport_width(log, skin, settings);
@@ -161,7 +162,7 @@ pub(super) fn column_width(
 
 pub(super) fn viewport_width(
     log: LogStage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
     let measured = log.width.get();
@@ -174,7 +175,7 @@ pub(super) fn viewport_width(
 
 pub(super) fn viewport_height(
     log: LogStage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
     let measured = log.height.get();
@@ -310,7 +311,7 @@ pub(super) fn separator_view(skin: &Skin, gap: f32) -> Option<AnyView> {
 fn bubble_view_with(
     surface: Surface,
     opacity: f32,
-    pad: [f32; 2],
+    pad: Edges,
     stretch: bool,
     max: impl Fn() -> f32 + Send + Sync + 'static,
     body: AnyView,
@@ -339,10 +340,10 @@ fn bubble_view_with(
             .width(LengthSpec::Shrink)
             .with_layout(move |l| {
                 l.position = PositionSpec::Relative;
-                l.padding_top = Some(LengthSpec::Px(pad[1] + top));
-                l.padding_right = Some(LengthSpec::Px(pad[0] + right));
-                l.padding_bottom = Some(LengthSpec::Px(pad[1] + bottom));
-                l.padding_left = Some(LengthSpec::Px(pad[0] + left));
+                l.padding_top = Some(LengthSpec::Px(pad.top + top));
+                l.padding_right = Some(LengthSpec::Px(pad.right + right));
+                l.padding_bottom = Some(LengthSpec::Px(pad.bottom + bottom));
+                l.padding_left = Some(LengthSpec::Px(pad.left + left));
             }),
     )
     .bind(move |s: &mut Stack| {
@@ -361,7 +362,7 @@ fn bubble_view_with(
 pub(super) fn bubble_view(
     surface: Surface,
     opacity: f32,
-    pad: [f32; 2],
+    pad: Edges,
     max: f32,
     stretch: bool,
     body: AnyView,
@@ -390,7 +391,7 @@ struct RowData {
     chrome: ChromeStage,
     row_sig: Signal<Arc<HistoryRow>>,
     row: Arc<HistoryRow>,
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     settings: Arc<nanatype_settings::Settings>,
     h: nanatype_skin::History,
 }
@@ -413,7 +414,7 @@ struct RowMetrics {
     plate_border: f32,
     role_w_est: f32,
     time_w_est: f32,
-    pad: [f32; 2],
+    pad: Edges,
     mark_size: f32,
     badge_size: f32,
     avatar_extra: f32,
@@ -454,7 +455,7 @@ impl RowScope {
         ui: Stage,
         row_sig: Signal<Arc<HistoryRow>>,
         follows: bool,
-        skin: Arc<Skin>,
+        skin: Arc<PreparedSkin>,
         settings: Arc<nanatype_settings::Settings>,
         col_w: Computed<f32>,
     ) -> Self {
@@ -505,7 +506,7 @@ impl RowScope {
         // All picture-less speakers use the skin's palette. Real profile
         // pictures remain intact; speaker identity is carried by the name
         // and role label.
-        let accent = skin.chrome.accent;
+        let accent = skin.palette().accent;
         let (fill, fill_gradient) = match h.avatar.color {
             Some(col) => (skin.color(col), None),
             None => (accent, Some(avatar_gradient(accent, lighten(accent, 0.35)))),
@@ -611,8 +612,8 @@ impl RowScope {
             0.0
         };
 
-        let pad = look.as_ref().map_or(h.bubble_padding, |l| l.pad);
-        let frame_url = h.bubble_frame.as_ref().and_then(|f| {
+        let pad = look.as_ref().map_or(h.bubble.padding, |l| l.pad);
+        let frame_url = h.bubble.frame.as_ref().and_then(|f| {
             display
                 .asset_urls
                 .with_untracked(|m| m.get(&format!("skin:{}", f.image)).cloned())
@@ -624,10 +625,10 @@ impl RowScope {
         .materials(materials_on);
         // How much of what is behind the row its artwork hides.
         let surface_alpha =
-            f32::from(look.as_ref().map_or(h.bubble_color, |l| l.fill).a) * bubble_opacity;
+            f32::from(look.as_ref().map_or(h.bubble.color, |l| l.fill).a) * bubble_opacity;
         if follows {
             // Only a group's first bubble points at the avatar.
-            bubble_surface.radii[0] = bubble_surface.radii[0].max(h.bubble_radius);
+            bubble_surface.radii[0] = bubble_surface.radii[0].max(h.bubble.radius);
         }
         let mark_size = (h.text.size * look.as_ref().map_or(1.0, |l| l.scale)).max(9.0);
         let badge_size = (mark_size * 0.72).max(10.0);
@@ -975,7 +976,7 @@ impl RowScope {
                 );
                 widget(Text::new(at).style(self.card_styles().1))
                     .visible(move || {
-                        (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
+                        (col_w.get() + avatar_extra) - avatar_extra - pad.horizontal() >= 200.0
                     })
                     .into_any()
             }),
@@ -1374,7 +1375,7 @@ pub(super) fn message_view(
     ui: Stage,
     row_sig: Signal<Arc<HistoryRow>>,
     follows: bool,
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     settings: Arc<nanatype_settings::Settings>,
     col_w: Computed<f32>,
 ) -> AnyView {

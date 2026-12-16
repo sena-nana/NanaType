@@ -8,126 +8,60 @@ use std::sync::{LazyLock, Mutex};
 use nana_ui::theme::SemanticColor;
 use nanatype_model::Rgba8;
 use nanatype_settings::{ChromeMode, SkinOverrides};
-use nanatype_skin::{FontSpec, Skin};
+use nanatype_skin::{FontSpec, PreparedSkin, Skin, SkinLoweringOptions, SurfaceTextOverrides};
 
-/// The skin with what the user sets over every skin applied.
-pub fn with_overrides(skin: &Skin, o: &SkinOverrides) -> Skin {
-    personalize(skin, o, None)
-}
-
-/// [`with_overrides`], and `profile`'s name plate and ornament settings.
-fn personalize(
-    skin: &Skin,
+fn lowering_options(
     o: &SkinOverrides,
     profile: Option<&nanatype_settings::SkinPersonalization>,
-) -> Skin {
-    let mut s = skin.clone();
-    if let Some(c) = o.name_color {
-        s.dialogue.nameplate.color = c;
-        s.dialogue.nameplate.shape.gradient = None;
-        s.history.name_color = c;
-    }
-    if let Some(c) = o.box_color {
-        // A gradient would paint over the chosen colour.
-        s.dialogue.box_.color = c;
-        s.dialogue.box_.shape.gradient = None;
-        s.dialogue.box_.shape.material = None;
-        if s.has_dialogue_artwork() {
-            // Full authored plates have fixed print colours, including their
-            // baked fallback. An explicit personal box colour takes priority
-            // and uses the skin's native contour, tail and external shadow.
-            s.dialogue.box_.frame = None;
-            s.dialogue
-                .shader_effects
-                .retain(|e| e.target != nanatype_pkg::ShaderTarget::Artwork);
+    single_line: bool,
+) -> SkinLoweringOptions {
+    let mut opts = SkinLoweringOptions {
+        box_color: o.box_color,
+        name_color: o.name_color,
+        accent: o.accent,
+        overflow: o.overflow,
+        overflow_auto_ms: o.overflow_auto_ms,
+        single_line,
+        ..Default::default()
+    };
+    if let Some(p) = profile {
+        if !p.params.is_empty() {
+            opts.params = Some(p.params.clone());
         }
+        opts.name_visible = p.name_visible;
+        opts.name_scale = p.name_scale;
+        opts.decor_scale = p.decor_scale;
+        opts.display_text = SurfaceTextOverrides {
+            font_family: p.display.font_family.clone(),
+            text_size: p.display.text_size,
+            line_height: p.display.line_height,
+            text_color: p.display.text_color,
+        };
+        opts.history_text = SurfaceTextOverrides {
+            font_family: p.history.font_family.clone(),
+            text_size: p.history.text_size,
+            line_height: p.history.line_height,
+            text_color: p.history.text_color,
+        };
     }
-    if let Some(c) = o.accent {
-        s.chrome.accent = c;
-        s.dialogue.continue_.color = c;
-    }
-    if let Some(overflow) = o.overflow {
-        s.dialogue.overflow = overflow;
-    }
-    if o.overflow_auto_ms.is_some() {
-        s.dialogue.overflow_auto_ms = o.overflow_auto_ms;
-    }
-    let (name_visible, name_scale, decor_scale) = profile.map_or((None, None, None), |p| {
-        (p.name_visible, p.name_scale, p.decor_scale)
-    });
-    if let Some(k) = name_scale {
-        s.name_scale = Some(k);
-        scale_nameplate(&mut s.dialogue.nameplate, k);
-    }
-    if name_visible == Some(false) {
-        s.dialogue.nameplate.visible = false;
-        s.speaker_decor_hidden = true;
-    }
-    if let Some(k) = decor_scale {
-        s.decor_scale = Some(k);
-        if s.dialogue.responsive.is_none() {
-            s.dialogue.decor.iter_mut().for_each(|d| scale_decor(d, k));
-        }
-    }
-    let parts = name_visible.is_some() || name_scale.is_some() || decor_scale.is_some();
-    if !o.is_empty() || parts {
-        override_design_system(&mut s, o);
-        nanatype_skin::finalize_skin(&mut s);
-    }
-    s
+    opts
 }
 
-/// The user's colours in a skin's explicit Schema 5 design
-/// system. One derived from the skin's sections is rebuilt from the personalised fields
-/// by [`nanatype_skin::finalize_skin`] instead.
-fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
-    use nanatype_template::ThemeColor;
-    if !s.has_explicit_design_system() {
-        return;
+/// The skin with what the user sets over every skin applied.
+pub fn with_overrides(skin: &PreparedSkin, o: &SkinOverrides) -> PreparedSkin {
+    if o.is_empty() {
+        return skin.clone();
     }
-    let ds = s.design_system_mut();
-    if let Some(c) = o.name_color {
-        ds.surfaces.pill.color = ThemeColor::Rgba(c);
-        ds.surfaces.pill.shape.gradient = None;
-    }
-    if let Some(c) = o.box_color {
-        ds.palette.surface = c;
-        let primary = &mut ds.surfaces.primary;
-        primary.color = ThemeColor::Rgba(c);
-        primary.shape.gradient = None;
-        primary.shape.material = None;
-        primary.frame = None;
-    }
-    if let Some(c) = o.accent {
-        ds.palette.accent = c;
-    }
+    let opts = lowering_options(o, None, false);
+    nanatype_skin::lower_skin(skin, &opts, env!("CARGO_PKG_VERSION")).0
 }
 
-/// The profile's display text settings in a skin's explicit design system.
-fn profile_design_system(s: &mut Skin, p: &nanatype_settings::SurfacePersonalization) {
-    if !s.has_explicit_design_system() {
-        return;
-    }
-    let ds = s.design_system_mut();
-    let body = &mut ds.typography.body;
-    if let Some(v) = p.text_size {
-        body.size = v;
-    }
-    if let Some(v) = p.line_height {
-        body.line_height = v;
-    }
-    if let Some(v) = p.text_color {
-        body.color = nanatype_template::ThemeColor::Rgba(v);
-        ds.palette.text = v;
-    }
-}
-
-/// Resolve dialogue layout for `size` via [`Skin::resolve_dialogue`] and apply
-/// user overrides once after layout selection, without cloning the full [`Skin`]
+/// Resolve dialogue layout for `size` via [`PreparedSkin::resolve_dialogue`] and apply
+/// user overrides once after layout selection, without cloning the full [`PreparedSkin`]
 /// or looping over `responsive.layouts_mut()`. The name plate's visibility and
 /// scale come from `skin`, which [`personalized`] gave its own skin's values.
 pub fn resolve_dialogue(
-    skin: &Skin,
+    skin: &PreparedSkin,
     size: (f32, f32),
     o: &SkinOverrides,
 ) -> nanatype_skin::ResolvedDialogue {
@@ -171,7 +105,7 @@ pub fn resolve_dialogue(
         d.nameplate.visible = false;
     }
     if nameplate_from_responsive && let Some(k) = skin.name_scale {
-        scale_nameplate(&mut d.nameplate, k);
+        nanatype_skin::scale_nameplate(&mut d.nameplate, k);
     }
     if single_line {
         d.nameplate.visible = false;
@@ -181,113 +115,26 @@ pub fn resolve_dialogue(
     resolved
 }
 
-/// The name plate `k` times its size: its text, padding, corners, borders,
-/// shadows, and its distance from the corner it hangs on.
-fn scale_nameplate(p: &mut nanatype_skin::NameplateSpec, k: f32) {
-    p.size *= k;
-    p.radius *= k;
-    p.border_width *= k;
-    for v in p.padding.iter_mut().chain(&mut p.offset) {
-        *v *= k;
-    }
-    if let Some(frame) = &mut p.frame {
-        frame.scale *= k;
-    }
-    if let Some(stroke) = &mut p.stroke {
-        stroke.width *= k;
-    }
-    if let Some(shadow) = &mut p.text_shadow {
-        shadow.dx *= k;
-        shadow.dy *= k;
-        shadow.blur *= k;
-    }
-    if let Some(typo) = &mut p.typography {
-        typo.letter_spacing *= k;
-    }
-    scale_shape(&mut p.shape, k);
-}
-
-/// An ornament `k` times its size, about the point it is anchored by. One
-/// stretched along the box's edges (`inset`) keeps following the box; the
-/// responsive layout scales those it fits to the window.
-fn scale_decor(d: &mut nanatype_template::DecorSpec, k: f32) {
-    if d.inset.is_some() {
-        return;
-    }
-    for len in &mut d.size {
-        *len = match *len {
-            nanatype_template::Len::Px(v) => nanatype_template::Len::Px(v * k),
-            nanatype_template::Len::Percent(v) => nanatype_template::Len::Percent(v * k),
-        };
-    }
-    for v in &mut d.offset {
-        *v *= k;
-    }
-    d.radius *= k;
-    d.border_width *= k;
-    d.text_size *= k;
-    scale_shape(&mut d.shape, k);
-}
-
-fn scale_shape(shape: &mut nanatype_template::ShapeSpec, k: f32) {
-    for v in shape.radii.iter_mut().flatten() {
-        *v *= k;
-    }
-    for v in shape.border_widths.iter_mut().flatten() {
-        *v *= k;
-    }
-    for shadow in &mut shape.shadows {
-        shadow.dx *= k;
-        shadow.dy *= k;
-        shadow.blur *= k;
-        shadow.spread *= k;
-    }
-}
-
 /// Resolve one skin's saved body settings without changing its source manifest.
-pub fn personalized(base: &Skin, settings: &nanatype_settings::Settings, id: &str) -> Skin {
+pub fn personalized(
+    base: &PreparedSkin,
+    settings: &nanatype_settings::Settings,
+    id: &str,
+) -> PreparedSkin {
     personalized_with_diagnostics(base, settings, id).0
 }
 
 /// [`personalized`], with warnings for saved param values the skin refused.
-/// Param values go in first, so the overrides and the profile's text
-/// settings still win over a param that sets the same field.
+/// Param values, overrides, and profile text settings are lowered in one pure
+/// Stage-2 pass via [`nanatype_skin::lower_skin`].
 pub fn personalized_with_diagnostics(
-    base: &Skin,
+    base: &PreparedSkin,
     settings: &nanatype_settings::Settings,
     id: &str,
-) -> (Skin, Vec<nanatype_pkg::SkinDiagnostic>) {
+) -> (PreparedSkin, Vec<nanatype_pkg::SkinDiagnostic>) {
     let profile = settings.skin.personalizations.get(id);
-    let (resolved, diagnostics) = match profile {
-        Some(p) if !base.params.is_empty() => {
-            nanatype_skin::resolve_params(base, &p.params, env!("CARGO_PKG_VERSION"))
-        }
-        _ => (base.clone(), Vec::new()),
-    };
-    let mut skin = personalize(&resolved, &settings.skin.overrides, profile);
-    if settings.skin.single_line {
-        skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
-    }
-    if let Some(profile) = profile {
-        for (text, p) in [
-            (&mut skin.dialogue.text, &profile.display),
-            (&mut skin.history.text, &profile.history),
-        ] {
-            text.font_family = p.font_family.clone();
-            if let Some(v) = p.text_size {
-                text.size = v;
-            }
-            if let Some(v) = p.line_height {
-                text.line_height = v;
-            }
-            if let Some(v) = p.text_color {
-                text.color = v;
-            }
-        }
-        profile_design_system(&mut skin, &profile.display);
-        nanatype_skin::finalize_skin(&mut skin);
-    }
-    (skin, diagnostics)
+    let opts = lowering_options(&settings.skin.overrides, profile, settings.skin.single_line);
+    nanatype_skin::lower_skin(base, &opts, env!("CARGO_PKG_VERSION"))
 }
 
 /// The skin as drawn: the user's personalisation applied, and each font
@@ -297,11 +144,11 @@ pub fn personalized_with_diagnostics(
 /// stack take that language's system stack, and roles with their own stack
 /// keep it first and fall back to the language's faces after it.
 pub fn prepare(
-    base: &Skin,
+    base: &PreparedSkin,
     overrides: &SkinOverrides,
     bundled: &[Option<String>; 3],
     language: &str,
-) -> Skin {
+) -> PreparedSkin {
     let mut skin = with_overrides(base, overrides);
     if let Some(latin) = &mut skin.fonts.latin {
         if let Some(family) = latin
@@ -489,8 +336,8 @@ pub fn chroma(c: Rgba8) -> f32 {
 mod tests {
     #[test]
     fn name_plate_and_ornaments_scale_and_the_plate_hides() {
-        use nanatype_template::{DecorSpec, Len};
-        let mut skin = nanatype_skin::Skin::default();
+        use nanatype_template::{DecorSpec, Edges, Len};
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.nameplate.offset = [8.0, -12.0];
         skin.dialogue.decor = vec![
             DecorSpec {
@@ -499,21 +346,22 @@ mod tests {
                 ..Default::default()
             },
             DecorSpec {
-                inset: Some([1.0; 4]),
+                inset: Some(Edges::all(1.0)),
                 ..Default::default()
             },
         ];
         let size = skin.dialogue.nameplate.size;
-        let out = super::personalize(
-            &skin,
-            &Default::default(),
-            Some(&nanatype_settings::SkinPersonalization {
+        let mut settings = nanatype_settings::Settings::default();
+        settings.skin.personalizations.insert(
+            "test".into(),
+            nanatype_settings::SkinPersonalization {
                 name_visible: Some(false),
                 name_scale: Some(2.0),
                 decor_scale: Some(0.5),
                 ..Default::default()
-            }),
+            },
         );
+        let out = super::personalized(&skin, &settings, "test");
         let plate = &out.dialogue.nameplate;
         assert!(!plate.visible);
         assert!(out.speaker_decor_hidden);
@@ -529,7 +377,7 @@ mod tests {
 
     #[test]
     fn saved_body_settings_are_independent_per_skin() {
-        let skin = nanatype_skin::Skin::default();
+        let skin = nanatype_skin::PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
         let plain = super::personalized(&skin, &settings, "test");
         let mut p = nanatype_settings::SkinPersonalization::default();
@@ -549,7 +397,7 @@ mod tests {
 
     #[test]
     fn each_skin_keeps_its_own_name_plate_and_ornament_settings() {
-        let mut skin = nanatype_skin::Skin::default();
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.nameplate.visible = true;
         let size = skin.dialogue.nameplate.size;
         let mut settings = nanatype_settings::Settings::default();
@@ -683,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_registered_bundled_family_stays_first() {
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         skin.fonts.body.families = vec!["Noto Sans SC".into(), "SimSun".into()];
         let bundled = [Some("Bundled Face 7f3a".to_owned()), None, None];
         let prepared = prepare(&skin, &SkinOverrides::default(), &bundled, "zh-CN");
@@ -704,7 +552,7 @@ mod tests {
             .filter(|e| matches!(e.origin, SkinOrigin::Builtin))
         {
             let skin = reg.load(&e.id).expect("builtin skin loads").skin;
-            let accent = skin.chrome.accent;
+            let accent = skin.palette().accent;
             let r = contrast(on(accent), accent);
             assert!(r >= 4.5, "{}: on(accent) is {r:.2}:1", e.id);
             n += 1;
@@ -717,7 +565,7 @@ mod tests {
         let reg = SkinRegistry::new(None, "test");
         for e in reg.entries() {
             let skin = reg.load(&e.id).expect("skin loads").skin;
-            let c = &skin.chrome;
+            let c = skin.palette();
             let r = contrast(c.text, c.surface);
             assert!(r >= 4.5, "{}: content text on surface is {r:.2}:1", e.id);
             for min in [3.0, 4.5] {
@@ -758,7 +606,7 @@ mod tests {
 
     #[test]
     fn single_line_setting_forces_ticker_without_erasing_overflow_override() {
-        let skin = Skin::default();
+        let skin = PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
         settings.skin.overrides.overflow = Some(nanatype_model::Overflow::Page);
         settings.skin.single_line = true;

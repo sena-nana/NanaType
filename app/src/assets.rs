@@ -34,7 +34,7 @@ pub fn decode_image(
 /// Static picker artwork only. GPU input textures are decoded by the effect
 /// loader and need not also be materialized into the UI's image cache.
 pub fn skin_preview_urls(
-    skin: &nanatype_skin::Skin,
+    skin: &nanatype_skin::PreparedSkin,
     files: &dyn nanatype_pkg::SkinFiles,
 ) -> HashMap<String, String> {
     let mut paths: Vec<_> = skin

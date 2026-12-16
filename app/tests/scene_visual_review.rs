@@ -23,11 +23,11 @@ use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
 use nanatype_plugins::{CanvasBuffer, DrawCommand};
 use nanatype_settings::{CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig};
-use nanatype_skin::{Skin, SkinRegistry, resolve_template};
+use nanatype_skin::{PreparedSkin, SkinRegistry, resolve_template};
 use nanatype_template::{
-    Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
-    NodeLayout, PositionMode, RevealBindingMode, SizeSpec, SurfaceRole, TEMPLATE_CAPTIONS,
-    TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
+    Anchor, AxisAlign, BindingPath, JustifyContent, KitComponent, KitPropValue, NodeLayout,
+    PositionMode, RevealBindingMode, SizeSpec, SurfaceRole, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK,
+    TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
     TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE,
     TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE,
     TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor,
@@ -249,7 +249,7 @@ fn run_capture(name: &str, f: impl FnOnce()) {
 }
 
 fn setup_lyrics_ui(
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     urls: HashMap<String, String>,
     media: MediaSceneState,
     lyrics: LyricsSceneState,
@@ -643,7 +643,7 @@ fn render_all_scenes_for_visual_review() {
                 layout: NodeLayout {
                     width: Some(SizeSpec::Fill),
                     height: Some(SizeSpec::Fill),
-                    padding: Some([16.0; 4]),
+                    padding: Some(nanatype_skin::Edges::all(16.0)),
                     ..NodeLayout::default()
                 },
                 kind: TemplateNodeKind::Box {
@@ -668,7 +668,7 @@ fn render_all_scenes_for_visual_review() {
                                         layout: NodeLayout {
                                             width: Some(SizeSpec::Fill),
                                             height: Some(SizeSpec::Auto),
-                                            padding: Some([8.0, 12.0, 8.0, 12.0]),
+                                            padding: Some(nanatype_skin::Edges::vh(12.0, 8.0)),
                                             ..NodeLayout::default()
                                         },
                                         kind: TemplateNodeKind::Box {
@@ -694,9 +694,7 @@ fn render_all_scenes_for_visual_review() {
                                                                     "{dialogue.speaker.name}",
                                                                 ),
                                                                 role: TextRole::Heading,
-                                                                color: Some(ThemeColor::Legacy(
-                                                                    ColorRole::Accent,
-                                                                )),
+                                                                color: Some(ThemeColor::Accent),
                                                                 size: Some(14.0),
                                                                 align: Some(TextAlign::Start),
                                                                 max_lines: Some(1),
@@ -712,9 +710,7 @@ fn render_all_scenes_for_visual_review() {
                                                                     "{dialogue.text}",
                                                                 ),
                                                                 role: TextRole::Body,
-                                                                color: Some(ThemeColor::Legacy(
-                                                                    ColorRole::Text,
-                                                                )),
+                                                                color: Some(ThemeColor::Text),
                                                                 size: Some(13.0),
                                                                 align: Some(TextAlign::Start),
                                                                 max_lines: Some(1),
@@ -1608,7 +1604,7 @@ fn render_all_scenes_for_visual_review() {
                     layout: NodeLayout {
                         width: Some(SizeSpec::Fill),
                         height: Some(SizeSpec::Fill),
-                        padding: Some([16.0, 20.0, 16.0, 20.0]),
+                        padding: Some(nanatype_skin::Edges::vh(20.0, 16.0)),
                         ..NodeLayout::default()
                     },
                     kind: TemplateNodeKind::Box {
@@ -1806,7 +1802,7 @@ fn render_all_scenes_for_visual_review() {
             pkg_dir.join("package.toml"),
             concat!(
                 "format = 1\n",
-                "schema = 5\n",
+                "schema = 6\n",
                 "id = 'studio.eq'\n",
                 "version = '1.2.0'\n",
                 "capabilities = ['template', 'script']\n",
@@ -2033,7 +2029,7 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
 /// Mount `spec` for `skin` at its natural size times `scale`, settle it, and
 /// return the frame with the accessibility tree laid out in it.
 fn render_skin_template(
-    skin: &Arc<Skin>,
+    skin: &Arc<PreparedSkin>,
     urls: &Arc<HashMap<String, String>>,
     tmpl_id: &str,
     spec: &TemplateSpec,
@@ -2048,7 +2044,7 @@ fn render_skin_template(
 }
 
 fn render_skin_template_scaled(
-    skin: &Arc<Skin>,
+    skin: &Arc<PreparedSkin>,
     urls: &Arc<HashMap<String, String>>,
     tmpl_id: &str,
     spec: &TemplateSpec,
@@ -2232,7 +2228,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         let skin = loaded.skin.clone();
         assert_eq!(
             skin.meta.schema, SKIN_SCHEMA,
-            "{}: expected schema 5",
+            "{}: expected schema 6",
             entry.id
         );
         assert!(
@@ -2298,10 +2294,9 @@ fn is_backdrop_decor(d: &nanatype_template::DecorSpec) -> bool {
 /// `skin` with its foreground decorations (everything but faint backdrops)
 /// painted invisible but kept in place, so layout is unchanged and a pixel
 /// diff against the real skin finds exactly what they paint.
-fn without_foreground_decor(skin: &Skin) -> Skin {
-    use nanatype_template::ColorRef;
+fn without_foreground_decor(skin: &PreparedSkin) -> PreparedSkin {
     let mut s = skin.clone();
-    let clear = ColorRef::Rgba(Rgba8::TRANSPARENT);
+    let clear = ThemeColor::Rgba(Rgba8::TRANSPARENT);
     let ghost = |d: &mut nanatype_template::DecorSpec| {
         if is_backdrop_decor(d) {
             return;
@@ -2328,7 +2323,6 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
         }
     }
     keep(&mut s.history.decor);
-    nanatype_skin::finalize_skin(&mut s);
     for style in Arc::make_mut(&mut s.provided_components).values_mut() {
         keep(&mut style.surface.decor);
     }
@@ -2337,7 +2331,7 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
 
 /// `skin` without the shader effects of its shared surfaces and components,
 /// which animate and are not decor.
-fn without_surface_shaders(skin: &Skin) -> Skin {
+fn without_surface_shaders(skin: &PreparedSkin) -> PreparedSkin {
     let mut s = skin.clone();
     if s.has_explicit_design_system() {
         let ds = s.design_system_mut();
@@ -2352,7 +2346,6 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
             surf.shader_effects.clear();
         }
     }
-    nanatype_skin::finalize_skin(&mut s);
     for style in Arc::make_mut(&mut s.provided_components).values_mut() {
         style.surface.shader_effects.clear();
     }
@@ -2859,19 +2852,12 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
             }
         }
 
-        // 3. Dedicated check for NanaDialogue and NanaLog when provided
-        for (comp, tmpl_id) in [
-            (KitComponent::NanaDialogue, TEMPLATE_DIALOGUE),
-            (KitComponent::NanaLog, TEMPLATE_HISTORY),
-            (KitComponent::NanaLog, TEMPLATE_DANMAKU),
-        ] {
-            if has(comp) {
-                let resolved = resolve_template(tmpl_id, &skin, None).unwrap();
-                let (_, rgba, _) =
-                    render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, 1.0);
-                if !rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0) {
-                    render_errors.push(format!("{}: blank {tmpl_id}", entry.id));
-                }
+        // 3. Dedicated check for built-in host stage templates (dialogue, history, danmaku)
+        for tmpl_id in [TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TEMPLATE_DANMAKU] {
+            let resolved = resolve_template(tmpl_id, &skin, None).unwrap();
+            let (_, rgba, _) = render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, 1.0);
+            if !rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0) {
+                render_errors.push(format!("{}: blank {tmpl_id}", entry.id));
             }
         }
     }

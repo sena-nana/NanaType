@@ -330,7 +330,7 @@ fn licences(ui: Ui) -> Vec<(Row, Shown)> {
             },
         ));
     }
-    if !nanatype_skin::BuiltinFonts::shipped().fonts().is_empty() {
+    if nanatype_skin::BuiltinFonts::shipped().has_fonts() {
         let open = signal(false);
         rows.push((row(ui, "about-fonts", None, fold_toggle(ui, open)), None));
         rows.push(lazy_shown_if(

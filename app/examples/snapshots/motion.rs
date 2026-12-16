@@ -79,9 +79,9 @@ pub fn capture(
         session.screenshot_png(out.join("display.png")).unwrap()
     });
     ui.settings.set(original_settings);
-    let [left, top, right, bottom] = skin.dialogue.padding;
+    let [left, top, right, bottom] = skin.dialogue.padding.to_ltrb();
     let inset = skin.dialogue.overscan;
-    let [mt, mr, mb, ml] = skin.dialogue.box_.margin;
+    let [mt, mr, mb, ml] = skin.dialogue.box_.margin.to_trbl();
     let available_width = w as f32 - inset * 2. - ml - mr;
     let side_space = available_width * (1. - skin.dialogue.box_.width_fraction) * 0.5;
     let reading = [

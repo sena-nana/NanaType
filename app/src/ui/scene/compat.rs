@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use nanatype_pkg::SkinDiagnostic;
 use nanatype_settings::Settings;
-use nanatype_skin::{Skin, SkinRegistry, check_skin_template_compat};
+use nanatype_skin::{PreparedSkin, SkinRegistry, check_skin_template_compat};
 use nanatype_template::{SkinTemplateCompat, TemplateSpec};
 
 use crate::canvas::resolve_overlay_template;
@@ -33,7 +33,7 @@ pub struct PackageDiagnostic {
 }
 
 /// Check strict Skin Kit compatibility between `skin` and `template`.
-pub fn check_skin_template(skin: &Skin, template: &TemplateSpec) -> SkinTemplateCompat {
+pub fn check_skin_template(skin: &PreparedSkin, template: &TemplateSpec) -> SkinTemplateCompat {
     check_skin_template_compat(skin, &template.used_components)
 }
 
@@ -136,7 +136,7 @@ pub fn format_skin_diagnostics(errors: &[SkinDiagnostic]) -> String {
 
 /// Check compatibility for `template_id` resolved against `skin` and `external`.
 pub fn check_skin_for_template_id(
-    skin: &Skin,
+    skin: &PreparedSkin,
     template_id: &str,
     external: Option<&BTreeMap<String, TemplateSpec>>,
     force_universal: bool,
@@ -149,7 +149,7 @@ pub fn check_skin_for_template_id(
 /// `settings.skin.id`. A hidden window draws nothing, so a skin made for
 /// some windows only (subtitles, a chat panel) stays usable beside it.
 pub fn check_skin_against_active_overlays(
-    skin: &Skin,
+    skin: &PreparedSkin,
     settings: &Settings,
     external: Option<&BTreeMap<String, TemplateSpec>>,
 ) -> Vec<TemplateCompatIssue> {
@@ -252,7 +252,7 @@ pub fn global_skin_compat_key(s: &Settings) -> GlobalSkinCompatKey {
 /// settings and external templates, returning `(short_hint, full_reason)`.
 pub fn check_global_skin_compat_for_ui(
     ui: crate::ui::Stage,
-    skin: &Skin,
+    skin: &PreparedSkin,
     locale: Locale,
 ) -> (Option<String>, Option<String>) {
     let external = ui.external_templates.get_untracked();
@@ -272,7 +272,7 @@ pub fn check_global_skin_compat_for_ui(
 }
 
 /// Check all `templates/*.vue` declared inside `skin` against `skin` itself.
-pub fn check_skin_own_templates(skin: &Skin) -> Vec<TemplateCompatIssue> {
+pub fn check_skin_own_templates(skin: &PreparedSkin) -> Vec<TemplateCompatIssue> {
     skin.templates
         .iter()
         .filter_map(|(id, spec)| {
@@ -289,7 +289,7 @@ pub fn check_skin_own_templates(skin: &Skin) -> Vec<TemplateCompatIssue> {
 /// and Skin Kit compatibility diagnostics for all installed packages.
 pub fn check_package_diagnostics(
     registry: &SkinRegistry,
-    active_skin: &Skin,
+    active_skin: &PreparedSkin,
     settings: &Settings,
     external: Option<&BTreeMap<String, TemplateSpec>>,
     locale: Locale,
@@ -442,19 +442,8 @@ defineMeta({
         assert!(
             check_skin_against_active_overlays(&subtitle, &settings, Some(&external)).is_empty()
         );
-        settings.overlays.history.visible = true;
         settings.overlays.custom[0].overlay.visible = true;
         let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
-        let history_issue = issues
-            .iter()
-            .find(|i| i.template_id == nanatype_template::TEMPLATE_HISTORY)
-            .expect("subtitle omits NanaLog required by history template");
-        assert!(
-            history_issue
-                .compat
-                .missing_components
-                .contains(&KitComponent::NanaLog)
-        );
         let ext_issue = issues
             .iter()
             .find(|i| i.template_id == "ext.compat_card")
@@ -469,7 +458,7 @@ defineMeta({
         std::fs::create_dir_all(bad_override_pkg.join("templates")).unwrap();
         std::fs::write(
             bad_override_pkg.join("package.toml"),
-            "format = 1\nschema = 5\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 6\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         std::fs::write(
@@ -493,7 +482,7 @@ defineMeta({{
         std::fs::create_dir_all(compat_pkg.join("templates")).unwrap();
         std::fs::write(
             compat_pkg.join("package.toml"),
-            "format = 1\nschema = 5\nid = \"user.kit_card\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 6\nid = \"user.kit_card\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         std::fs::write(compat_pkg.join("templates/card.vue"), sfc).unwrap();

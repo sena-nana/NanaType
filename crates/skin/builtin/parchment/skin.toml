@@ -1,11 +1,7 @@
-[chrome]
-accent = "#7a4824"
-surface = "#fffcf5"
-text = "#3e2a1c"
-
 [dialogue]
-padding = [34.0, 38.0, 34.0, 16.0]
+padding = [38.0, 34.0, 16.0, 34.0]
 region = [780.0, 178.0]
+reply = { color = "#7a5a3c", size = 16.0 }
 
 [dialogue.box]
 border_color = "#8a5a2b"
@@ -13,6 +9,7 @@ border_width = 2.0
 color = "#f1dfbc"
 margin = [6.0, 4.0, 4.0, 4.0]
 radius = 5.0
+shadows = [{ color = "#3a261747", dy = 6.0, blur = 10.0 }]
 
 [dialogue.box.frame]
 fill = true
@@ -29,12 +26,6 @@ circle = false
 kind = "radial"
 stops = [[0.0, "#f8ebd1"], [1.0, "#e9d1a4"]]
 
-[dialogue.box.shadow]
-blur = 10.0
-color = "#3a261747"
-dx = 0.0
-dy = 6.0
-
 [dialogue.continue]
 bob_px = 3.0
 color = "#5c341c"
@@ -50,13 +41,6 @@ padding = [12.0, 3.0]
 radius = 1.0
 size = 20.0
 text_color = "#f0d79e"
-
-[dialogue.nameplate.gradient]
-angle = 180.0
-center = [50.0, 50.0]
-circle = false
-kind = "linear"
-stops = [[0.0, "#663b20"], [1.0, "#52301a"]]
 
 [[dialogue.nameplate.shadows]]
 blur = 0.0
@@ -82,54 +66,12 @@ dy = 1.5
 inset = false
 spread = 4.0
 
-[dialogue.responsive.landscape]
-decor = []
-
-[dialogue.responsive.portrait]
-decor = []
-padding = [20.0, 24.0, 56.0, 72.0]
-unset = ["box.frame"]
-
-[dialogue.responsive.portrait.box]
-margin = [0.0, 0.0, 0.0, 0.0]
-
-[dialogue.responsive.portrait.continue]
-anchor = "bottom_left"
-offset = [12.0, -8.0]
-
-[dialogue.responsive.portrait.nameplate]
-anchor = "top_right"
-offset = [-8.0, 12.0]
-padding = [4.0, 4.0]
-
-[dialogue.responsive.portrait.portrait]
-
-[[dialogue.responsive.portrait.shader_effects]]
-shader = "responsive_print"
-target = "artwork"
-
-[dialogue.responsive.single_line]
-decor = []
-padding = [22.0, 10.0, 34.0, 10.0]
-unset = ["box.frame"]
-
-[dialogue.responsive.single_line.box]
-margin = [0.0, 0.0, 0.0, 0.0]
-
-[dialogue.responsive.single_line.continue]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = 14.0
-
-[dialogue.responsive.single_line.nameplate]
-visible = false
-
-[dialogue.responsive.single_line.portrait]
-visible = false
-
-[[dialogue.responsive.single_line.shader_effects]]
-shader = "single_line_print"
-target = "artwork"
+[dialogue.nameplate.gradient]
+angle = 180.0
+center = [50.0, 50.0]
+circle = false
+kind = "linear"
+stops = [[0.0, "#663b20"], [1.0, "#52301a"]]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -138,8 +80,12 @@ portrait = false
 
 [dialogue.responsive.rules.layout]
 decor = []
-padding = [16.0, 44.0, 16.0, 16.0]
+padding = [44.0, 16.0, 16.0, 16.0]
 unset = ["box.frame"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "compact_print"
+target = "artwork"
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -148,10 +94,6 @@ margin = [0.0, 0.0, 0.0, 0.0]
 offset = [16.0, 10.0]
 shadows = []
 text_color = "#fff1d6"
-
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "compact_print"
-target = "artwork"
 
 [[dialogue.responsive.rules]]
 max_height = 160.0
@@ -160,8 +102,12 @@ portrait = false
 
 [dialogue.responsive.rules.layout]
 decor = []
-padding = [16.0, 44.0, 16.0, 16.0]
+padding = [44.0, 16.0, 16.0, 16.0]
 unset = ["box.frame"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "compact_print"
+target = "artwork"
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -171,10 +117,6 @@ offset = [16.0, 10.0]
 shadows = []
 text_color = "#fff1d6"
 
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "compact_print"
-target = "artwork"
-
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 240.0
@@ -182,7 +124,7 @@ portrait = true
 
 [dialogue.responsive.rules.layout]
 decor = []
-padding = [12.0, 16.0, 48.0, 48.0]
+padding = [16.0, 48.0, 48.0, 12.0]
 
 [[dialogue.responsive.rules.layout.shader_effects]]
 shader = "responsive_print"
@@ -195,7 +137,7 @@ portrait = true
 
 [dialogue.responsive.rules.layout]
 decor = []
-padding = [12.0, 16.0, 48.0, 24.0]
+padding = [16.0, 48.0, 24.0, 12.0]
 
 [[dialogue.responsive.rules.layout.shader_effects]]
 shader = "responsive_print"
@@ -207,8 +149,12 @@ max_width = 200.0
 
 [dialogue.responsive.rules.layout]
 decor = []
-padding = [10.0, 12.0, 10.0, 12.0]
+padding = [12.0, 10.0, 12.0, 10.0]
 unset = ["box.frame", "nameplate.border_color", "nameplate.gradient"]
+
+[[dialogue.responsive.rules.layout.shader_effects]]
+shader = "minimal_print"
+target = "artwork"
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -226,17 +172,57 @@ visible = false
 
 [dialogue.responsive.rules.layout.portrait]
 
-[[dialogue.responsive.rules.layout.shader_effects]]
-shader = "minimal_print"
+[dialogue.responsive.landscape]
+decor = []
+
+[dialogue.responsive.portrait]
+decor = []
+padding = [24.0, 56.0, 72.0, 20.0]
+unset = ["box.frame"]
+
+[[dialogue.responsive.portrait.shader_effects]]
+shader = "responsive_print"
 target = "artwork"
 
-[dialogue.reveal.entrance]
-kind = "fade"
-ms = 140
+[dialogue.responsive.portrait.box]
+margin = [0.0, 0.0, 0.0, 0.0]
 
-[dialogue.reply]
-color = "#7a5a3c"
-size = 16.0
+[dialogue.responsive.portrait.continue]
+anchor = "bottom_left"
+offset = [12.0, -8.0]
+
+[dialogue.responsive.portrait.nameplate]
+anchor = "top_right"
+offset = [-8.0, 12.0]
+padding = [4.0, 4.0]
+
+[dialogue.responsive.portrait.portrait]
+
+[dialogue.responsive.single_line]
+decor = []
+padding = [10.0, 34.0, 10.0, 22.0]
+unset = ["box.frame"]
+
+[[dialogue.responsive.single_line.shader_effects]]
+shader = "single_line_print"
+target = "artwork"
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.continue]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = 14.0
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
+[dialogue.reveal]
+entrance = { kind = "fade", ms = 140 }
 
 [dialogue.text]
 color = "#3a2617"
@@ -246,17 +232,10 @@ size = 30.0
 [effects]
 contrast_guard = 3.0
 
-[fonts.accent]
-families = ["Segoe UI Symbol", "Noto Serif SC", "SimSun"]
-weight = 400
-
-[fonts.body]
-families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"]
-weight = 600
-
-[fonts.name]
-families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"]
-weight = 700
+[fonts]
+accent = { families = ["Segoe UI Symbol", "Noto Serif SC", "SimSun"], weight = 400 }
+body = { families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"], weight = 600 }
+name = { families = ["Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun"], weight = 700 }
 
 [history]
 entrance = "unfold"
@@ -264,19 +243,37 @@ entrance_ease = "gentle"
 entrance_ms = 380
 name_color = "#7a4824"
 time_color = "#967e66"
+avatar = { ring_color = "#7a5430", ring_width = 2.0 }
 
+[[history.decor]]
+anchor = "top_left"
+inset = [8.0, 8.0, 8.0, 8.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#7a5430"
+opacity = 0.13
+layer = "below"
+
+[[history.decor]]
+anchor = "top"
+offset = [0.0, -10.0]
+size = [54.0, 21.0]
+layer = "above"
+image = "ornament.png"
 
 [history.bubble]
 surface = "card"
 border = "#7a543099"
 color = "#f4e4c4f0"
 radius = 6.0
-gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "radial", stops = [[0.0, "#fbf1dcf5"], [1.0, "#ecd6aef0"]] }
 shadows = [{ blur = 6.0, color = "#3c1e0a26", dx = 0.0, dy = 2.0, inset = false, spread = 0.0 }]
 
-[history.avatar]
-ring_color = "#7a5430"
-ring_width = 2.0
+[history.bubble.gradient]
+angle = 180.0
+center = [50.0, 50.0]
+circle = false
+kind = "radial"
+stops = [[0.0, "#fbf1dcf5"], [1.0, "#ecd6aef0"]]
 
 [history.name_plate]
 border_color = "#d9b26a"
@@ -286,6 +283,7 @@ color = "#5c341c"
 padding = [9.0, 2.0]
 radius = 2.0
 text_color = "#f0d79e"
+shadows = [{ blur = 2.0, color = "#3c1e0a20", dx = 0.0, dy = 1.0, inset = false, spread = 0.0 }]
 
 [history.name_plate.gradient]
 angle = 180.0
@@ -294,14 +292,6 @@ circle = false
 kind = "linear"
 stops = [[0.0, "#75462b"], [1.0, "#51301f"]]
 
-[[history.name_plate.shadows]]
-blur = 2.0
-color = "#3c1e0a20"
-dx = 0.0
-dy = 1.0
-inset = false
-spread = 0.0
-
 [history.panel]
 surface = "panel"
 border_color = "#7a5430"
@@ -309,8 +299,9 @@ border_style = "solid"
 border_width = 1.0
 color = "#f4e4c4"
 margin = [8.0, 8.0, 8.0, 8.0]
-padding = [14.0, 14.0, 14.0, 18.0]
+padding = [14.0, 14.0, 18.0, 14.0]
 radius = 4.0
+shadows = [{ blur = 6.0, color = "#3c1e0a20", dx = 0.0, dy = 2.0, inset = false, spread = 0.0 }]
 
 [history.panel.gradient]
 angle = 180.0
@@ -318,14 +309,6 @@ center = [50.0, 50.0]
 circle = false
 kind = "radial"
 stops = [[0.0, "#fbf1dc"], [1.0, "#ecd6ae"]]
-
-[[history.panel.shadows]]
-blur = 6.0
-color = "#3c1e0a20"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
 
 [history.text]
 color = "#3a2617"
@@ -348,6 +331,7 @@ radius = 4.0
 icon = "◆"
 icon_color = "#7a4824"
 badge = { color = "#5c341c", text_color = "#f0d79e", radius = 2.0 }
+super_chat = { price_color = "badge" }
 
 [history.event.gift]
 layout = "notice"
@@ -355,9 +339,6 @@ color = "#00000000"
 border_color = "#7a543099"
 border_widths = [1.0, 0.0, 1.0, 0.0]
 radius = 0.0
-
-[history.event.super_chat]
-price_color = "badge"
 
 [history.event.member]
 color = "#5c341c"
@@ -412,42 +393,12 @@ text_color = "#4a2e17"
 
 [skin.kit]
 version = 1
-import = [
-    "nana_frame",
-    "nana_panel",
-    "nana_card",
-    "nana_badge",
-    "nana_progress",
-    "nana_divider",
-    "nana_avatar",
-    "nana_header",
-    "nana_list_item",
-    "nana_alert",
-    "nana_stat",
-    "nana_dialogue",
-    "nana_log",
-    "nana_canvas",
-]
+import = ["nana_frame", "nana_panel", "nana_card", "nana_badge", "nana_progress", "nana_divider", "nana_avatar", "nana_header", "nana_list_item", "nana_alert", "nana_stat", "nana_canvas"]
 
-
-[[history.decor]]
-anchor = "top_left"
-inset = [8.0, 8.0, 8.0, 8.0]
-size = [16.0, 16.0]
-motif = "paper"
-color = "#7a5430"
-opacity = 0.13
-layer = "below"
-
-[[history.decor]]
-anchor = "top"
-offset = [0.0, -10.0]
-size = [54.0, 21.0]
-layer = "above"
-image = "ornament.png"
-
-[design_system]
-motion = { entrance = "fade", entrance_ms = 200, transition_ms = 240 }
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 200
+transition_ms = 240
 
 [design_system.palette]
 appearance = "light"
@@ -470,18 +421,22 @@ caption = { font = "body", color = "text_muted", size = 14.0, line_height = 1.35
 meta = { font = "accent", color = "text_muted", size = 12.0, line_height = 1.25 }
 
 [design_system.surfaces]
-pill = { color = "#5c341c", border_color = "#d9b26a", border_width = 1.0, radius = 2.0, padding = [10.0, 3.0, 10.0, 3.0] }
 track = { color = "#c1af91eb", border_width = 0.0, radius = 4.0, padding = [0.0, 0.0, 0.0, 0.0] }
+
+[design_system.surfaces.pill]
+color = "#5c341c"
+border_color = "#d9b26a"
+border_width = 1.0
+radius = 2.0
+padding = [3.0, 10.0, 3.0, 10.0]
 
 [design_system.surfaces.primary]
 color = "#f1dfbc"
 border_color = "#8a5a2b"
 border_width = 2.0
-inner_border_color = "#d9b26a"
-inner_border_width = 1.0
 radius = 6.0
-padding = [18.0, 14.0, 18.0, 14.0]
-gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#f8ebd1"], [1.0, "#e9d1a4"]] }
+padding = [14.0, 18.0, 14.0, 18.0]
+shadows = [{ color = "#3a261747", dy = 6.0, blur = 10.0 }, { color = "#d9b26a", spread = 1.0, inset = true }]
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
@@ -498,6 +453,13 @@ offset = [0.0, -10.0]
 size = [54.0, 21.0]
 layer = "above"
 image = "ornament.png"
+
+[design_system.surfaces.primary.gradient]
+angle = 180.0
+center = [50.0, 50.0]
+circle = false
+kind = "linear"
+stops = [[0.0, "#f8ebd1"], [1.0, "#e9d1a4"]]
 
 [design_system.surfaces.fill]
 color = "#7a4824"
@@ -532,7 +494,8 @@ color = "#f6ebd4f2"
 border_color = "#8a5a2b99"
 border_width = 1.0
 radius = 4.0
-padding = [12.0, 8.0, 12.0, 8.0]
+padding = [8.0, 12.0, 8.0, 12.0]
+shadows = []
 
 [[design_system.surfaces.card.decor]]
 anchor = "left"
@@ -551,8 +514,6 @@ xl = 24.0
 radius_sm = 3.0
 radius_md = 6.0
 radius_lg = 10.0
-
-# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_left"
@@ -603,12 +564,11 @@ color = "#7a4824"
 radius = 1.0
 layer = "above"
 
-[components.nana_divider]
-layout = { min_height = 1.0 }
+[components.nana_divider.layout]
+min_height = 1.0
 
 [components.nana_divider.surface]
 color = "#8a5a2bcc"
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#8a5a2b00"], [0.5, "#8a5a2bcc"], [1.0, "#8a5a2b00"]] }
 border_width = 0.0
 radius = 0.0
 
@@ -624,30 +584,56 @@ text_color = "#7a4824"
 text_size = 10.0
 font = "accent"
 
-[components.nana_avatar]
-surface = { color = "accent", border_color = "#7a5430", border_width = 1.5, radius = 999.0 }
+[components.nana_divider.surface.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#8a5a2b00"], [0.5, "#8a5a2bcc"], [1.0, "#8a5a2b00"]]
 
-[components.nana_frame]
-surface = { color = "#f1dfbc", border_color = "#8a5a2b", border_width = 2.0, inner_border_color = "#d9b26a", inner_border_width = 1.0, radius = 6.0 }
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#7a5430"
+border_width = 1.5
+radius = 999.0
 
-[components.nana_card]
-surface = { color = "#f8ebd1", border_color = "#8a5a2b", border_width = 1.0, inner_border_color = "#d9b26a", inner_border_width = 0.8, radius = 4.0 }
+[components.nana_frame.surface]
+color = "#f1dfbc"
+border_color = "#8a5a2b"
+border_width = 2.0
+radius = 6.0
+shadows = [{ color = "#d9b26a", spread = 1.0, inset = true }]
 
-[components.nana_badge]
-surface = { color = "#5c341c", border_color = "#d9b26a", border_width = 1.0, radius = 2.0 }
+[components.nana_card.surface]
+color = "#f8ebd1"
+border_color = "#8a5a2b"
+border_width = 1.0
+radius = 4.0
+shadows = [{ color = "#d9b26a", spread = 1.0, inset = true }]
 
-[components.nana_badge.body]
-style = { font = "body", color = "#f0d79e", size = 14.0, line_height = 1.2, letter_spacing = 0.0, opacity = 1.0 }
+[components.nana_badge.surface]
+color = "#5c341c"
+border_color = "#d9b26a"
+border_width = 1.0
+radius = 2.0
 
-[components.nana_list_item]
-layout = { padding = [12.0, 8.0, 12.0, 8.0], gap = 10.0, item_gap = 4.0 }
+[components.nana_badge.body.style]
+font = "body"
+color = "#f0d79e"
+size = 14.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0
+
+[components.nana_list_item.layout]
+padding = [8.0, 12.0, 8.0, 12.0]
+gap = 10.0
+item_gap = 4.0
 
 [components.nana_list_item.surface]
 color = "#f6ebd4f2"
 border_color = "#8a5a2b99"
 border_width = 1.0
 radius = 4.0
-padding = [12.0, 8.0, 12.0, 8.0]
+padding = [8.0, 12.0, 8.0, 12.0]
 
 [[components.nana_list_item.surface.decor]]
 anchor = "left"
@@ -657,15 +643,17 @@ color = "#7a4824"
 radius = 0.0
 layer = "above"
 
-[components.nana_stat]
-layout = { padding = [12.0, 10.0, 12.0, 10.0], gap = 4.0, item_gap = 6.0 }
+[components.nana_stat.layout]
+padding = [10.0, 12.0, 10.0, 12.0]
+gap = 4.0
+item_gap = 6.0
 
 [components.nana_stat.surface]
 color = "#f6ebd4f2"
 border_color = "#8a5a2b99"
 border_width = 1.0
 radius = 4.0
-padding = [12.0, 10.0, 12.0, 10.0]
+padding = [10.0, 12.0, 10.0, 12.0]
 
 [[components.nana_stat.surface.decor]]
 anchor = "top"
@@ -675,12 +663,27 @@ color = "#7a4824"
 radius = 1.0
 layer = "above"
 
-[components.nana_stat.heading]
-style = { font = "name", color = "#7a4824", size = 20.0, line_height = 1.2, opacity = 1.0 }
+[components.nana_stat.heading.style]
+font = "name"
+color = "#7a4824"
+size = 20.0
+line_height = 1.2
+opacity = 1.0
 
-[components.nana_stat.meta]
-style = { font = "accent", color = "#6e4e35", size = 12.0, line_height = 1.25, opacity = 1.0 }
+[components.nana_stat.meta.style]
+font = "accent"
+color = "#6e4e35"
+size = 12.0
+line_height = 1.25
+opacity = 1.0
 
-[components.nana_canvas]
-surface = { color = "#e3cca8eb", border_color = "#8a5a2b99", border_width = 1.0, radius = 4.0, padding = [4.0, 4.0, 4.0, 4.0] }
-layout = { padding = [4.0, 4.0, 4.0, 4.0], gap = 0.0 }
+[components.nana_canvas.surface]
+color = "#e3cca8eb"
+border_color = "#8a5a2b99"
+border_width = 1.0
+radius = 4.0
+padding = [4.0, 4.0, 4.0, 4.0]
+
+[components.nana_canvas.layout]
+padding = [4.0, 4.0, 4.0, 4.0]
+gap = 0.0

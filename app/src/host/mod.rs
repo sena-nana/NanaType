@@ -164,7 +164,8 @@ fn template_has_marquee(node: &nanatype_template::TemplateNode) -> bool {
         | TemplateNodeKind::Row { children, .. }
         | TemplateNodeKind::Column { children, .. } => children.iter().any(template_has_marquee),
         TemplateNodeKind::List { item, .. } => template_has_marquee(item),
-        TemplateNodeKind::KitComponent { slots, .. } => slots
+        TemplateNodeKind::KitComponent { slots, .. }
+        | TemplateNodeKind::LegacyHostStage { slots, .. } => slots
             .values()
             .any(|children| children.iter().any(template_has_marquee)),
         TemplateNodeKind::Text { .. }
@@ -272,15 +273,15 @@ fn frame_policy(
             FramePolicy::single(stage.history_now, scene.tick_clock, demand)
         }
         Some(ManagedWindow::Overlay(OverlayId::Custom(custom_id))) => {
-            use nanatype_template::{BindingNamespace, KitComponent};
+            use nanatype_template::{BindingNamespace, LegacyHostStageKind};
 
             let Some((true, spec)) = resolve_custom_template(ui, custom_id) else {
                 return FramePolicy::default();
             };
-            let uses_dialogue = spec.used_components.contains(&KitComponent::NanaDialogue)
+            let uses_dialogue = spec.uses_legacy_host_stage(LegacyHostStageKind::Dialogue)
                 || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
             let uses_lyrics = spec.used_namespaces.contains(&BindingNamespace::Lyrics);
-            let uses_log = spec.used_components.contains(&KitComponent::NanaLog);
+            let uses_log = spec.uses_legacy_host_stage(LegacyHostStageKind::Log);
             let uses_history =
                 uses_log || spec.used_namespaces.contains(&BindingNamespace::History);
             let uses_danmaku = uses_log || spec.used_namespaces.contains(&BindingNamespace::Chat);
@@ -1486,7 +1487,7 @@ mod tests {
 
     #[test]
     fn gpu_only_frames_leave_application_clocks_idle() {
-        let mut skin = nanatype_skin::Skin::default();
+        let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.sweep.enabled = true;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
@@ -1549,7 +1550,7 @@ mod tests {
         let now = 10_000;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|view| {
@@ -1588,7 +1589,7 @@ mod tests {
         let now = 10_000;
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let doc = nanatype_model::Document::plain("hi");
@@ -1634,7 +1635,7 @@ mod tests {
     fn completed_box_motion_sleeps_until_the_followers_next_line() {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let now = 1_000_000_000;
@@ -1722,7 +1723,7 @@ mod tests {
         settings.history.fade_after_s = None;
         let ui = crate::ui::Ui::new(
             Arc::new(settings.clone()),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let follow = overflow::Follow::default();
@@ -1789,7 +1790,7 @@ mod tests {
             settings.skin.frame_rate = setting;
             let ui = crate::ui::Ui::new(
                 Arc::new(settings),
-                Arc::new(nanatype_skin::Skin::default()),
+                Arc::new(nanatype_skin::PreparedSkin::default()),
                 crate::i18n::Locale::ZhCn,
             );
             assert_eq!(skin_fps(ui), fps, "{setting}");
@@ -1881,7 +1882,7 @@ mod tests {
         settings.general.onboarding_done = false;
         let ui = crate::ui::Ui::new(
             Arc::new(settings),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
         let now: u64 = 10_000;
@@ -1936,7 +1937,7 @@ mod tests {
             .unwrap();
         let ui = crate::ui::Ui::new(
             Arc::new(settings),
-            Arc::new(nanatype_skin::Skin::default()),
+            Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::EnUs,
         );
         let follow = overflow::Follow::default();

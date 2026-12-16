@@ -1,5 +1,5 @@
 format = 1
-schema = 5
+schema = 6
 id = "example.counter"
 version = "1.0.0"
 name = { zh-CN = "台词计数器", en-US = "Line counter", ja-JP = "セリフカウンター" }

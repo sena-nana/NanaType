@@ -13,7 +13,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::HistoryRow;
-use nanatype_skin::{HistoryLayout, HistoryTitle, Skin};
+use nanatype_skin::{HistoryLayout, HistoryTitle, PreparedSkin, Skin};
 use nanatype_template::DecorLayer;
 
 use super::super::dialogue;
@@ -36,7 +36,7 @@ fn entry_view(
     follows: bool,
     slide: Option<Slide>,
     items: Computed<Vec<u64>>,
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     settings: Arc<nanatype_settings::Settings>,
     col_w: Computed<f32>,
 ) -> AnyView {
@@ -359,7 +359,7 @@ struct LogScope {
     log: LogStage,
     chrome: ChromeStage,
     display: DisplayStage,
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     settings: Arc<nanatype_settings::Settings>,
     shown_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     items: Computed<Vec<u64>>,
@@ -438,7 +438,7 @@ fn log_frame(
             is_compact,
         };
         let h = &scope.skin.history;
-        let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin);
+        let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin).to_trbl();
         let unlocked = chrome
             .settings
             .with_untracked(|x| log.canvas.overlay(x).lock != nanatype_settings::Lock::Locked);
@@ -662,7 +662,7 @@ fn log_list(scope: &LogScope) -> AnyView {
         None => list.into_any(),
     };
     let h = &skin.history;
-    let [pl, pt, pr, pb] = h.panel.as_ref().map_or(h.padding, |p| p.padding);
+    let [pl, pt, pr, pb] = h.panel.as_ref().map_or(h.padding, |p| p.padding).to_ltrb();
     // Takes the panel's height left under the title (and no more), so the
     // list scrolls inside it instead of running past the window's foot.
     let scroll = widget(

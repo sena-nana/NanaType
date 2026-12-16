@@ -5,7 +5,7 @@ use super::*;
 /// All-skin native layout captures at independently varied client sizes.
 pub fn audit(
     ui: Ui,
-    base: Arc<nanatype_skin::Skin>,
+    base: Arc<nanatype_skin::PreparedSkin>,
     out: &std::path::Path,
     theme: Arc<nana_ui::CompiledTheme>,
 ) {

@@ -571,13 +571,13 @@ fn custom_overlay_scene_bindings(
 mod tests {
     use super::*;
     use nanatype_model::{Document, Entrance, EntranceKind};
-    use nanatype_skin::Skin;
+    use nanatype_skin::PreparedSkin;
 
     #[test]
     fn custom_overlay_lyrics_templates_bind_lyrics_display_and_now() {
         let stage = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::EnUs,
         );
         let mirror = stage.mirror();
@@ -716,7 +716,7 @@ mod tests {
             NodeLayout, TemplateNode, TemplateNodeKind, TextRole, TextTemplate,
         };
 
-        let mut skin = Skin::default();
+        let mut skin = PreparedSkin::default();
         let tmpl_id = "test.custom_overlay".to_owned();
         let spec = TemplateSpec {
             id: tmpl_id.clone(),

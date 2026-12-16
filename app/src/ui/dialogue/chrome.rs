@@ -20,10 +20,11 @@ use nana_ui_core::{
 use nanatype_core::{DisplayView, Reveal};
 use nanatype_model::{Document, Entrance, EntranceKind, Overflow, Rgba8};
 use nanatype_skin::{
-    ContinueMotion, Dialogue, NameplateSpec, NameplateTypographySpec, ResolvedDialogue, Side, Skin,
-    anchor_frac, continue_motion, decor_motion, place, sprite_frame, tail_geometry,
+    ContinueMotion, Dialogue, NameplateSpec, NameplateTypographySpec, PreparedSkin,
+    ResolvedDialogue, Side, Skin, anchor_frac, continue_motion, decor_motion, place, sprite_frame,
+    tail_geometry,
 };
-use nanatype_template::{Anchor, ColorRef, ColorRole, DecorLayer, DecorSpec, DecorWhen, Edge};
+use nanatype_template::{Anchor, DecorLayer, DecorSpec, DecorWhen, Edge, Edges, ThemeColor};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::overflow;
@@ -46,7 +47,7 @@ pub enum Source {
 /// is not the active one.
 #[derive(Clone)]
 pub struct BoxCtx {
-    pub skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
     /// `skin:<path>` → URL for the skin's images.
     pub urls: Arc<HashMap<String, String>>,
     pub source: Source,
@@ -89,18 +90,18 @@ impl BoxCtx {
 
 fn place_decor_layout(
     l: &mut LayoutStyle,
-    inset: Option<[f32; 4]>,
+    inset: Option<Edges>,
     placement: nanatype_skin::Placement,
     width: LengthSpec,
     height: LengthSpec,
 ) {
     overlay(l);
     match inset {
-        Some([t, r, b, left]) => {
-            l.offset_top = Some(LengthSpec::Px(t));
-            l.offset_right = Some(LengthSpec::Px(r));
-            l.offset_bottom = Some(LengthSpec::Px(b));
-            l.offset_left = Some(LengthSpec::Px(left));
+        Some(inset) => {
+            l.offset_top = Some(LengthSpec::Px(inset.top));
+            l.offset_right = Some(LengthSpec::Px(inset.right));
+            l.offset_bottom = Some(LengthSpec::Px(inset.bottom));
+            l.offset_left = Some(LengthSpec::Px(inset.left));
         }
         None => {
             l.offset_left = Some(calc(placement.left.percent, placement.left.px));
@@ -112,12 +113,12 @@ fn place_decor_layout(
 }
 
 fn nameplate_label_view(
-    skin: Arc<Skin>,
+    skin: Arc<PreparedSkin>,
     typo: Option<NameplateTypographySpec>,
     initial_style: NodeStyle,
     name: impl Fn() -> String + Send + Sync + 'static,
     color: impl Fn() -> Option<Rgba8> + Send + Sync + 'static,
-    resolve: impl Fn(&Skin) -> Option<(NodeStyle, NameplateSpec)> + Send + 'static,
+    resolve: impl Fn(&PreparedSkin) -> Option<(NodeStyle, NameplateSpec)> + Send + 'static,
 ) -> AnyView {
     if let Some(typo) = typo {
         widget(
@@ -171,7 +172,7 @@ pub(crate) fn vertical_text(ui: Stage) -> bool {
     ui.display_stage().vertical_text(ui.chrome_stage())
 }
 
-pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
+pub(crate) fn canvas_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
     ui.display_stage()
         .canvas_size(ui.scene_stage(), ui.chrome_stage(), skin)
 }
@@ -213,7 +214,7 @@ fn mirror_plate(d: &mut Dialogue) {
     };
     p.offset[0] = -p.offset[0];
     if pinned {
-        d.padding.swap(0, 2);
+        std::mem::swap(&mut d.padding.left, &mut d.padding.right);
     }
 }
 
@@ -350,7 +351,7 @@ fn dialogue_frame(
 
 /// How long this skin's text takes to leave. Scramble retires itself; an
 /// exit material does too. Anything else just clears.
-fn text_exit_ms(skin: &Skin, materials_enabled: bool) -> u16 {
+fn text_exit_ms(skin: &PreparedSkin, materials_enabled: bool) -> u16 {
     if !materials_enabled {
         return 0;
     }
@@ -466,7 +467,7 @@ fn single_line_bounds(
     d: &Dialogue,
     material_padding: bool,
 ) -> SingleLineBounds {
-    let [mt, mr, mb, ml] = d.box_.margin;
+    let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
     let outer_pad_t = (overscan + mt).min(ch * 0.20);
     let outer_pad_r = (overscan + mr).min(cw * 0.20);
     let outer_pad_b = (overscan + mb).min(ch * 0.20);
@@ -476,10 +477,10 @@ fn single_line_bounds(
     let max_frame_w = (avail_w * d.box_.width_fraction).max(1.0);
     let right_cap = if material_padding { 0.18 } else { 0.25 };
     let pad = [
-        d.padding[0].min(cw * 0.25),
-        d.padding[1].min(ch * 0.20),
-        d.padding[2].min(cw * right_cap),
-        d.padding[3].min(ch * 0.20),
+        d.padding.left.min(cw * 0.25),
+        d.padding.top.min(ch * 0.20),
+        d.padding.right.min(cw * right_cap),
+        d.padding.bottom.min(ch * 0.20),
     ];
     SingleLineBounds {
         avail_h,
@@ -512,7 +513,7 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     let resolved = scope.resolved;
 
     let outer_layout = move |l: &mut LayoutStyle| {
-        let margin = resolved.with(|r| r.dialogue.box_.margin);
+        let margin = resolved.with(|r| r.dialogue.box_.margin.to_trbl());
         let [top, right, bottom, left] = margin.map(|m| LengthSpec::Px(overscan + m));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.min_height = Some(LengthSpec::Px(0.0));
@@ -724,7 +725,7 @@ fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
             let horizontal_single = single_line && !vertical;
             let (padding, bounds) = resolved.with(|r| {
                 (
-                    r.dialogue.padding,
+                    r.dialogue.padding.to_ltrb(),
                     horizontal_single.then(|| {
                         single_line_bounds(
                             display.canvas_size(scene, chrome, &text_skin),
@@ -1221,7 +1222,7 @@ fn text_port(
     ui: Stage,
     source: Source,
     single_line: bool,
-    skin: &Arc<Skin>,
+    skin: &Arc<PreparedSkin>,
     resolved: Computed<Arc<ResolvedDialogue>>,
     content: AnyView,
 ) -> AnyView {
@@ -1415,7 +1416,7 @@ fn plate_in_column(p: &NameplateSpec, vertical: bool, left: bool) -> bool {
     vertical && if left { x > 0.0 } else { x < 1.0 }
 }
 
-fn plate_label_style(ui: Stage, skin: &Skin, d: &Dialogue) -> NodeStyle {
+fn plate_label_style(ui: Stage, skin: &PreparedSkin, d: &Dialogue) -> NodeStyle {
     let p = &d.nameplate;
     let mut st = NodeStyle::default();
     let l = Arc::make_mut(&mut st.layout);
@@ -1502,7 +1503,7 @@ fn column_nameplate(
     let named = has_speaker(ui, &ctx);
     let name = speaker(ui, &ctx);
     let color = speaker_color(ui, &ctx);
-    let spec = move |skin: &Skin| {
+    let spec = move |skin: &PreparedSkin| {
         let (vertical, on_left) = ui.settings.with(|s| {
             let canvas = ui.display_canvas;
             (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
@@ -1594,7 +1595,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         return None::<AnyView>.into_any();
     }
     let artwork_clearance = if resolved.has_dialogue_artwork() || d.responsive.is_some() {
-        d.padding[2]
+        d.padding.right
     } else {
         0.
     };
@@ -1769,7 +1770,7 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
 }
 
 /// Whether a decor belongs on a box of `source` at all.
-fn decor_shown(skin: &Skin, dec: &DecorSpec) -> bool {
+fn decor_shown(skin: &PreparedSkin, dec: &DecorSpec) -> bool {
     match dec.when {
         DecorWhen::Always | DecorWhen::Display => true,
         DecorWhen::Speaker => !skin.speaker_decor_hidden,
@@ -1778,7 +1779,7 @@ fn decor_shown(skin: &Skin, dec: &DecorSpec) -> bool {
 
 /// One decoration, absolutely placed on its parent; `visible` hides it.
 pub(crate) fn decor<F>(
-    skin: &Skin,
+    skin: &PreparedSkin,
     dec: &DecorSpec,
     visible: Option<F>,
     image_url: Option<String>,
@@ -1791,7 +1792,7 @@ where
 }
 
 fn decor_on<F>(
-    skin: &Skin,
+    skin: &PreparedSkin,
     dec: &DecorSpec,
     visible: Option<F>,
     image_url: Option<String>,
@@ -1909,7 +1910,7 @@ fn tail(
         b.border_widths()[edge.index()]
     };
     let g = tail_geometry(t, border);
-    let fill = c(skin.color(t.color.unwrap_or(ColorRef::Role(ColorRole::Box))));
+    let fill = c(skin.color(t.color.unwrap_or(ThemeColor::Surface)));
     let along = t.at * 100.0;
     let [x, y, w, h] = g.rect;
     let node = move |dx: f32, dy: f32, shape: Surface| -> AnyView {
@@ -1936,7 +1937,7 @@ fn tail(
     };
     let mut below = Vec::new();
     if t.shadow {
-        for s in b.shadow_layers() {
+        for s in &b.shape.shadows {
             if s.blur == 0.0 && s.spread == 0.0 && !s.inset {
                 let color = c(skin.color(s.color));
                 below.push(node(s.dx, s.dy, Surface::tail_part(color, &g.outer)));

@@ -13,7 +13,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
 use nanatype_model::Rgba8;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 
 use super::preview_session::{change, draft};
 use super::{Draft, Pane, default_size};
@@ -410,7 +410,7 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
 }
 
 /// Font, size, colour, line height and window size for one surface.
-fn pane_fields(ui: Ui, id: &str, base: &Skin, history: bool) -> AnyView {
+fn pane_fields(ui: Ui, id: &str, base: &PreparedSkin, history: bool) -> AnyView {
     let text = if history {
         base.history.text.clone()
     } else {
@@ -574,7 +574,7 @@ fn clear_parts(d: &mut Draft) {
     d.decor_scale = None;
 }
 
-pub(super) fn controls(ui: Ui, id: &str, base: Arc<Skin>, fallback_font: bool) -> AnyView {
+pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: bool) -> AnyView {
     let reset_id = id.to_owned();
     let discard_id = id.to_owned();
     let save_id = id.to_owned();

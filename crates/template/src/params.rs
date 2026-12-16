@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::style::ColorRole;
+use crate::style::ThemeColor;
 
 pub const MAX_PARAMS: usize = 64;
 pub const MAX_PRESETS: usize = 32;
@@ -489,7 +489,7 @@ pub fn validate_schema(s: &Schema, out: &mut Vec<SkinDiagnostic>) {
                 .params
                 .get(name)
                 .is_some_and(|p| p.kind == ParamType::Color);
-            if !colour_param && ColorRole::parse(name).is_none() {
+            if !colour_param && ThemeColor::parse(name).and_then(|c| c.as_token()).is_none() {
                 err(
                     format!("param_checks.{i}.{side}"),
                     format!("`{name}` is neither a colour param nor a colour role"),

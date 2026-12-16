@@ -4,10 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use nana_ui::CompiledTheme;
-use nanatype_skin::{LoadedSkin, Skin, SkinRegistry};
+use nanatype_skin::{LoadedSkin, PreparedSkin, SkinRegistry};
 
 pub struct PreparedOverlaySkin {
-    pub skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
     pub urls: Arc<HashMap<String, String>>,
     pub default_overflow: nanatype_model::Overflow,
     pub _fonts: nana_ui::HostFontScope,
@@ -16,8 +16,8 @@ pub struct PreparedOverlaySkin {
 pub struct AppearanceState {
     pub(super) registry: SkinRegistry,
     pub(super) loaded: LoadedSkin,
-    pub skin: Arc<Skin>,
-    pub(crate) lyrics_skin: Arc<Skin>,
+    pub skin: Arc<PreparedSkin>,
+    pub(crate) lyrics_skin: Arc<PreparedSkin>,
     pub(super) overlay_skins: HashMap<String, PreparedOverlaySkin>,
     pub theme: Arc<CompiledTheme>,
     pub(crate) output_theme: Arc<CompiledTheme>,
@@ -136,7 +136,7 @@ impl super::App {
                             .contains(&nanatype_pkg::PackageCapability::Script)
                 })
         };
-        let mut register_skin_templates = |skin: &Skin| {
+        let mut register_skin_templates = |skin: &PreparedSkin| {
             let pkg_id = &skin.meta.id;
             if !skin.templates.is_empty() && is_script_pkg(pkg_id) {
                 for (tmpl_id, spec) in &skin.templates {
@@ -361,7 +361,7 @@ impl super::App {
         &mut self,
         skin_id: Option<&str>,
     ) -> (
-        Arc<Skin>,
+        Arc<PreparedSkin>,
         Arc<HashMap<String, String>>,
         nanatype_model::Overflow,
     ) {
@@ -541,10 +541,10 @@ impl super::App {
 
 pub(super) fn saved_overlay_size_commands(
     windows: &crate::windows::WindowManager,
-    skin: &Skin,
-    lyrics_skin: &Skin,
+    skin: &PreparedSkin,
+    lyrics_skin: &PreparedSkin,
     external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
-    custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
+    custom_skins: &HashMap<String, (Arc<PreparedSkin>, Arc<HashMap<String, String>>)>,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
     saved_overlay_size_commands_with(
@@ -561,10 +561,10 @@ pub(super) fn saved_overlay_size_commands_with(
     mut lookup: impl FnMut(
         &crate::windows::ManagedWindow,
     ) -> Option<(nanatype_settings::Placement, nana_ui_platform::WindowId)>,
-    skin: &Skin,
-    lyrics_skin: &Skin,
+    skin: &PreparedSkin,
+    lyrics_skin: &PreparedSkin,
     external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
-    custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
+    custom_skins: &HashMap<String, (Arc<PreparedSkin>, Arc<HashMap<String, String>>)>,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
     let mut cmds = Vec::new();
@@ -664,12 +664,12 @@ fn register_skin_fonts(
 }
 
 fn resolve_lyrics_overflow_skin(
-    base_skin: Arc<Skin>,
+    base_skin: Arc<PreparedSkin>,
     global_single_line: bool,
     lyrics_single_line: bool,
     overflow_override: Option<nanatype_model::Overflow>,
     default_overflow: nanatype_model::Overflow,
-) -> Arc<Skin> {
+) -> Arc<PreparedSkin> {
     if lyrics_single_line == global_single_line {
         return base_skin;
     }
@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn lyrics_overflow_fallback_uses_override_skin_default_overflow() {
-        let mut override_skin = Skin::default();
+        let mut override_skin = PreparedSkin::default();
         override_skin.dialogue.overflow = Overflow::Ticker;
         let base_skin = Arc::new(override_skin);
 

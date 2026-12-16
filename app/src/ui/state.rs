@@ -10,7 +10,7 @@ use std::sync::Arc;
 use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, signal};
 use nanatype_model::ChatRef;
 use nanatype_settings::Settings;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 
 use crate::i18n::Locale;
 use crate::msg::{GlobalAction, Shortcut};
@@ -232,7 +232,7 @@ impl std::ops::Deref for Ui {
 }
 
 impl Ui {
-    pub fn new(settings: Arc<Settings>, skin: Arc<Skin>, locale: Locale) -> Self {
+    pub fn new(settings: Arc<Settings>, skin: Arc<PreparedSkin>, locale: Locale) -> Self {
         let page = signal(settings::Page::General);
         // The guide reopens on the step it was left at.
         let onboard_step = signal(settings.general.onboarding_step);

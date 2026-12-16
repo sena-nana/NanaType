@@ -28,7 +28,7 @@ Package identity, name and tags are never inherited from the parent.
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # any combination of skin, resources, template, script, sounds
@@ -179,7 +179,7 @@ If the selected sound pack is deleted, fails to load or isn't visible in the cur
 
 ## General layout of the history window
 
-`history.group_speakers` controls whether consecutive messages from the same speaker share a name row. `history.padding` is the left, top, right, bottom padding when there is no panel; `history.margin` is the top, right, bottom, left margin. `history.row_padding` is each row's horizontal padding, and `history.column_inset` is extra width reserved beside the body column. Avatar size and `history.text.size` are set by the skin and overridden by the user's personalization as usual; nothing is rewritten based on a skin ID.
+`history.group_speakers` controls whether consecutive messages from the same speaker share a name row. `history.padding` is the top, right, bottom, left padding when there is no panel (also accepts a scalar or `[v, h]`); `history.margin` is the top, right, bottom, left margin. `history.row_padding` is each row's horizontal padding, and `history.column_inset` is extra width reserved beside the body column. Avatar size and `history.text.size` are set by the skin and overridden by the user's personalization as usual; nothing is rewritten based on a skin ID.
 
 New messages enter according to `history.entrance`: `slide_up` rises, `fade` fades in, `slide_left` / `slide_right` come in from the left / right, `drop` falls from above, `pop` grows out of its lower corner, `stamp` lands from slightly larger, `unfold` opens downwards from its top edge, and `tilt` is set down at an angle and straightened; `none` makes them just appear. `history.entrance_ms` is how long that takes (220 by default) and `history.entrance_ease` the curve: `smooth` (quick out, soft landing), `gentle` (slow at both ends), `overshoot` (a little past its place and back) or `linear`. Every built-in skin picks the entrance and pace that suit its theme. With reduced motion only the fade remains.
 
@@ -208,7 +208,7 @@ license = "CC-BY-4.0"
 preview = "preview.png"
 tags = ["cute", "streaming"]      # picker categories: classic streaming game retro cute elegant minimal
 
-[chrome]                          # content colors; does not affect Settings, the toolbar or other general UI
+[design_system.palette]           # content colors; does not affect Settings, the toolbar or other general UI
 appearance = "light"              # light | dark, the skin picker's light/dark category
 accent = "#e86a92"                # accent for decorations, quoted nicknames, inline tags and so on
 surface = "#ffffff"               # background reference for inline markup in the editor
@@ -222,7 +222,7 @@ weight = 500
 [dialogue]
 region = [760, 150]               # dialogue region (logical pixels)
 overscan = 18                     # transparent margin all round, so jitter / outlines aren't clipped
-padding = [20, 22, 20, 14]        # text padding: left top right bottom
+padding = [22, 20, 14, 20]        # text padding: top right bottom left (also accepts scalar or [v, h])
 background = "images/bg.png"      # optional
 overflow = "scroll"               # long text: clip cuts off / scroll follows (default) / page waits when full, then clears
                                   # / ticker never wraps: the line slides along as typing reaches the box's end (down a column in vertical text); explicit breaks still scroll up
@@ -235,11 +235,6 @@ color = "#ffffffee"
 border_color = "#f0cfdc"
 border_width = 2
 radius = 18
-inner_border_color = "#ffe4ee"    # optional inner border
-inner_border_width = 2
-glow = "#e86a9260"                # optional outer glow
-glow_blur = 12                    # blur radius of the outer glow
-shadow = { color = "#00000030", dy = 3, blur = 8 }
 frame = { image = "images/frame.png", slice = [24, 24, 24, 24], scale = 1 }   # nine-slice image, replaces the drawing above
 # repeat = false                 # the nine-slice center stretches by default; true tiles it
 width_fraction = 1.0              # box width as a fraction of the region
@@ -247,9 +242,10 @@ gradient = { angle = 160, stops = [[0, "#ffffff"], [1, "#ffe9f1"]] }   # gradien
 radii = [4, 18, 18, 18]           # per-corner radii: top-left top-right bottom-right bottom-left (replaces radius)
 border_widths = [0, 0, 0, 4]      # per-side widths: top right bottom left (replaces border_width)
 border_style = "solid"            # solid | dashed | dotted
-shadows = [                       # more shadow layers; inset = true for an inner shadow
-    { color = "#e86a9240", dy = 6, blur = 18 },
-    { color = "#ffffff", dy = 1, inset = true },
+shadows = [                       # up to 4 shadow/glow/inner-border layers; inset = true for an inner border/shadow
+    { color = "#e86a9260", blur = 12 },
+    { color = "#00000030", dy = 3, blur = 8 },
+    { color = "#ffe4ee", spread = 2, inset = true },
 ]
 margin = [0, 0, 26, 0]            # space reserved inside the region for tails and decorations: top right bottom left
 
@@ -350,16 +346,6 @@ name_color = "#e86a92"
 name_size = 14
 name_stroke = { color = "#000000", width = 2 }
 name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # name backing (optional); supports contour, gradient, border_widths and shadows
-# Or use [history.bubble] (Schema 5) with surface = "card" and override only differing fields (color / border / border_width / radius / padding / frame / material / contour / gradient / radii / shadows)
-bubble_color = "#ffffffee"
-bubble_border = "#f0cfdc"
-bubble_border_width = 1
-bubble_radius = 14
-bubble_radii = [4, 14, 14, 14]
-bubble_gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
-bubble_shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread: how far the shadow expands; inner shadows can make a double embossed line
-bubble_padding = [12, 8]          # bubble padding: horizontal vertical
-bubble_frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 gap = 10                         # spacing guide: stack keeps 12–20px depending on font size; consecutive messages by the same author 8–12px; inline 8–14px
 entrance = "slide_up"             # none | slide_up | fade | slide_left | slide_right | drop | pop | stamp | unfold | tilt
 entrance_ms = 220                 # how long the entrance takes (ms, 0–2000); rows on screen make room over the same time
@@ -375,8 +361,19 @@ time_color = "#8aa0b4"            # color of the time and role tag
 time_seconds = false              # true shows HH:MM:SS
 hide_latest = false               # true: the line still showing in the display box stays out of history for now (Settings › History can override)
 # panel behind the whole list (optional); supports surface = "panel" alignment and gradient / radii / border_widths / border_style / shadows
-panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding is left top right bottom, margin is top right bottom left
+panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding and margin use CSS order: top right bottom left
 title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # title bar at the top of the panel (optional)
+
+[history.bubble]                  # optional: message bubble; supports surface = "card" to inherit from DesignSystem and override only differing fields
+color = "#ffffffee"
+border = "#f0cfdc"
+border_width = 1
+radius = 14
+radii = [4, 14, 14, 14]
+gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
+shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread: how far the shadow expands; inner shadows can make a double embossed line
+padding = [8, 12]                 # bubble padding: vertical horizontal (or scalar / [top, right, bottom, left])
+frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
 
 [[history.decor]]                 # decorations on the panel, same fields as [[dialogue.decor]] (when and motion don't apply; history decorations stay static)
 anchor = "top_right"
@@ -406,11 +403,11 @@ bubble_opacity = 0.7              # opacity of the whole chat bubble backing (in
 [history.event]                   # gift, Super Chat and membership rows; without this table an event row looks exactly like a chat row
 layout = "card"                   # bubble: laid out like a message (default) | card: one card across the row with the avatar, name and amount inside | notice: a strip across the row without an avatar, name and text on one line
 color = "#fff0f5"                 # once any of these surface fields is written the row paints its own surface instead of the message bubble;
-border_color = "#f2c4d5"          # those left out use the bubble's bubble_color, bubble_border, bubble_border_width and bubble_radius
+border_color = "#f2c4d5"          # those left out use [history.bubble]'s color, border, border_width and radius
 border_width = 1.5
 radius = 16
 # also gradient, radii, border_widths, border_style, shadows, contour, material and border_material
-padding = [14, 10]                # horizontal vertical; defaults to bubble_padding
+padding = [14, 10]                # horizontal vertical; defaults to history.bubble.padding
 text_color = "#6b2141"            # defaults to history.text; below 4.5:1 against the fill it becomes black or white
 name_color = "#c2416f"            # the name on a card or a notice; in the bubble layout without a name_plate, the name above the bubble too
 icon = "✿"                        # a mark before the text, at most 8 characters, set in fonts.accent
@@ -466,7 +463,7 @@ contrast_guard = 3.0              # add a 1.5px outline when colored text contra
 
 ## Restricted WGSL effects
 
-The `package.toml` at the package root declares `format = 1`, `schema = 5` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
+The `package.toml` at the package root declares `format = 1`, `schema = 6` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
 
 Older formats are no longer supported.
 
@@ -479,7 +476,7 @@ Named effect tables merge by key; an inherited effect that is no longer referenc
 ```toml
 # package.toml
 format = 1
-schema = 5
+schema = 6
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -581,9 +578,9 @@ Each of the six new built-in themes uses one WGSL, one transparent decoration te
 
 `target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in `shader_effects` order; when a single program exceeds the node limit, split it into a back layer and a front layer. Configure `dialogue.box.frame` as the complete static fallback; run `cargo run -p nanatype --example skin_artwork -- crates/theme/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-theme --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
 
-## Content color reference (chrome)
+## Content color reference (design_system.palette)
 
-`[chrome]` contains only `appearance`, `accent`, `surface` and `text`. `appearance` is used for the skin picker's light/dark category; `accent` supplies the accent for decorations, quoted nicknames, inline tags and so on; `surface` is the background for inline markup in the editor; `text` is the candidate color for the content text's contrast outline.
+`[design_system.palette]` defines the skin's semantic palette (`appearance`, `accent`, `surface`, `surface_alt`, `surface_subtle`, `border`, `text`, `text_muted`, `text_on_accent`, plus optional `success`/`warning`/`danger`). `appearance` is used for the skin picker's light/dark category; `accent` supplies the accent for decorations, quoted nicknames, inline tags and so on; `surface` is the background for inline markup in the editor; `text` is the candidate color for the content text's contrast outline.
 
 The UI's light or dark mode is decided by **Settings › General › Appearance**, following the system by default. Whether the history shows times is decided in **Settings › History**, and the list always starts at the top of the content area.
 
@@ -593,7 +590,7 @@ The general UI uses NanaUI's standard light and dark palettes and a fixed accent
 
 ![Crayon as rendered](../crayon-preview.png)
 
-Schema 5 skins can use NanaUI's general fragment materials to draw textures inside boxes or glyphs. The Crayon skin uses static paper grain, a crayon border and colored-pencil hatching; body text, names, quotes and ruby use the text material for their area, and the editor doesn't enable text materials.
+Schema 6 skins can use NanaUI's general fragment materials to draw textures inside boxes or glyphs. The Crayon skin uses static paper grain, a crayon border and colored-pencil hatching; body text, names, quotes and ruby use the text material for their area, and the editor doesn't enable text materials.
 
 
 ```powershell
@@ -619,8 +616,8 @@ material = "paper"              # background fill material
 [dialogue.text]
 material = "pencil"
 
-[history]
-bubble_material = "paper"
+[history.bubble]
+material = "paper"
 
 [history.text]
 material = "pencil"
@@ -680,7 +677,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 ## Text effects and contrast
 
 - **Glow**: when text with `[shadow=color,0,0,blur]` (no offset means glow) sits on a light box, its opacity is capped at 55% and blur raised to at least 10px, so it reads as light rather than a smudge. Glows inserted from the toolbar use the skin's `accent` by default.
-- **Contrast guard** (`effects.contrast_guard`): when a run of colored text contrasts less than this value with `dialogue.box.color` (`history.bubble_color` in the history), a 1.5px outline is added beneath it, using whichever ink among the skin's text and border colors is furthest from that text (`#0f380f` for pixel). Text that already has an outline is left alone; boxes less than 50% opaque aren't checked. The built-in light skins, pixel and terminal default to 3.0; the rest default to 0 (off).
+- **Contrast guard** (`effects.contrast_guard`): when a run of colored text contrasts less than this value with `dialogue.box.color` (`history.bubble.color` in the history), a 1.5px outline is added beneath it, using whichever ink among the skin's text and border colors is furthest from that text (`#0f380f` for pixel). Text that already has an outline is left alone; boxes less than 50% opaque aren't checked. The built-in light skins, pixel and terminal default to 3.0; the rest default to 0 (off).
 - **Skin text shadow**: when `dialogue.text.shadow` is a colored glow (like terminal's green or night's blue), colored text glows in its own color instead of getting the skin's green glow; neutral drop shadows such as black stay unchanged.
 - All of the above only apply to the display box, history and skin preview; text in the input box always shows exactly as written so it can be saved as is.
 
@@ -690,14 +687,14 @@ Colors are written as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. The newer field
 
 | Role | Maps to |
 |---|---|
-| `box` | `dialogue.box.color` |
-| `border` | `dialogue.box.border_color` |
-| `accent` | `chrome.accent` |
-| `text` | `dialogue.text.color` |
+| `surface` | `design_system.palette.surface` |
+| `border` | `design_system.palette.border` |
+| `accent` | `design_system.palette.accent` |
+| `text` | `design_system.palette.text` |
 | `name` | `dialogue.nameplate.color` |
 | `name_text` | `dialogue.nameplate.text_color` |
 
-Boxes, nameplates, history panels and decorations support an optional `contour`; history bubbles use `bubble_contour`, and history name capsules can set `contour` inside `name_plate`.
+Boxes, nameplates, history panels, history bubbles (`[history.bubble]`), and decorations support an optional `contour`, and history name capsules can set `contour` inside `name_plate`.
 
 The presets are `rounded` (smooth corners and a continuous curved tail), `orbit` (offset rounded corners), `hud` (instrument-panel chamfers), `parchment` (paper edge), `cinema` (widescreen chamfers), `rpg` (stepped frame), `slant` (bevel cut), `cloud`, `chat` (comment bubble), `comic` (comic panel), `terminal` (device casing), `pixel` (pixel grooves), `sakura` (petal edge), `ink` (irregular paper), `ribbon` and `seal` (stamp).
 
@@ -741,7 +738,7 @@ Gradients are `gradient = { kind, angle, center, circle, stops }`: `kind` is `li
 
 Gradients can't be drawn on borders; for a gradient border, place a decoration with `layer = "below"` and a negative `inset` under the box.
 
-Each box has at most 4 shadow layers, and the older fields `inner_border_color`, `glow` and `shadow` each take one layer too.
+Each box supports up to 4 unified `shadows` layers (outer shadows, outer glows via `dx = 0, dy = 0, blur > 0`, and inner borders/shadows via `inset = true`).
 
 Overriding **Box color** in Settings turns off the box's gradient, and overriding **Name plate color** turns off the nameplate's gradient, so the chosen color is visible.
 
@@ -1072,9 +1069,9 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` is an optional, bounded glyph-light layer used together with the existing per-character entrance / whole-line exit materials. The mask only changes coverage; the glow, short filaments and light dust are drawn by a separate GPU layer. Glyph geometry and blur masks are cached per text layout, and animation frames only update time; skins without this configuration keep the existing rendering path.
 
-## Schema 5: Universal Design System, surface inheritance & Skin Kit v1
+## Schema 6: Universal Design System, surface inheritance & Skin Kit v1
 
-Under Schema 5 (`schema = 5`; manifests with `schema != 5` are rejected), skins provide semantic visual tokens in `[design_system]` shared by all built-in scene templates (`nanatype.dialogue`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.supporters`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`) and third-party templates. `[design_system.surfaces.*]` supports `inherits` to reuse a parent surface role (expanded acyclically on load; cycles produce an error), and `[dialogue.box]`, `[history.panel]`, and `[history.bubble]` support `surface = "<role>"` (e.g. `"primary"`, `"panel"`, `"card"`) to align with the Design System while keeping only differing fields.
+Under Schema 6 (`schema = 6`; manifests with `schema != 6` are rejected), skins provide semantic visual tokens in `[design_system]` shared by all built-in scene templates (`nanatype.dialogue`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.supporters`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`) and third-party templates. `[design_system.surfaces.*]` supports `inherits` to reuse a parent surface role (expanded acyclically on load; cycles produce an error), and `[dialogue.box]`, `[history.panel]`, and `[history.bubble]` support `surface = "<role>"` (e.g. `"primary"`, `"panel"`, `"card"`) to align with the Design System while keeping only differing fields.
 
 ```toml
 [design_system.palette]
@@ -1094,7 +1091,7 @@ color = "surface"
 border_color = "border"
 border_width = 1.0
 radius = 20.0
-padding = [16.0, 12.0, 16.0, 12.0]
+padding = [12.0, 16.0, 12.0, 16.0]
 # Supports primary, card, pill, panel, track, fill, transparent, custom:<id>, plus inherits, gradient, shadows, frame, material
 
 [design_system.surfaces.panel]
@@ -1114,7 +1111,7 @@ import = [
   "nana_frame", "nana_panel", "nana_card", "nana_badge",
   "nana_progress", "nana_divider", "nana_avatar",
   "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_dialogue", "nana_log", "nana_canvas", # nana_dialogue / nana_log are valid here for capability checks only
+  "nana_canvas",
 ]
 
 [components.nana_frame.surface]
@@ -1124,7 +1121,7 @@ border_width = 1.5
 radius = 16.0
 ```
 
-- **Skin Kit v1 (`[skin.kit]` and `[components.*]`)**: Skins only provide components they explicitly import, override, or inherit via `base`. `[components.<name>]` customizes `nana_frame`, `nana_panel`, `nana_card`, `nana_badge`, `nana_progress`, `nana_divider`, `nana_avatar`, `nana_header`, `nana_list_item`, `nana_alert`, `nana_stat`, and `nana_canvas` (`surface`, `heading`/`body`/`meta`, `layout`, `variants`, `density`). **Schema 5 rejects `[components.nana_dialogue]` and `[components.nana_log]`** — configure dialogue and history via `[dialogue]`, `[history]`, and `[design_system]` (`nana_dialogue` / `nana_log` remain in `[skin.kit].import` solely for template capability gates).
+- **Skin Kit v1 (`[skin.kit]` and `[components.*]`)**: Skins only provide components they explicitly import, override, or inherit via `base`. Skin Kit v1 has 12 standard UI components: `nana_frame`, `nana_panel`, `nana_card`, `nana_badge`, `nana_progress`, `nana_divider`, `nana_avatar`, `nana_header`, `nana_list_item`, `nana_alert`, `nana_stat`, and `nana_canvas` (`surface`, `heading`/`body`/`meta`, `layout`, `variants`, `density`). **Schema 6 rejects `nana_dialogue` and `nana_log` in both `[skin.kit].import` and `[components.*]`** — configure dialogue and history via `[dialogue]`, `[history]`, and `[design_system]`.
 
 ## Scene templates: dialogue, log, decor, shader and plugin tags
 

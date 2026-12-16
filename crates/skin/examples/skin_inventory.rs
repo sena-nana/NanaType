@@ -16,7 +16,7 @@ fn main() {
         }
         fs::write(
             dir.join("resolved.toml"),
-            toml::to_string_pretty(&*loaded.skin).unwrap(),
+            toml::to_string_pretty(&loaded.skin.skin).unwrap(),
         )
         .unwrap();
         let mut compact = standalone_manifest(&loaded.skin).unwrap();

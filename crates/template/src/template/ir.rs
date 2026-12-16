@@ -10,7 +10,7 @@ use crate::bindings::{BindingNamespace, BindingPath, TextPart, TextTemplate};
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
 use crate::params::{ParamGroup, ParamSpec, PresetSpec};
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::style::{Anchor, FileKind, TextAlign};
+use crate::style::{Anchor, Edges, FileKind, TextAlign};
 use nanatype_pkg::Localized;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,12 +200,12 @@ pub struct NodeLayout {
     pub max_height: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
-    pub padding: Option<[f32; 4]>,
-    pub margin: Option<[f32; 4]>,
+    pub padding: Option<Edges>,
+    pub margin: Option<Edges>,
     pub position: PositionMode,
     pub anchor: Option<Anchor>,
     pub offset: Option<[f32; 2]>,
-    pub inset: Option<[f32; 4]>,
+    pub inset: Option<Edges>,
     pub z_index: i16,
     pub opacity: f32,
     pub rotate: f32,
@@ -251,6 +251,14 @@ pub struct TemplateNode {
     pub when: Option<Condition>,
     pub layout: NodeLayout,
     pub kind: TemplateNodeKind,
+}
+
+/// Temporary internal Wave 4 bridge for built-in `dialogue.vue`, `history.vue`,
+/// and `danmaku.vue` templates until Wave 4 rewrites them into declarative trees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LegacyHostStageKind {
+    Dialogue,
+    Log,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -323,6 +331,14 @@ pub enum TemplateNodeKind {
         props: BTreeMap<String, KitPropValue>,
         slots: BTreeMap<String, Vec<TemplateNode>>,
         actions: BTreeMap<String, String>,
+    },
+    /// Temporary internal Wave 4 bridge for built-in `<NanaDialogue />` / `<NanaLog />`.
+    LegacyHostStage {
+        stage: LegacyHostStageKind,
+        variant: Option<String>,
+        density: Option<KitDensity>,
+        props: BTreeMap<String, KitPropValue>,
+        slots: BTreeMap<String, Vec<TemplateNode>>,
     },
 }
 
@@ -498,6 +514,32 @@ impl TemplateSpec {
         out
     }
 
+    /// Whether this template's tree contains a built-in [`LegacyHostStageKind`] bridge node.
+    pub fn uses_legacy_host_stage(&self, target: LegacyHostStageKind) -> bool {
+        fn walk(node: &TemplateNode, target: LegacyHostStageKind) -> bool {
+            match &node.kind {
+                TemplateNodeKind::LegacyHostStage { stage, slots, .. } => {
+                    *stage == target
+                        || slots
+                            .values()
+                            .any(|children| children.iter().any(|c| walk(c, target)))
+                }
+                TemplateNodeKind::Box { children, .. }
+                | TemplateNodeKind::Row { children, .. }
+                | TemplateNodeKind::Column { children, .. }
+                | TemplateNodeKind::Marquee { children, .. } => {
+                    children.iter().any(|c| walk(c, target))
+                }
+                TemplateNodeKind::List { item, .. } => walk(item, target),
+                TemplateNodeKind::KitComponent { slots, .. } => slots
+                    .values()
+                    .any(|children| children.iter().any(|c| walk(c, target))),
+                _ => false,
+            }
+        }
+        walk(&self.root, target)
+    }
+
     /// Recompute `used_components`, `used_namespaces`, and `used_state_keys` from all node trees.
     pub fn refresh_static_usage(&mut self) {
         let mut components = HashSet::new();
@@ -605,6 +647,20 @@ fn collect_static_usage(
                 }
             }
         }
+        TemplateNodeKind::LegacyHostStage { props, slots, .. } => {
+            for val in props.values() {
+                match val {
+                    KitPropValue::Bind(p) => record_binding_path(p, namespaces, state_keys),
+                    KitPropValue::Text(t) => record_text_template(t, namespaces, state_keys),
+                    KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
+                }
+            }
+            for children in slots.values() {
+                for c in children {
+                    collect_static_usage(c, components, namespaces, state_keys);
+                }
+            }
+        }
         TemplateNodeKind::Image { .. } => {}
     }
 }
@@ -640,7 +696,8 @@ fn collect_node_files<'a>(
         TemplateNodeKind::List { item, .. } => {
             collect_node_files(item, out);
         }
-        TemplateNodeKind::KitComponent { slots, .. } => {
+        TemplateNodeKind::KitComponent { slots, .. }
+        | TemplateNodeKind::LegacyHostStage { slots, .. } => {
             for children in slots.values() {
                 for c in children {
                     collect_node_files(c, out);

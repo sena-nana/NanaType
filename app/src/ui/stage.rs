@@ -12,7 +12,7 @@ use nana_ui::runtime::view::{
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, Entrance, EntranceKind};
 use nanatype_settings::Settings;
-use nanatype_skin::Skin;
+use nanatype_skin::PreparedSkin;
 use nanatype_template::TemplateSpec;
 
 use crate::canvas::Canvas;
@@ -48,7 +48,7 @@ pub struct SceneFrameDemand {
     pub next_at: Option<u64>,
 }
 
-pub type CustomSkinAssets = (Arc<Skin>, Arc<HashMap<String, String>>);
+pub type CustomSkinAssets = (Arc<PreparedSkin>, Arc<HashMap<String, String>>);
 pub type CustomOverlaySkins = HashMap<String, CustomSkinAssets>;
 pub type PluginStateMap = BTreeMap<(String, String), Signal<super::scene::BindingValue>>;
 pub type PluginCanvasMap = BTreeMap<(String, String), Signal<Arc<nanatype_plugins::CanvasBuffer>>>;
@@ -70,7 +70,7 @@ pub struct Stage {
     pub history_height: Signal<f32>,
     pub danmaku_width: Signal<f32>,
     pub danmaku_height: Signal<f32>,
-    pub skin: Signal<Arc<Skin>>,
+    pub skin: Signal<Arc<PreparedSkin>>,
     /// Resolved application appearance, independent of the selected skin.
     pub chrome_dark: Signal<bool>,
     /// Accent colour palette of the application's own windows.
@@ -145,7 +145,7 @@ pub struct Stage {
     pub display_size: Signal<[f32; 2]>,
     pub text_area_height: Signal<f32>,
     /// Independent display track signals for the Lyrics window (`Canvas::Lyrics`).
-    pub lyrics_skin: Signal<Arc<Skin>>,
+    pub lyrics_skin: Signal<Arc<PreparedSkin>>,
     pub lyrics_urls: Signal<Arc<HashMap<String, String>>>,
     pub lyrics_display: Signal<Arc<DisplayView>>,
     pub lyrics_track: super::dialogue::DisplayTrackState,
@@ -181,7 +181,7 @@ pub struct Stage {
 #[derive(Clone, Copy)]
 pub struct DisplayStage {
     pub canvas: Canvas,
-    pub skin: Signal<Arc<Skin>>,
+    pub skin: Signal<Arc<PreparedSkin>>,
     pub display: Signal<Arc<DisplayView>>,
     pub track: super::dialogue::DisplayTrackState,
     pub now: Signal<u64>,
@@ -211,7 +211,7 @@ pub struct LogStage {
 /// Logical lyrics-window signals slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct LyricsStage {
-    pub skin: Signal<Arc<Skin>>,
+    pub skin: Signal<Arc<PreparedSkin>>,
     pub urls: Signal<Arc<HashMap<String, String>>>,
     pub display: Signal<Arc<DisplayView>>,
     pub track: super::dialogue::DisplayTrackState,
@@ -475,7 +475,12 @@ impl DisplayStage {
             .with(|skin| chrome.settings.with(|s| self.canvas.vertical_text(s, skin)))
     }
 
-    pub fn canvas_size(self, scene: SceneStage, chrome: ChromeStage, skin: &Skin) -> [f32; 2] {
+    pub fn canvas_size(
+        self,
+        scene: SceneStage,
+        chrome: ChromeStage,
+        skin: &PreparedSkin,
+    ) -> [f32; 2] {
         let size = self.size.get();
         if size[0] > 0.0 && size[1] > 0.0 {
             return size;
@@ -498,7 +503,7 @@ impl SceneStage {
         self,
         chrome: ChromeStage,
         canvas: Canvas,
-        skin: &Skin,
+        skin: &PreparedSkin,
     ) -> (String, Arc<TemplateSpec>) {
         let (id, spec, _) = self.resolve_canvas_template_with_owner(chrome, canvas, skin);
         (id, spec)
@@ -510,7 +515,7 @@ impl SceneStage {
         self,
         chrome: ChromeStage,
         canvas: Canvas,
-        skin: &Skin,
+        skin: &PreparedSkin,
     ) -> (String, Arc<TemplateSpec>, Option<String>) {
         let external = self.external_templates.get();
         let owners = self.external_template_owners.get();
@@ -522,7 +527,7 @@ impl SceneStage {
     }
 
     pub fn script_package_for_resolved(
-        skin: &Skin,
+        skin: &PreparedSkin,
         resolved: &nanatype_template::ResolvedTemplate<'_>,
         external_owners: &BTreeMap<String, String>,
     ) -> Option<String> {
@@ -547,7 +552,7 @@ impl SceneStage {
             .cloned()
     }
 
-    pub fn script_package_for(self, skin: &Skin, template_id: &str) -> Option<String> {
+    pub fn script_package_for(self, skin: &PreparedSkin, template_id: &str) -> Option<String> {
         if let Some(spec) = skin.template_override(template_id) {
             if !matches!(spec.script, nanatype_template::ScriptArtifact::None) {
                 return Some(skin.meta.id.clone());
@@ -563,7 +568,7 @@ impl SceneStage {
 }
 
 impl Stage {
-    pub fn new(settings: Arc<Settings>, skin: Arc<Skin>, locale: Locale) -> Self {
+    pub fn new(settings: Arc<Settings>, skin: Arc<PreparedSkin>, locale: Locale) -> Self {
         let entrance = Entrance {
             kind: EntranceKind::None,
             ms: 0,
@@ -923,7 +928,7 @@ mod tests {
     fn test_stage() -> Stage {
         Stage::new(
             Arc::new(Settings::default()),
-            Arc::new(Skin::default()),
+            Arc::new(PreparedSkin::default()),
             Locale::EnUs,
         )
     }

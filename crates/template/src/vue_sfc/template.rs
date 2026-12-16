@@ -11,8 +11,9 @@ use crate::skin_kit::{KitComponent, KitDensity};
 use crate::style::TextAlign;
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
-    KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout, RevealBindingMode, SizeSpec,
-    TemplateNode, TemplateNodeKind, TemplateSpec, TextTemplate, ValueFormatter,
+    KitPropValue, LegacyHostStageKind, ListDirection, MAX_CONDITION_DEPTH, NodeLayout,
+    RevealBindingMode, SizeSpec, TemplateNode, TemplateNodeKind, TemplateSpec, TextTemplate,
+    ValueFormatter,
 };
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,
@@ -56,6 +57,7 @@ struct CompileCtx<'a> {
     map: &'a SourceMap,
     script: &'a ScriptAnalysis,
     styles: &'a StyleSheet,
+    allow_legacy_host_stage: bool,
     sites: Vec<ParamSite>,
     diags: Vec<SkinDiagnostic>,
 }
@@ -110,11 +112,33 @@ pub fn compile_template(
     script: &ScriptAnalysis,
     styles: &StyleSheet,
 ) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
+    compile_template_inner(full_source, map, block, script, styles, false)
+}
+
+pub fn compile_template_builtin(
+    full_source: &str,
+    map: &SourceMap,
+    block: &SfcBlock,
+    script: &ScriptAnalysis,
+    styles: &StyleSheet,
+) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
+    compile_template_inner(full_source, map, block, script, styles, true)
+}
+
+fn compile_template_inner(
+    full_source: &str,
+    map: &SourceMap,
+    block: &SfcBlock,
+    script: &ScriptAnalysis,
+    styles: &StyleSheet,
+    allow_legacy_host_stage: bool,
+) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
     let mut ctx = CompileCtx {
         full_source,
         map,
         script,
         styles,
+        allow_legacy_host_stage,
         sites: Vec::new(),
         diags: Vec::new(),
     };
@@ -732,11 +756,38 @@ fn compile_concrete_element(
     style.apply_to_layout(&mut layout);
     apply_layout_attrs(attrs, &mut layout, node_path, loop_alias, ctx);
 
-    // 1. Check 14 Skin Kit v1 components
+    // 1. Check 12 Skin Kit v1 components
     if let Some(component) = KitComponent::from_tag(tag) {
         return compile_kit_component(
             component, id, when, layout, attrs, children, loop_alias, node_path, ctx,
         );
+    }
+
+    // 1b. Temporary Wave 4 internal bridge for built-in dialogue/history/danmaku templates.
+    let legacy_stage = match tag.trim() {
+        "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(LegacyHostStageKind::Dialogue),
+        "NanaLog" | "nana-log" | "nana_log" => Some(LegacyHostStageKind::Log),
+        _ => None,
+    };
+    if let Some(stage) = legacy_stage {
+        if ctx.allow_legacy_host_stage {
+            return compile_legacy_host_stage(
+                stage, id, when, layout, attrs, children, loop_alias, node_path, ctx,
+            );
+        }
+        ctx.error(
+            offset,
+            "template.tag",
+            format!(
+                "`<{tag}>` is not a Skin Kit component in Schema 6; build custom scenes with the 12 Skin Kit components (`NanaFrame`, `NanaPanel`, `NanaCard`, ...) and host bindings instead"
+            ),
+        );
+        return TemplateNode::new(TemplateNodeKind::Column {
+            gap: 0.0,
+            align: AxisAlign::Start,
+            justify: JustifyContent::Start,
+            children: Vec::new(),
+        });
     }
 
     // Reject event bindings on non-KitComponent elements fail-closed
@@ -1279,6 +1330,53 @@ fn compile_kit_component(
             props,
             slots,
             actions,
+        },
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_legacy_host_stage(
+    stage: LegacyHostStageKind,
+    id: Option<String>,
+    when: Option<Condition>,
+    layout: NodeLayout,
+    attrs: &[RawAttr],
+    children: &[RawNode],
+    loop_alias: Option<&LoopAlias>,
+    node_path: &[NodeStep],
+    ctx: &mut CompileCtx<'_>,
+) -> TemplateNode {
+    let compiled = compile_kit_component(
+        KitComponent::NanaFrame,
+        id,
+        when,
+        layout,
+        attrs,
+        children,
+        loop_alias,
+        node_path,
+        ctx,
+    );
+    let TemplateNodeKind::KitComponent {
+        variant,
+        density,
+        props,
+        slots,
+        ..
+    } = compiled.kind
+    else {
+        unreachable!();
+    };
+    TemplateNode {
+        id: compiled.id,
+        when: compiled.when,
+        layout: compiled.layout,
+        kind: TemplateNodeKind::LegacyHostStage {
+            stage,
+            variant,
+            density,
+            props,
+            slots,
         },
     }
 }

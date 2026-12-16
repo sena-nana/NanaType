@@ -8,7 +8,6 @@ use nanatype_pkg::{DiagnosticTarget, PackageCapability, PackageManifest};
 use crate::BindingNamespace;
 use crate::design_system::ThemeColor;
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::style::ColorRole;
 use crate::template::{
     AxisAlign, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode, SizeSpec,
     TemplateNode, TemplateNodeKind,
@@ -114,7 +113,10 @@ definePresets({
     assert!(spec.used_state_keys.is_empty());
 
     // CSS padding: `12px 16px` => [left=16, top=12, right=16, bottom=12]
-    assert_eq!(spec.root.layout().padding, Some([16.0, 12.0, 16.0, 12.0]));
+    assert_eq!(
+        spec.root.layout().padding,
+        Some(crate::Edges::vh(12.0, 16.0))
+    );
     assert_eq!(spec.root.layout().width, Some(SizeSpec::Fill));
 
     // Verify v-if / v-else-if / v-else conditions and style token folding
@@ -154,7 +156,7 @@ definePresets({
     let TemplateNodeKind::Text { color, text, .. } = &col_children[1].kind else {
         panic!("expected playing Text");
     };
-    assert_eq!(*color, Some(ThemeColor::Legacy(ColorRole::Accent)));
+    assert_eq!(*color, Some(ThemeColor::Accent));
     assert_eq!(text.as_str(), "PLAYING {media.position_ms|mm:ss}");
 
     let TemplateNode {
@@ -365,7 +367,7 @@ fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
 }
 
 #[test]
-fn all_14_kit_components_and_layout_primitives_compile() {
+fn all_12_kit_components_and_layout_primitives_compile() {
     let src = r#"
 <template>
   <NanaFrame>
@@ -382,16 +384,14 @@ fn all_14_kit_components_and_layout_primitives_compile() {
         <NanaDivider />
         <NanaListItem title="Item" />
         <NanaProgress :value="media.progress" />
-        <NanaDialogue />
-        <NanaLog />
         <NanaCanvas />
       </NanaCard>
     </NanaPanel>
   </NanaFrame>
 </template>
 "#;
-    let compiled = compile_sfc("all_kit.vue", src).expect("all 14 kit components compile");
-    assert_eq!(compiled.spec.used_components.len(), 14);
+    let compiled = compile_sfc("all_kit.vue", src).expect("all 12 kit components compile");
+    assert_eq!(compiled.spec.used_components.len(), 12);
     for comp in KitComponent::ALL {
         assert!(
             compiled.spec.used_components.contains(&comp),
@@ -448,12 +448,12 @@ fn style_compiler_accepts_layout_tokens_and_rejects_hardcoded_colors_and_complex
             flex_grow: Some(1.0),
             flex_shrink: Some(0.0),
             // CSS padding: 8 12 10 14 => [left=14, top=8, right=12, bottom=10]
-            padding: Some([14.0, 8.0, 12.0, 10.0]),
-            margin: Some([4.0, 4.0, 4.0, 4.0]),
+            padding: Some(crate::Edges::trbl(8.0, 12.0, 10.0, 14.0)),
+            margin: Some(crate::Edges::all(4.0)),
             position: PositionMode::Absolute,
             anchor: None,
             offset: None,
-            inset: Some([1.0, 2.0, 3.0, 4.0]),
+            inset: Some(crate::Edges::trbl(1.0, 2.0, 3.0, 4.0)),
             z_index: 5,
             opacity: 0.9,
             rotate: 0.0,
@@ -557,7 +557,7 @@ defineParams({
 fn package_capability_script_parses_and_validates() {
     let raw = "\
 format = 1
-schema = 5
+schema = 6
 id = \"user.vue_widget\"
 version = \"1.0.0\"
 capabilities = [\"template\", \"script\"]
@@ -660,7 +660,7 @@ fn load_templates_bundle_namespaces_ids_from_package_manifest() {
     use crate::template::load_templates_bundle;
     use nanatype_pkg::{MemoryFiles, PACKAGE_MANIFEST};
 
-    let pkg = b"format = 1\nschema = 5\nid = \"example.widgets\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n";
+    let pkg = b"format = 1\nschema = 6\nid = \"example.widgets\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n";
     let card_vue = br#"<script setup>
 defineMeta({ name: "Widget", default_size: [300, 120] });
 </script>
@@ -674,31 +674,25 @@ defineMeta({ name: "Widget", default_size: [300, 120] });
 }
 
 #[test]
-fn nana_dialogue_and_nana_log_compile_and_reject_removed_legacy_tags() {
-    use crate::{KitComponent, KitPropValue, TemplateNodeKind, validate_template};
+fn builtin_legacy_host_stages_compile_while_user_sfc_rejects_them_and_legacy_tags() {
+    use crate::{
+        KitPropValue, LegacyHostStageKind, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY,
+        TemplateNodeKind, builtin_templates, validate_template,
+    };
 
-    let dialogue = r#"<script setup>
-defineMeta({ name: { "en-US": "Dialogue" }, default_size: [796, 186], supports_vertical: true });
-</script>
-<template>
-  <NanaDialogue />
-</template>
-"#;
-    let compiled = compile_sfc("dialogue.vue", dialogue).expect("NanaDialogue compiles");
+    let builtins = builtin_templates();
+    let dialogue = builtins.get(TEMPLATE_DIALOGUE).unwrap();
     assert!(matches!(
-        &compiled.spec.root.kind,
-        TemplateNodeKind::KitComponent {
-            component: KitComponent::NanaDialogue,
+        &dialogue.root.kind,
+        TemplateNodeKind::LegacyHostStage {
+            stage: LegacyHostStageKind::Dialogue,
             ..
         }
     ));
+    assert!(dialogue.used_components.is_empty());
+    assert!(dialogue.uses_legacy_host_stage(LegacyHostStageKind::Dialogue));
     let mut diags = Vec::new();
-    validate_template(
-        "test.dialogue",
-        &compiled.spec,
-        &BTreeMap::new(),
-        &mut diags,
-    );
+    validate_template("test.dialogue", dialogue, &BTreeMap::new(), &mut diags);
     assert!(
         diags
             .iter()
@@ -706,24 +700,31 @@ defineMeta({ name: { "en-US": "Dialogue" }, default_size: [796, 186], supports_v
         "{diags:?}"
     );
 
-    let log = r#"<script setup>
-defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
-</script>
-<template>
-  <NanaLog feed="danmaku" />
-</template>
-"#;
-    let compiled = compile_sfc("log.vue", log).expect("NanaLog compiles");
+    let history = builtins.get(TEMPLATE_HISTORY).unwrap();
     assert!(matches!(
-        &compiled.spec.root.kind,
-        TemplateNodeKind::KitComponent {
-            component: KitComponent::NanaLog,
+        &history.root.kind,
+        TemplateNodeKind::LegacyHostStage {
+            stage: LegacyHostStageKind::Log,
+            props,
+            ..
+        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.as_str() == "history")
+    ));
+    assert!(history.used_components.is_empty());
+    assert!(history.uses_legacy_host_stage(LegacyHostStageKind::Log));
+
+    let danmaku = builtins.get(TEMPLATE_DANMAKU).unwrap();
+    assert!(matches!(
+        &danmaku.root.kind,
+        TemplateNodeKind::LegacyHostStage {
+            stage: LegacyHostStageKind::Log,
             props,
             ..
         } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.as_str() == "danmaku")
     ));
 
     for removed in [
+        "<template><NanaDialogue /></template>",
+        "<template><NanaLog feed=\"danmaku\" /></template>",
         "<template><DialogueFrame /></template>",
         "<template><LogFrame /></template>",
         "<template><Decor image=\"a.png\" /></template>",

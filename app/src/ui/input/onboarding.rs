@@ -786,7 +786,7 @@ mod tests {
     use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
     use nanatype_settings::Settings;
 
-    fn test_skin() -> Arc<nanatype_skin::Skin> {
+    fn test_skin() -> Arc<nanatype_skin::PreparedSkin> {
         nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load(nanatype_skin::DEFAULT_SKIN)
             .unwrap()

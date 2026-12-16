@@ -51,7 +51,7 @@ pub fn own_size(kind: WindowKind, zoom: f32) -> Option<(f32, f32)> {
 }
 
 /// Logical size of a window for the current skin and settings.
-pub fn size_of(kind: WindowKind, skin: &Skin, s: &Settings) -> (f32, f32) {
+pub fn size_of(kind: WindowKind, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
     own_size(kind, zoom(kind, s, None))
         .unwrap_or_else(|| canvas::size_of(kind.canvas().expect("broadcast window"), skin, s))
 }
@@ -71,7 +71,12 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
     nana_ui_platform::WindowIcon::from_rgba(rgba, w, h).ok()
 }
 
-pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> WindowDescriptor {
+pub fn descriptor(
+    kind: WindowKind,
+    title: &str,
+    skin: &PreparedSkin,
+    s: &Settings,
+) -> WindowDescriptor {
     let win = ManagedWindow::from(kind);
     let size = size_of(kind, skin, s);
     descriptor_for(&win, title, size, skin, s)
@@ -82,7 +87,7 @@ pub fn descriptor_for(
     win: &ManagedWindow,
     title: &str,
     size: (f32, f32),
-    _skin: &Skin,
+    _skin: &PreparedSkin,
     s: &Settings,
 ) -> WindowDescriptor {
     let (w, h) = size;

@@ -11,7 +11,7 @@ mod tests;
 pub use script::{ScriptAnalysis, ScriptApi, ScriptArtifact, ScriptPolicy, analyze_script};
 pub use sfc::{SfcAttr, SfcBlock, SfcDocument, SourceMap, parse_sfc};
 pub use style::{CssColorToken, ScopedStyleRule, StyleSheet, parse_scoped_style};
-pub use template::compile_template;
+pub use template::{compile_template, compile_template_builtin};
 
 use crate::template::TemplateSpec;
 use nanatype_pkg::SkinDiagnostic;
@@ -33,6 +33,24 @@ pub fn compile_sfc_with_policy(
     file: &str,
     source: &str,
     policy: ScriptPolicy,
+) -> Result<CompiledSfc, Vec<SkinDiagnostic>> {
+    compile_sfc_inner(file, source, policy, false)
+}
+
+/// Internal compiler entry point for built-in templates (`dialogue.vue`, `history.vue`, `danmaku.vue`),
+/// allowing the temporary Wave 4 `LegacyHostStage` bridge nodes.
+pub(crate) fn compile_builtin_sfc(
+    file: &str,
+    source: &str,
+) -> Result<CompiledSfc, Vec<SkinDiagnostic>> {
+    compile_sfc_inner(file, source, ScriptPolicy::DeclarativeOnly, true)
+}
+
+fn compile_sfc_inner(
+    file: &str,
+    source: &str,
+    policy: ScriptPolicy,
+    allow_legacy_host_stage: bool,
 ) -> Result<CompiledSfc, Vec<SkinDiagnostic>> {
     let (doc, map) = parse_sfc(file, source)?;
 
@@ -58,7 +76,11 @@ pub fn compile_sfc_with_policy(
 
     let script_analysis = script_analysis.unwrap();
     let styles = styles.unwrap();
-    let mut spec = compile_template(source, &map, &doc.template, &script_analysis, &styles)?;
+    let mut spec = if allow_legacy_host_stage {
+        compile_template_builtin(source, &map, &doc.template, &script_analysis, &styles)?
+    } else {
+        compile_template(source, &map, &doc.template, &script_analysis, &styles)?
+    };
     spec.script = script_analysis.artifact.clone();
     spec.sfc_hash = Some(*blake3::hash(source.as_bytes()).as_bytes());
 
