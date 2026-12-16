@@ -17,6 +17,7 @@ version of that name):
 | --- | --- |
 | `objc2-LICENSE.md` | <https://github.com/madsmtm/objc2/blob/objc2-0.6.4/LICENSE.md> |
 | `objc2-LICENSE-MIT.txt` | <https://github.com/madsmtm/objc2/blob/main/LICENSE-MIT.txt> (the MIT crates' terms; the repository added the text later) |
+| `oxc-LICENSE.txt` | <https://github.com/oxc-project/oxc/blob/crates_v0.162.0/LICENSE> |
 | `ebml-iterable-LICENSE.txt` | <https://github.com/austinleroy/ebml-iterable/blob/master/LICENSE> |
 | `iKeySort-LICENSE.txt` | <https://github.com/iShape-Rust/iKeySort/blob/main/LICENSE> |
 | `realfft-LICENSE.txt` | <https://github.com/HEnquist/realfft/blob/master/LICENSE> |

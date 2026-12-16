@@ -89,6 +89,71 @@
       "objc2-LICENSE-MIT.txt"
     ]
   },
+  "oxc_allocator": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_ast": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_ast_macros": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_ast_visit": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_data_structures": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_diagnostics": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_ecmascript": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_estree": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_parser": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_regular_expression": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_span": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_str": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
+  "oxc_syntax": {
+    "upstream": [
+      "oxc-LICENSE.txt"
+    ]
+  },
   "realfft": {
     "upstream": [
       "realfft-LICENSE.txt"

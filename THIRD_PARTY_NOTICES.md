@@ -168,7 +168,7 @@ which NanaUI uses to compile its DirectX 12 shaders.
 
 ## Rust crates
 
-The 489 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
+The 523 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
 locked in `Cargo.lock`; NanaType's own crates are left out. Each crate's
 licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt`.
 
@@ -180,8 +180,9 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - moka 0.12.16 — <https://github.com/moka-rs/moka>
 
-### (MIT OR Apache-2.0) AND Unicode-3.0 (1)
+### (MIT OR Apache-2.0) AND Unicode-3.0 (2)
 
+- unicode-id-start 1.5.0 — <https://github.com/Boshen/unicode-id-start>
 - unicode-ident 1.0.26 — <https://github.com/dtolnay/unicode-ident>
 
 ### 0BSD OR Apache-2.0 OR MIT (1)
@@ -236,7 +237,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - rustls 0.23.46 — <https://github.com/rustls/rustls>
 
-### Apache-2.0 OR MIT (293)
+### Apache-2.0 OR MIT (297)
 
 - accesskit 0.25.2 — <https://github.com/AccessKit/accesskit>
 - accesskit_consumer 0.39.2 — <https://github.com/AccessKit/accesskit>
@@ -261,6 +262,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - block-buffer 0.12.1 — <https://github.com/RustCrypto/utils>
 - borsh 1.8.1 — <https://github.com/near/borsh-rs>
 - bumpalo 3.20.3 — <https://github.com/fitzgen/bumpalo>
+- bytecount 0.6.9 — <https://github.com/llogiq/bytecount>
 - bzip2 0.6.1 — <https://github.com/trifectatechfoundation/bzip2-rs>
 - cfg-if 1.0.4 — <https://github.com/rust-lang/cfg-if>
 - chacha20 0.10.2 — <https://github.com/RustCrypto/stream-ciphers>
@@ -403,6 +405,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - nana-wgpu-naga-bridge 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-wgpu-types 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-window 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nonmax 0.5.5 — <https://github.com/LPGhatguy/nonmax>
 - notify-types 2.1.0 — <https://github.com/notify-rs/notify>
 - num-bigint 0.5.1 — <https://github.com/rust-num/num-bigint>
 - num-complex 0.4.6 — <https://github.com/rust-num/num-complex>
@@ -446,8 +449,10 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - rustc-hash 2.1.3 — <https://github.com/rust-lang/rustc-hash>
 - rustfft 6.4.1 — <https://github.com/ejmahler/RustFFT>
 - rustls-pki-types 1.15.1 — <https://github.com/rustls/pki-types>
+- rustversion 1.0.23 — <https://github.com/dtolnay/rustversion>
 - scopeguard 1.2.0 — <https://github.com/bluss/scopeguard>
 - semver 1.0.28 — <https://github.com/dtolnay/semver>
+- seq-macro 0.3.6 — <https://github.com/dtolnay/seq-macro>
 - serde 1.0.229 — <https://github.com/serde-rs/serde>
 - serde_core 1.0.229 — <https://github.com/serde-rs/serde>
 - serde_derive 1.0.229 — <https://github.com/serde-rs/serde>
@@ -631,11 +636,14 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - rustls-webpki 0.103.15 — <https://github.com/rustls/webpki>
 - untrusted 0.9.0 — <https://github.com/briansmith/untrusted>
 
-### MIT (60)
+### MIT (85)
 
 - block2 0.6.2 — <https://github.com/madsmtm/objc2>
 - bytes 1.12.1 — <https://github.com/tokio-rs/bytes>
+- castaway 0.2.4 — <https://github.com/sagebind/castaway>
 - color_quant 1.1.0 — <https://github.com/image-rs/color_quant>
+- compact_str 0.10.0 — <https://github.com/ParkMyCar/compact_str>
+- cow-utils 0.1.3 — <https://github.com/RReverser/cow-utils-rs>
 - data-encoding 2.11.1 — <https://github.com/ia0/data-encoding>
 - deflate64 0.1.12 — <https://github.com/anatawa12/deflate64-rs>
 - dlib 0.5.3 — <https://github.com/elinorbgr/dlib>
@@ -664,6 +672,24 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - objc2-foundation 0.3.2 — <https://github.com/madsmtm/objc2>
 - ordered-float 5.5.0 — <https://github.com/reem/rust-ordered-float>
 - os_info 3.15.0 — <https://github.com/stanislav-tkach/os_info>
+- oxc_allocator 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_ast 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_ast_macros 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_ast_visit 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_data_structures 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_diagnostics 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_ecmascript 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_estree 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_index 5.0.1 — <https://github.com/oxc-project/oxc-index-vec>
+- oxc_parser 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_regular_expression 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_span 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_str 0.162.0 — <https://github.com/oxc-project/oxc>
+- oxc_syntax 0.162.0 — <https://github.com/oxc-project/oxc>
+- phf 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_generator 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_macros 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_shared 0.14.0 — <https://github.com/rust-phf/rust-phf>
 - pico-args 0.5.0 — <https://github.com/RazrFalcon/pico-args>
 - realfft 3.5.0 — <https://github.com/HEnquist/realfft>
 - rgb 0.8.53 — <https://github.com/kornelski/rust-rgb>
@@ -673,8 +699,11 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - ruzstd 0.9.0 — <https://github.com/KillingSpark/zstd-rs>
 - simd-adler32 0.3.10 — <https://github.com/mcountryman/simd-adler32>
 - slab 0.4.12 — <https://github.com/tokio-rs/slab>
+- smawk 0.3.3 — <https://github.com/mgeisler/smawk>
 - strict-num 0.1.1 — <https://github.com/RazrFalcon/strict-num>
 - synstructure 0.13.2 — <https://github.com/mystor/synstructure>
+- synstructure 0.14.0 — <https://github.com/mystor/synstructure>
+- textwrap 0.16.4 — <https://github.com/mgeisler/textwrap>
 - tiff 0.11.3 — <https://github.com/image-rs/image-tiff>
 - tokio 1.53.3 — <https://github.com/tokio-rs/tokio>
 - tokio-macros 2.7.2 — <https://github.com/tokio-rs/tokio>
@@ -693,6 +722,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - xmlwriter 0.1.0 — <https://github.com/RazrFalcon/xmlwriter>
 - zip 9.1.3 — <https://github.com/zip-rs/zip2>
 - zmij 1.0.23 — <https://github.com/dtolnay/zmij>
+- zmij_ecma 1.0.23 — <https://github.com/magic-akari/zmij_ecma>
 
 ### MIT OR Unlicense (13)
 
@@ -723,26 +753,30 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - symphonia-metadata 0.5.5 — <https://github.com/pdeljanov/Symphonia>
 - symphonia-utils-xiph 0.5.5 — <https://github.com/pdeljanov/Symphonia>
 
-### Unicode-3.0 (18)
+### Unicode-3.0 (22)
 
-- icu_collections 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_locale_core 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_normalizer 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_normalizer_data 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_properties 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_properties_data 2.3.0 — <https://github.com/unicode-org/icu4x>
-- icu_provider 2.3.1 — <https://github.com/unicode-org/icu4x>
+- icu_collections 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_locale_core 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_locale_fallback 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_locale_fallback_data 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_normalizer 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_normalizer_data 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_properties 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_properties_data 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_provider 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_segmenter 2.4.0 — <https://github.com/unicode-org/icu4x>
+- icu_segmenter_data 2.4.0 — <https://github.com/unicode-org/icu4x>
 - litemap 0.8.3 — <https://github.com/unicode-org/icu4x>
 - potential_utf 0.1.6 — <https://github.com/unicode-org/icu4x>
-- tinystr 0.8.4 — <https://github.com/unicode-org/icu4x>
+- tinystr 0.8.5 — <https://github.com/unicode-org/icu4x>
 - writeable 0.6.4 — <https://github.com/unicode-org/icu4x>
-- yoke 0.8.3 — <https://github.com/unicode-org/icu4x>
-- yoke-derive 0.8.2 — <https://github.com/unicode-org/icu4x>
+- yoke 0.8.4 — <https://github.com/unicode-org/icu4x>
+- yoke-derive 0.8.4 — <https://github.com/unicode-org/icu4x>
 - zerofrom 0.1.8 — <https://github.com/unicode-org/icu4x>
 - zerofrom-derive 0.1.7 — <https://github.com/unicode-org/icu4x>
 - zerotrie 0.2.5 — <https://github.com/unicode-org/icu4x>
-- zerovec 0.11.8 — <https://github.com/unicode-org/icu4x>
-- zerovec-derive 0.11.6 — <https://github.com/unicode-org/icu4x>
+- zerovec 0.11.9 — <https://github.com/unicode-org/icu4x>
+- zerovec-derive 0.11.7 — <https://github.com/unicode-org/icu4x>
 
 ### Zlib (3)
 
