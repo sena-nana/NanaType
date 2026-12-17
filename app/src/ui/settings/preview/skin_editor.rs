@@ -1,6 +1,5 @@
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
@@ -15,8 +14,7 @@ use nana_ui_core::{AlignSpec, LengthSpec};
 use nanatype_model::Rgba8;
 use nanatype_skin::PreparedSkin;
 
-use super::preview_session::{change, draft};
-use super::{Draft, Pane, default_size};
+use super::{Draft, Pane, change, default_size, draft};
 use crate::msg::{FontImportFor, Msg, SkinMsg};
 use crate::ui::Ui;
 use crate::ui::kit::{self, gap, hint};
@@ -35,9 +33,6 @@ const WINDOW_SCALES: [u32; 4] = [75, 125, 150, 200];
 /// The line heights the slider snaps to: tight, comfortable, double and
 /// the ends. The skin's own value joins them (see [`line_marks`]).
 const LINE_SNAPS: [f64; 6] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0];
-
-static FONT_AVAILABILITY: LazyLock<Mutex<HashMap<String, bool>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn surface_key(base: &str, history: bool) -> String {
     format!("{base}-{}", if history { "history" } else { "display" })
@@ -546,15 +541,7 @@ fn font_missing(font: &str, fallback_font: bool, imported: &[crate::fonts::Famil
     }) {
         return false;
     }
-    let key = trimmed.to_ascii_lowercase();
-    if let Some(&cached) = FONT_AVAILABILITY.lock().unwrap().get(&key) {
-        return cached;
-    }
-    let missing = !nana_ui::shaped_face_families(trimmed, "Aa字")
-        .iter()
-        .any(|f| f.eq_ignore_ascii_case(trimmed));
-    FONT_AVAILABILITY.lock().unwrap().insert(key, missing);
-    missing
+    !crate::skin_theme::available(trimmed)
 }
 
 /// Whether `d` sets nothing of its own, so every field follows the skin.

@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// A program is healthy after this many draws, or this long and one more
@@ -242,6 +242,26 @@ impl Guard {
             Err(e) => nanatype_diag::report!(crate::diag::SHADER_GUARD_FAILED; "{e}"),
         }
     }
+}
+
+/// Process-wide crash guard shared by skin shaders, skin materials, and
+/// built-in text shader lanes.
+static SHARED: LazyLock<Mutex<Guard>> = LazyLock::new(Default::default);
+
+pub(super) fn shared() -> MutexGuard<'static, Guard> {
+    SHARED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) fn watch(hash: &str) -> bool {
+    shared().watch(hash)
+}
+
+pub(super) fn draw(hash: &str, now: Instant) -> bool {
+    shared().draw(hash, now)
+}
+
+pub(super) fn is_blocked(hash: &str) -> bool {
+    shared().is_blocked(hash)
 }
 
 #[cfg(test)]

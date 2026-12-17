@@ -7,7 +7,7 @@ use nana_ui::{
 };
 use nanatype_wgsl::MAX_SHADER_CACHE_BYTES;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Instant;
 
@@ -171,29 +171,428 @@ pub fn set_rest_frames(on: bool) -> bool {
     REST_FRAMES.swap(on, Ordering::Relaxed)
 }
 
-struct State {
+/// Compiled shader pipelines and one-time compile-error reporting.
+struct PipelineCache {
+    inner: Mutex<PipelineCacheInner>,
+    /// Sum of `texture_bytes` across cached pipelines, readable without taking `inner`.
+    texture_bytes: AtomicUsize,
+}
+
+#[derive(Default)]
+struct PipelineCacheInner {
     pipelines: HashMap<PipelineKey, Pending>,
-    masks: LruMap<MaskKey, Prepared>,
-    blits: LruMap<(DeviceGeneration, GpuTextureFormat), Arc<Blit>>,
-    scales: Scales,
     reported: HashSet<PipelineKey>,
 }
 
-impl Default for State {
+impl Default for PipelineCache {
     fn default() -> Self {
         Self {
-            pipelines: HashMap::new(),
-            masks: LruMap::new(32),
-            blits: LruMap::new(16),
-            scales: Scales::default(),
-            reported: HashSet::new(),
+            inner: Mutex::default(),
+            texture_bytes: AtomicUsize::new(0),
         }
     }
 }
 
+enum PipelineLookup {
+    Ready {
+        pipeline: Arc<Pipeline>,
+        texture_bytes: usize,
+    },
+    Pending,
+    Failed {
+        hash: String,
+        error: String,
+    },
+}
+
+impl PipelineCache {
+    fn texture_bytes(&self) -> usize {
+        self.texture_bytes.load(Ordering::Acquire)
+    }
+
+    fn sync_texture_bytes(&self, inner: &PipelineCacheInner) -> usize {
+        let total = inner
+            .pipelines
+            .values()
+            .map(|p| p.texture_bytes)
+            .sum::<usize>();
+        self.texture_bytes.store(total, Ordering::Release);
+        total
+    }
+
+    fn clear_reported(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reported
+            .clear();
+    }
+
+    fn retire_generation(&self, retired: DeviceGeneration) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.pipelines.retain(|(g, _, _, _), _| *g != retired);
+        inner.reported.retain(|(g, _, _, _)| *g != retired);
+        self.sync_texture_bytes(&inner);
+    }
+
+    fn stats(&self) -> (usize, usize, usize) {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let programs = inner.pipelines.len();
+        let bytes = inner
+            .pipelines
+            .values()
+            .map(|p| p.texture_bytes)
+            .sum::<usize>();
+        let pending = inner
+            .pipelines
+            .values()
+            .filter(|p| p.value.get().is_none())
+            .count();
+        (programs, bytes, pending)
+    }
+
+    fn get_or_compile(
+        &self,
+        material: &Arc<Material>,
+        c: &SceneGpuPassContext<'_>,
+    ) -> PipelineLookup {
+        let pk = (
+            c.gpu.generation(),
+            c.target_format,
+            c.presentation,
+            material.program.hash.clone(),
+        );
+        let texture_bytes = material
+            .program
+            .textures
+            .iter()
+            .map(|t| t.size[0] as usize * t.size[1] as usize * 4)
+            .sum::<usize>()
+            .max(8);
+
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.pipelines.contains_key(&pk) {
+            let used_textures = self.sync_texture_bytes(&inner);
+            if inner.pipelines.len() >= 32
+                || used_textures + texture_bytes > MAX_SHADER_CACHE_BYTES / 2
+            {
+                let live: HashSet<String> = MATERIALS
+                    .snapshot()
+                    .into_iter()
+                    .map(|m| m.program.hash.clone())
+                    .collect();
+                inner
+                    .pipelines
+                    .retain(|(_, _, _, hash), p| live.contains(hash) || p.value.get().is_none());
+                let after = self.sync_texture_bytes(&inner);
+                if inner.pipelines.len() >= 32 || after + texture_bytes > MAX_SHADER_CACHE_BYTES / 2
+                {
+                    return PipelineLookup::Pending;
+                }
+            }
+            let Some(pending) = try_compile_async(
+                c.gpu.wgpu().device().clone(),
+                c.target_format,
+                material.program.clone(),
+                texture_bytes,
+            ) else {
+                return PipelineLookup::Pending;
+            };
+            inner.pipelines.insert(pk.clone(), pending);
+            self.sync_texture_bytes(&inner);
+        }
+        let Some(pending) = inner.pipelines.get(&pk) else {
+            return PipelineLookup::Pending;
+        };
+        let Some(result) = pending.value.get() else {
+            return PipelineLookup::Pending;
+        };
+        match result {
+            Ok(pipeline) => PipelineLookup::Ready {
+                pipeline: pipeline.clone(),
+                texture_bytes,
+            },
+            Err(err) => {
+                let err = err.clone();
+                if inner.reported.insert(pk) {
+                    PipelineLookup::Failed {
+                        hash: material.program.hash.clone(),
+                        error: err,
+                    }
+                } else {
+                    PipelineLookup::Pending
+                }
+            }
+        }
+    }
+}
+
+/// Cached blit pipelines for copying frozen rest frames to a destination format.
+struct BlitCache {
+    blits: Mutex<LruMap<(DeviceGeneration, GpuTextureFormat), Arc<Blit>>>,
+}
+
+impl Default for BlitCache {
+    fn default() -> Self {
+        Self {
+            blits: Mutex::new(LruMap::new(16)),
+        }
+    }
+}
+
+impl BlitCache {
+    fn get_or_create(&self, gpu: &GpuContext, format: GpuTextureFormat) -> Arc<Blit> {
+        let key = (gpu.generation(), format);
+        let mut blits = self.blits.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(blit) = blits.get(&key) {
+            return blit.clone();
+        }
+        let blit = Arc::new(blit_pipeline(gpu.wgpu().device(), format));
+        blits.insert(key, blit.clone());
+        blit
+    }
+
+    fn retire_generation(&self, retired: DeviceGeneration) {
+        self.blits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(g, _), _| *g != retired);
+    }
+}
+
+/// Per-output DPI scale records populated during the prepare pass.
+#[derive(Default)]
+struct ScaleCache {
+    scales: Mutex<Scales>,
+}
+
+impl ScaleCache {
+    fn record(
+        &self,
+        generation: DeviceGeneration,
+        material_id: u64,
+        dest_size: [u32; 2],
+        scale: f32,
+    ) {
+        self.scales
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record(generation, material_id, dest_size, scale);
+    }
+
+    fn get(&self, generation: DeviceGeneration, material_id: u64, dest_size: [u32; 2]) -> f32 {
+        self.scales.lock().unwrap_or_else(|e| e.into_inner()).get(
+            generation,
+            material_id,
+            dest_size,
+        )
+    }
+
+    fn retain_live(&self) {
+        self.scales
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(_, id, _)| MATERIALS.contains(*id));
+    }
+
+    fn retire_generation(&self, retired: DeviceGeneration) {
+        self.scales
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(g, _, _)| *g != retired);
+    }
+
+    fn len(&self) -> usize {
+        self.scales.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+/// Prepared per-material GPU bindings (R8 coverage masks, slot uniforms, and
+/// baked rest frames), bounded under [`MAX_SHADER_CACHE_BYTES`].
+struct MaskCache {
+    masks: Mutex<LruMap<MaskKey, Prepared>>,
+}
+
+impl Default for MaskCache {
+    fn default() -> Self {
+        Self {
+            masks: Mutex::new(LruMap::new(32)),
+        }
+    }
+}
+
+impl MaskCache {
+    fn contains(&self, key: &MaskKey) -> bool {
+        self.masks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(key)
+    }
+
+    fn retain_live(&self) {
+        self.masks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, m| m.material.strong_count() > 0);
+    }
+
+    fn retire_generation(&self, retired: DeviceGeneration) {
+        self.masks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(g, _, _, _, _, _), _| *g != retired);
+    }
+
+    fn stats(&self) -> (usize, usize, usize, usize) {
+        let masks = self.masks.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            masks.len(),
+            masks.values().map(Prepared::held).sum::<usize>(),
+            masks.values().map(|m| m.uniforms.len()).sum(),
+            masks.values().map(|m| m.frozen.len()).sum(),
+        )
+    }
+}
+
+/// Upload a freshly built coverage mask, static/dynamic textures, and param
+/// slots for `material` and insert the resulting [`Prepared`] into `masks`.
+#[allow(clippy::too_many_arguments)]
+fn prepare_mask_entry<'a>(
+    masks: &'a mut LruMap<MaskKey, Prepared>,
+    key: MaskKey,
+    material: &Arc<Material>,
+    c: &SceneGpuPassContext<'_>,
+    extent: [u32; 2],
+    scale: f32,
+    pipeline: Arc<Pipeline>,
+    pipeline_texture_bytes: usize,
+    total_pipeline_texture_bytes: usize,
+    prebuilt_mask: Option<Vec<u8>>,
+) -> Option<&'a mut Prepared> {
+    masks.retain(|_, m| m.material.strong_count() > 0);
+    // R8Unorm uses 1 byte per texel for coverage.
+    let mask_bytes = extent[0] as usize * extent[1] as usize;
+    let max_dim = 8192.min(c.gpu.wgpu().device().limits().max_texture_dimension_2d);
+    if extent.contains(&0)
+        || extent.iter().any(|x| *x > max_dim)
+        || mask_bytes > MAX_SHADER_CACHE_BYTES / 2
+    {
+        return None;
+    }
+    while masks.len() >= 32
+        || masks.values().map(Prepared::held).sum::<usize>()
+            + total_pipeline_texture_bytes
+            + mask_bytes
+            + 8 * 192
+            + SLOT_BYTES
+            > MAX_SHADER_CACHE_BYTES
+    {
+        masks.evict_oldest()?;
+    }
+    let mask = prebuilt_mask.unwrap_or_else(|| build_coverage(material, extent, scale));
+    let mask_view = upload_gpu_texture(
+        c.gpu,
+        "skin coverage",
+        extent,
+        GpuTextureFormat::R8_UNORM,
+        &mask,
+        extent[0],
+    )?;
+    let gpu = c.gpu.wgpu();
+    let device = gpu.device();
+    let upload = |texture: &wgpu::Texture, size: [u32; 2], bytes_per_pixel: u32, bytes: &[u8]| {
+        gpu.queue().write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size[0] * bytes_per_pixel),
+                rows_per_image: Some(size[1]),
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+    };
+    let slots = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("skin shader param slots"),
+        size: SLOT_BYTES as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let slot_bytes: [u8; SLOT_BYTES] = f32_bytes(&material.slots);
+    gpu.queue().write_buffer(&slots, 0, &slot_bytes);
+    // Textures are immutable; upload once with their first prepared mask.
+    let first = !pipeline.uploaded.swap(true, Ordering::Relaxed);
+    if first {
+        for (i, t) in pipeline.textures.iter().enumerate() {
+            if let Some(source) = material.program.textures.get(i) {
+                upload(t, source.size, 4, &source.bytes);
+            } else {
+                upload(t, [1, 1], 4, &[0; 4]);
+            }
+        }
+    }
+    let mut dynamic_bytes = 0usize;
+    let mut slot_views = [
+        pipeline.textures[0].create_view(&Default::default()),
+        pipeline.textures[1].create_view(&Default::default()),
+    ];
+    for (slot, maybe_dyn) in material.dynamic_textures.iter().enumerate() {
+        if let Some(tex) = maybe_dyn
+            && !tex.size.contains(&0)
+            && tex.bytes.len() == tex.size[0] as usize * tex.size[1] as usize * 4
+            && let Some(dyn_view) = upload_gpu_texture(
+                c.gpu,
+                "scene dynamic shader texture",
+                tex.size,
+                GpuTextureFormat::RGBA8_UNORM_SRGB,
+                &tex.bytes,
+                tex.size[0] * 4,
+            )
+        {
+            dynamic_bytes += tex.bytes.len();
+            slot_views[slot] = dyn_view;
+        }
+    }
+    if let Some(w) = c.gpu_work {
+        w.record_realloc();
+        w.record_upload(
+            mask.len()
+                + SLOT_BYTES
+                + dynamic_bytes
+                + if first { pipeline_texture_bytes } else { 0 },
+        );
+    }
+    masks.insert(
+        key,
+        Prepared {
+            material: Arc::downgrade(material),
+            uniforms: Default::default(),
+            bake_uniforms: Default::default(),
+            textures: [mask_view, slot_views[0].clone(), slot_views[1].clone()],
+            pipeline,
+            slots,
+            bytes: mask_bytes + SLOT_BYTES + dynamic_bytes,
+            frozen: Vec::new(),
+        },
+    );
+    masks.get_mut(&key)
+}
+
 #[derive(Default)]
 struct Renderer {
-    state: Mutex<State>,
+    pipelines: PipelineCache,
+    masks: MaskCache,
+    blits: BlitCache,
+    scales: ScaleCache,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -210,293 +609,81 @@ pub fn register(registry: &mut SceneGpuRendererRegistry) {
 }
 
 pub(super) fn clear_reported() {
-    SHARED
-        .state
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .reported
-        .clear();
+    SHARED.pipelines.clear_reported();
 }
 
 /// Release dead view bindings even when the next theme is entirely static.
 pub fn collect_garbage() {
-    let mut state = SHARED.state.lock().unwrap_or_else(|e| e.into_inner());
-    state.masks.retain(|_, m| m.material.strong_count() > 0);
-    state.scales.retain(|(_, id, _)| MATERIALS.contains(*id));
+    SHARED.masks.retain_live();
+    SHARED.scales.retain_live();
 }
 
 pub fn cache_stats() -> CacheStats {
-    let state = SHARED.state.lock().unwrap_or_else(|e| e.into_inner());
+    let (programs, pipeline_bytes, pending) = SHARED.pipelines.stats();
+    let (masks, mask_bytes, uniforms, frozen) = SHARED.masks.stats();
+    let scales = SHARED.scales.len();
     CacheStats {
-        programs: state.pipelines.len(),
-        masks: state.masks.len(),
-        bytes: state
-            .pipelines
-            .values()
-            .map(|p| p.texture_bytes)
-            .sum::<usize>()
-            + state.masks.values().map(|m| m.held()).sum::<usize>(),
-        uniforms: state.masks.values().map(|m| m.uniforms.len()).sum(),
-        scales: state.scales.len(),
+        programs,
+        masks,
+        bytes: pipeline_bytes + mask_bytes,
+        uniforms,
+        scales,
         compilations: COMPILED.load(Ordering::Relaxed),
         refused: REFUSED.load(Ordering::Relaxed),
         uniform_allocations: allocations(),
-        frozen: state.masks.values().map(|m| m.frozen.len()).sum(),
-        pending: state
-            .pipelines
-            .values()
-            .filter(|p| p.value.get().is_none())
-            .count(),
+        frozen,
+        pending,
     }
 }
 
-impl State {
-    fn held(&self) -> usize {
-        self.pipelines
-            .values()
-            .map(|p| p.texture_bytes)
-            .sum::<usize>()
-            + self.masks.values().map(Prepared::held).sum::<usize>()
+fn mask_extent_and_key(
+    material: &Material,
+    c: &SceneGpuPassContext<'_>,
+    scale: f32,
+) -> Option<([u32; 2], MaskKey)> {
+    let bounds = [c.bounds.width, c.bounds.height];
+    let max_dim = 8192.min(c.gpu.wgpu().device().limits().max_texture_dimension_2d);
+    if bounds.contains(&0) || bounds.iter().any(|x| *x > max_dim) {
+        return None;
     }
-
-    fn blit(&mut self, gpu: &GpuContext, format: GpuTextureFormat) -> Arc<Blit> {
-        let key = (gpu.generation(), format);
-        if let Some(blit) = self.blits.get(&key) {
-            return blit.clone();
-        }
-        let blit = Arc::new(blit_pipeline(gpu.wgpu().device(), format));
-        self.blits.insert(key, blit.clone());
-        blit
-    }
-
-    fn retire_generation(&mut self, retired: DeviceGeneration) {
-        self.pipelines.retain(|(g, _, _, _), _| *g != retired);
-        self.masks.retain(|(g, _, _, _, _, _), _| *g != retired);
-        self.blits.retain(|(g, _), _| *g != retired);
-        self.scales.retain(|(g, _, _)| *g != retired);
-    }
-
-    fn prepare(
-        &mut self,
-        material: &Arc<Material>,
-        c: &SceneGpuPassContext<'_>,
-        scale: f32,
-        disabled: bool,
-        prebuilt_mask: Option<Vec<u8>>,
-        compile_failure: &mut Option<(String, String)>,
-    ) -> Option<&mut Prepared> {
-        let generation = c.gpu.generation();
-        let bounds = [c.bounds.width, c.bounds.height];
-        if bounds.contains(&0)
-            || bounds
-                .iter()
-                .any(|x| *x > 8192.min(c.gpu.wgpu().device().limits().max_texture_dimension_2d))
-        {
-            return None;
-        }
-        let extent = if material.full_coverage {
-            [1, 1]
+    let extent = if material.full_coverage {
+        [1, 1]
+    } else {
+        bounds
+    };
+    let key = (
+        c.gpu.generation(),
+        c.target_format,
+        c.presentation,
+        material.id,
+        extent,
+        if material.full_coverage {
+            0
         } else {
-            bounds
-        };
-        let key = (
-            generation,
-            c.target_format,
-            c.presentation,
-            material.id,
-            extent,
-            if material.full_coverage {
-                0
-            } else {
-                scale.to_bits()
-            },
-        );
-        if self.masks.contains_key(&key) {
-            return self.masks.get_mut(&key);
+            scale.to_bits()
+        },
+    );
+    Some((extent, key))
+}
+
+impl Renderer {
+    fn retire_generation(&self, retired: DeviceGeneration) {
+        self.pipelines.retire_generation(retired);
+        self.masks.retire_generation(retired);
+        self.blits.retire_generation(retired);
+        self.scales.retire_generation(retired);
+    }
+
+    /// The paint-only scale of `m` in this output.
+    fn scale_of(&self, m: &Material, c: &SceneGpuPassContext<'_>) -> f32 {
+        let logical = *m.logical_size.lock().unwrap_or_else(|e| e.into_inner());
+        if logical[0] > 0.0 && logical[1] > 0.0 {
+            (c.bounds.width as f32 / logical[0])
+                .min(c.bounds.height as f32 / logical[1])
+                .max(0.0001)
+        } else {
+            self.scales.get(c.gpu.generation(), m.id, c.dest_size)
         }
-        self.scales.retain(|(_, id, _)| MATERIALS.contains(*id));
-        self.masks.retain(|_, m| m.material.strong_count() > 0);
-        // R8Unorm uses 1 byte per texel for coverage.
-        let mask_bytes = extent[0] as usize * extent[1] as usize;
-        if extent.contains(&0)
-            || extent
-                .iter()
-                .any(|x| *x > 8192.min(c.gpu.wgpu().device().limits().max_texture_dimension_2d))
-            || mask_bytes > MAX_SHADER_CACHE_BYTES / 2
-        {
-            return None;
-        }
-        if disabled {
-            return None;
-        }
-        let pk = (
-            generation,
-            c.target_format,
-            c.presentation,
-            material.program.hash.clone(),
-        );
-        let texture_bytes = material
-            .program
-            .textures
-            .iter()
-            .map(|t| t.size[0] as usize * t.size[1] as usize * 4)
-            .sum::<usize>()
-            .max(8);
-        let used_textures = self
-            .pipelines
-            .values()
-            .map(|p| p.texture_bytes)
-            .sum::<usize>();
-        if !self.pipelines.contains_key(&pk) {
-            if self.pipelines.len() >= 32
-                || used_textures + texture_bytes > MAX_SHADER_CACHE_BYTES / 2
-            {
-                let live: HashSet<String> = MATERIALS
-                    .snapshot()
-                    .into_iter()
-                    .map(|m| m.program.hash.clone())
-                    .collect();
-                self.pipelines
-                    .retain(|(_, _, _, hash), p| live.contains(hash) || p.value.get().is_none());
-                if self.pipelines.len() >= 32
-                    || self
-                        .pipelines
-                        .values()
-                        .map(|p| p.texture_bytes)
-                        .sum::<usize>()
-                        + texture_bytes
-                        > MAX_SHADER_CACHE_BYTES / 2
-                {
-                    return None;
-                }
-            }
-            let pending = try_compile_async(
-                c.gpu.wgpu().device().clone(),
-                c.target_format,
-                material.program.clone(),
-                texture_bytes,
-            )?;
-            self.pipelines.insert(pk.clone(), pending);
-        }
-        let pending = self.pipelines.get(&pk)?;
-        let pipeline = match pending.value.get()? {
-            Ok(p) => p,
-            Err(e) => {
-                if self.reported.insert(pk.clone()) {
-                    *compile_failure = Some((material.program.hash.clone(), e.clone()));
-                }
-                return None;
-            }
-        };
-        let texture_used = self
-            .pipelines
-            .values()
-            .map(|p| p.texture_bytes)
-            .sum::<usize>();
-        while self.masks.len() >= 32
-            || self.masks.values().map(Prepared::held).sum::<usize>()
-                + texture_used
-                + mask_bytes
-                + 8 * 192
-                + SLOT_BYTES
-                > MAX_SHADER_CACHE_BYTES
-        {
-            self.masks.evict_oldest()?;
-        }
-        let mask = prebuilt_mask.unwrap_or_else(|| build_coverage(material, extent, scale));
-        let mask_view = upload_gpu_texture(
-            c.gpu,
-            "skin coverage",
-            extent,
-            GpuTextureFormat::R8_UNORM,
-            &mask,
-            extent[0],
-        )?;
-        let gpu = c.gpu.wgpu();
-        let device = gpu.device();
-        let upload =
-            |texture: &wgpu::Texture, size: [u32; 2], bytes_per_pixel: u32, bytes: &[u8]| {
-                gpu.queue().write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    bytes,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(size[0] * bytes_per_pixel),
-                        rows_per_image: Some(size[1]),
-                    },
-                    wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                );
-            };
-        let slots = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("skin shader param slots"),
-            size: SLOT_BYTES as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let slot_bytes: [u8; SLOT_BYTES] = f32_bytes(&material.slots);
-        gpu.queue().write_buffer(&slots, 0, &slot_bytes);
-        // Textures are immutable; upload once with their first prepared mask.
-        let first = !pipeline.uploaded.swap(true, Ordering::Relaxed);
-        if first {
-            for (i, t) in pipeline.textures.iter().enumerate() {
-                if let Some(source) = material.program.textures.get(i) {
-                    upload(t, source.size, 4, &source.bytes);
-                } else {
-                    upload(t, [1, 1], 4, &[0; 4]);
-                }
-            }
-        }
-        let mut dynamic_bytes = 0usize;
-        let mut slot_views = [
-            pipeline.textures[0].create_view(&Default::default()),
-            pipeline.textures[1].create_view(&Default::default()),
-        ];
-        for (slot, maybe_dyn) in material.dynamic_textures.iter().enumerate() {
-            if let Some(tex) = maybe_dyn
-                && !tex.size.contains(&0)
-                && tex.bytes.len() == tex.size[0] as usize * tex.size[1] as usize * 4
-                && let Some(dyn_view) = upload_gpu_texture(
-                    c.gpu,
-                    "scene dynamic shader texture",
-                    tex.size,
-                    GpuTextureFormat::RGBA8_UNORM_SRGB,
-                    &tex.bytes,
-                    tex.size[0] * 4,
-                )
-            {
-                dynamic_bytes += tex.bytes.len();
-                slot_views[slot] = dyn_view;
-            }
-        }
-        if let Some(w) = c.gpu_work {
-            w.record_realloc();
-            w.record_upload(
-                mask.len() + SLOT_BYTES + dynamic_bytes + if first { texture_bytes } else { 0 },
-            );
-        }
-        self.masks.insert(
-            key,
-            Prepared {
-                material: Arc::downgrade(material),
-                uniforms: Default::default(),
-                bake_uniforms: Default::default(),
-                textures: [mask_view, slot_views[0].clone(), slot_views[1].clone()],
-                pipeline: pipeline.clone(),
-                slots,
-                bytes: mask_bytes + SLOT_BYTES + dynamic_bytes,
-                frozen: Vec::new(),
-            },
-        );
-        self.masks.get_mut(&key)
     }
 }
 
@@ -525,10 +712,7 @@ impl SceneGpuRenderer for Renderer {
         let Ok(material_id) = node.custom.resource.parse::<u64>() else {
             return;
         };
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .scales
+        self.scales
             .record(c.gpu.generation(), material_id, c.dest_size, c.scale_factor);
     }
 
@@ -570,19 +754,6 @@ fn draws(m: &Material, animated: bool, opacity: f32) -> bool {
     true
 }
 
-/// The paint-only scale of `m` in this output.
-fn scale_of(state: &mut State, m: &Material, c: &SceneGpuPassContext<'_>) -> f32 {
-    let registered = state.scales.get(c.gpu.generation(), m.id, c.dest_size);
-    let logical = *m.logical_size.lock().unwrap_or_else(|e| e.into_inner());
-    if logical[0] > 0.0 && logical[1] > 0.0 {
-        (c.bounds.width as f32 / logical[0])
-            .min(c.bounds.height as f32 / logical[1])
-            .max(0.0001)
-    } else {
-        registered
-    }
-}
-
 /// Bytes a rest frame for `shot` takes, if it fits beside what the other
 /// materials hold. `others` excludes this material's own rest frames, which
 /// a new one may replace.
@@ -608,31 +779,50 @@ fn prebuild_coverage_if_missing(
     renderer: &Renderer,
     m: &Material,
     c: &SceneGpuPassContext<'_>,
-) -> Option<(f32, Vec<u8>)> {
+    scale: f32,
+    key: &MaskKey,
+) -> Option<Vec<u8>> {
     if m.full_coverage {
         return None;
     }
     let bounds = [c.bounds.width, c.bounds.height];
-    if bounds.contains(&0) {
+    if bounds.contains(&0) || renderer.masks.contains(key) {
         return None;
     }
-    let (scale, needs) = {
-        let mut state = renderer.state.lock().unwrap_or_else(|e| e.into_inner());
-        let scale = scale_of(&mut state, m, c);
-        let key = (
-            c.gpu.generation(),
-            c.target_format,
-            c.presentation,
-            m.id,
-            bounds,
-            scale.to_bits(),
-        );
-        (scale, !state.masks.contains_key(&key))
-    };
-    needs.then(|| (scale, build_coverage(m, bounds, scale)))
+    Some(build_coverage(m, bounds, scale))
+}
+
+enum MaskPipelineCheck {
+    Cached,
+    Ready(Arc<Pipeline>, usize),
+    Pending,
+    Failed { hash: String, error: String },
 }
 
 impl Renderer {
+    /// Ensure a mask entry is prepared if missing, without holding two cache
+    /// locks at once. Returns [`MaskPipelineCheck::Ready`] when a new mask entry
+    /// must be inserted under `self.masks`.
+    fn resolve_pipeline_if_missing(
+        &self,
+        m: &Arc<Material>,
+        c: &SceneGpuPassContext<'_>,
+        key: &MaskKey,
+    ) -> MaskPipelineCheck {
+        if self.masks.contains(key) {
+            return MaskPipelineCheck::Cached;
+        }
+        self.scales.retain_live();
+        match self.pipelines.get_or_compile(m, c) {
+            PipelineLookup::Ready {
+                pipeline,
+                texture_bytes,
+            } => MaskPipelineCheck::Ready(pipeline, texture_bytes),
+            PipelineLookup::Pending => MaskPipelineCheck::Pending,
+            PipelineLookup::Failed { hash, error } => MaskPipelineCheck::Failed { hash, error },
+        }
+    }
+
     /// Draw `node` into `pass`. A frozen program is shaded once into a rest
     /// frame and copied from then on; with no rest frame yet and `defer`,
     /// return `false` so the painter calls `render`, which bakes one first.
@@ -655,33 +845,57 @@ impl Renderer {
             let retired = policy.observe(c.gpu.generation(), Some(c.gpu));
             (policy.is_disabled(&m.program.hash), retired)
         };
-        let prebuilt = if disabled {
-            None
-        } else {
-            prebuild_coverage_if_missing(self, &m, &c).map(|(_, bytes)| bytes)
+        if let Some(retired) = retired {
+            self.retire_generation(retired);
+        }
+        if disabled {
+            return true;
+        }
+        let scale = self.scale_of(&m, &c);
+        let Some((extent, key)) = mask_extent_and_key(&m, &c, scale) else {
+            return true;
         };
-        let mut compile_failure: Option<(String, String)> = None;
-        let instant = Instant::now();
-        let cost = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(retired) = retired {
-                state.retire_generation(retired);
-            }
-            if disabled {
+        let prebuilt = prebuild_coverage_if_missing(self, &m, &c, scale, &key);
+        let blit = (!animated && REST_FRAMES.load(Ordering::Relaxed))
+            .then(|| self.blits.get_or_create(c.gpu, c.target_format));
+        let ready_pipeline = match self.resolve_pipeline_if_missing(&m, &c, &key) {
+            MaskPipelineCheck::Cached => None,
+            MaskPipelineCheck::Ready(pipeline, texture_bytes) => Some((pipeline, texture_bytes)),
+            MaskPipelineCheck::Pending => {
+                m.set_warming(m.spec.static_fallback && active_compiles() > 0);
                 return true;
             }
-            let scale = scale_of(&mut state, &m, &c);
-            let held = state.held();
-            let blit = (!animated && REST_FRAMES.load(Ordering::Relaxed))
-                .then(|| state.blit(c.gpu, c.target_format));
-            let Some(prepared) =
-                state.prepare(&m, &c, scale, disabled, prebuilt, &mut compile_failure)
-            else {
+            MaskPipelineCheck::Failed { hash, error } => {
                 m.set_warming(m.spec.static_fallback && active_compiles() > 0);
-                drop(state);
-                if let Some((hash, err)) = compile_failure {
-                    store().record_compile_error(&hash, &err);
-                }
+                store().record_compile_error(&hash, &error);
+                return true;
+            }
+        };
+        let total_pipeline_bytes = self.pipelines.texture_bytes();
+        let instant = Instant::now();
+        let cost = {
+            let mut masks = self.masks.masks.lock().unwrap_or_else(|e| e.into_inner());
+            let held = total_pipeline_bytes + masks.values().map(Prepared::held).sum::<usize>();
+            let prepared = if masks.contains_key(&key) {
+                masks.get_mut(&key)
+            } else if let Some((pipeline, texture_bytes)) = ready_pipeline {
+                prepare_mask_entry(
+                    &mut masks,
+                    key,
+                    &m,
+                    &c,
+                    extent,
+                    scale,
+                    pipeline,
+                    texture_bytes,
+                    total_pipeline_bytes,
+                    prebuilt,
+                )
+            } else {
+                None
+            };
+            let Some(prepared) = prepared else {
+                m.set_warming(m.spec.static_fallback && active_compiles() > 0);
                 return true;
             };
             m.set_warming(false);
@@ -776,26 +990,51 @@ impl Renderer {
             let retired = policy.observe(c.gpu.generation(), Some(c.gpu));
             (policy.is_disabled(&m.program.hash), retired)
         };
+        if let Some(retired) = retired {
+            self.retire_generation(retired);
+        }
         if disabled {
             return;
         }
-        let prebuilt = prebuild_coverage_if_missing(self, &m, c).map(|(_, bytes)| bytes);
-        let instant = Instant::now();
-        let mut compile_failure: Option<(String, String)> = None;
-        let baked_cost = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(retired) = retired {
-                state.retire_generation(retired);
+        let scale = self.scale_of(&m, c);
+        let Some((extent, key)) = mask_extent_and_key(&m, c, scale) else {
+            return;
+        };
+        let prebuilt = prebuild_coverage_if_missing(self, &m, c, scale, &key);
+        let ready_pipeline = match self.resolve_pipeline_if_missing(&m, c, &key) {
+            MaskPipelineCheck::Cached => None,
+            MaskPipelineCheck::Ready(pipeline, texture_bytes) => Some((pipeline, texture_bytes)),
+            MaskPipelineCheck::Pending => return,
+            MaskPipelineCheck::Failed { hash, error } => {
+                store().record_compile_error(&hash, &error);
+                return;
             }
-            let scale = scale_of(&mut state, &m, c);
-            let held = state.held();
-            let shot = shot(&m, c, scale);
-            let Some(prepared) = state.prepare(&m, c, scale, false, prebuilt, &mut compile_failure)
-            else {
-                drop(state);
-                if let Some((hash, err)) = compile_failure {
-                    store().record_compile_error(&hash, &err);
-                }
+        };
+        let total_pipeline_bytes = self.pipelines.texture_bytes();
+        let shot = shot(&m, c, scale);
+        let instant = Instant::now();
+        let baked_cost = {
+            let mut masks = self.masks.masks.lock().unwrap_or_else(|e| e.into_inner());
+            let held = total_pipeline_bytes + masks.values().map(Prepared::held).sum::<usize>();
+            let prepared = if masks.contains_key(&key) {
+                masks.get_mut(&key)
+            } else if let Some((pipeline, texture_bytes)) = ready_pipeline {
+                prepare_mask_entry(
+                    &mut masks,
+                    key,
+                    &m,
+                    c,
+                    extent,
+                    scale,
+                    pipeline,
+                    texture_bytes,
+                    total_pipeline_bytes,
+                    prebuilt,
+                )
+            } else {
+                None
+            };
+            let Some(prepared) = prepared else {
                 return;
             };
             if prepared.frozen.iter().any(|f| f.key == shot.key) {

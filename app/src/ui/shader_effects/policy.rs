@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::super::effects::DeviceGenerations;
-use super::super::shader_guard::Guard;
+use super::super::shader_guard::{self, Guard};
 
 /// What all skin programs together may cost in one second: per-pixel cost
 /// (`ShaderProgram::cost`) times covered pixels, summed over every draw.
@@ -83,7 +83,6 @@ pub(super) struct PolicyStore {
     states: HashMap<String, ShaderPolicyState>,
     disable_reasons: HashMap<String, String>,
     device_losses: HashMap<String, u8>,
-    guard: Guard,
     generations: DeviceGenerations,
     /// Aligned with `generations` (max 4): `None` when only materials drew on it.
     devices: Vec<(DeviceGeneration, Option<GpuContext>)>,
@@ -194,19 +193,19 @@ impl PolicyStore {
                 .then_some("it was running when NanaType or the GPU driver stopped");
             self.disable(&hash, DisableReason::CrashGuard, why);
         }
-        self.guard = guard;
+        *shader_guard::shared() = guard;
     }
 
     pub fn close_guard(&mut self) {
-        self.guard.close();
+        shader_guard::shared().close();
     }
 
     pub fn flush_guard(&self) {
-        self.guard.flush();
+        shader_guard::shared().flush();
     }
 
     pub fn retry_disabled(&mut self) {
-        self.guard.reset();
+        shader_guard::shared().reset();
         if !self.states.is_empty() {
             bump_policy_epoch();
         }
@@ -329,11 +328,11 @@ impl PolicyStore {
     }
 
     pub fn watch_guard(&mut self, hash: &str) -> bool {
-        self.guard.watch(hash)
+        shader_guard::watch(hash)
     }
 
     pub fn draw_guard(&mut self, hash: &str, now: Instant) -> bool {
-        self.guard.draw(hash, now)
+        shader_guard::draw(hash, now)
     }
 
     pub fn note_draw(

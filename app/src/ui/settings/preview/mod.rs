@@ -1,7 +1,6 @@
 //! Isolated, unsaved skin editing. Only Save dispatches an application message.
-mod preview_session;
-mod preview_stage;
 mod skin_editor;
+mod stage;
 
 pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
 use nana_ui::icons_tabler as ti;
@@ -10,19 +9,55 @@ use nana_ui::runtime::view::{
 };
 use nana_ui::runtime::{Activate, SizeChanged, Stack};
 use nana_ui_core::{AlignSpec, LengthSpec};
+use nanatype_settings::Settings;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use self::preview_session::param_schema_version;
-use self::preview_stage::preview_stage;
 use self::skin_editor::{action, controls};
+use self::stage::preview_stage;
 use crate::msg::{Msg, SettingsMsg, SkinMsg};
-use crate::ui::Ui;
 use crate::ui::kit::{self, gap, hint};
+use crate::ui::{SkinRow, Ui};
 
-pub use self::preview_session::load_draft;
-pub(in crate::ui::settings) use self::preview_session::select;
-#[cfg(test)]
-pub(in crate::ui::settings) use self::preview_session::{change, draft};
+pub fn load_draft(settings: &Settings, id: &str, ui: Ui) -> Draft {
+    Draft::load(settings, id, *ui)
+}
+
+pub(in crate::ui::settings) fn draft(ui: Ui, id: &str) -> Draft {
+    crate::ui::preview::draft(*ui, id)
+}
+
+pub(in crate::ui::settings) fn change(ui: Ui, id: &str, f: impl FnOnce(&mut Draft)) {
+    crate::ui::preview::change(*ui, id, f)
+}
+
+/// Both skin catalogue layouts preview a skin on selection; the preview
+/// asks for its stage once it shows (see [`view`]).
+pub(in crate::ui::settings) fn select(previewing: Signal<Option<String>>, row: &SkinRow) {
+    if row.error.is_none() {
+        previewing.set(Some(row.id.clone()));
+    }
+}
+
+/// Fingerprint of a catalogue row's availability, fonts, and parameter/preset
+/// schema so the editor remounts only when the skin schema or validity changes,
+/// never when `ui.media.skin_preview` finishes loading.
+fn param_schema_version(row: Option<&SkinRow>) -> u64 {
+    let mut h = DefaultHasher::new();
+    let Some(row) = row.filter(|r| r.error.is_none()) else {
+        0u8.hash(&mut h);
+        return h.finish();
+    };
+    let Some(skin) = row.skin.as_ref() else {
+        1u8.hash(&mut h);
+        return h.finish();
+    };
+    2u8.hash(&mut h);
+    row.fallback_font.hash(&mut h);
+    format!("{:?}", (&skin.params, &skin.presets)).hash(&mut h);
+    h.finish()
+}
 
 /// The stage and the fields side by side: each column's basis and the
 /// least it narrows to before they stack.
@@ -32,7 +67,7 @@ const COLUMN_MIN_W: f32 = 280.0;
 /// Set one surface's body font in skin `id`'s editor draft (a font imported
 /// from that surface's picker).
 pub fn set_font(ui: Ui, id: &str, history: bool, family: &str) {
-    preview_session::change(ui, id, |d| d.pane_mut(history).font = family.to_owned());
+    change(ui, id, |d| d.pane_mut(history).font = family.to_owned());
 }
 
 pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {

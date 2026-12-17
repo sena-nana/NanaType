@@ -34,9 +34,10 @@ pub(crate) mod speech;
 pub mod stage;
 pub mod state;
 pub mod surface;
-pub mod sweep;
-pub mod text_light;
-pub mod text_scramble;
+pub use effects::sweep;
+pub mod text_effects;
+pub use text_effects::light as text_light;
+pub use text_effects::scramble as text_scramble;
 pub mod tray_hint;
 pub mod twitch;
 

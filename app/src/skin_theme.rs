@@ -219,26 +219,31 @@ pub fn uses_fallback_font(skin: &Skin) -> bool {
 /// with whatever is installed.
 pub const NANA_UI_FAMILIES: &[&str] = &[nana_ui_core::fonts::UI_FONT_FAMILY];
 
+/// Single bounded process-wide cache of whether a font family resolves to itself
+/// when shaped (rather than falling back to another face).
+static FONT_AVAILABILITY: LazyLock<Mutex<HashMap<String, bool>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// Whether text asked for in `family` is drawn in that family: one NanaUI
 /// embeds ([`NANA_UI_FAMILIES`]), or one installed on this system.
 pub fn available(family: &str) -> bool {
+    let trimmed = family.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
     NANA_UI_FAMILIES
         .iter()
-        .any(|f| f.eq_ignore_ascii_case(family))
-        || installed(family)
+        .any(|f| f.eq_ignore_ascii_case(trimmed))
+        || installed(trimmed)
 }
 
 /// Whether the text engine shapes with `family` itself rather than a
-/// fallback. Cached: the answer only changes when fonts are installed.
+/// fallback. Cached in [`FONT_AVAILABILITY`]: the answer only changes when
+/// fonts are installed.
 fn installed(family: &str) -> bool {
     const MAX_ENTRIES: usize = 256;
-    static CACHE: LazyLock<Mutex<HashMap<String, bool>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    let key = family.trim().to_lowercase();
-    if key.is_empty() {
-        return false;
-    }
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let key = family.to_lowercase();
+    let mut cache = FONT_AVAILABILITY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(found) = cache.get(&key) {
         return *found;
     }
@@ -250,7 +255,7 @@ fn installed(family: &str) -> bool {
     }
     let found = nana_ui::shaped_face_families(family, "Aa字")
         .iter()
-        .any(|f| f.eq_ignore_ascii_case(family.trim()));
+        .any(|f| f.eq_ignore_ascii_case(family));
     cache.insert(key, found);
     found
 }

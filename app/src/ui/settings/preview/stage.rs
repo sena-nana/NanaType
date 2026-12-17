@@ -1,16 +1,15 @@
+//! Reactive skin preview stage: swaps placeholder for prepared surfaces
+//! without remounting the surrounding editor controls.
 use std::sync::Arc;
 
 use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, widget};
 use nana_ui_core::LengthSpec;
 
-use super::preview_session::draft;
-use super::{stage_pair, stage_pair_placeholder};
+use super::{draft, stage_pair, stage_pair_placeholder};
 use crate::ui::kit::gap;
 use crate::ui::{SkinRow, Ui};
 
-/// Reactive preview stage: swaps placeholder for prepared surfaces without
-/// remounting the surrounding editor controls.
 pub(super) fn preview_stage(ui: Ui, row: SkinRow, width: Signal<f32>) -> AnyView {
     let skin_id = row.id.clone();
     dynamic(
