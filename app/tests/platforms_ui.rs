@@ -13,8 +13,11 @@ use std::sync::Arc;
 fn on_tab(locale: Locale, settings: Settings, tab: PlatformTab) -> Ui {
     let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
     ui.settings_ui.platform_tab.set(tab);
-    ui.settings_ui.page.set(settings::Page::DanmakuHistory);
-    ui.settings_ui.subtab.set(0);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::DanmakuHistory(
+            settings::DanmakuHistoryTab::Platforms,
+        ));
     ui
 }
 

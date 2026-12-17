@@ -423,7 +423,7 @@ pub fn apply_test_settings_msg(
     *settings != before
 }
 
-/// Apply UI-state messages (`SetInputPopup`, `SettingsPage`, `SettingsTarget`,
+/// Apply UI-state messages (`SetInputPopup`, `SettingsTarget`,
 /// `SettingsPlatform`, `Dock`, and `Settings`) emitted by Views in headless tests,
 /// returning any non-`Settings` messages so callers can assert on them.
 pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
@@ -446,30 +446,18 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                     }
                     Msg::Window(WindowMsg::SettingsPlatform(platform)) => {
                         ui.settings_ui.platform_tab.set_if_changed(*platform);
-                        ui.settings_ui
-                            .page
-                            .set(nanatype::ui::settings::Page::DanmakuHistory);
-                        ui.settings_ui.subtab.set(0);
+                        ui.settings_ui.route.set(
+                            nanatype::ui::settings::SettingsRoute::DanmakuHistory(
+                                nanatype::ui::settings::DanmakuHistoryTab::Platforms,
+                            ),
+                        );
                         ui.settings_ui.advanced_open.set(false);
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set_if_changed(false);
                     }
-                    Msg::Window(WindowMsg::SettingsPage(page)) => {
-                        ui.settings_ui.page.set(*page);
-                        ui.settings_ui.subtab.set(0);
-                        ui.settings_ui.advanced_open.set(false);
-                        ui.input.playbook_open.set_if_changed(false);
-                        ui.settings_ui.search.set(String::new());
-                        ui.settings_ui.skins_library.set_if_changed(false);
-                    }
-                    Msg::Window(WindowMsg::SettingsTarget {
-                        page,
-                        subtab,
-                        advanced,
-                    }) => {
-                        ui.settings_ui.page.set(*page);
-                        ui.settings_ui.subtab.set(*subtab);
+                    Msg::Window(WindowMsg::SettingsTarget { route, advanced }) => {
+                        ui.settings_ui.route.set(*route);
                         ui.settings_ui.advanced_open.set(*advanced);
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());

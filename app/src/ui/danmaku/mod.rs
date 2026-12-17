@@ -168,8 +168,9 @@ fn empty(ui: Ui) -> AnyView {
             .key("chat-empty-connect")
             .on_cx(|_, _: &Activate, cx| {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                    page: crate::ui::settings::Page::DanmakuHistory,
-                    subtab: 0,
+                    route: crate::ui::settings::SettingsRoute::DanmakuHistory(
+                        crate::ui::settings::DanmakuHistoryTab::Platforms,
+                    ),
                     advanced: false,
                 }));
             })

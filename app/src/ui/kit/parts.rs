@@ -13,6 +13,7 @@ use nana_ui::runtime::view::{
 use nana_ui::runtime::{
     Activate, Button, ColorField, EmptyState, Icon, IconButton, IconGlyph, NodeStyle, NumberInput,
     RangeField, SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea, TextInput,
+    ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
@@ -653,6 +654,100 @@ pub fn compact_switch(checked: bool) -> Switch {
     let mut s = Switch::new("", checked);
     s.size = ControlSize::Small;
     s
+}
+
+/// Apply square `diameter` × `diameter` zero-padded full-round capsule geometry.
+pub fn apply_capsule_icon_layout(style: &mut NodeStyle, diameter: f32) {
+    let l = Arc::make_mut(&mut style.layout);
+    l.width = Some(LengthSpec::Px(diameter));
+    l.min_width = Some(LengthSpec::Px(diameter));
+    l.height = Some(LengthSpec::Px(diameter));
+    l.min_height = Some(LengthSpec::Px(diameter));
+    l.padding_left = Some(LengthSpec::Px(0.0));
+    l.padding_right = Some(LengthSpec::Px(0.0));
+    l.padding_top = Some(LengthSpec::Px(0.0));
+    l.padding_bottom = Some(LengthSpec::Px(0.0));
+    l.flex_shrink = Some(0.0);
+    style.radius = Some(RadiusTier::Full);
+}
+
+/// A compact circular icon button (`diameter` px, `RadiusTier::Full`, tooltipped).
+pub fn capsule_icon_button(glyph: Icon, label: impl Into<String>, diameter: f32) -> IconButton {
+    let label = label.into();
+    let mut button = IconButton::new(glyph, label.clone())
+        .size(ControlSize::Small)
+        .with_tooltip(label);
+    apply_capsule_icon_layout(&mut button.style, diameter);
+    button
+}
+
+/// A compact card row with a truncating label on the left and a bound compact switch on the right.
+pub fn switch_row<M: Send + 'static>(
+    label: String,
+    key: impl ToString,
+    checked: impl Fn() -> bool + Send + Sync + 'static,
+    on_toggle: impl Fn(bool) -> M + Send + Sync + 'static,
+) -> AnyView {
+    let initial = checked();
+    let sw = widget(compact_switch(initial).accessible_name(label.clone()))
+        .key(key.to_string())
+        .bind(move |s: &mut Switch| s.checked = checked())
+        .on_cx(move |_, e: &ToggleChanged, cx| {
+            cx.dispatch_program_all(on_toggle(e.checked));
+        });
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_height = Some(LengthSpec::Px(super::tokens::COMPACT_ROW_MIN_H))),
+    )
+    .children((
+        widget(
+            Text::new(label)
+                .style({
+                    let mut st = Type::Label.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })
+                .truncating(),
+        ),
+        sw,
+    ))
+    .into_any()
+}
+
+/// Shared layout for a skin thumbnail card tile: thumbnail preview well over
+/// a title row and optional detail/compat line, keeping widths constrained.
+pub fn skin_card_tile(
+    thumb: AnyView,
+    title_row: AnyView,
+    detail: Option<AnyView>,
+    gap_step: nana_ui_core::SpacingStep,
+    footer_pad_x: f32,
+) -> AnyView {
+    let footer = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::HAIR)
+            .width(LengthSpec::Fill)
+            .padding_xy(footer_pad_x, 0.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((title_row, detail));
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap_step)
+            .grow(1.0)
+            .shrink(1.0)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((thumb, footer))
+    .into_any()
 }
 
 /// Height of a compact slider's box / value capsule, sitting inline with small controls.

@@ -9,10 +9,12 @@
 
 pub mod keycap;
 mod layout;
+mod obs_guide;
 mod parts;
 pub mod theme;
 mod tokens;
 
 pub use layout::*;
+pub use obs_guide::*;
 pub use parts::*;
 pub use tokens::*;

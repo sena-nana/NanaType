@@ -51,6 +51,184 @@ pub(crate) fn chat_panel_style(ui: Ui) -> AnyView {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TypingHotkeysTab {
+    #[default]
+    Typing,
+    Hotkeys,
+}
+
+impl TypingHotkeysTab {
+    pub const ALL: &'static [Self] = &[Self::Typing, Self::Hotkeys];
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Typing => "settings-subtab-typing",
+            Self::Hotkeys => "settings-subtab-hotkeys",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum LookPlaybackTab {
+    #[default]
+    Skins,
+    Playback,
+    Sound,
+    Windows,
+}
+
+impl LookPlaybackTab {
+    pub const ALL: &'static [Self] = &[Self::Skins, Self::Playback, Self::Sound, Self::Windows];
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Skins => "settings-subtab-skins",
+            Self::Playback => "settings-subtab-playback",
+            Self::Sound => "settings-subtab-sound",
+            Self::Windows => "settings-subtab-windows",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AssetsVoiceTab {
+    #[default]
+    Assets,
+    Voice,
+}
+
+impl AssetsVoiceTab {
+    pub const ALL: &'static [Self] = &[Self::Assets, Self::Voice];
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Assets => "settings-subtab-assets",
+            Self::Voice => "settings-subtab-voice",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DanmakuHistoryTab {
+    #[default]
+    Platforms,
+    ChatPanel,
+    History,
+    Interaction,
+}
+
+impl DanmakuHistoryTab {
+    pub const ALL: &'static [Self] = &[
+        Self::Platforms,
+        Self::ChatPanel,
+        Self::History,
+        Self::Interaction,
+    ];
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Platforms => "settings-subtab-platforms",
+            Self::ChatPanel => "settings-subtab-chat-panel",
+            Self::History => "settings-subtab-history",
+            Self::Interaction => "settings-subtab-interaction",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum StreamExtendTab {
+    #[default]
+    Output,
+    Integrations,
+    Packages,
+    Lyrics,
+}
+
+impl StreamExtendTab {
+    pub const ALL: &'static [Self] = &[
+        Self::Output,
+        Self::Integrations,
+        Self::Packages,
+        Self::Lyrics,
+    ];
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Output => "settings-subtab-output",
+            Self::Integrations => "settings-subtab-integrations",
+            Self::Packages => "settings-subtab-packages",
+            Self::Lyrics => "settings-subtab-lyrics",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SettingsRoute {
+    #[default]
+    General,
+    RolesProfiles,
+    TypingHotkeys(TypingHotkeysTab),
+    LookPlayback(LookPlaybackTab),
+    AssetsVoice(AssetsVoiceTab),
+    DanmakuHistory(DanmakuHistoryTab),
+    StreamExtend(StreamExtendTab),
+    About,
+}
+
+impl SettingsRoute {
+    /// Every settings route, in sidebar and sub-tab order.
+    pub const ALL: &'static [Self] = &[
+        Self::General,
+        Self::RolesProfiles,
+        Self::TypingHotkeys(TypingHotkeysTab::Typing),
+        Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
+        Self::LookPlayback(LookPlaybackTab::Skins),
+        Self::LookPlayback(LookPlaybackTab::Playback),
+        Self::LookPlayback(LookPlaybackTab::Sound),
+        Self::LookPlayback(LookPlaybackTab::Windows),
+        Self::AssetsVoice(AssetsVoiceTab::Assets),
+        Self::AssetsVoice(AssetsVoiceTab::Voice),
+        Self::DanmakuHistory(DanmakuHistoryTab::Platforms),
+        Self::DanmakuHistory(DanmakuHistoryTab::ChatPanel),
+        Self::DanmakuHistory(DanmakuHistoryTab::History),
+        Self::DanmakuHistory(DanmakuHistoryTab::Interaction),
+        Self::StreamExtend(StreamExtendTab::Output),
+        Self::StreamExtend(StreamExtendTab::Integrations),
+        Self::StreamExtend(StreamExtendTab::Packages),
+        Self::StreamExtend(StreamExtendTab::Lyrics),
+        Self::About,
+    ];
+
+    pub const fn page(self) -> Page {
+        match self {
+            Self::General => Page::General,
+            Self::RolesProfiles => Page::RolesProfiles,
+            Self::TypingHotkeys(_) => Page::TypingHotkeys,
+            Self::LookPlayback(_) => Page::LookPlayback,
+            Self::AssetsVoice(_) => Page::AssetsVoice,
+            Self::DanmakuHistory(_) => Page::DanmakuHistory,
+            Self::StreamExtend(_) => Page::StreamExtend,
+            Self::About => Page::About,
+        }
+    }
+
+    pub const fn subtab_key(self) -> Option<&'static str> {
+        match self {
+            Self::TypingHotkeys(tab) => Some(tab.label_key()),
+            Self::LookPlayback(tab) => Some(tab.label_key()),
+            Self::AssetsVoice(tab) => Some(tab.label_key()),
+            Self::DanmakuHistory(tab) => Some(tab.label_key()),
+            Self::StreamExtend(tab) => Some(tab.label_key()),
+            Self::General | Self::RolesProfiles | Self::About => None,
+        }
+    }
+
+    pub const fn from_page(page: Page) -> Self {
+        page.default_route()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     General,
@@ -87,6 +265,52 @@ impl Page {
         Self::About,
     ];
 
+    pub const fn default_route(self) -> SettingsRoute {
+        match self {
+            Self::General => SettingsRoute::General,
+            Self::RolesProfiles => SettingsRoute::RolesProfiles,
+            Self::TypingHotkeys => SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
+            Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+            Self::DanmakuHistory => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
+            Self::StreamExtend => SettingsRoute::StreamExtend(StreamExtendTab::Output),
+            Self::About => SettingsRoute::About,
+        }
+    }
+
+    /// Sub-tab routes shown at the top of `self` (empty when single-tabbed).
+    pub const fn subtab_routes(self) -> &'static [SettingsRoute] {
+        match self {
+            Self::TypingHotkeys => &[
+                SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
+                SettingsRoute::TypingHotkeys(TypingHotkeysTab::Hotkeys),
+            ],
+            Self::LookPlayback => &[
+                SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+                SettingsRoute::LookPlayback(LookPlaybackTab::Playback),
+                SettingsRoute::LookPlayback(LookPlaybackTab::Sound),
+                SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+            ],
+            Self::AssetsVoice => &[
+                SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+                SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
+            ],
+            Self::DanmakuHistory => &[
+                SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
+                SettingsRoute::DanmakuHistory(DanmakuHistoryTab::ChatPanel),
+                SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
+                SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Interaction),
+            ],
+            Self::StreamExtend => &[
+                SettingsRoute::StreamExtend(StreamExtendTab::Output),
+                SettingsRoute::StreamExtend(StreamExtendTab::Integrations),
+                SettingsRoute::StreamExtend(StreamExtendTab::Packages),
+                SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+            ],
+            Self::General | Self::RolesProfiles | Self::About => &[],
+        }
+    }
+
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "settings-general",
@@ -102,33 +326,6 @@ impl Page {
 
     pub fn listed(self) -> bool {
         true
-    }
-
-    /// Sub-tab label keys shown at the top of `self` (empty when single-tabbed).
-    pub const fn subtabs(self) -> &'static [&'static str] {
-        match self {
-            Self::TypingHotkeys => &["settings-subtab-typing", "settings-subtab-hotkeys"],
-            Self::LookPlayback => &[
-                "settings-subtab-skins",
-                "settings-subtab-playback",
-                "settings-subtab-sound",
-                "settings-subtab-windows",
-            ],
-            Self::AssetsVoice => &["settings-subtab-assets", "settings-subtab-voice"],
-            Self::DanmakuHistory => &[
-                "settings-subtab-platforms",
-                "settings-subtab-chat-panel",
-                "settings-subtab-history",
-                "settings-subtab-interaction",
-            ],
-            Self::StreamExtend => &[
-                "settings-subtab-output",
-                "settings-subtab-integrations",
-                "settings-subtab-packages",
-                "settings-subtab-lyrics",
-            ],
-            Self::General | Self::RolesProfiles | Self::About => &[],
-        }
     }
 
     pub(crate) fn icon(self) -> nana_ui::runtime::Icon {
@@ -186,7 +383,7 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
     let selected = move || {
         !ui.input.playbook_open.get()
             && ui.settings_ui.search.with(|q| q.trim().is_empty())
-            && ui.settings_ui.page.get() == page
+            && ui.settings_ui.route.get().page() == page
     };
     let row = nav_item(
         ui,
@@ -196,7 +393,10 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
         selected,
     )
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+            route: page.default_route(),
+            advanced: false,
+        }));
     });
     if page == Page::About {
         widget(
@@ -388,9 +588,9 @@ fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
 /// A page's fixed header: its title, its page-wide actions on the right, a
 /// hairline under it. A page under another (the skin library) leads with a
 /// back button to it.
-fn page_header(ui: Ui, page: Page) -> AnyView {
-    let sub = pages::subpage(ui, page);
-    let title = sub.map_or_else(|| pages::title_key(ui, page), |(title, _)| title);
+fn page_header(ui: Ui, route: SettingsRoute) -> AnyView {
+    let sub = pages::subpage(ui, route);
+    let title = sub.map_or_else(|| pages::title_key(ui, route), |(title, _)| title);
     let back = sub.map(|(_, back)| {
         let label = ui.now_t(back);
         widget(
@@ -399,22 +599,21 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
                 .size(ControlSize::Small)
                 .with_tooltip(label),
         )
-        .on(move |_: &Activate| pages::close_subpage(ui, page))
+        .on(move |_: &Activate| pages::close_subpage(ui, route))
         .into_any()
     });
-    header_bar(ui, back, title, pages::actions(ui, page))
+    header_bar(ui, back, title, pages::actions(ui, route))
 }
 
-/// A setting another view can open Settings at: its page, then scrolled so
-/// the row or group titled `title_key` is in view.
+/// A setting another view can open Settings at: its route, then scrolled so
+/// the anchored node (`key("anchor:<anchor_id>")`) is in view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsAnchor {
-    pub page: Page,
-    pub subtab: usize,
+    pub route: SettingsRoute,
     /// Open the page's advanced options too (the setting lives there).
     pub advanced: bool,
-    /// The i18n key of the row or group title to bring into view.
-    pub title_key: &'static str,
+    /// The stable node key suffix (`anchor:<anchor_id>`) to bring into view.
+    pub anchor_id: &'static str,
 }
 
 /// How long a reveal waits for its page to lay out (and an advanced section
@@ -426,80 +625,91 @@ const REVEAL_LEAD: f32 = 96.0;
 impl SettingsAnchor {
     /// Appearance & Playback → Windows → custom scene overlays.
     pub const CUSTOM_OVERLAYS: Self = Self {
-        page: Page::LookPlayback,
-        subtab: 3,
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
         advanced: false,
-        title_key: "windows-custom-section",
+        anchor_id: "windows-custom-section",
     };
     /// Appearance & Playback → Windows → advanced: each overlay's capture background.
     pub const WINDOW_CAPTURE: Self = Self {
-        page: Page::LookPlayback,
-        subtab: 3,
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
         advanced: true,
-        title_key: "windows-background",
+        anchor_id: "windows-background",
     };
 
-    /// Open Settings at this setting: its page, then scrolled to it.
+    /// The assembly key (`"anchor:<anchor_id>"`) attached to the target node.
+    pub fn anchor_key(self) -> String {
+        format!("anchor:{}", self.anchor_id)
+    }
+
+    /// Open Settings at this setting: its route, then scrolled to it.
     pub fn open(self, ui: Ui) -> Msg {
         ui.settings_ui
             .reveal
             .set(Some((self, std::time::Instant::now())));
         Msg::Window(WindowMsg::SettingsTarget {
-            page: self.page,
-            subtab: self.subtab,
+            route: self.route,
             advanced: self.advanced,
         })
     }
 }
 
-/// Scroll the Settings page to a pending [`SettingsAnchor`] once its title has
-/// laid out. Dropped if the user has left its page, is searching, or it never
-/// appears.
+fn find_anchor_box(
+    ctx: &nana_ui::runtime::AppContext,
+    root: nana_ui::runtime::StableNodeId,
+    anchor_key: &str,
+) -> Option<nana_ui::runtime::LayoutBox> {
+    let world = ctx.world();
+    let suffix = format!("/{anchor_key}");
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if id != root
+            && ctx
+                .assembly_path(id)
+                .is_some_and(|p| p == anchor_key || p.ends_with(&suffix))
+            && let Some(bounds) = world.layout_box(id).filter(|b| b.height > 0.0)
+        {
+            return Some(bounds);
+        }
+        if let Some(node) = world.node(id) {
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+    }
+    None
+}
+
+/// Scroll the Settings page to a pending [`SettingsAnchor`] once its anchored
+/// node has laid out. Dropped if the user has left its route, is searching, or
+/// it never appears.
 pub fn sync_reveal(ui: Ui, doc: &mut nana_ui::runtime::RuntimeDocument) {
     let Some((anchor, since)) = ui.settings_ui.reveal.get_untracked() else {
         return;
     };
-    let here = (
-        ui.settings_ui.page.get_untracked(),
-        ui.settings_ui.subtab.get_untracked(),
-    );
+    let here = ui.settings_ui.route.get_untracked();
     let searching = !ui
         .settings_ui
         .search
         .with_untracked(|q| q.trim().is_empty());
-    if here != (anchor.page, anchor.subtab) || searching || since.elapsed() > REVEAL_TIMEOUT {
+    if here != anchor.route || searching || since.elapsed() > REVEAL_TIMEOUT {
         ui.settings_ui.reveal.set(None);
         return;
     }
-    // A layout from before the jump (the search results, say) may hold the
-    // same title: read only one made for the page as it now is.
+    // A layout from before the jump (the search results, say) may hold stale
+    // nodes: read only one made for the page as it now is.
     if crate::needs_redraw(doc) {
         return;
     }
     let Some(scroll) = ui.settings_ui.scroll.get_untracked() else {
         return;
     };
-    let label = super::I18N.t_in(ui.chrome.locale.get_untracked(), anchor.title_key);
-    let world = doc.context().world();
+    let anchor_key = anchor.anchor_key();
+    let ctx = doc.context();
+    let world = ctx.world();
     let Some(view) = world.layout_box(scroll).filter(|b| b.height > 0.0) else {
         return;
     };
-    let inside = |mut id| {
-        while let Some(parent) = world.parent_id(id) {
-            if parent == scroll {
-                return true;
-            }
-            id = parent;
-        }
-        false
-    };
-    // The first node titled so, in reading order: a group's heading or a row's label.
-    let Some(target) = world
-        .project_accessibility_in_viewport(doc.document())
-        .into_iter()
-        .filter(|n| n.label.as_deref() == Some(label.as_str()) && inside(n.id))
-        .find_map(|n| world.layout_box(n.id).filter(|b| b.height > 0.0))
-    else {
+    let Some(target) = find_anchor_box(ctx, scroll, &anchor_key) else {
         return;
     };
     // Layout boxes are content positions; the scroll offset is applied on top.
@@ -552,15 +762,14 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                 // the previous page was scrolled.
                 move || {
                     (
-                        ui.settings_ui.page.get(),
-                        ui.settings_ui.subtab.get(),
+                        ui.settings_ui.route.get(),
                         ui.chrome.locale.get(),
                         ui.settings_ui.skins_library.get(),
                         ui.input.playbook_open.get(),
                         ui.settings_ui.search.get(),
                     )
                 },
-                move |(page, _, _, _, playbook, query)| {
+                move |(route, _, _, playbook, query)| {
                     let trimmed = query.trim();
                     let (header, content) = if !trimmed.is_empty() {
                         let clear = widget(
@@ -580,7 +789,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                             crate::ui::playbook::settings_view(ui),
                         )
                     } else {
-                        (page_header(ui, *page), pages::page(ui, *page))
+                        (page_header(ui, *route), pages::page(ui, *route))
                     };
                     let readonly_banner = ui.settings_ui.readonly.get().then(|| {
                         widget(

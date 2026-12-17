@@ -9,7 +9,10 @@ use nanatype::i18n::Locale;
 use nanatype::{
     chat::{ChatKind, ChatMessage, ChatMessageUiExt as _},
     msg::{ChatMsg, Msg, WindowMsg},
-    ui::{Ui, danmaku, settings::Page},
+    ui::{
+        Ui, danmaku,
+        settings::{DanmakuHistoryTab, LookPlaybackTab, SettingsRoute},
+    },
 };
 use nanatype_model::{ChatUser, Document};
 use nanatype_settings::{ChatPanelStyle, Settings};
@@ -410,7 +413,9 @@ fn general_settings_keep_their_style_when_the_skin_changes() {
         session.flush().unwrap();
         assert_skin_independent(ui, &mut session);
     }
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui
+        .route
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
     session.flush().unwrap();
     assert!(!has_label(&session, &ui.now_t("general-appearance")));
 }
@@ -474,8 +479,7 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                     .any(|m| matches!(
                         m,
                         Msg::Window(WindowMsg::SettingsTarget {
-                            page: Page::DanmakuHistory,
-                            subtab: 0,
+                            route: SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
                             ..
                         })
                     )),

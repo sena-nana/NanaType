@@ -42,7 +42,10 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
 pub(super) fn platforms(ui: Ui) -> AnyView {
     widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((
-            tabs(ui),
+            anchor(
+                "platforms",
+                widget(Stack::row(0.0).width(LengthSpec::Fill)).children(tabs(ui)),
+            ),
             widget(
                 Stack::row(0.0)
                     .width(LengthSpec::Fill)
@@ -66,6 +69,11 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
                 move || ui.settings_ui.platform_tab.get(),
                 move |platform| {
                     let body = crate::ui::sources::platform_page(ui, *platform);
+                    let body = match platform {
+                        PlatformTab::Bilibili => anchor("bilibili", body),
+                        PlatformTab::Twitch => anchor("twitch", body),
+                        PlatformTab::Other => body,
+                    };
                     let plat = *platform;
                     let comet_on = move || {
                         ui.chrome.settings.with(|s| match plat {

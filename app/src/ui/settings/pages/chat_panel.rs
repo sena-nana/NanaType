@@ -5,32 +5,35 @@
 use super::*;
 
 pub(super) fn chat_panel(ui: Ui) -> AnyView {
-    section(
-        ui,
-        "chat-panel-display",
-        vec![
-            row(
-                ui,
-                "chat-panel-style",
-                None,
-                crate::ui::settings::chat_panel_style(ui),
-            ),
-            row(
-                ui,
-                "chat-filter-kinds",
-                None,
-                chat_filter_chips(
+    anchor(
+        "chat-panel",
+        section(
+            ui,
+            "chat-panel-display",
+            vec![
+                row(
                     ui,
-                    |s| &s.integrations.chat.panel,
-                    crate::msg::ChatFilterTarget::Panel,
+                    "chat-panel-style",
+                    None,
+                    crate::ui::settings::chat_panel_style(ui),
                 ),
-            ),
-            toggle_row!(
-                ui,
-                "int-chat-quote-display",
-                integrations.chat.quote_on_display,
-                SettingsMsg::SetChatQuoteOnDisplay
-            ),
-        ],
+                row(
+                    ui,
+                    "chat-filter-kinds",
+                    None,
+                    chat_filter_chips(
+                        ui,
+                        |s| &s.integrations.chat.panel,
+                        crate::msg::ChatFilterTarget::Panel,
+                    ),
+                ),
+                toggle_row!(
+                    ui,
+                    "int-chat-quote-display",
+                    integrations.chat.quote_on_display,
+                    SettingsMsg::SetChatQuoteOnDisplay
+                ),
+            ],
+        ),
     )
 }

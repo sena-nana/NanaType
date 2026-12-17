@@ -57,7 +57,7 @@ fn about_page_offers_the_actions_of_each_update_state() {
     for locale in Locale::ALL {
         for (name, state, actions) in &states {
             let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
-            ui.settings_ui.page.set(settings::Page::About);
+            ui.settings_ui.route.set(settings::SettingsRoute::About);
             ui.status.update.set(Arc::new(state.clone()));
             let mut session = common::session()
                 .themed(false)

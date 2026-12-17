@@ -12,11 +12,14 @@ pub(super) fn settings(ui: Ui) -> AnyView {
             "",
             vec![
                 (
-                    row(
-                        ui,
+                    anchor_row(
                         "speech-input",
-                        Some("speech-background-hint"),
-                        listen_buttons(ui),
+                        row(
+                            ui,
+                            "speech-input",
+                            Some("speech-background-hint"),
+                            listen_buttons(ui),
+                        ),
                     ),
                     None,
                 ),
@@ -99,36 +102,39 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         .with(|s| s.speech.backend == SpeechBackend::Web)
                 }),
                 shown_if(
-                    row(
-                        ui,
-                        "speech-preset",
-                        Some("speech-preset-hint"),
-                        select_width(
+                    anchor_row(
+                        "speech-model",
+                        row(
                             ui,
-                            field::LG,
-                            select_keys(
+                            "speech-preset",
+                            Some("speech-preset-hint"),
+                            select_width(
                                 ui,
-                                &[
-                                    ("sense_voice_int8", "speech-preset-sensevoice"),
-                                    ("whisper_base_int8", "speech-preset-whisper"),
-                                    ("qwen3_asr_int8", "speech-preset-qwen3"),
-                                ],
+                                field::LG,
+                                select_keys(
+                                    ui,
+                                    &[
+                                        ("sense_voice_int8", "speech-preset-sensevoice"),
+                                        ("whisper_base_int8", "speech-preset-whisper"),
+                                        ("qwen3_asr_int8", "speech-preset-qwen3"),
+                                    ],
+                                ),
+                                |s| {
+                                    match s.speech.preset {
+                                        SpeechModelPreset::SenseVoiceInt8 => "sense_voice_int8",
+                                        SpeechModelPreset::WhisperBaseInt8 => "whisper_base_int8",
+                                        SpeechModelPreset::Qwen3AsrInt8 => "qwen3_asr_int8",
+                                    }
+                                    .into()
+                                },
+                                |v| {
+                                    SettingsMsg::SetSpeechPreset(match v {
+                                        "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
+                                        "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
+                                        _ => SpeechModelPreset::SenseVoiceInt8,
+                                    })
+                                },
                             ),
-                            |s| {
-                                match s.speech.preset {
-                                    SpeechModelPreset::SenseVoiceInt8 => "sense_voice_int8",
-                                    SpeechModelPreset::WhisperBaseInt8 => "whisper_base_int8",
-                                    SpeechModelPreset::Qwen3AsrInt8 => "qwen3_asr_int8",
-                                }
-                                .into()
-                            },
-                            |v| {
-                                SettingsMsg::SetSpeechPreset(match v {
-                                    "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
-                                    "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
-                                    _ => SpeechModelPreset::SenseVoiceInt8,
-                                })
-                            },
                         ),
                     ),
                     move || {
@@ -709,7 +715,10 @@ fn tts(ui: Ui) -> AnyView {
         ],
         vec![
             (
-                toggle_row!(ui, "tts-enabled", tts.enabled, SettingsMsg::SetTtsEnabled),
+                anchor_row(
+                    "tts",
+                    toggle_row!(ui, "tts-enabled", tts.enabled, SettingsMsg::SetTtsEnabled),
+                ),
                 None,
             ),
             when_on(ui, enabled, top_rows),

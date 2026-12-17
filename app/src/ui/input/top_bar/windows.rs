@@ -159,22 +159,11 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
 fn pin_button(ui: Ui) -> AnyView {
     let label = ui.now_t("windows-on-top");
     let initial = ui.chrome.settings.with_untracked(|s| s.input.always_on_top);
-    let mut btn = IconButton::new(if initial { ti::PINNED } else { ti::PIN }, label.clone())
-        .size(ControlSize::Small)
-        .with_tooltip(label);
-    {
-        let l = Arc::make_mut(&mut btn.style.layout);
-        l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.padding_left = Some(LengthSpec::Px(0.0));
-        l.padding_right = Some(LengthSpec::Px(0.0));
-        l.padding_top = Some(LengthSpec::Px(0.0));
-        l.padding_bottom = Some(LengthSpec::Px(0.0));
-        l.flex_shrink = Some(0.0);
-    }
-    btn.style.radius = Some(RadiusTier::Full);
+    let btn = kit::capsule_icon_button(
+        if initial { ti::PINNED } else { ti::PIN },
+        label,
+        COMPACT_CAPSULE_TARGET,
+    );
     widget(btn)
         .key("input-titlebar-pin")
         .bind(move |b: &mut IconButton| {

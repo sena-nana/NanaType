@@ -10,6 +10,16 @@ use crate::msg::Msg;
 use crate::ui::kit::{self, Row, Shown, Type, block, gap, hint};
 use crate::ui::{I18N, Ui};
 
+/// Attach a stable search/reveal anchor key (`"anchor:<id>"`) to `view`.
+pub fn anchor<V: IntoView>(id: &'static str, view: V) -> AnyView {
+    keyed(format!("anchor:{id}"), view).into_any()
+}
+
+/// Attach a stable search/reveal anchor key (`"anchor:<id>"`) to `row`.
+pub fn anchor_row(id: &'static str, row: Row) -> Row {
+    Row::inset(keyed(format!("anchor:{id}"), row))
+}
+
 /// A page's title.
 pub fn heading(ui: Ui, key: &str) -> AnyView {
     Type::PageTitle.view(ui.now_t(key))

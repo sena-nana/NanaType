@@ -92,8 +92,11 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         let mut settings = Settings::default();
         settings.speech.preset = nanatype_settings::SpeechModelPreset::Qwen3AsrInt8;
         let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-        ui.settings_ui.page.set(settings::Page::AssetsVoice);
-        ui.settings_ui.subtab.set(1);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::AssetsVoice(
+                settings::AssetsVoiceTab::Voice,
+            ));
         ui.settings_ui.advanced_open.set(true);
         ui.media.speech.set(Arc::new(State {
             phase: Phase::Paused,
@@ -145,8 +148,12 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    web_ui.settings_ui.page.set(settings::Page::AssetsVoice);
-    web_ui.settings_ui.subtab.set(1);
+    web_ui
+        .settings_ui
+        .route
+        .set(settings::SettingsRoute::AssetsVoice(
+            settings::AssetsVoiceTab::Voice,
+        ));
     let mut web_session =
         common::session()
             .themed(false)
@@ -200,9 +207,10 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
     );
     settings_ui
         .settings_ui
-        .page
-        .set(settings::Page::AssetsVoice);
-    settings_ui.settings_ui.subtab.set(1);
+        .route
+        .set(settings::SettingsRoute::AssetsVoice(
+            settings::AssetsVoiceTab::Voice,
+        ));
     let mut settings_session =
         common::session()
             .themed(false)

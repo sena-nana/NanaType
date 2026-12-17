@@ -381,7 +381,7 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
 
 pub(super) fn integrations(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
-        avatar_section(ui, AvatarApp::Vts),
+        anchor("integrations-avatar", avatar_section(ui, AvatarApp::Vts)),
         avatar_section(ui, AvatarApp::NanaLive),
     ))
 }
@@ -391,15 +391,18 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
         toggled_section(
             ui,
             "",
-            row_status(
-                ui,
-                "int-osc",
-                Some("int-osc-hint"),
-                link_badge(ui, |s| &s.osc),
-                switch(
+            anchor_row(
+                "integrations-osc-ws",
+                row_status(
                     ui,
-                    |s| s.integrations.osc.enabled,
-                    SettingsMsg::SetOscEnabled,
+                    "int-osc",
+                    Some("int-osc-hint"),
+                    link_badge(ui, |s| &s.osc),
+                    switch(
+                        ui,
+                        |s| s.integrations.osc.enabled,
+                        SettingsMsg::SetOscEnabled,
+                    ),
                 ),
             ),
             |s| s.integrations.osc.enabled,

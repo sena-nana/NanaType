@@ -23,10 +23,13 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
     let theme = &scene.theme;
     let before_settings = ui.chrome.settings.get_untracked();
     let before_chat = ui.chat.source.get_untracked();
-    let before_page = ui.settings_ui.page.get_untracked();
+    let before_route = ui.settings_ui.route.get_untracked();
     let before_tab = ui.settings_ui.platform_tab.get_untracked();
-    ui.settings_ui.page.set(settings::Page::DanmakuHistory);
-    ui.settings_ui.subtab.set(0);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::DanmakuHistory(
+            settings::DanmakuHistoryTab::Platforms,
+        ));
     let locale = ui.chrome.locale.get_untracked();
     let shoot = |name: &'static str| {
         shot(name, out, 920, 1100, theme.clone(), |doc, id| {
@@ -104,7 +107,7 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
     shoot("other-platforms-settings");
     ui.chrome.settings.set(before_settings);
     ui.chat.source.set(before_chat);
-    ui.settings_ui.page.set(before_page);
+    ui.settings_ui.route.set(before_route);
     ui.settings_ui.platform_tab.set(before_tab);
 }
 
@@ -223,7 +226,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
             &nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION")),
         )));
     for page in settings::Page::ALL {
-        ui.settings_ui.page.set(page);
+        ui.settings_ui.route.set(page.default_route());
         shot(
             &format!("settings-{page:?}"),
             out,
@@ -259,13 +262,20 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
 
     // Pages taller than the window, whole: the skin grid and the history
     // page's last row.
-    for (page, subtab, h) in [
-        (settings::Page::LookPlayback, 0, 1700),
-        (settings::Page::DanmakuHistory, 2, 1100),
-        (settings::Page::About, 0, 1600),
+    for (page, route, h) in [
+        (
+            settings::Page::LookPlayback,
+            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Skins),
+            1700,
+        ),
+        (
+            settings::Page::DanmakuHistory,
+            settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::History),
+            1100,
+        ),
+        (settings::Page::About, settings::SettingsRoute::About, 1600),
     ] {
-        ui.settings_ui.page.set(page);
-        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.route.set(route);
         shot(
             &format!("settings-{page:?}-full"),
             out,
@@ -279,14 +289,13 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    ui.settings_ui.subtab.set(0);
     // With `NANATYPE_SNAPSHOT_TALL=1`, every page whole: for reviewing a page's layout top to bottom.
     if std::env::var_os("NANATYPE_SNAPSHOT_TALL").is_some() {
         let mut done = settings.clone();
         done.general.onboarding_done = true;
         ui.chrome.settings.set(Arc::new(done));
         for page in settings::Page::ALL {
-            ui.settings_ui.page.set(page);
+            ui.settings_ui.route.set(page.default_route());
             shot(
                 &format!("settings-{page:?}-tall"),
                 out,
@@ -304,8 +313,11 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     }
     // The skin library, the page under LookPlayback: as cards whole, then as a
     // list (the view switch's other state), in the window and whole.
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
-    ui.settings_ui.subtab.set(0);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Skins,
+        ));
     ui.settings_ui.skins_library.set(true);
     shot(
         "settings-SkinsLibrary-full",
@@ -514,12 +526,19 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
     ui.status.output.set(Arc::new(outputs));
-    for (page, subtab) in [
-        (settings::Page::StreamExtend, 1),
-        (settings::Page::StreamExtend, 0),
+    for (page, subtab, route) in [
+        (
+            settings::Page::StreamExtend,
+            1,
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+        ),
+        (
+            settings::Page::StreamExtend,
+            0,
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
+        ),
     ] {
-        ui.settings_ui.page.set(page);
-        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.route.set(route);
         shot(
             &format!("settings-{page:?}-{subtab}-on"),
             out,
@@ -572,8 +591,11 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.status.obs.set(Arc::new(state));
     ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
-    ui.settings_ui.page.set(settings::Page::StreamExtend);
-    ui.settings_ui.subtab.set(0);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::StreamExtend(
+            settings::StreamExtendTab::Output,
+        ));
     shot(
         "settings-Output-obs",
         out,
@@ -648,12 +670,19 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
     ui.status.output.set(Arc::new(outputs));
-    for (page, subtab) in [
-        (settings::Page::StreamExtend, 1),
-        (settings::Page::AssetsVoice, 0),
+    for (page, subtab, route) in [
+        (
+            settings::Page::StreamExtend,
+            1,
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+        ),
+        (
+            settings::Page::AssetsVoice,
+            0,
+            settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Assets),
+        ),
     ] {
-        ui.settings_ui.page.set(page);
-        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.route.set(route);
         shot(
             &format!("settings-{page:?}-{subtab}-filled"),
             out,
@@ -667,5 +696,4 @@ fn links(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    ui.settings_ui.subtab.set(0);
 }

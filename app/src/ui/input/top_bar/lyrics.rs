@@ -12,14 +12,14 @@ use nanatype_lyrics::{FetchStatus, LyricSource, PlaybackState};
 use nanatype_settings::Lock;
 
 use super::{
-    CapsuleContent, CapsuleTone, Ui, overlay_card_shell_with_footer, status_capsule, switch_row,
+    CapsuleContent, CapsuleTone, Ui, overlay_card_shell_with_footer, status_capsule,
     toggle_popup_msg,
 };
 use crate::app::lyrics::UiState;
 use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
 use crate::ui::input::popup;
 use crate::ui::kit::{self, Tone, Type, gap, inset};
-use crate::ui::settings::Page;
+use crate::ui::settings::{SettingsRoute, StreamExtendTab};
 use crate::ui::{I18N, InputPopupPanel};
 
 fn lyrics_tone(ui: Ui) -> Tone {
@@ -184,13 +184,13 @@ pub(in crate::ui::input) fn lyrics_status_capsule(ui: Ui, compact: bool) -> AnyV
 pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     let toggles_card =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(kit::rows(vec![
-            switch_row(
+            kit::switch_row(
                 ui.now_t("lyrics-enabled"),
                 "input-lyrics-enabled-toggle",
                 move || ui.chrome.settings.with(|s| s.lyrics.enabled),
                 |_| Msg::Lyrics(LyricsMsg::ToggleEnabled),
             ),
-            switch_row(
+            kit::switch_row(
                 ui.now_t("window-lyrics"),
                 "input-lyrics-window-toggle",
                 move || ui.chrome.settings.with(|s| s.overlays.lyrics.visible),
@@ -201,7 +201,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                     })
                 },
             ),
-            switch_row(
+            kit::switch_row(
                 ui.now_t(if cfg!(target_os = "macos") {
                     "output-syphon"
                 } else {
@@ -216,7 +216,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                     })
                 },
             ),
-            switch_row(
+            kit::switch_row(
                 ui.now_t("windows-lock"),
                 "input-lyrics-lock-toggle",
                 move || {
@@ -573,8 +573,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
         kit::settings_link_button(ui.now_t("lyrics-open-settings"), |cx| {
             InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::StreamExtend,
-                subtab: 3,
+                route: SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
                 advanced: false,
             }));
         })

@@ -144,8 +144,9 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let open_assets_settings = move || {
         Msg::Window(WindowMsg::SettingsTarget {
-            page: super::super::settings::Page::AssetsVoice,
-            subtab: 0,
+            route: super::super::settings::SettingsRoute::AssetsVoice(
+                super::super::settings::AssetsVoiceTab::Assets,
+            ),
             advanced: false,
         })
     };

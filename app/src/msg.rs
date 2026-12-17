@@ -746,11 +746,9 @@ pub enum WindowMsg {
     /// lists: Display, History, Danmaku, Lyrics, Script, and custom overlays.
     ResetFloating,
     OpenSettings,
-    SettingsPage(crate::ui::settings::Page),
-    /// Jump directly to a Settings page, sub-tab, and optional Advanced drawer.
+    /// Jump directly to a Settings route and optional Advanced drawer.
     SettingsTarget {
-        page: crate::ui::settings::Page,
-        subtab: usize,
+        route: crate::ui::settings::SettingsRoute,
         advanced: bool,
     },
     /// The live-platforms page, open at this platform.

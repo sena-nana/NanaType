@@ -19,7 +19,7 @@ use nanatype_settings::{InputMode, Settings};
 use super::Ui;
 use crate::msg::{GlobalAction, Msg, ProfileMsg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
-use crate::ui::settings::{Page, controls};
+use crate::ui::settings::{LookPlaybackTab, SettingsRoute, StreamExtendTab, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
 use crate::windows::AppWindow;
 
@@ -80,23 +80,8 @@ pub(super) fn output_tone(ui: Ui) -> Tone {
 
 pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
     let label = ui.now_t("wb-locked-unlock");
-    let mut b = IconButton::new(ti::LOCK, label.clone())
-        .colors_from_style()
-        .size(ControlSize::Small)
-        .with_tooltip(label);
-    {
-        let l = Arc::make_mut(&mut b.style.layout);
-        l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-        l.padding_left = Some(LengthSpec::Px(0.0));
-        l.padding_right = Some(LengthSpec::Px(0.0));
-        l.padding_top = Some(LengthSpec::Px(0.0));
-        l.padding_bottom = Some(LengthSpec::Px(0.0));
-        l.flex_shrink = Some(0.0);
-    }
-    b.style.radius = Some(RadiusTier::Full);
+    let mut b =
+        kit::capsule_icon_button(ti::LOCK, label, COMPACT_CAPSULE_TARGET).colors_from_style();
     FramePaint::WARNING.apply(&mut b.style);
     widget(b)
         .key("input-status-unlock")
@@ -117,26 +102,17 @@ pub(super) enum CapsuleTone {
 
 fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> NodeStyle {
     let mut st = base.clone();
-    {
+    if compact {
+        kit::apply_capsule_icon_layout(&mut st, COMPACT_CAPSULE_TARGET);
+    } else {
         let l = Arc::make_mut(&mut st.layout);
-        if compact {
-            l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-            l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-            l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-            l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
-            l.padding_left = Some(LengthSpec::Px(0.0));
-            l.padding_right = Some(LengthSpec::Px(0.0));
-            l.padding_top = Some(LengthSpec::Px(0.0));
-            l.padding_bottom = Some(LengthSpec::Px(0.0));
-        } else {
-            l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
-            l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
-            l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
-            l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
-        }
+        l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
+        l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
+        l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
+        l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
         l.flex_shrink = Some(0.0);
+        st.radius = Some(RadiusTier::Full);
     }
-    st.radius = Some(RadiusTier::Full);
     match tone {
         CapsuleTone::Active | CapsuleTone::Highlighted => super::popup::apply_active_frame(&mut st),
         CapsuleTone::Warning => FramePaint::WARNING.apply(&mut st),
@@ -197,10 +173,8 @@ pub(super) fn status_capsule_bound(
     let tone = Arc::new(tone);
     if compact {
         let initial_label = accessible();
-        let b = IconButton::new(glyph(), initial_label.clone())
-            .colors_from_style()
-            .size(ControlSize::Small)
-            .with_tooltip(initial_label);
+        let b = kit::capsule_icon_button(glyph(), initial_label, COMPACT_CAPSULE_TARGET)
+            .colors_from_style();
         let base = b.style.clone();
         let tone_read = Arc::clone(&tone);
         let btn = widget(b)
@@ -382,45 +356,6 @@ pub(super) fn overlay_card_shell_with_footer(
                 .children(f),
             ))
         }),
-    ))
-    .into_any()
-}
-
-fn switch_row(
-    label: String,
-    key: impl ToString,
-    checked: impl Fn() -> bool + Send + Sync + 'static,
-    on_toggle: impl Fn(bool) -> Msg + Send + Sync + 'static,
-) -> AnyView {
-    let initial = checked();
-    let sw = widget(kit::compact_switch(initial).accessible_name(label.clone()))
-        .key(key.to_string())
-        .bind(move |s: &mut Switch| s.checked = checked())
-        .on_cx(move |_, e: &ToggleChanged, cx| {
-            cx.dispatch_program_all(on_toggle(e.checked));
-        });
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill)
-            .with_layout(|l| l.min_height = Some(LengthSpec::Px(kit::COMPACT_ROW_MIN_H))),
-    )
-    .children((
-        widget(
-            Text::new(label)
-                .style({
-                    let mut st = Type::Label.style();
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                    st
-                })
-                .truncating(),
-        ),
-        sw,
     ))
     .into_any()
 }

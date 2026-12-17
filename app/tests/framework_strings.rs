@@ -30,7 +30,11 @@ fn skins_page(locale: Locale) -> (Ui, RuntimeAgentSession, Entity<ToastStack>) {
         common::skin("nanatype.halo"),
         locale,
     );
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Skins,
+        ));
     let (mut session, (_, stack)) =
         common::session()
             .themed(false)

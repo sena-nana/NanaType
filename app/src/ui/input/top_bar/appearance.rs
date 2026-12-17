@@ -127,13 +127,13 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                         )
                     });
 
-                    let body = widget(
-                        Stack::column(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .width(LengthSpec::Fill)
-                            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-                    )
-                    .children((well, label_row, compat_note));
+                    let body = kit::skin_card_tile(
+                        well,
+                        label_row.into_any(),
+                        compat_note.map(|n| n.into_any()),
+                        gap::step::TIGHT,
+                        0.0,
+                    );
 
                     let b = Button::new("")
                         .accessible_name(match &compat_full {
@@ -197,8 +197,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
         kit::settings_link_button(ui.now_t("wb-open-skins-settings"), move |cx| {
             InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::LookPlayback,
-                subtab: 0,
+                route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
                 advanced: false,
             }));
         })
@@ -207,7 +206,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     .into_any();
 
     let single_line_row =
-        widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(switch_row(
+        widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(kit::switch_row(
             ui.now_t("skins-single-line"),
             "input-single-line-toggle",
             move || ui.chrome.settings.with(|s| s.skin.single_line),
@@ -532,20 +531,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     )
     .children((
         kit::spacer(),
-        kit::settings_link_button(ui.now_t("wb-open-profiles-settings"), move |cx| {
+        kit::settings_link_button(ui.now_t("settings-roles-profiles"), move |cx| {
             InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::RolesProfiles,
-                subtab: 0,
-                advanced: false,
-            }));
-        })
-        .key("input-character-open-profiles"),
-        kit::settings_link_button(ui.now_t("wb-open-characters-settings"), move |cx| {
-            InputPopupPanel::None.show(cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::RolesProfiles,
-                subtab: 0,
+                route: SettingsRoute::RolesProfiles,
                 advanced: false,
             }));
         })

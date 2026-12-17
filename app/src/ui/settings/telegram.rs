@@ -1,4 +1,4 @@
-use super::controls::{code_text, row, row_tip, section};
+use super::controls::{anchor, anchor_row, code_text, row, row_tip, section};
 use crate::ui::kit::{self, Type, field, gap};
 use crate::{
     msg::{Msg, SettingsMsg, StickerMsg},
@@ -246,14 +246,17 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Cancel)))
     });
 
-    section(
-        ui,
+    anchor(
         "telegram-stickers",
-        vec![
-            token_row(ui, token_draft),
-            pack_row(ui, token_draft, pack),
-            kit::line(status_text(ui, token_draft, last_saved), cancel),
-        ],
+        section(
+            ui,
+            "telegram-stickers",
+            vec![
+                token_row(ui, token_draft),
+                pack_row(ui, token_draft, pack),
+                kit::line(status_text(ui, token_draft, last_saved), cancel),
+            ],
+        ),
     )
 }
 
@@ -261,16 +264,19 @@ pub(super) fn advanced_section(ui: Ui) -> AnyView {
     section(
         ui,
         "telegram-stickers",
-        vec![row_tip(
-            ui,
+        vec![anchor_row(
             "telegram-proxy",
-            "telegram-proxy-hint",
-            code_text(
+            row_tip(
                 ui,
-                "http://127.0.0.1:7890".into(),
-                field::MD,
-                |s| s.assets.telegram.proxy.clone(),
-                SettingsMsg::SetTelegramProxy,
+                "telegram-proxy",
+                "telegram-proxy-hint",
+                code_text(
+                    ui,
+                    "http://127.0.0.1:7890".into(),
+                    field::MD,
+                    |s| s.assets.telegram.proxy.clone(),
+                    SettingsMsg::SetTelegramProxy,
+                ),
             ),
         )],
     )

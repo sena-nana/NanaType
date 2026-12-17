@@ -16,7 +16,7 @@ const PULSE_MS: u64 = 1200;
 pub fn links_pulsing(ui: Ui) -> bool {
     !ui.chrome.reduced_motion.get_untracked()
         && matches!(
-            ui.settings_ui.page.get_untracked(),
+            ui.settings_ui.route.get_untracked().page(),
             crate::ui::settings::Page::DanmakuHistory | crate::ui::settings::Page::StreamExtend
         )
         && (ui.status.links.with_untracked(|l| l.any_connecting())

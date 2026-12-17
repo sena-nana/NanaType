@@ -23,25 +23,10 @@ pub(super) fn custom_overlay_template_options(
     force_universal: bool,
     locale: Locale,
 ) -> Vec<SelectOption> {
-    let mut ids = vec![
-        nanatype_template::TEMPLATE_NOW_PLAYING.to_owned(),
-        nanatype_template::TEMPLATE_LYRICS.to_owned(),
-        nanatype_template::TEMPLATE_DIALOGUE.to_owned(),
-        nanatype_template::TEMPLATE_HISTORY.to_owned(),
-        nanatype_template::TEMPLATE_DANMAKU.to_owned(),
-        nanatype_template::TEMPLATE_SUPERCHAT_BOARD.to_owned(),
-        nanatype_template::TEMPLATE_GIFT_ALERT.to_owned(),
-        nanatype_template::TEMPLATE_GOAL_BAR.to_owned(),
-        nanatype_template::TEMPLATE_VOTE.to_owned(),
-        nanatype_template::TEMPLATE_SONG_QUEUE.to_owned(),
-        nanatype_template::TEMPLATE_SUPPORTERS.to_owned(),
-        nanatype_template::TEMPLATE_TICKER.to_owned(),
-        nanatype_template::TEMPLATE_COUNTER.to_owned(),
-        nanatype_template::TEMPLATE_COUNTDOWN.to_owned(),
-        nanatype_template::TEMPLATE_CLOCK.to_owned(),
-        nanatype_template::TEMPLATE_TODO.to_owned(),
-        nanatype_template::TEMPLATE_CAPTIONS.to_owned(),
-    ];
+    let mut ids: Vec<String> = nanatype_template::builtin_templates()
+        .keys()
+        .cloned()
+        .collect();
     for id in skin.templates.keys() {
         if !ids.contains(id) {
             ids.push(id.clone());
@@ -752,23 +737,26 @@ pub(super) fn custom_overlays_section(ui: Ui) -> AnyView {
         },
     ));
 
-    section(
-        ui,
+    anchor(
         "windows-custom-section",
-        vec![
-            row(
-                ui,
-                "windows-custom-add-row",
-                Some("windows-custom-add-hint"),
-                add_btn,
-            ),
-            list_row,
-            row(
-                ui,
-                "windows-custom-stats-row",
-                Some("windows-custom-stats-hint"),
-                reset_btn,
-            ),
-        ],
+        section(
+            ui,
+            "windows-custom-section",
+            vec![
+                row(
+                    ui,
+                    "windows-custom-add-row",
+                    Some("windows-custom-add-hint"),
+                    add_btn,
+                ),
+                list_row,
+                row(
+                    ui,
+                    "windows-custom-stats-row",
+                    Some("windows-custom-stats-hint"),
+                    reset_btn,
+                ),
+            ],
+        ),
     )
 }

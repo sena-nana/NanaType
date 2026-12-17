@@ -99,17 +99,15 @@ impl App {
             WindowMsg::OpenSettings => self.open_settings(),
             WindowMsg::SettingsPlatform(platform) => {
                 self.ui.settings_ui.platform_tab.set_if_changed(platform);
-                self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
+                self.open_settings_target(
+                    crate::ui::settings::SettingsRoute::DanmakuHistory(
+                        crate::ui::settings::DanmakuHistoryTab::Platforms,
+                    ),
+                    false,
+                );
             }
-            WindowMsg::SettingsPage(page) => {
-                self.open_settings_target(page, 0, false);
-            }
-            WindowMsg::SettingsTarget {
-                page,
-                subtab,
-                advanced,
-            } => {
-                self.open_settings_target(page, subtab, advanced);
+            WindowMsg::SettingsTarget { route, advanced } => {
+                self.open_settings_target(route, advanced);
             }
             WindowMsg::SecondInstance => {
                 self.shell.windows.dismiss_tray_hint();
@@ -233,17 +231,19 @@ impl App {
 
     pub(super) fn open_settings_target(
         &mut self,
-        page: crate::ui::settings::Page,
-        subtab: usize,
+        route: crate::ui::settings::SettingsRoute,
         advanced: bool,
     ) {
-        self.ui.settings_ui.page.set(page);
-        self.ui.settings_ui.subtab.set(subtab);
+        self.ui.settings_ui.route.set(route);
         self.ui.settings_ui.advanced_open.set(advanced);
         self.ui.input.playbook_open.set_if_changed(false);
         self.ui.settings_ui.search.set(String::new());
         self.ui.settings_ui.skins_library.set_if_changed(false);
-        if page == crate::ui::settings::Page::DanmakuHistory && subtab == 2 {
+        if route
+            == crate::ui::settings::SettingsRoute::DanmakuHistory(
+                crate::ui::settings::DanmakuHistoryTab::History,
+            )
+        {
             self.archive_page_shown();
         }
         self.open_settings();

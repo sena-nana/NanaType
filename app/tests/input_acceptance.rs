@@ -2631,34 +2631,33 @@ fn ux_refactor_offscreen_review_captures() {
         })
         .unwrap();
     let mut settings_session = RuntimeAgentSession::new(settings_doc, 920, 680).unwrap();
-    for (page, sub, platform, shot) in [
+    for (route, platform, shot) in [
         (
-            nanatype::ui::settings::Page::About,
-            0,
+            nanatype::ui::settings::SettingsRoute::About,
             nanatype::ui::sources::PlatformTab::Bilibili,
             "17-settings-about",
         ),
         (
-            nanatype::ui::settings::Page::DanmakuHistory,
-            0,
+            nanatype::ui::settings::SettingsRoute::DanmakuHistory(
+                nanatype::ui::settings::DanmakuHistoryTab::Platforms,
+            ),
             nanatype::ui::sources::PlatformTab::Twitch,
             "18-settings-platforms-twitch",
         ),
         (
-            nanatype::ui::settings::Page::RolesProfiles,
-            0,
+            nanatype::ui::settings::SettingsRoute::RolesProfiles,
             nanatype::ui::sources::PlatformTab::Bilibili,
             "19-settings-profiles",
         ),
         (
-            nanatype::ui::settings::Page::AssetsVoice,
-            1,
+            nanatype::ui::settings::SettingsRoute::AssetsVoice(
+                nanatype::ui::settings::AssetsVoiceTab::Voice,
+            ),
             nanatype::ui::sources::PlatformTab::Bilibili,
             "20-settings-speech",
         ),
     ] {
-        settings_ui.settings_ui.page.set(page);
-        settings_ui.settings_ui.subtab.set(sub);
+        settings_ui.settings_ui.route.set(route);
         settings_ui.settings_ui.platform_tab.set(platform);
         for _ in 0..3 {
             settings_session.flush().unwrap();

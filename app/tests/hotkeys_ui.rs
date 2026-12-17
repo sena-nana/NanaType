@@ -26,8 +26,11 @@ fn hotkeys_page_gathers_every_shortcut() {
             }),
         });
         let ui = Ui::new(Arc::new(s), skin.clone(), locale);
-        ui.settings_ui.page.set(settings::Page::TypingHotkeys);
-        ui.settings_ui.subtab.set(1);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::TypingHotkeys(
+                settings::TypingHotkeysTab::Hotkeys,
+            ));
         let mut session = common::session()
             .themed(false)
             .mount(920, 1600, move || settings::settings_window(ui));

@@ -48,24 +48,29 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
             phase: Phase::Ready,
         });
         ui.media.sticker_packs.set(Arc::new(rows));
-        for (page, subtab) in [
-            (settings::Page::StreamExtend, 2),
-            (settings::Page::AssetsVoice, 0),
+        for (label, route) in [
+            (
+                "StreamExtend",
+                settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Packages),
+            ),
+            (
+                "AssetsVoice",
+                settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Assets),
+            ),
         ] {
-            ui.settings_ui.page.set(page);
-            ui.settings_ui.subtab.set(subtab);
+            ui.settings_ui.route.set(route);
             let mut session = common::session()
                 .themed(dark)
                 .mount(1040, 800, move || settings::settings_window(ui));
             session
                 .screenshot_png(out.join(format!(
-                    "settings-{page:?}-{}.png",
+                    "settings-{label}-{}.png",
                     if dark { "dark" } else { "light" }
                 )))
                 .unwrap();
             let nodes = session.accessibility_dump();
             let has = |label: &str| nodes.iter().any(|n| n.label.as_deref() == Some(label));
-            if page == settings::Page::StreamExtend {
+            if matches!(route, settings::SettingsRoute::StreamExtend(_)) {
                 for label in presets.into_iter().chain(["联动", "表情包", "下载"]) {
                     assert!(has(label), "missing {label}");
                 }

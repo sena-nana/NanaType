@@ -195,6 +195,7 @@ fn overflow_subpanel_shell(
                 l.flex_shrink = Some(1.0);
             }),
     )
+    .key(format!("{key}-shell"))
     .children((back_bar, kit::rule(), inner))
     .into_any()
 }
@@ -231,8 +232,9 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
                     kit::settings_link_button(ui.now_t("speech-settings"), move |cx| {
                         InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                            page: crate::ui::settings::Page::AssetsVoice,
-                            subtab: 1,
+                            route: crate::ui::settings::SettingsRoute::AssetsVoice(
+                                crate::ui::settings::AssetsVoiceTab::Voice,
+                            ),
                             advanced: false,
                         }));
                     })
@@ -296,6 +298,32 @@ fn encode_panel(panel: InputPopupPanel) -> u8 {
 
 fn decode_panel(raw: u8) -> Option<InputPopupPanel> {
     InputPopupPanel::ALL.get(usize::from(raw)).copied()
+}
+
+fn panel_scope_key(panel: InputPopupPanel) -> &'static str {
+    match panel {
+        InputPopupPanel::None => "input-popup-panel-none",
+        InputPopupPanel::Playbook => "input-popup-panel-playbook",
+        InputPopupPanel::ChatFilter => "input-popup-panel-chat-filter",
+        InputPopupPanel::Stickers => "input-popup-panel-stickers",
+        InputPopupPanel::Phrases => "input-popup-panel-phrases",
+        InputPopupPanel::Effects => "input-popup-panel-effects",
+        InputPopupPanel::VoiceOptions => "input-popup-panel-voice-options",
+        InputPopupPanel::Color => "input-popup-panel-color",
+        InputPopupPanel::Size => "input-popup-panel-size",
+        InputPopupPanel::Font => "input-popup-panel-font",
+        InputPopupPanel::Align => "input-popup-panel-align",
+        InputPopupPanel::Stroke => "input-popup-panel-stroke",
+        InputPopupPanel::Ruby => "input-popup-panel-ruby",
+        InputPopupPanel::CheatSheet => "input-popup-panel-cheatsheet",
+        InputPopupPanel::MoreTools => "input-popup-panel-more-tools",
+        InputPopupPanel::Appearance => "input-popup-panel-appearance",
+        InputPopupPanel::Output => "input-popup-panel-output",
+        InputPopupPanel::Lyrics => "input-popup-panel-lyrics",
+        InputPopupPanel::QuickSettings => "input-popup-panel-quick-settings",
+        InputPopupPanel::Mode => "input-popup-panel-mode",
+        InputPopupPanel::Character => "input-popup-panel-character",
+    }
 }
 
 /// Wraps `trigger` in a NanaUI [`Popover`] driven by [`Ui::input_popup`].
@@ -374,7 +402,15 @@ pub(super) fn anchored_popover(
                     }
                 }
             })
-            .children(panel_content(ui, panel))
+            .children(
+                widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
+                    l.flex_shrink = Some(1.0);
+                }))
+                .key(panel_scope_key(panel))
+                .children(panel_content(ui, panel)),
+            )
             .into_any()
         },
     );

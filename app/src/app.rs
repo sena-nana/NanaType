@@ -1237,7 +1237,12 @@ impl App {
                                 .contains(&nanatype_pkg::PackageCapability::Script)
                     });
                 if has_script && !self.settings.enabled_plugins.contains(&id) {
-                    self.open_settings_target(crate::ui::settings::Page::StreamExtend, 2, false);
+                    self.open_settings_target(
+                        crate::ui::settings::SettingsRoute::StreamExtend(
+                            crate::ui::settings::StreamExtendTab::Packages,
+                        ),
+                        false,
+                    );
                     self.package_msg(PackageMsg::RequestActivation(id));
                 }
             }
@@ -1925,7 +1930,9 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
-        if self.ui.settings_ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
+        if self.ui.settings_ui.route.get_untracked().page()
+            == crate::ui::settings::Page::AssetsVoice
+        {
             self.speech_inventory();
             self.session.tts.engine.request_voices();
         }

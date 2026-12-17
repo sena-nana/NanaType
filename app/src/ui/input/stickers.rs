@@ -92,8 +92,9 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 .on_cx(move |_, _: &Activate, cx| {
                     InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                        page: crate::ui::settings::Page::AssetsVoice,
-                        subtab: 0,
+                        route: crate::ui::settings::SettingsRoute::AssetsVoice(
+                            crate::ui::settings::AssetsVoiceTab::Assets,
+                        ),
                         advanced: false,
                     }));
                 })

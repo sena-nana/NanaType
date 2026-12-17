@@ -16,7 +16,7 @@ const ABOUT_ICON: f32 = 56.0;
 /// asked for.
 pub(super) fn about(ui: Ui) -> AnyView {
     let sections = vec![
-        section_with(ui, "", identity(ui)),
+        anchor("about", section_with(ui, "", identity(ui))),
         section(ui, "", local(ui)),
         section_with(ui, "about-disclaimer", notices(ui)),
         section_with(ui, "about-licenses", licences(ui)),

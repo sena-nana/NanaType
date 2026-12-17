@@ -9,7 +9,10 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
 use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
-use nanatype::ui::{InputPopupPanel, Ui, input, settings::Page};
+use nanatype::ui::{
+    InputPopupPanel, Ui, input,
+    settings::{SettingsRoute, StreamExtendTab},
+};
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
 use nanatype_core::Cmd;
 use nanatype_model::{Entrance, EntranceKind};
@@ -441,8 +444,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(msgs.into_iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::StreamExtend,
-            subtab: 0,
+            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
             ..
         })
     )));

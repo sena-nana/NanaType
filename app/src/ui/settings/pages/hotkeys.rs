@@ -451,32 +451,29 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
         )
     };
     crate::ui::kit::sections((
-        section(ui, "hotkeys-global", global),
+        anchor("hotkeys-global", section(ui, "hotkeys-global", global)),
         section(ui, "hotkeys-stream", stream),
-        section(ui, "hotkeys-local", input(false)),
+        anchor("hotkeys-local", section(ui, "hotkeys-local", input(false))),
         section(ui, "hotkeys-chat", input(true)),
         jump_section(
             ui,
             "hotkeys-phrases",
             "hotkeys-edit-phrases",
-            Page::AssetsVoice,
-            0,
+            SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
             phrase_rows(ui),
         ),
         jump_section(
             ui,
             "hotkeys-characters",
             "general-character-add",
-            Page::RolesProfiles,
-            0,
+            SettingsRoute::RolesProfiles,
             character_rows(ui),
         ),
         jump_section(
             ui,
             "hotkeys-profiles",
             "hotkeys-edit-profiles",
-            Page::RolesProfiles,
-            0,
+            SettingsRoute::RolesProfiles,
             profile_rows(ui),
         ),
     ))
@@ -488,8 +485,7 @@ fn jump_section(
     ui: Ui,
     title_key: &str,
     edit_key: &str,
-    page: Page,
-    subtab: usize,
+    route: SettingsRoute,
     rows: Row,
 ) -> AnyView {
     section_tools(
@@ -497,8 +493,7 @@ fn jump_section(
         title_key,
         vec![tool(ui, ti::EDIT, edit_key, move || {
             Msg::Window(WindowMsg::SettingsTarget {
-                page,
-                subtab,
+                route,
                 advanced: false,
             })
         })],

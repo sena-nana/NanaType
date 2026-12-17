@@ -66,7 +66,10 @@ pub(super) fn output(ui: Ui) -> AnyView {
     );
     senders.push(custom_block);
     crate::ui::kit::sections((
-        section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
+        anchor(
+            "output-obs",
+            section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
+        ),
         section_with(
             ui,
             if cfg!(target_os = "macos") {
@@ -83,6 +86,11 @@ pub(super) fn output_advanced(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
         obs_wizard::obs_link(ui),
         // GPU and CPU scheduling are Windows controls.
-        cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
+        cfg!(windows).then(|| {
+            anchor(
+                "output-performance",
+                section(ui, "output-performance", performance::performance(ui)),
+            )
+        }),
     ))
 }

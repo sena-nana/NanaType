@@ -1484,8 +1484,11 @@ fn render_all_scenes_for_visual_review() {
                 session_ms: 0,
                 offset_secs: 8 * 3600,
             });
-        ui.settings_ui.page.set(settings::Page::DanmakuHistory);
-        ui.settings_ui.subtab.set(3);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::DanmakuHistory(
+                settings::DanmakuHistoryTab::Interaction,
+            ));
         let mut session =
             common::session()
                 .scale(SCALE)
@@ -1533,8 +1536,11 @@ fn render_all_scenes_for_visual_review() {
         );
         s.overlays.custom.push(cfg);
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
-        ui.settings_ui.page.set(settings::Page::LookPlayback);
-        ui.settings_ui.subtab.set(3);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::LookPlayback(
+                settings::LookPlaybackTab::Windows,
+            ));
         let mut session =
             common::session()
                 .scale(SCALE)
@@ -1729,8 +1735,11 @@ fn render_all_scenes_for_visual_review() {
             ui.media
                 .skins
                 .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
-            ui.settings_ui.page.set(settings::Page::StreamExtend);
-            ui.settings_ui.subtab.set(3);
+            ui.settings_ui
+                .route
+                .set(settings::SettingsRoute::StreamExtend(
+                    settings::StreamExtendTab::Lyrics,
+                ));
             let mut session = common::session()
                 .themed(dark)
                 .scale(SCALE)
@@ -1779,8 +1788,11 @@ fn render_all_scenes_for_visual_review() {
         ui.media
             .skins
             .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
-        ui.settings_ui.page.set(settings::Page::LookPlayback);
-        ui.settings_ui.subtab.set(3);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::LookPlayback(
+                settings::LookPlaybackTab::Windows,
+            ));
         let mut session = common::session()
             .themed(true)
             .scale(SCALE)

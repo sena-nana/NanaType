@@ -249,19 +249,22 @@ fn characters_section(ui: Ui) -> AnyView {
             .settings
             .with(|s| s.general.characters.len() < nanatype_settings::MAX_CHARACTERS)
     };
-    section_tools(
-        ui,
+    anchor(
         "general-characters",
-        vec![
-            info_tip(ui, "general-speaker-hint"),
-            widget(Stack::row(0.0))
-                .visible(room)
-                .children(tool(ui, ti::PLUS, "general-character-add", || {
-                    Msg::Settings(SettingsMsg::AddCharacter)
-                }))
-                .into_any(),
-        ],
-        vec![(characters(ui), None)],
+        section_tools(
+            ui,
+            "general-characters",
+            vec![
+                info_tip(ui, "general-speaker-hint"),
+                widget(Stack::row(0.0))
+                    .visible(room)
+                    .children(tool(ui, ti::PLUS, "general-character-add", || {
+                        Msg::Settings(SettingsMsg::AddCharacter)
+                    }))
+                    .into_any(),
+            ],
+            vec![(characters(ui), None)],
+        ),
     )
 }
 
@@ -278,68 +281,71 @@ fn accessibility(ui: Ui) -> AnyView {
                 .settings
                 .with(|s| s.accessibility.ui_scale_follows_system)
     };
-    section_with(
-        ui,
+    anchor(
         "general-accessibility",
-        vec![
-            (
-                row(
-                    ui,
-                    "general-contrast",
-                    Some("general-contrast-hint"),
-                    select(
+        section_with(
+            ui,
+            "general-accessibility",
+            vec![
+                (
+                    row(
                         ui,
-                        select_keys(
+                        "general-contrast",
+                        Some("general-contrast-hint"),
+                        select(
                             ui,
-                            &[
-                                ("system", "general-appearance-system"),
-                                ("off", "general-contrast-off"),
-                                ("on", "general-contrast-on"),
-                            ],
+                            select_keys(
+                                ui,
+                                &[
+                                    ("system", "general-appearance-system"),
+                                    ("off", "general-contrast-off"),
+                                    ("on", "general-contrast-on"),
+                                ],
+                            ),
+                            |s| match s.accessibility.contrast {
+                                ContrastMode::System => "system".into(),
+                                ContrastMode::Off => "off".into(),
+                                ContrastMode::On => "on".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetContrastMode(match v {
+                                    "off" => ContrastMode::Off,
+                                    "on" => ContrastMode::On,
+                                    _ => ContrastMode::System,
+                                })
+                            },
                         ),
-                        |s| match s.accessibility.contrast {
-                            ContrastMode::System => "system".into(),
-                            ContrastMode::Off => "off".into(),
-                            ContrastMode::On => "on".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetContrastMode(match v {
-                                "off" => ContrastMode::Off,
-                                "on" => ContrastMode::On,
-                                _ => ContrastMode::System,
-                            })
-                        },
                     ),
+                    None,
                 ),
-                None,
-            ),
-            shown_if(
-                toggle_row!(
-                    ui,
-                    "general-ui-scale-system",
-                    accessibility.ui_scale_follows_system,
-                    SettingsMsg::SetUiScaleFollowsSystem
-                ),
-                has_system,
-            ),
-            shown_if(
-                row(
-                    ui,
-                    "general-ui-scale",
-                    Some("general-ui-scale-hint"),
-                    select(
+                shown_if(
+                    toggle_row!(
                         ui,
-                        (lo..=hi)
-                            .step_by(step as usize)
-                            .map(|p| (p.to_string(), format!("{p}%")))
-                            .collect(),
-                        |s| s.accessibility.ui_scale.to_string(),
-                        |v| SettingsMsg::SetUiScale(v.parse().unwrap_or(100)),
+                        "general-ui-scale-system",
+                        accessibility.ui_scale_follows_system,
+                        SettingsMsg::SetUiScaleFollowsSystem
                     ),
+                    has_system,
                 ),
-                move || !follows(),
-            ),
-        ],
+                shown_if(
+                    row(
+                        ui,
+                        "general-ui-scale",
+                        Some("general-ui-scale-hint"),
+                        select(
+                            ui,
+                            (lo..=hi)
+                                .step_by(step as usize)
+                                .map(|p| (p.to_string(), format!("{p}%")))
+                                .collect(),
+                            |s| s.accessibility.ui_scale.to_string(),
+                            |v| SettingsMsg::SetUiScale(v.parse().unwrap_or(100)),
+                        ),
+                    ),
+                    move || !follows(),
+                ),
+            ],
+        ),
     )
 }
 
@@ -411,79 +417,91 @@ fn settings_body(ui: Ui) -> AnyView {
             ui,
             "",
             vec![
-                row(ui, "general-language", None, language_select(ui)),
-                row(
-                    ui,
+                anchor_row(
+                    "general-language",
+                    row(ui, "general-language", None, language_select(ui)),
+                ),
+                anchor_row(
                     "general-appearance",
-                    None,
-                    select(
+                    row(
                         ui,
-                        select_keys(
+                        "general-appearance",
+                        None,
+                        select(
                             ui,
-                            &[
-                                ("system", "general-appearance-system"),
-                                ("light", "general-appearance-light"),
-                                ("dark", "general-appearance-dark"),
-                            ],
+                            select_keys(
+                                ui,
+                                &[
+                                    ("system", "general-appearance-system"),
+                                    ("light", "general-appearance-light"),
+                                    ("dark", "general-appearance-dark"),
+                                ],
+                            ),
+                            |s| match s.accessibility.chrome {
+                                ChromeMode::System => "system".into(),
+                                ChromeMode::Light => "light".into(),
+                                ChromeMode::Dark => "dark".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetChromeMode(match v {
+                                    "light" => ChromeMode::Light,
+                                    "dark" => ChromeMode::Dark,
+                                    _ => ChromeMode::System,
+                                })
+                            },
                         ),
-                        |s| match s.accessibility.chrome {
-                            ChromeMode::System => "system".into(),
-                            ChromeMode::Light => "light".into(),
-                            ChromeMode::Dark => "dark".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetChromeMode(match v {
-                                "light" => ChromeMode::Light,
-                                "dark" => ChromeMode::Dark,
-                                _ => ChromeMode::System,
-                            })
-                        },
                     ),
                 ),
-                row(
-                    ui,
+                anchor_row(
                     "general-accent",
-                    None,
-                    segmented(
+                    row(
                         ui,
-                        select_keys(
+                        "general-accent",
+                        None,
+                        segmented(
                             ui,
-                            &[
-                                ("blue", "general-accent-blue"),
-                                ("pink", "general-accent-pink"),
-                            ],
+                            select_keys(
+                                ui,
+                                &[
+                                    ("blue", "general-accent-blue"),
+                                    ("pink", "general-accent-pink"),
+                                ],
+                            ),
+                            |s| match s.accessibility.accent {
+                                nanatype_settings::ChromeAccent::Blue => "blue".into(),
+                                nanatype_settings::ChromeAccent::Pink => "pink".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetChromeAccent(match v {
+                                    "pink" => nanatype_settings::ChromeAccent::Pink,
+                                    _ => nanatype_settings::ChromeAccent::Blue,
+                                })
+                            },
                         ),
-                        |s| match s.accessibility.accent {
-                            nanatype_settings::ChromeAccent::Blue => "blue".into(),
-                            nanatype_settings::ChromeAccent::Pink => "pink".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetChromeAccent(match v {
-                                "pink" => nanatype_settings::ChromeAccent::Pink,
-                                _ => nanatype_settings::ChromeAccent::Blue,
-                            })
-                        },
                     ),
                 ),
-                row(
-                    ui,
-                    "wb-close-action",
-                    None,
-                    select(
+                anchor_row(
+                    "close-action",
+                    row(
                         ui,
-                        close_options,
-                        |s| match s.general.close_action {
-                            CloseAction::Ask => "ask".into(),
-                            CloseAction::MinimizeToTray => "tray".into(),
-                            CloseAction::Quit => "quit".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetCloseAction(match v {
-                                "tray" => CloseAction::MinimizeToTray,
-                                "quit" => CloseAction::Quit,
-                                _ => CloseAction::Ask,
-                            })
-                        },
+                        "wb-close-action",
+                        None,
+                        select(
+                            ui,
+                            close_options,
+                            |s| match s.general.close_action {
+                                CloseAction::Ask => "ask".into(),
+                                CloseAction::MinimizeToTray => "tray".into(),
+                                CloseAction::Quit => "quit".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetCloseAction(match v {
+                                    "tray" => CloseAction::MinimizeToTray,
+                                    "quit" => CloseAction::Quit,
+                                    _ => CloseAction::Ask,
+                                })
+                            },
+                        ),
                     ),
                 ),
             ],
@@ -493,7 +511,10 @@ fn settings_body(ui: Ui) -> AnyView {
             collapsible_advanced(
                 ui,
                 "settings-advanced-title",
-                section_with(ui, "general-updates", updates(ui)),
+                anchor(
+                    "general-updates",
+                    section_with(ui, "general-updates", updates(ui)),
+                ),
             )
         }),
     ))
@@ -503,8 +524,14 @@ fn settings_body(ui: Ui) -> AnyView {
 pub(super) fn roles_profiles_page(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
         characters_section(ui),
-        section_with(ui, "general-profiles", super::profiles::profiles(ui)),
-        section_with(ui, "general-backup", super::profiles::backup(ui)),
+        anchor(
+            "general-profiles",
+            section_with(ui, "general-profiles", super::profiles::profiles(ui)),
+        ),
+        anchor(
+            "general-backup",
+            section_with(ui, "general-backup", super::profiles::backup(ui)),
+        ),
     ))
 }
 
@@ -514,92 +541,107 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
         ui,
         "",
         vec![
-            row(
-                ui,
+            anchor_row(
                 "general-presence",
-                None,
-                segmented(
+                row(
                     ui,
-                    select_keys(
+                    "general-presence",
+                    None,
+                    segmented(
                         ui,
-                        &[
-                            ("resident", "general-presence-resident"),
-                            ("summon", "general-presence-summon"),
-                        ],
+                        select_keys(
+                            ui,
+                            &[
+                                ("resident", "general-presence-resident"),
+                                ("summon", "general-presence-summon"),
+                            ],
+                        ),
+                        |s| match s.general.input_presence {
+                            InputPresence::Resident => "resident".into(),
+                            InputPresence::Summon => "summon".into(),
+                        },
+                        |v| {
+                            SettingsMsg::SetInputPresence(if v == "summon" {
+                                InputPresence::Summon
+                            } else {
+                                InputPresence::Resident
+                            })
+                        },
                     ),
-                    |s| match s.general.input_presence {
-                        InputPresence::Resident => "resident".into(),
-                        InputPresence::Summon => "summon".into(),
-                    },
-                    |v| {
-                        SettingsMsg::SetInputPresence(if v == "summon" {
-                            InputPresence::Summon
-                        } else {
-                            InputPresence::Resident
-                        })
-                    },
                 ),
             ),
-            row(
-                ui,
+            anchor_row(
                 "general-mode",
-                None,
-                segmented(
+                row(
                     ui,
-                    select_keys(
+                    "general-mode",
+                    None,
+                    segmented(
                         ui,
-                        &[
-                            ("compose", "mode-compose"),
-                            ("mirror", "mode-mirror"),
-                            ("script", "mode-script"),
-                        ],
+                        select_keys(
+                            ui,
+                            &[
+                                ("compose", "mode-compose"),
+                                ("mirror", "mode-mirror"),
+                                ("script", "mode-script"),
+                            ],
+                        ),
+                        |s| match s.general.input_mode {
+                            InputMode::Compose => "compose".into(),
+                            InputMode::Mirror => "mirror".into(),
+                            InputMode::Script => "script".into(),
+                        },
+                        |v| {
+                            SettingsMsg::SetInputMode(match v {
+                                "mirror" => InputMode::Mirror,
+                                "script" => InputMode::Script,
+                                _ => InputMode::Compose,
+                            })
+                        },
                     ),
-                    |s| match s.general.input_mode {
-                        InputMode::Compose => "compose".into(),
-                        InputMode::Mirror => "mirror".into(),
-                        InputMode::Script => "script".into(),
-                    },
-                    |v| {
-                        SettingsMsg::SetInputMode(match v {
-                            "mirror" => InputMode::Mirror,
-                            "script" => InputMode::Script,
-                            _ => InputMode::Compose,
-                        })
-                    },
                 ),
             ),
-            row(
-                ui,
+            anchor_row(
                 "general-input-opacity",
-                Some("general-input-opacity-hint"),
-                percent_range(
+                row(
                     ui,
-                    f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
-                    f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
-                    |s| f64::from(s.general.input_opacity),
-                    SettingsMsg::SetInputOpacity,
+                    "general-input-opacity",
+                    Some("general-input-opacity-hint"),
+                    percent_range(
+                        ui,
+                        f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
+                        f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
+                        |s| f64::from(s.general.input_opacity),
+                        SettingsMsg::SetInputOpacity,
+                    ),
                 ),
             ),
-            row(
-                ui,
+            anchor_row(
                 "general-input-edge-snap",
-                Some("general-input-edge-snap-hint"),
-                switch(
+                row(
                     ui,
-                    |s| s.general.input_edge_snap,
-                    SettingsMsg::SetInputEdgeSnap,
+                    "general-input-edge-snap",
+                    Some("general-input-edge-snap-hint"),
+                    switch(
+                        ui,
+                        |s| s.general.input_edge_snap,
+                        SettingsMsg::SetInputEdgeSnap,
+                    ),
                 ),
             ),
-            row(
-                ui,
+            anchor_row(
                 "general-quick-opacity",
-                Some("general-quick-opacity-hint"),
-                percent_range(
+                row(
                     ui,
-                    f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
-                    f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
-                    |s| f64::from(s.general.quick_opacity),
-                    SettingsMsg::SetQuickOpacity,
+                    "general-quick-opacity",
+                    Some("general-quick-opacity-hint"),
+                    percent_range(
+                        ui,
+                        f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
+                        f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
+                        |s| f64::from(s.general.quick_opacity),
+                        SettingsMsg::SetQuickOpacity,
+                    ),
                 ),
             ),
             quick_preview_row(ui),
@@ -608,16 +650,19 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
 }
 
 pub(super) fn mirror_stagger_row(ui: Ui) -> Row {
-    row(
-        ui,
+    anchor_row(
         "playback-stagger",
-        None,
-        slider(
+        row(
             ui,
-            (0.0, 120.0, 5.0),
-            "ms",
-            |s| f64::from(s.playback.mirror_stagger_ms),
-            |v| SettingsMsg::SetPlaybackMirrorStaggerMs(v as u32),
+            "playback-stagger",
+            None,
+            slider(
+                ui,
+                (0.0, 120.0, 5.0),
+                "ms",
+                |s| f64::from(s.playback.mirror_stagger_ms),
+                |v| SettingsMsg::SetPlaybackMirrorStaggerMs(v as u32),
+            ),
         ),
     )
 }

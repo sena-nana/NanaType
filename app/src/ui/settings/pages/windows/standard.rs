@@ -235,22 +235,27 @@ fn window_advanced_group(ui: Ui, kind: &AppWindow) -> AnyView {
     .collect();
     if display {
         let target_vert = target.clone();
-        rows.push((
-            row(
+        let vert_row = row(
+            ui,
+            "windows-vertical-text",
+            Some("windows-vertical-text-tip"),
+            overlay_switch(
                 ui,
+                kind,
                 "windows-vertical-text",
-                Some("windows-vertical-text-tip"),
-                overlay_switch(
-                    ui,
-                    kind,
-                    "windows-vertical-text",
-                    |o| o.vertical_text,
-                    move |vertical| SettingsMsg::SetOverlayVerticalText {
-                        target: target_vert.clone(),
-                        vertical,
-                    },
-                ),
+                |o| o.vertical_text,
+                move |vertical| SettingsMsg::SetOverlayVerticalText {
+                    target: target_vert.clone(),
+                    vertical,
+                },
             ),
+        );
+        rows.push((
+            if *kind == crate::windows::AppWindow::Overlay(crate::windows::OverlayId::Display) {
+                anchor_row("windows-vertical-text", vert_row)
+            } else {
+                vert_row
+            },
             None,
         ));
         let target_side = target.clone();

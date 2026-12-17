@@ -8,10 +8,14 @@ pub(super) fn windows(ui: Ui) -> AnyView {
         .iter()
         .cloned()
         .map(|kind| {
+            let is_display =
+                kind == crate::windows::AppWindow::Overlay(crate::windows::OverlayId::Display);
             let is_danmaku =
                 kind == crate::windows::AppWindow::Overlay(crate::windows::OverlayId::Danmaku);
             let group = standard::window_group(ui, kind);
-            if is_danmaku {
+            if is_display {
+                anchor("windows", group)
+            } else if is_danmaku {
                 widget(Stack::column(0.0))
                     .visible(move || ui.chrome.settings.with(|s| s.history.chat.separate))
                     .children(group)
@@ -84,36 +88,41 @@ pub(super) fn background_rows_for(
     let target_vis = target.clone();
     let target_bg = target.clone();
     let target_chroma = target.clone();
+    let bg_row = row(
+        ui,
+        "windows-background",
+        Some("windows-background-tip"),
+        overlay_window_select(
+            ui,
+            target.clone(),
+            bg_name,
+            &[
+                ("transparent", "windows-background-transparent"),
+                ("chroma", "windows-background-chroma"),
+            ],
+            |o| match o.background {
+                CaptureBackground::Transparent => "transparent",
+                CaptureBackground::Chroma { .. } => "chroma",
+            },
+            move |v| SettingsMsg::SetOverlayBackground {
+                target: target_bg.clone(),
+                background: if v == "chroma" {
+                    CaptureBackground::Chroma {
+                        color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                    }
+                } else {
+                    CaptureBackground::Transparent
+                },
+            },
+        ),
+    );
     [
         (
-            row(
-                ui,
-                "windows-background",
-                Some("windows-background-tip"),
-                overlay_window_select(
-                    ui,
-                    target.clone(),
-                    bg_name,
-                    &[
-                        ("transparent", "windows-background-transparent"),
-                        ("chroma", "windows-background-chroma"),
-                    ],
-                    |o| match o.background {
-                        CaptureBackground::Transparent => "transparent",
-                        CaptureBackground::Chroma { .. } => "chroma",
-                    },
-                    move |v| SettingsMsg::SetOverlayBackground {
-                        target: target_bg.clone(),
-                        background: if v == "chroma" {
-                            CaptureBackground::Chroma {
-                                color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
-                            }
-                        } else {
-                            CaptureBackground::Transparent
-                        },
-                    },
-                ),
-            ),
+            if target == crate::windows::OverlayId::Display {
+                anchor_row("windows-background", bg_row)
+            } else {
+                bg_row
+            },
             None,
         ),
         shown_if(

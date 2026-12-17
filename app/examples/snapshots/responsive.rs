@@ -250,7 +250,11 @@ pub fn audit(
     ui.display.skin.set(Arc::new(skin.clone()));
     ui.display.display.set(page.clone());
     ui.display.text_scroll.set(Default::default());
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Skins,
+        ));
     ui.media.skins.update(|rows| {
         if let Some(row) = Arc::make_mut(rows)
             .iter_mut()

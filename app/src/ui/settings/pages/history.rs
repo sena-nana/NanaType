@@ -11,102 +11,105 @@ const SAVED_LINE_HEIGHT: f32 = 1.45;
 
 pub(super) fn history(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
-        section(
-            ui,
-            "",
-            vec![
-                row_tip(
-                    ui,
-                    "history-direction",
-                    "history-direction-hint",
-                    segmented(
+        anchor(
+            "history",
+            section(
+                ui,
+                "",
+                vec![
+                    row_tip(
                         ui,
-                        select_keys(
+                        "history-direction",
+                        "history-direction-hint",
+                        segmented(
                             ui,
-                            &[
-                                ("top", "history-direction-top"),
-                                ("bottom", "history-direction-bottom"),
-                            ],
+                            select_keys(
+                                ui,
+                                &[
+                                    ("top", "history-direction-top"),
+                                    ("bottom", "history-direction-bottom"),
+                                ],
+                            ),
+                            |s| match s.history.direction {
+                                HistoryDirection::TopToBottom => "top".into(),
+                                HistoryDirection::BottomToTop => "bottom".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetHistoryDirection(if v == "bottom" {
+                                    HistoryDirection::BottomToTop
+                                } else {
+                                    HistoryDirection::TopToBottom
+                                })
+                            },
                         ),
-                        |s| match s.history.direction {
-                            HistoryDirection::TopToBottom => "top".into(),
-                            HistoryDirection::BottomToTop => "bottom".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetHistoryDirection(if v == "bottom" {
-                                HistoryDirection::BottomToTop
-                            } else {
-                                HistoryDirection::TopToBottom
-                            })
-                        },
                     ),
-                ),
-                row(
-                    ui,
-                    "history-visible",
-                    None,
-                    number(
+                    row(
                         ui,
-                        (1.0, 200.0),
-                        |s| f64::from(s.history.visible_items),
-                        |v| SettingsMsg::SetHistoryVisibleItems(v as u32),
+                        "history-visible",
+                        None,
+                        number(
+                            ui,
+                            (1.0, 200.0),
+                            |s| f64::from(s.history.visible_items),
+                            |v| SettingsMsg::SetHistoryVisibleItems(v as u32),
+                        ),
                     ),
-                ),
-                row(
-                    ui,
-                    "history-max",
-                    None,
-                    number(
+                    row(
                         ui,
-                        (1.0, 5000.0),
-                        |s| f64::from(s.history.max_items),
-                        |v| SettingsMsg::SetHistoryMaxItems(v as u32),
+                        "history-max",
+                        None,
+                        number(
+                            ui,
+                            (1.0, 5000.0),
+                            |s| f64::from(s.history.max_items),
+                            |v| SettingsMsg::SetHistoryMaxItems(v as u32),
+                        ),
                     ),
-                ),
-                row(
-                    ui,
-                    "history-fade",
-                    Some("history-fade-hint"),
-                    slider(
+                    row(
                         ui,
-                        (0.0, 300.0, 5.0),
-                        "s",
-                        |s| f64::from(s.history.fade_after_s.unwrap_or(0)),
-                        |v| SettingsMsg::SetHistoryFadeAfterS((v > 0.0).then_some(v as u32)),
+                        "history-fade",
+                        Some("history-fade-hint"),
+                        slider(
+                            ui,
+                            (0.0, 300.0, 5.0),
+                            "s",
+                            |s| f64::from(s.history.fade_after_s.unwrap_or(0)),
+                            |v| SettingsMsg::SetHistoryFadeAfterS((v > 0.0).then_some(v as u32)),
+                        ),
                     ),
-                ),
-                toggle_row!(
-                    ui,
-                    "history-avatar",
-                    history.show_avatar,
-                    SettingsMsg::SetHistoryAvatar
-                ),
-                toggle_row!(
-                    ui,
-                    "history-name",
-                    history.show_name,
-                    SettingsMsg::SetHistoryName
-                ),
-                toggle_row!(
-                    ui,
-                    "history-time",
-                    history.show_time,
-                    SettingsMsg::SetHistoryTime
-                ),
-                row(
-                    ui,
-                    "history-session",
-                    None,
-                    confirm_icon(
-                        *ui,
-                        ti::ERASER,
-                        ui.now_t("history-clear"),
-                        ui.now_t("history-clear-confirm"),
-                        ui.now_t("history-clear"),
-                        || Msg::Core(nanatype_core::Cmd::ClearHistory),
+                    toggle_row!(
+                        ui,
+                        "history-avatar",
+                        history.show_avatar,
+                        SettingsMsg::SetHistoryAvatar
                     ),
-                ),
-            ],
+                    toggle_row!(
+                        ui,
+                        "history-name",
+                        history.show_name,
+                        SettingsMsg::SetHistoryName
+                    ),
+                    toggle_row!(
+                        ui,
+                        "history-time",
+                        history.show_time,
+                        SettingsMsg::SetHistoryTime
+                    ),
+                    row(
+                        ui,
+                        "history-session",
+                        None,
+                        confirm_icon(
+                            *ui,
+                            ti::ERASER,
+                            ui.now_t("history-clear"),
+                            ui.now_t("history-clear-confirm"),
+                            ui.now_t("history-clear"),
+                            || Msg::Core(nanatype_core::Cmd::ClearHistory),
+                        ),
+                    ),
+                ],
+            ),
         ),
         // The filters apply while chat joins the history or its own overlay.
         section_with(
@@ -203,32 +206,35 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
         "",
         vec![
             (
-                row(
-                    ui,
-                    "history-sync",
-                    None,
-                    select(
+                anchor_row(
+                    "history-advanced",
+                    row(
                         ui,
-                        select_keys(
+                        "history-sync",
+                        None,
+                        select(
                             ui,
-                            &[
-                                ("submit", "history-sync-submit"),
-                                ("reveal", "history-sync-reveal"),
-                                ("complete", "history-sync-complete"),
-                            ],
+                            select_keys(
+                                ui,
+                                &[
+                                    ("submit", "history-sync-submit"),
+                                    ("reveal", "history-sync-reveal"),
+                                    ("complete", "history-sync-complete"),
+                                ],
+                            ),
+                            |s| match s.history.sync {
+                                HistorySync::OnSubmit => "submit".into(),
+                                HistorySync::Reveal => "reveal".into(),
+                                HistorySync::OnComplete => "complete".into(),
+                            },
+                            |v| {
+                                SettingsMsg::SetHistorySync(match v {
+                                    "submit" => HistorySync::OnSubmit,
+                                    "complete" => HistorySync::OnComplete,
+                                    _ => HistorySync::Reveal,
+                                })
+                            },
                         ),
-                        |s| match s.history.sync {
-                            HistorySync::OnSubmit => "submit".into(),
-                            HistorySync::Reveal => "reveal".into(),
-                            HistorySync::OnComplete => "complete".into(),
-                        },
-                        |v| {
-                            SettingsMsg::SetHistorySync(match v {
-                                "submit" => HistorySync::OnSubmit,
-                                "complete" => HistorySync::OnComplete,
-                                _ => HistorySync::Reveal,
-                            })
-                        },
                     ),
                 ),
                 None,
@@ -518,18 +524,17 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
 }
 
 /// "Windows →": a quiet button that opens another settings target.
-pub(super) fn page_link(ui: Ui, page: Page, subtab: usize, label_key: &str) -> AnyView {
+pub(super) fn page_link(ui: Ui, route: SettingsRoute, label_key: &str) -> AnyView {
     widget(
         Button::new(format!("{} →", ui.now_t(label_key)))
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.route.set(route);
         ui.settings_ui.advanced_open.set(false);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page,
-            subtab,
+            route,
             advanced: false,
         }))
     })

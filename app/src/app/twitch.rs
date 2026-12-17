@@ -104,7 +104,12 @@ impl App {
             .settings_ui
             .platform_tab
             .set_if_changed(crate::ui::sources::PlatformTab::Twitch);
-        self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
+        self.open_settings_target(
+            crate::ui::settings::SettingsRoute::DanmakuHistory(
+                crate::ui::settings::DanmakuHistoryTab::Platforms,
+            ),
+            false,
+        );
         self.integrations.twitch.login();
     }
     fn twitch_toggle(&mut self) {
@@ -120,7 +125,12 @@ impl App {
             .settings_ui
             .platform_tab
             .set_if_changed(crate::ui::sources::PlatformTab::Twitch);
-        self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
+        self.open_settings_target(
+            crate::ui::settings::SettingsRoute::DanmakuHistory(
+                crate::ui::settings::DanmakuHistoryTab::Platforms,
+            ),
+            false,
+        );
     }
     fn twitch_confirm(&mut self, accept: bool) {
         let state = self.ui.chat.twitch.get_untracked();

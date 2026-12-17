@@ -33,17 +33,16 @@ enum SettingsTarget {
 
 /// Isolated Settings target mapping so Wave 2B page consolidation routes directly.
 fn settings_target(target: SettingsTarget) -> WindowMsg {
-    use crate::ui::settings::Page;
-    let (page, subtab) = match target {
-        SettingsTarget::Assets => (Page::AssetsVoice, 0),
-        SettingsTarget::Platforms => (Page::DanmakuHistory, 0),
-        SettingsTarget::Voice => (Page::AssetsVoice, 1),
-        SettingsTarget::Integrations => (Page::StreamExtend, 1),
-        SettingsTarget::Profiles => (Page::RolesProfiles, 0),
+    use crate::ui::settings::{AssetsVoiceTab, DanmakuHistoryTab, SettingsRoute, StreamExtendTab};
+    let route = match target {
+        SettingsTarget::Assets => SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+        SettingsTarget::Platforms => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
+        SettingsTarget::Voice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
+        SettingsTarget::Integrations => SettingsRoute::StreamExtend(StreamExtendTab::Integrations),
+        SettingsTarget::Profiles => SettingsRoute::RolesProfiles,
     };
     WindowMsg::SettingsTarget {
-        page,
-        subtab,
+        route,
         advanced: false,
     }
 }

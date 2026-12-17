@@ -197,8 +197,10 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
     let skin = common::skin("nanatype.machine_learning");
     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
     ui.settings_ui
-        .page
-        .set(nanatype::ui::settings::Page::LookPlayback);
+        .route
+        .set(nanatype::ui::settings::SettingsRoute::LookPlayback(
+            nanatype::ui::settings::LookPlaybackTab::Skins,
+        ));
     ui.chrome.shader_preview.set(true);
     let text = nanatype_markup::parse("机器学习 ML").doc;
     let mut session = common::session().mount_at(100_000, 892, 232, move || {

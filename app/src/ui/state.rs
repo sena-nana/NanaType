@@ -101,8 +101,9 @@ pub struct ChatUi {
 
 #[derive(Clone, Copy)]
 pub struct SettingsUi {
-    /// Skin previews animate only on the Skins page.
-    pub page: Signal<settings::Page>,
+    /// Active Settings page and sub-tab route. Skin previews animate only on
+    /// `SettingsRoute::LookPlayback(LookPlaybackTab::Skins)`.
+    pub route: Signal<settings::SettingsRoute>,
     /// The platform the live-platforms settings page shows.
     pub platform_tab: Signal<sources::PlatformTab>,
     pub pulse_ms: Signal<u64>,
@@ -110,8 +111,6 @@ pub struct SettingsUi {
     pub readonly: Signal<bool>,
     /// Search query in the Settings window.
     pub search: Signal<String>,
-    /// Active sub-tab index within a Settings section.
-    pub subtab: Signal<usize>,
     /// Whether the advanced settings section/drawer is expanded.
     pub advanced_open: Signal<bool>,
     /// The skin library shows cards (`true`) or the list; kept while the
@@ -233,19 +232,17 @@ impl std::ops::Deref for Ui {
 
 impl Ui {
     pub fn new(settings: Arc<Settings>, skin: Arc<PreparedSkin>, locale: Locale) -> Self {
-        let page = signal(settings::Page::General);
+        let route = signal(settings::SettingsRoute::General);
         // The guide reopens on the step it was left at.
         let onboard_step = signal(settings.general.onboarding_step);
         let settings_search = signal(String::new());
-        let settings_subtab = signal(0);
         let settings_advanced_open = signal(false);
         let playbook_open = signal(false);
         let input_dock = settings.input.folded_controls;
         let chat_open = settings.input.chat_open;
         let mut stage = Stage::new(settings, skin, locale);
         stage.chrome.live_preview = computed(move || {
-            page.get() == settings::Page::LookPlayback
-                && settings_subtab.get() == 0
+            route.get() == settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Skins)
                 && !playbook_open.get()
                 && settings_search.with(String::is_empty)
         });
@@ -299,12 +296,11 @@ impl Ui {
                 twitch: signal(Arc::new(crate::app::twitch::State::default())),
             },
             settings_ui: SettingsUi {
-                page,
+                route,
                 platform_tab: signal(sources::PlatformTab::ALL[0]),
                 pulse_ms: signal(0),
                 readonly: signal(false),
                 search: settings_search,
-                subtab: settings_subtab,
                 advanced_open: settings_advanced_open,
                 skins_grid: signal(true),
                 skins_library: signal(false),

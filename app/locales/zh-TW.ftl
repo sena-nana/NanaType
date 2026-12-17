@@ -1428,7 +1428,6 @@ wb-reset-positions-confirm = 把展示框、歷史、彈幕、歌詞和台本視
 wb-appearance = 外觀
 wb-no-profiles = 暫無儲存方案
 wb-open-skins-settings = 管理皮膚
-wb-open-profiles-settings = 管理方案
 wb-spout-toggle = Spout2 / Syphon 透明輸出
 wb-open-output-settings = OBS 接入精靈與設定
 wb-settings = 設定
@@ -1486,7 +1485,6 @@ wb-character-switch = 切換角色
 wb-character-rename-done = 完成
 wb-character-rename = 改名
 wb-character-tooltip = 角色與方案
-wb-open-characters-settings = 管理角色
 wb-mode-title = 輸入模式
 wb-insert-image = 插入圖片…
 

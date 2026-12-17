@@ -23,8 +23,11 @@ fn twitch_page_walks_through_the_device_code_sign_in_in_all_locales() {
         ui.settings_ui
             .platform_tab
             .set(nanatype::ui::sources::PlatformTab::Twitch);
-        ui.settings_ui.page.set(settings::Page::DanmakuHistory);
-        ui.settings_ui.subtab.set(0);
+        ui.settings_ui
+            .route
+            .set(settings::SettingsRoute::DanmakuHistory(
+                settings::DanmakuHistoryTab::Platforms,
+            ));
         ui.chat
             .twitch
             .update(|s| Arc::make_mut(s).account = AccountState::SignedOut);

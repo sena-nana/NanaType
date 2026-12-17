@@ -116,19 +116,25 @@ pub(super) fn library(ui: Ui) -> AnyView {
 pub(super) fn skins(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
     crate::ui::kit::sections((
-        section(
-            ui,
-            "skins-preview",
-            vec![block(skin_preview(ui, previewing))],
+        anchor(
+            "skins",
+            section(
+                ui,
+                "skins-preview",
+                vec![block(skin_preview(ui, previewing))],
+            ),
         ),
         section(
             ui,
             "",
-            vec![toggle_row!(
-                ui,
+            vec![anchor_row(
                 "skins-single-line",
-                skin.single_line,
-                SettingsMsg::SetSkinSingleLine
+                toggle_row!(
+                    ui,
+                    "skins-single-line",
+                    skin.single_line,
+                    SettingsMsg::SetSkinSingleLine
+                ),
             )],
         ),
         section_with(
@@ -238,11 +244,14 @@ pub(super) fn skins_advanced(ui: Ui) -> AnyView {
         ui,
         "skins-interface",
         vec![
-            toggle_row!(
-                ui,
+            anchor_row(
                 "skins-advanced-effects",
-                skin.advanced_effects,
-                SettingsMsg::SetSkinAdvancedEffects
+                toggle_row!(
+                    ui,
+                    "skins-advanced-effects",
+                    skin.advanced_effects,
+                    SettingsMsg::SetSkinAdvancedEffects
+                ),
             ),
             toggle_row!(ui, "skins-motion", skin.motion, SettingsMsg::SetSkinMotion),
             row(
@@ -266,11 +275,14 @@ pub(super) fn skins_advanced(ui: Ui) -> AnyView {
                     },
                 ),
             ),
-            toggle_row!(
-                ui,
+            anchor_row(
                 "skins-hot-reload",
-                skin.hot_reload,
-                SettingsMsg::SetSkinHotReload
+                toggle_row!(
+                    ui,
+                    "skins-hot-reload",
+                    skin.hot_reload,
+                    SettingsMsg::SetSkinHotReload
+                ),
             ),
         ],
     )
@@ -740,26 +752,20 @@ pub(super) fn skin_card(
         skin,
         previewed,
     )
-    .content(
+    .content(crate::ui::kit::skin_card_tile(
+        well,
         widget(
             Stack::column(0.0)
-                .gap_step(gap::step::CONTROL)
-                .grow(1.0)
-                .shrink(1.0)
+                .gap_step(gap::step::HAIR)
+                .width(LengthSpec::Fill)
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
-        .children((
-            well,
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::HAIR)
-                    .width(LengthSpec::Fill)
-                    .padding_xy(inset::CHIP_Y, 0.0)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-            )
-            .children((name_row, tags_row)),
-        )),
-    );
+        .children((name_row, tags_row))
+        .into_any(),
+        None,
+        gap::step::CONTROL,
+        inset::CHIP_Y,
+    ));
     widget(Stack::column(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
         // Three to a row; the half pixel keeps rounding from wrapping one.

@@ -12,19 +12,18 @@ use std::sync::Arc;
 /// Narrower than this, a text of a few characters reads as a column.
 const MIN_TEXT_W: f32 = 120.0;
 
-fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settings)) {
+fn check_pages(routes: &[settings::SettingsRoute], configure: impl Fn(&mut Settings)) {
     let mut bad = Vec::new();
     for locale in Locale::ALL {
         // The window's narrowest, and a roomier one.
         for width in [720u32, 920] {
-            for &(page, subtab) in pages {
+            for &route in routes {
                 for advanced in [false, true] {
                     let mut s = Settings::default();
                     s.general.onboarding_done = true;
                     configure(&mut s);
                     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), locale);
-                    ui.settings_ui.page.set(page);
-                    ui.settings_ui.subtab.set(subtab);
+                    ui.settings_ui.route.set(route);
                     ui.settings_ui.advanced_open.set(advanced);
                     let mut session = common::session().themed(false).locale(locale).mount(
                         width,
@@ -47,7 +46,7 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                     let right = col.map_or(0.0f32, |n| n.bounds.x + n.bounds.width);
                     assert!(
                         right > 0.0,
-                        "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: missing settings-page-column"
+                        "{locale:?} {width} {route:?} [adv={advanced}]: missing settings-page-column"
                     );
                     let col_prefix = col
                         .and_then(|n| n.agent_path.as_deref())
@@ -59,7 +58,7 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                         if n.role == "text" && chars >= 3 && b.height > 40.0 && b.width < MIN_TEXT_W
                         {
                             bad.push(format!(
-                                "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: {:?} squeezed to {}px",
+                                "{locale:?} {width} {route:?} [adv={advanced}]: {:?} squeezed to {}px",
                                 n.label, b.width
                             ));
                         }
@@ -70,7 +69,7 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                         });
                         if n.role != "generic" && in_col && b.x + b.width > right + 0.5 {
                             bad.push(format!(
-                                "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: {} {:?} ends at {}, past the card at {right}",
+                                "{locale:?} {width} {route:?} [adv={advanced}]: {} {:?} ends at {}, past the card at {right}",
                                 n.role,
                                 n.label,
                                 b.x + b.width
@@ -108,7 +107,7 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                                 - a.bounds.y.max(b.bounds.y);
                             if ox > 1.0 && oy > 1.0 {
                                 bad.push(format!(
-                                    "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: overlapping controls {:?} ({:?}) and {:?} ({:?})",
+                                    "{locale:?} {width} {route:?} [adv={advanced}]: overlapping controls {:?} ({:?}) and {:?} ({:?})",
                                     a.label, a.bounds, b.label, b.bounds
                                 ));
                             }
@@ -123,20 +122,16 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
 
 #[test]
 fn settings_rows_leave_their_copy_room() {
-    let targets: Vec<_> = settings::Page::ALL
-        .into_iter()
-        .flat_map(|p| (0..p.subtabs().len().max(1)).map(move |sub| (p, sub)))
-        .collect();
-    check_pages(&targets, |_| {});
+    check_pages(settings::SettingsRoute::ALL, |_| {});
 }
 
 #[test]
 fn separate_danmaku_settings_rows_leave_their_copy_room() {
     check_pages(
         &[
-            (settings::Page::DanmakuHistory, 2),
-            (settings::Page::LookPlayback, 3),
-            (settings::Page::StreamExtend, 0),
+            settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::History),
+            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Windows),
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
         ],
         |s| {
             s.history.chat.separate = true;
@@ -153,7 +148,7 @@ fn about_logs_card_places_hint_above_wide_button() {
             common::skin("nanatype.halo"),
             locale,
         );
-        ui.settings_ui.page.set(settings::Page::About);
+        ui.settings_ui.route.set(settings::SettingsRoute::About);
         let mut session =
             common::session()
                 .themed(false)
@@ -207,11 +202,19 @@ fn about_logs_card_places_hint_above_wide_button() {
 
 #[test]
 fn settings_cards_omit_internal_separators() {
-    for &(page, subtab, obs_enabled, vts_enabled) in &[
-        (settings::Page::General, 0, false, false),
-        (settings::Page::StreamExtend, 0, true, false),
-        (settings::Page::StreamExtend, 1, false, true),
-        (settings::Page::About, 0, false, false),
+    for &(route, obs_enabled, vts_enabled) in &[
+        (settings::SettingsRoute::General, false, false),
+        (
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
+            true,
+            false,
+        ),
+        (
+            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+            false,
+            true,
+        ),
+        (settings::SettingsRoute::About, false, false),
     ] {
         let mut s = Settings::default();
         s.general.onboarding_done = true;
@@ -219,8 +222,7 @@ fn settings_cards_omit_internal_separators() {
         s.output.display.enabled = obs_enabled;
         s.integrations.vts.enabled = vts_enabled;
         let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
-        ui.settings_ui.page.set(page);
-        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.route.set(route);
         let mut session =
             common::session()
                 .themed(false)
@@ -252,16 +254,16 @@ fn settings_cards_omit_internal_separators() {
                         .is_some_and(|p| p.starts_with(&col_prefix))
             })
             .collect();
-        if (page, subtab) == (settings::Page::StreamExtend, 1) {
+        if route == settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations) {
             assert_eq!(
                 inner_seps.len(),
                 1,
-                "StreamExtend[1] (Integrations) should keep its single structural table-header separator: {inner_seps:#?}"
+                "StreamExtend[Integrations] should keep its single structural table-header separator: {inner_seps:#?}"
             );
         } else {
             assert!(
                 inner_seps.is_empty(),
-                "{page:?}[{subtab}] should have no separators inside settings cards: {inner_seps:#?}"
+                "{route:?} should have no separators inside settings cards: {inner_seps:#?}"
             );
         }
 
@@ -278,7 +280,7 @@ fn settings_cards_omit_internal_separators() {
             .count();
         assert!(
             outer_rules >= 1,
-            "{page:?}[{subtab}] should keep the full-width page header rule"
+            "{route:?} should keep the full-width page header rule"
         );
     }
 }
@@ -287,14 +289,17 @@ fn settings_cards_omit_internal_separators() {
 fn single_line_settings_rows_keep_uniform_pitch() {
     use nanatype::ui::{InputPopupPanel, input};
 
-    // 1. Settings window single-line rows (LookPlayback[3] Windows card mixes Switch, Select,
+    // 1. Settings window single-line rows (LookPlayback[Windows] card mixes Switch, Select,
     //    and Size inputs; About mixes text/badge/button rows) keep uniform compact control heights
     //    and single-line row pitch.
     let mut s = Settings::default();
     s.general.onboarding_done = true;
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
-    ui.settings_ui.subtab.set(3);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Windows,
+        ));
     let mut settings_session =
         common::session()
             .themed(false)
@@ -453,9 +458,9 @@ fn single_line_settings_rows_keep_uniform_pitch() {
 fn narrow_lyrics_and_voice_rows_never_overlap_controls() {
     for locale in Locale::ALL {
         for width in [720u32, 920] {
-            for (page, subtab) in [
-                (settings::Page::StreamExtend, 3),
-                (settings::Page::AssetsVoice, 1),
+            for route in [
+                settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Lyrics),
+                settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Voice),
             ] {
                 let mut s = Settings::default();
                 s.general.onboarding_done = true;
@@ -464,8 +469,7 @@ fn narrow_lyrics_and_voice_rows_never_overlap_controls() {
                 ui.media
                     .lyrics
                     .update(|st| Arc::make_mut(st).app_id = Some("Spotify.exe".into()));
-                ui.settings_ui.page.set(page);
-                ui.settings_ui.subtab.set(subtab);
+                ui.settings_ui.route.set(route);
                 ui.settings_ui.advanced_open.set(true);
                 let mut session =
                     common::session()
@@ -496,7 +500,7 @@ fn narrow_lyrics_and_voice_rows_never_overlap_controls() {
                             - a.bounds.y.max(b.bounds.y);
                         assert!(
                             ox <= 1.0 || oy <= 1.0,
-                            "{locale:?} {width} {page:?}[{subtab}]: overlapping controls {:?} ({:?}) and {:?} ({:?})",
+                            "{locale:?} {width} {route:?}: overlapping controls {:?} ({:?}) and {:?} ({:?})",
                             a.label,
                             a.bounds,
                             b.label,

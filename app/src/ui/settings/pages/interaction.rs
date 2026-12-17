@@ -530,12 +530,12 @@ fn caption_section(ui: Ui) -> AnyView {
 
 pub(super) fn interaction(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
-        vote_section(ui),
-        song_section(ui),
-        counter_section(ui),
-        keyword_section(ui),
-        countdown_section(ui),
-        todo_section(ui),
-        caption_section(ui),
+        anchor("interaction-vote", vote_section(ui)),
+        anchor("interaction-songs", song_section(ui)),
+        anchor("interaction-counter", counter_section(ui)),
+        anchor("interaction-keywords", keyword_section(ui)),
+        anchor("interaction-countdown", countdown_section(ui)),
+        anchor("interaction-todo", todo_section(ui)),
+        anchor("interaction-caption", caption_section(ui)),
     ))
 }

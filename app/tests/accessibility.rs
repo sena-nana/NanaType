@@ -50,30 +50,27 @@ fn problems(where_: &str, session: &mut RuntimeAgentSession) -> Vec<String> {
 fn every_settings_control_is_named_and_says_its_state() {
     let mut found = Vec::new();
     for locale in [Locale::ZhCn, Locale::EnUs] {
-        for page in settings::Page::ALL {
-            for subtab in 0..page.subtabs().len().max(1) {
-                for advanced in [false, true] {
-                    let ui = Ui::new(
-                        Arc::new(Settings::default()),
-                        common::skin("nanatype.halo"),
-                        locale,
-                    );
-                    ui.settings_ui.page.set(page);
-                    ui.settings_ui.subtab.set(subtab);
-                    ui.settings_ui.advanced_open.set(advanced);
-                    let mut session = common::session().themed(false).locale(locale).mount(
-                        1000,
-                        2400,
-                        move || settings::settings_window(ui),
-                    );
-                    for _ in 0..4 {
-                        session.flush().unwrap();
-                    }
-                    found.extend(problems(
-                        &format!("{locale:?} {page:?}[{subtab} adv={advanced}]"),
-                        &mut session,
-                    ));
+        for &route in settings::SettingsRoute::ALL {
+            for advanced in [false, true] {
+                let ui = Ui::new(
+                    Arc::new(Settings::default()),
+                    common::skin("nanatype.halo"),
+                    locale,
+                );
+                ui.settings_ui.route.set(route);
+                ui.settings_ui.advanced_open.set(advanced);
+                let mut session =
+                    common::session()
+                        .themed(false)
+                        .locale(locale)
+                        .mount(1000, 2400, move || settings::settings_window(ui));
+                for _ in 0..4 {
+                    session.flush().unwrap();
                 }
+                found.extend(problems(
+                    &format!("{locale:?} {route:?} [adv={advanced}]"),
+                    &mut session,
+                ));
             }
         }
     }
@@ -87,8 +84,11 @@ fn a_settings_row_names_its_control_by_its_label() {
         common::skin("nanatype.halo"),
         Locale::EnUs,
     );
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
-    ui.settings_ui.subtab.set(1);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Playback,
+        ));
     let mut session =
         common::session()
             .themed(false)
@@ -113,8 +113,11 @@ fn a_window_setting_is_named_by_its_row_and_window() {
         common::skin("nanatype.halo"),
         Locale::EnUs,
     );
-    ui.settings_ui.page.set(settings::Page::LookPlayback);
-    ui.settings_ui.subtab.set(3);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Windows,
+        ));
     let mut session =
         common::session()
             .themed(false)
@@ -186,58 +189,54 @@ fn every_input_window_control_is_named() {
 #[test]
 fn tab_reaches_every_settings_control() {
     let mut found = Vec::new();
-    for page in settings::Page::ALL {
-        for subtab in 0..page.subtabs().len().max(1) {
-            let ui = Ui::new(
-                Arc::new(Settings::default()),
-                common::skin("nanatype.halo"),
-                Locale::EnUs,
-            );
-            ui.settings_ui.page.set(page);
-            ui.settings_ui.subtab.set(subtab);
-            let mut session =
-                common::session()
-                    .themed(false)
-                    .locale(Locale::EnUs)
-                    .mount(1000, 2400, move || settings::settings_window(ui));
-            for _ in 0..4 {
-                session.flush().unwrap();
+    for &route in settings::SettingsRoute::ALL {
+        let ui = Ui::new(
+            Arc::new(Settings::default()),
+            common::skin("nanatype.halo"),
+            Locale::EnUs,
+        );
+        ui.settings_ui.route.set(route);
+        let mut session =
+            common::session()
+                .themed(false)
+                .locale(Locale::EnUs)
+                .mount(1000, 2400, move || settings::settings_window(ui));
+        for _ in 0..4 {
+            session.flush().unwrap();
+        }
+        // Tab until focus comes back round to where it started.
+        let mut seen = Vec::new();
+        for _ in 0..400 {
+            session.key_press("Tab", "Tab", Default::default()).unwrap();
+            session.flush().unwrap();
+            let focused = session.accessibility_dump().into_iter().find(|n| n.focused);
+            match focused {
+                Some(n) if seen.first() == Some(&n.id) => break,
+                Some(n) => seen.push(n.id),
+                None => {}
             }
-            // Tab until focus comes back round to where it started.
-            let mut seen = Vec::new();
-            for _ in 0..400 {
-                session.key_press("Tab", "Tab", Default::default()).unwrap();
-                session.flush().unwrap();
-                let focused = session.accessibility_dump().into_iter().find(|n| n.focused);
-                match focused {
-                    Some(n) if seen.first() == Some(&n.id) => break,
-                    Some(n) => seen.push(n.id),
-                    None => {}
-                }
+        }
+        let nodes = session.accessibility_dump();
+        let parents: HashMap<u64, Option<u64>> = nodes.iter().map(|n| (n.id, n.parent)).collect();
+        let inside = |mut id: u64, of: u64| loop {
+            if id == of {
+                break true;
             }
-            let nodes = session.accessibility_dump();
-            let parents: HashMap<u64, Option<u64>> =
-                nodes.iter().map(|n| (n.id, n.parent)).collect();
-            let inside = |mut id: u64, of: u64| loop {
-                if id == of {
-                    break true;
-                }
-                match parents.get(&id).copied().flatten() {
-                    Some(p) => id = p,
-                    None => break false,
-                }
-            };
-            // A radio group is one stop: arrows move between its radios.
-            for n in &nodes {
-                if !CONTROLS.contains(&n.role.as_str()) || n.role == "radio" || n.disabled {
-                    continue;
-                }
-                if !seen.iter().any(|&s| inside(s, n.id)) {
-                    found.push(format!(
-                        "{page:?}[{subtab}]: Tab never reaches {} {:?}",
-                        n.role, n.label
-                    ));
-                }
+            match parents.get(&id).copied().flatten() {
+                Some(p) => id = p,
+                None => break false,
+            }
+        };
+        // A radio group is one stop: arrows move between its radios.
+        for n in &nodes {
+            if !CONTROLS.contains(&n.role.as_str()) || n.role == "radio" || n.disabled {
+                continue;
+            }
+            if !seen.iter().any(|&s| inside(s, n.id)) {
+                found.push(format!(
+                    "{route:?}: Tab never reaches {} {:?}",
+                    n.role, n.label
+                ));
             }
         }
     }
@@ -249,8 +248,7 @@ fn tab_reaches_every_settings_control() {
 /// zooms its whole content, so the page is laid out in the window's size
 /// over the zoom and painted that much larger.
 fn scaled_settings(
-    page: settings::Page,
-    subtab: usize,
+    route: settings::SettingsRoute,
     percent: u32,
     high_contrast: bool,
 ) -> RuntimeAgentSession {
@@ -263,8 +261,7 @@ fn scaled_settings(
     let zoom = zoom(&AppWindow::Settings, &s, None);
     let (w, h) = minimum_size(&AppWindow::Settings, zoom).unwrap();
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::EnUs);
-    ui.settings_ui.page.set(page);
-    ui.settings_ui.subtab.set(subtab);
+    ui.settings_ui.route.set(route);
     ui.chrome.chrome_contrast.set(high_contrast);
     let id = DocumentId::new(1).unwrap();
     let mut doc = RuntimeDocument::new(id);
@@ -290,32 +287,29 @@ fn scaled_settings(
 fn at_a_large_ui_scale_settings_controls_stay_inside_the_window() {
     let mut found = Vec::new();
     for percent in [100, 200] {
-        for page in settings::Page::ALL {
-            for subtab in 0..page.subtabs().len().max(1) {
-                let mut session = scaled_settings(page, subtab, percent, false);
-                let width = session.accessibility_dump()[0].bounds.width;
-                if let Ok(dir) = std::env::var("NANATYPE_A11Y_CAPTURE") {
-                    std::fs::create_dir_all(&dir).unwrap();
-                    session
-                        .screenshot_png(
-                            std::path::Path::new(&dir)
-                                .join(format!("{page:?}-{subtab}-{percent}.png")),
-                        )
-                        .unwrap();
+        for &route in settings::SettingsRoute::ALL {
+            let mut session = scaled_settings(route, percent, false);
+            let width = session.accessibility_dump()[0].bounds.width;
+            if let Ok(dir) = std::env::var("NANATYPE_A11Y_CAPTURE") {
+                std::fs::create_dir_all(&dir).unwrap();
+                session
+                    .screenshot_png(
+                        std::path::Path::new(&dir).join(format!("{route:?}-{percent}.png")),
+                    )
+                    .unwrap();
+            }
+            for n in session.accessibility_dump() {
+                if !CONTROLS.contains(&n.role.as_str()) || n.bounds.width == 0.0 {
+                    continue;
                 }
-                for n in session.accessibility_dump() {
-                    if !CONTROLS.contains(&n.role.as_str()) || n.bounds.width == 0.0 {
-                        continue;
-                    }
-                    if n.bounds.x < -0.5 || n.bounds.x + n.bounds.width > width + 0.5 {
-                        found.push(format!(
-                            "{percent}% {page:?}[{subtab}]: {} {:?} at x {}..{} of {width}",
-                            n.role,
-                            n.label,
-                            n.bounds.x,
-                            n.bounds.x + n.bounds.width
-                        ));
-                    }
+                if n.bounds.x < -0.5 || n.bounds.x + n.bounds.width > width + 0.5 {
+                    found.push(format!(
+                        "{percent}% {route:?}: {} {:?} at x {}..{} of {width}",
+                        n.role,
+                        n.label,
+                        n.bounds.x,
+                        n.bounds.x + n.bounds.width
+                    ));
                 }
             }
         }
@@ -325,7 +319,7 @@ fn at_a_large_ui_scale_settings_controls_stay_inside_the_window() {
 
 #[test]
 fn high_contrast_settings_paint_on_an_opaque_white_page() {
-    let mut session = scaled_settings(settings::Page::General, 0, 100, true);
+    let mut session = scaled_settings(settings::SettingsRoute::General, 100, true);
     if let Ok(dir) = std::env::var("NANATYPE_A11Y_CAPTURE") {
         std::fs::create_dir_all(&dir).unwrap();
         session

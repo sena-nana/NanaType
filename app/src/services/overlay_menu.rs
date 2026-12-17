@@ -56,15 +56,16 @@ impl Action {
         match self {
             Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
-                page: if target == OverlayId::Lyrics {
-                    crate::ui::settings::Page::StreamExtend
-                } else {
-                    crate::ui::settings::Page::LookPlayback
-                },
-                subtab: match &target {
-                    OverlayId::Lyrics => 3,
-                    OverlayId::Custom(_) => 2,
-                    _ => 0,
+                route: match &target {
+                    OverlayId::Lyrics => crate::ui::settings::SettingsRoute::StreamExtend(
+                        crate::ui::settings::StreamExtendTab::Lyrics,
+                    ),
+                    OverlayId::Custom(_) => crate::ui::settings::SettingsRoute::LookPlayback(
+                        crate::ui::settings::LookPlaybackTab::Windows,
+                    ),
+                    _ => crate::ui::settings::SettingsRoute::LookPlayback(
+                        crate::ui::settings::LookPlaybackTab::Skins,
+                    ),
                 },
                 advanced: false,
             }),

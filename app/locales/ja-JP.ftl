@@ -1428,7 +1428,6 @@ wb-reset-positions-confirm = 表示・履歴・コメント・歌詞・台本ウ
 wb-appearance = 外観
 wb-no-profiles = 保存済みプロファイルはありません
 wb-open-skins-settings = スキン設定を開く
-wb-open-profiles-settings = プロファイル設定を開く
 wb-spout-toggle = Spout2 / Syphon 出力
 wb-open-output-settings = OBS連携設定を開く
 wb-settings = 設定
@@ -1486,7 +1485,6 @@ wb-character-switch = キャラクター切り替え
 wb-character-rename-done = 完了
 wb-character-rename = 名前を変更
 wb-character-tooltip = キャラクターとプロファイル
-wb-open-characters-settings = キャラクター管理
 wb-mode-title = 入力モード
 wb-insert-image = 画像を挿入…
 

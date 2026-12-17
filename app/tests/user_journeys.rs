@@ -14,7 +14,10 @@ use nanatype::{
     msg::{Msg, WindowMsg},
     ui::{
         Ui,
-        settings::{self, Page},
+        settings::{
+            self, AssetsVoiceTab, DanmakuHistoryTab, LookPlaybackTab, Page, SettingsRoute,
+            StreamExtendTab,
+        },
     },
 };
 use nanatype_settings::{CloseAction, Settings};
@@ -26,7 +29,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(locale: Locale, onboarding: bool, page: Page) -> Self {
+    fn new(locale: Locale, onboarding: bool, route: SettingsRoute) -> Self {
         let registry = common::registry();
         let skin = registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;
         let mut settings = Settings::default();
@@ -35,7 +38,7 @@ impl Fixture {
         ui.media
             .skins
             .set(Arc::new(nanatype::ui::skin_rows(&registry, locale)));
-        ui.settings_ui.page.set(page);
+        ui.settings_ui.route.set(route);
         let session = common::session()
             .themed(false)
             .mount(720, 480, move || settings::settings_window(ui));
@@ -136,7 +139,7 @@ impl Fixture {
 #[test]
 fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::RolesProfiles);
+        let mut f = Fixture::new(locale, false, SettingsRoute::RolesProfiles);
         for (w, h) in [(720, 480), (920, 660)] {
             f.session.set_viewport(w, h, 1.0).unwrap();
             assert!(f.find("button", "general-speaker-hint").bounds.width > 0.0);
@@ -150,7 +153,7 @@ fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
 #[test]
 fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
     let palette = nanatype::ui::kit::theme::palette(false);
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::RolesProfiles);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::RolesProfiles);
     let field = f.reach(650.0, 480.0, |f| f.find("text-input", "general-speaker"));
     f.click(&field);
     let id = StableNodeId::new(field.id).unwrap();
@@ -197,18 +200,19 @@ fn subtabs_switch_within_merged_pages() {
         (Page::DanmakuHistory, 4),
         (Page::StreamExtend, 4),
     ] {
-        assert_eq!(page.subtabs().len(), expected_tabs);
-        let mut f = Fixture::new(Locale::ZhCn, false, page);
-        for (idx, &key) in page.subtabs().iter().enumerate() {
+        assert_eq!(page.subtab_routes().len(), expected_tabs);
+        let mut f = Fixture::new(Locale::ZhCn, false, page.default_route());
+        for &route in page.subtab_routes() {
+            let key = route.subtab_key().unwrap();
             let tab = f.find("radio", key);
             f.click(&tab);
             let msgs = common::apply_ui_msgs(f.ui, f.messages());
             f.session.flush().unwrap();
-            assert_eq!(f.ui.settings_ui.subtab.get_untracked(), idx);
+            assert_eq!(f.ui.settings_ui.route.get_untracked(), route);
             assert!(msgs.iter().any(|m| matches!(
                 m,
-                Msg::Window(WindowMsg::SettingsTarget { page: p, subtab: s, advanced: false })
-                if *p == page && *s == idx
+                Msg::Window(WindowMsg::SettingsTarget { route: r, advanced: false })
+                if *r == route
             )));
         }
     }
@@ -216,7 +220,7 @@ fn subtabs_switch_within_merged_pages() {
 
 #[test]
 fn collapsible_advanced_expands_and_collapses_on_click() {
-    let mut f = Fixture::new(Locale::EnUs, false, Page::General);
+    let mut f = Fixture::new(Locale::EnUs, false, SettingsRoute::General);
     assert!(!f.ui.settings_ui.advanced_open.get_untracked());
     let has_proxy = |f: &Fixture| {
         let label = f.ui.now_t("general-update-proxy");
@@ -240,7 +244,7 @@ fn collapsible_advanced_expands_and_collapses_on_click() {
 
 #[test]
 fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
     let search = f.keyed("settings-search-input");
     f.click(&search);
     f.session.type_text("OBS").unwrap();
@@ -251,16 +255,17 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
     f.click(&obs_hit);
     let msgs = common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::StreamExtend);
-    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 0);
+    assert_eq!(
+        f.ui.settings_ui.route.get_untracked(),
+        SettingsRoute::StreamExtend(StreamExtendTab::Output)
+    );
     assert!(f.ui.settings_ui.advanced_open.get_untracked());
     assert!(f.ui.settings_ui.search.get_untracked().is_empty());
     let _ = f.find("switch", "obs-link");
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::StreamExtend,
-            subtab: 0,
+            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
             advanced: true
         })
     )));
@@ -268,7 +273,7 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
 
 #[test]
 fn settings_search_finds_typing_sound_and_opens_sound_subtab() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
     let search = f.keyed("settings-search-input");
     f.click(&search);
     f.session.type_text("打字音").unwrap();
@@ -279,15 +284,16 @@ fn settings_search_finds_typing_sound_and_opens_sound_subtab() {
     f.click(&sound_hit);
     let msgs = common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::LookPlayback);
-    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 2);
+    assert_eq!(
+        f.ui.settings_ui.route.get_untracked(),
+        SettingsRoute::LookPlayback(LookPlaybackTab::Sound)
+    );
     assert!(f.ui.settings_ui.search.get_untracked().is_empty());
     let _ = f.find("switch", "playback-keystroke");
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::LookPlayback,
-            subtab: 2,
+            route: SettingsRoute::LookPlayback(LookPlaybackTab::Sound),
             advanced: false
         })
     )));
@@ -295,7 +301,7 @@ fn settings_search_finds_typing_sound_and_opens_sound_subtab() {
 
 #[test]
 fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
     let nav_playbook = f.keyed("settings-nav-playbook");
     f.click(&nav_playbook);
     f.session.flush().unwrap();
@@ -312,7 +318,7 @@ fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
 #[test]
 fn close_action_selector_updates_general_setting() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::General);
+        let mut f = Fixture::new(locale, false, SettingsRoute::General);
         let row = f.reach(650.0, 480.0, |f| f.find("generic", "wb-close-action"));
         let filter = A11yFilter {
             root: Some(row.id),
@@ -356,7 +362,7 @@ fn close_action_selector_updates_general_setting() {
 
 #[test]
 fn about_reopen_onboarding_resets_state_and_shows_input_window() {
-    let mut f = Fixture::new(Locale::EnUs, false, Page::About);
+    let mut f = Fixture::new(Locale::EnUs, false, SettingsRoute::About);
     let mut seeded = (*f.ui.chrome.settings.get_untracked()).clone();
     seeded.general.onboarding_done = true;
     seeded.general.onboarding_step = 2;
@@ -392,7 +398,7 @@ fn about_reopen_onboarding_resets_state_and_shows_input_window() {
 #[test]
 fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::General);
+        let mut f = Fixture::new(locale, false, SettingsRoute::General);
         let draft = Arc::new(nanatype_model::Document::plain("保留草稿"));
         f.ui.editor.draft.set(draft.clone());
         let about_y = f.find("list-item", "settings-about").bounds.y;
@@ -406,11 +412,13 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
             let msgs = common::apply_ui_msgs(f.ui, f.messages());
             f.session.flush().unwrap();
             assert!(!f.ui.input.playbook_open.get_untracked());
-            assert!(
-                msgs.iter()
-                    .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsPage(p)) if *p == page))
-            );
-            f.ui.settings_ui.page.set(page);
+            let target = page.default_route();
+            assert!(msgs.iter().any(|m| matches!(
+                m,
+                Msg::Window(WindowMsg::SettingsTarget { route, advanced: false })
+                    if *route == target
+            )));
+            f.ui.settings_ui.route.set(target);
             f.session.flush().unwrap();
             let heading = f.find("text", page.label_key()).bounds;
             assert!(
@@ -428,9 +436,12 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
 fn settings_body_scroll_reaches_and_operates_bottom_controls() {
     for locale in Locale::ALL {
         {
-            let (page, key) = (Page::DanmakuHistory, "history-archive-chat");
-            let mut f = Fixture::new(locale, false, page);
-            f.ui.settings_ui.subtab.set(2);
+            let (page, route, key) = (
+                Page::DanmakuHistory,
+                SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
+                "history-archive-chat",
+            );
+            let mut f = Fixture::new(locale, false, route);
             f.ui.settings_ui.advanced_open.set(true);
             f.session.flush().unwrap();
             assert!(
@@ -467,8 +478,11 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
     use nanatype::archive::{Format, Record, Session, Source, View};
     use nanatype::msg::HistoryMsg;
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::DanmakuHistory);
-        f.ui.settings_ui.subtab.set(2);
+        let mut f = Fixture::new(
+            locale,
+            false,
+            SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
+        );
         f.session.flush().unwrap();
         let record = |at: u64, speaker: &str, text: &str| Record {
             at,
@@ -550,8 +564,11 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
 fn saved_history_pages_back_through_a_long_session() {
     use nanatype::archive::{Record, Session, Source, View};
     use nanatype::msg::HistoryMsg;
-    let mut f = Fixture::new(Locale::EnUs, false, Page::DanmakuHistory);
-    f.ui.settings_ui.subtab.set(2);
+    let mut f = Fixture::new(
+        Locale::EnUs,
+        false,
+        SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
+    );
     f.session.flush().unwrap();
     let records: Vec<Record> = (0..View::PAGE as u64 + 30)
         .map(|i| Record {
@@ -613,8 +630,11 @@ fn saved_history_pages_back_through_a_long_session() {
 #[cfg(any(windows, target_os = "macos"))]
 fn obs_guide_enables_output_before_selecting_the_sender() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::StreamExtend);
-        f.ui.settings_ui.subtab.set(0);
+        let mut f = Fixture::new(
+            locale,
+            false,
+            SettingsRoute::StreamExtend(StreamExtendTab::Output),
+        );
         f.session.flush().unwrap();
         // The wizard names the sender it turns on: Spout on Windows, Syphon on macOS.
         let (enable_key, enabled_key) = if cfg!(windows) {
@@ -643,8 +663,11 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
 #[test]
 fn skin_preview_fits_settings_through_resizes() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::LookPlayback);
-        f.ui.settings_ui.subtab.set(0);
+        let mut f = Fixture::new(
+            locale,
+            false,
+            SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        );
         f.session.flush().unwrap();
         let skin = f.ui.display.skin.get_untracked();
         let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
@@ -671,11 +694,19 @@ fn skin_preview_fits_settings_through_resizes() {
 
 #[test]
 fn live_preview_clock_runs_only_on_skins_subtab() {
-    let f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
+    let f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+    );
     assert!(f.ui.chrome.live_preview.get());
-    f.ui.settings_ui.subtab.set(1);
+    f.ui.settings_ui
+        .route
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Playback));
     assert!(!f.ui.chrome.live_preview.get());
-    f.ui.settings_ui.subtab.set(0);
+    f.ui.settings_ui
+        .route
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
     assert!(f.ui.chrome.live_preview.get());
     f.ui.input.playbook_open.set(true);
     assert!(!f.ui.chrome.live_preview.get());
@@ -689,8 +720,11 @@ fn live_preview_clock_runs_only_on_skins_subtab() {
 #[test]
 fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::LookPlayback);
-        f.ui.settings_ui.subtab.set(0);
+        let mut f = Fixture::new(
+            locale,
+            false,
+            SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        );
         f.ui.settings_ui.skins_library.set(true);
         f.ui.settings_ui.skins_grid.set(false);
         let rows = f.ui.media.skins.get_untracked();
@@ -756,7 +790,7 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
 
 #[test]
 fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
     f.ui.settings_ui
         .platform_tab
         .set(nanatype::ui::sources::PlatformTab::Twitch);
@@ -771,8 +805,10 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
     f.click(&hit);
     common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::AssetsVoice);
-    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 1);
+    assert_eq!(
+        f.ui.settings_ui.route.get_untracked(),
+        SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice)
+    );
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
@@ -784,7 +820,10 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
     f.click(&hit);
     common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::DanmakuHistory);
+    assert_eq!(
+        f.ui.settings_ui.route.get_untracked(),
+        SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms)
+    );
     assert_eq!(
         f.ui.settings_ui.platform_tab.get_untracked(),
         nanatype::ui::sources::PlatformTab::Bilibili
@@ -816,7 +855,7 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
     use nana_ui_core::{ControlSize, InputRecipe, SemanticColorRole};
 
     // 1. Settings SearchInput outer shell uses BorderStrong + focus_background_mix.
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
     let search = f.keyed("settings-search-input");
     f.click(&search);
     f.session.flush().unwrap();
@@ -925,12 +964,11 @@ fn reveal(f: &mut Fixture, anchor: settings::SettingsAnchor) {
     let msg = anchor.open(f.ui);
     assert!(matches!(
         msg,
-        Msg::Window(WindowMsg::SettingsTarget { page, subtab, advanced })
-            if page == anchor.page && subtab == anchor.subtab && advanced == anchor.advanced
+        Msg::Window(WindowMsg::SettingsTarget { route, advanced })
+            if route == anchor.route && advanced == anchor.advanced
     ));
     f.ui.settings_ui.search.set(String::new());
-    f.ui.settings_ui.page.set(anchor.page);
-    f.ui.settings_ui.subtab.set(anchor.subtab);
+    f.ui.settings_ui.route.set(anchor.route);
     f.ui.settings_ui.advanced_open.set(anchor.advanced);
     for _ in 0..6 {
         f.session.flush().unwrap();
@@ -948,10 +986,23 @@ fn titled(f: &Fixture, key: &str) -> Option<AccessibilityDumpNode> {
         .find(|n| n.label.as_deref() == Some(label.as_str()) && n.bounds.height > 0.0)
 }
 
+fn anchored(f: &Fixture, key: &str) -> Option<AccessibilityDumpNode> {
+    let suffix = format!("/{key}");
+    f.session.accessibility_dump().into_iter().find(|n| {
+        n.bounds.height > 0.0
+            && n.agent_path
+                .as_deref()
+                .is_some_and(|p| p == key || p.ends_with(&suffix))
+    })
+}
+
 #[test]
 fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
-    f.ui.settings_ui.subtab.set(3);
+    let mut f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+    );
     f.session.flush().unwrap();
     let start = titled(&f, "windows-custom-section").unwrap().bounds;
     assert!(start.y >= 480.0, "section starts below the fold: {start:?}");
@@ -966,7 +1017,9 @@ fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
 
     // A request for a page the user already left is dropped, not replayed later.
     let _ = settings::SettingsAnchor::CUSTOM_OVERLAYS.open(f.ui);
-    f.ui.settings_ui.subtab.set(0);
+    f.ui.settings_ui
+        .route
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
     f.session.flush().unwrap();
     settings::sync_reveal(f.ui, f.session.document_mut());
     assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
@@ -974,7 +1027,11 @@ fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
 
 #[test]
 fn obs_wizard_window_capture_opens_scrolled_to_capture_background() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::StreamExtend);
+    let mut f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::StreamExtend(StreamExtendTab::Output),
+    );
     reveal(&mut f, settings::SettingsAnchor::WINDOW_CAPTURE);
     let shown = titled(&f, "windows-background").unwrap().bounds;
     assert!(
@@ -988,13 +1045,13 @@ fn every_search_result_opens_scrolled_to_its_setting() {
     let mut missing = Vec::new();
     for locale in [Locale::ZhCn, Locale::EnUs] {
         for id in settings::search_result_ids() {
-            let mut f = Fixture::new(locale, false, Page::General);
+            let mut f = Fixture::new(locale, false, SettingsRoute::General);
             let anchor = settings::open_search_result(f.ui, id).unwrap();
             reveal(&mut f, anchor);
-            // Page-level results are titled in the header or sidebar, already in view.
-            if !in_view(&f, anchor.title_key) {
-                let at = titled(&f, anchor.title_key).map(|n| n.bounds);
-                missing.push(format!("{locale:?} {id}: {at:?}"));
+            let anchor_key = anchor.anchor_key();
+            if !in_view(&f, &anchor_key) {
+                let at = anchored(&f, &anchor_key).map(|n| n.bounds);
+                missing.push(format!("{locale:?} {id} ({anchor_key}): {at:?}"));
             }
         }
     }
@@ -1005,8 +1062,9 @@ fn every_search_result_opens_scrolled_to_its_setting() {
     );
 }
 
-fn in_view(f: &Fixture, key: &str) -> bool {
-    titled(f, key).is_some_and(|n| n.bounds.y >= 0.0 && n.bounds.y + n.bounds.height <= 480.0)
+fn in_view(f: &Fixture, anchor_key: &str) -> bool {
+    anchored(f, anchor_key)
+        .is_some_and(|n| n.bounds.y >= 0.0 && n.bounds.y + n.bounds.height.min(48.0) <= 480.0)
 }
 
 #[test]
@@ -1014,14 +1072,14 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
     use nanatype::ui::sources::PlatformTab;
     use nanatype_settings::BilibiliSource;
     let open = |edit: &dyn Fn(&mut Settings), tab: PlatformTab| {
-        let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+        let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
         f.ui.chrome.settings.update(|s| edit(Arc::make_mut(s)));
         f.ui.settings_ui.platform_tab.set(tab);
         let anchor = settings::open_search_result(f.ui, "comet-port").unwrap();
         reveal(&mut f, anchor);
-        let shown = in_view(&f, anchor.title_key);
+        let shown = in_view(&f, &anchor.anchor_key());
         (
-            anchor.title_key,
+            anchor.anchor_id,
             anchor.advanced,
             shown,
             f.ui.settings_ui.platform_tab.get_untracked(),
@@ -1045,7 +1103,7 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
     };
     assert_eq!(
         open(&comet, PlatformTab::Bilibili),
-        ("int-comet-port", true, true, PlatformTab::Bilibili)
+        ("comet-port", true, true, PlatformTab::Bilibili)
     );
     // On the other platforms' tab: its 彗星号 switch, then the port.
     assert_eq!(
@@ -1055,14 +1113,17 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
     let other = |s: &mut Settings| s.integrations.comet.other_platforms = true;
     assert_eq!(
         open(&other, PlatformTab::Other),
-        ("int-comet-port", true, true, PlatformTab::Other)
+        ("comet-port", true, true, PlatformTab::Other)
     );
 }
 
 #[test]
 fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
-    let mut f = Fixture::new(Locale::ZhCn, false, Page::StreamExtend);
-    f.ui.settings_ui.subtab.set(3);
+    let mut f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+    );
     f.session.flush().unwrap();
 
     let halo = f.registry.load(nanatype_skin::DEFAULT_SKIN).unwrap().skin;

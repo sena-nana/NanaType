@@ -384,27 +384,34 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
                     });
                 }),
         ),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            search,
-            widget({
-                let mut btn = action(ui, ti::UPLOAD, "font-import");
-                Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
-                btn
-            })
-            .key(surface_key("skin-font-import", history))
-            .on_cx(move |_, _: &Activate, cx| {
-                cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
-                    skin: import_id.clone(),
-                    history,
-                }));
-            }),
-        )),
+        {
+            let row = widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                search,
+                widget({
+                    let mut btn = action(ui, ti::UPLOAD, "font-import");
+                    Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
+                    btn
+                })
+                .key(surface_key("skin-font-import", history))
+                .on_cx(move |_, _: &Activate, cx| {
+                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
+                        skin: import_id.clone(),
+                        history,
+                    }));
+                }),
+            ));
+            if history {
+                row.into_any()
+            } else {
+                crate::ui::settings::controls::anchor("font-import", row)
+            }
+        },
     ))
     .into_any()
 }

@@ -226,35 +226,42 @@ pub(super) fn assets(ui: Ui) -> AnyView {
         },
     );
     crate::ui::kit::sections((
-        section_tools(
-            ui,
+        anchor(
             "assets-stickers",
-            vec![add_folder(ui)],
-            vec![
-                (sticker_size(ui), None),
-                (
-                    row(
-                        ui,
-                        "assets-collab-packs",
-                        Some("assets-collab-packs-hint"),
-                        button(ui, "assets-open-packages", || {
-                            Msg::Window(crate::msg::WindowMsg::SettingsTarget {
-                                page: crate::ui::settings::Page::StreamExtend,
-                                subtab: 2,
-                                advanced: false,
-                            })
-                        }),
+            section_tools(
+                ui,
+                "assets-stickers",
+                vec![add_folder(ui)],
+                vec![
+                    (sticker_size(ui), None),
+                    (
+                        row(
+                            ui,
+                            "assets-collab-packs",
+                            Some("assets-collab-packs-hint"),
+                            button(ui, "assets-open-packages", || {
+                                Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                                    route: crate::ui::settings::SettingsRoute::StreamExtend(
+                                        crate::ui::settings::StreamExtendTab::Packages,
+                                    ),
+                                    advanced: false,
+                                })
+                            }),
+                        ),
+                        None,
                     ),
-                    None,
-                ),
-                (Row::inset(dirs), None),
-            ],
+                    (Row::inset(dirs), None),
+                ],
+            ),
         ),
-        section_tools(
-            ui,
+        anchor(
             "assets-phrases",
-            vec![add_phrase(ui)],
-            vec![(Row::inset(phrases), None)],
+            section_tools(
+                ui,
+                "assets-phrases",
+                vec![add_phrase(ui)],
+                vec![(Row::inset(phrases), None)],
+            ),
         ),
         crate::ui::settings::telegram::panel(ui),
     ))

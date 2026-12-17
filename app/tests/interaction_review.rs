@@ -15,7 +15,7 @@ use nanatype::i18n::Locale;
 use nanatype::msg::{ChatMsg, Msg, ScriptMsg, WindowMsg};
 use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
-    settings::{self, Page},
+    settings::{self, LookPlaybackTab, SettingsRoute, StreamExtendTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE};
 use nanatype_core::{Cmd, DisplayView, HistoryRow, script::LineState};
@@ -671,8 +671,10 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
 
     r.click_keyed("settings-search-result-obs-link");
     r.apply_edits();
-    assert_eq!(r.ui.settings_ui.page.get_untracked(), Page::StreamExtend);
-    assert_eq!(r.ui.settings_ui.subtab.get_untracked(), 0);
+    assert_eq!(
+        r.ui.settings_ui.route.get_untracked(),
+        SettingsRoute::StreamExtend(StreamExtendTab::Output)
+    );
     assert!(r.ui.settings_ui.advanced_open.get_untracked());
     assert!(r.ui.settings_ui.search.get_untracked().is_empty());
     r.assert_in_viewport("settings-advanced-toggle");
@@ -722,7 +724,9 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.settings_ui.page.set(Page::LookPlayback);
+            ui.settings_ui
+                .route
+                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
             settings::settings_window(ui)
         },
     );
@@ -736,7 +740,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.settings_ui.page.set(Page::RolesProfiles);
+            ui.settings_ui.route.set(SettingsRoute::RolesProfiles);
             settings::settings_window(ui)
         },
     );

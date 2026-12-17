@@ -85,8 +85,7 @@ use nana_ui::runtime::{
     SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
 };
 use nana_ui_core::{
-    AlignSpec, JustifySpec, LengthSpec, PositionSpec, RadiusTier, SemanticColorMix,
-    SemanticColorRole,
+    AlignSpec, JustifySpec, LengthSpec, PositionSpec, RadiusTier, SemanticColorRole,
 };
 use nana_ui_core::{ControlSize, StatusTone};
 use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
@@ -96,26 +95,30 @@ use nanatype_settings::{
     InputKey, InputMode, InputPresence, Lock, NameSide, Refusal, Settings,
 };
 
-use super::Page;
 use super::controls::*;
+use super::{
+    AssetsVoiceTab, DanmakuHistoryTab, LookPlaybackTab, Page, SettingsRoute, StreamExtendTab,
+    TypingHotkeysTab,
+};
 use crate::msg::SettingsMsg;
 use crate::msg::{ChatMsg, FileTarget, GlobalAction, Msg, Shortcut, WindowMsg};
 use crate::services::hotkeys::HotkeyState;
 use crate::ui::{I18N, LinkState, SkinRow, Ui};
 
-fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
+fn subtabs_bar(ui: Ui, page: Page) -> AnyView {
     use nana_ui::runtime::view::segmented_option;
     use nana_ui::runtime::{SegmentedControl, SegmentedOptionChosen};
-    let opts: Vec<AnyView> = tab_keys
+    let opts: Vec<AnyView> = page
+        .subtab_routes()
         .iter()
-        .enumerate()
-        .map(|(idx, &key)| {
+        .copied()
+        .map(|route| {
+            let key = route.subtab_key().expect("subtab route has label key");
             segmented_option(ui.now_t(key))
-                .selected(move || ui.settings_ui.subtab.get() == idx)
+                .selected(move || ui.settings_ui.route.get() == route)
                 .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                        page,
-                        subtab: idx,
+                        route,
                         advanced: false,
                     }));
                 })
@@ -132,16 +135,13 @@ fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
     .into_any()
 }
 
-pub fn page(ui: Ui, page: Page) -> AnyView {
-    let sub = ui.settings_ui.subtab.get_untracked();
-    let body: AnyView = match page {
-        Page::General => general::general(ui),
-        Page::RolesProfiles => general::roles_profiles_page(ui),
-        Page::TypingHotkeys => {
-            let content = if sub == 1 {
-                hotkeys::hotkeys(ui)
-            } else {
-                crate::ui::kit::sections((
+pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
+    let body: AnyView = match route {
+        SettingsRoute::General => general::general(ui),
+        SettingsRoute::RolesProfiles => general::roles_profiles_page(ui),
+        SettingsRoute::TypingHotkeys(tab) => {
+            let content = match tab {
+                TypingHotkeysTab::Typing => crate::ui::kit::sections((
                     general::input_page(ui),
                     text_match::text_match(ui),
                     collapsible_advanced(
@@ -156,29 +156,17 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                             ],
                         ),
                     ),
-                ))
+                )),
+                TypingHotkeysTab::Hotkeys => hotkeys::hotkeys(ui),
             };
-            crate::ui::kit::sections((
-                subtabs_bar(ui, Page::TypingHotkeys, Page::TypingHotkeys.subtabs()),
-                content,
-            ))
+            crate::ui::kit::sections((subtabs_bar(ui, Page::TypingHotkeys), content))
         }
-        Page::LookPlayback => {
-            if sub == 0 && ui.settings_ui.skins_library.get_untracked() {
+        SettingsRoute::LookPlayback(tab) => {
+            if tab == LookPlaybackTab::Skins && ui.settings_ui.skins_library.get_untracked() {
                 skins::library(ui)
             } else {
-                let content = match sub {
-                    1 => playback::playback(ui),
-                    2 => playback::sound(ui),
-                    3 => crate::ui::kit::sections((
-                        windows::windows(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            windows::windows_advanced(ui),
-                        ),
-                    )),
-                    _ => crate::ui::kit::sections((
+                let content = match tab {
+                    LookPlaybackTab::Skins => crate::ui::kit::sections((
                         skins::skins(ui),
                         collapsible_advanced(
                             ui,
@@ -186,36 +174,40 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                             skins::skins_advanced(ui),
                         ),
                     )),
+                    LookPlaybackTab::Playback => playback::playback(ui),
+                    LookPlaybackTab::Sound => playback::sound(ui),
+                    LookPlaybackTab::Windows => crate::ui::kit::sections((
+                        windows::windows(ui),
+                        collapsible_advanced(
+                            ui,
+                            "settings-advanced-title",
+                            windows::windows_advanced(ui),
+                        ),
+                    )),
                 };
-                crate::ui::kit::sections((
-                    subtabs_bar(ui, Page::LookPlayback, Page::LookPlayback.subtabs()),
-                    content,
-                ))
+                crate::ui::kit::sections((subtabs_bar(ui, Page::LookPlayback), content))
             }
         }
-        Page::AssetsVoice => {
+        SettingsRoute::AssetsVoice(tab) => {
             // The speech page keeps its model and download options inline.
-            let content = if sub == 1 {
-                speech::settings(ui)
-            } else {
-                crate::ui::kit::sections((
+            let content = match tab {
+                AssetsVoiceTab::Assets => crate::ui::kit::sections((
                     assets::assets(ui),
                     collapsible_advanced(
                         ui,
                         "settings-advanced-title",
                         assets::assets_advanced(ui),
                     ),
-                ))
+                )),
+                AssetsVoiceTab::Voice => speech::settings(ui),
             };
-            crate::ui::kit::sections((
-                subtabs_bar(ui, Page::AssetsVoice, Page::AssetsVoice.subtabs()),
-                content,
-            ))
+            crate::ui::kit::sections((subtabs_bar(ui, Page::AssetsVoice), content))
         }
-        Page::DanmakuHistory => {
-            let content = match sub {
-                1 => chat_panel::chat_panel(ui),
-                2 => crate::ui::kit::sections((
+        SettingsRoute::DanmakuHistory(tab) => {
+            let content = match tab {
+                DanmakuHistoryTab::Platforms => platforms::platforms(ui),
+                DanmakuHistoryTab::ChatPanel => chat_panel::chat_panel(ui),
+                DanmakuHistoryTab::History => crate::ui::kit::sections((
                     history::history(ui),
                     collapsible_advanced(
                         ui,
@@ -223,27 +215,13 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                         history::history_advanced(ui),
                     ),
                 )),
-                3 => interaction::interaction(ui),
-                _ => platforms::platforms(ui),
+                DanmakuHistoryTab::Interaction => interaction::interaction(ui),
             };
-            crate::ui::kit::sections((
-                subtabs_bar(ui, Page::DanmakuHistory, Page::DanmakuHistory.subtabs()),
-                content,
-            ))
+            crate::ui::kit::sections((subtabs_bar(ui, Page::DanmakuHistory), content))
         }
-        Page::StreamExtend => {
-            let content = match sub {
-                1 => crate::ui::kit::sections((
-                    integrations::integrations(ui),
-                    collapsible_advanced(
-                        ui,
-                        "settings-advanced-title",
-                        integrations::integrations_advanced(ui),
-                    ),
-                )),
-                2 => crate::ui::plugins::settings(ui),
-                3 => lyrics::lyrics(ui),
-                _ => crate::ui::kit::sections((
+        SettingsRoute::StreamExtend(tab) => {
+            let content = match tab {
+                StreamExtendTab::Output => crate::ui::kit::sections((
                     output::output(ui),
                     collapsible_advanced(
                         ui,
@@ -251,59 +229,82 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                         output::output_advanced(ui),
                     ),
                 )),
+                StreamExtendTab::Integrations => crate::ui::kit::sections((
+                    integrations::integrations(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        integrations::integrations_advanced(ui),
+                    ),
+                )),
+                StreamExtendTab::Packages => anchor("packages", crate::ui::plugins::settings(ui)),
+                StreamExtendTab::Lyrics => lyrics::lyrics(ui),
             };
-            crate::ui::kit::sections((
-                subtabs_bar(ui, Page::StreamExtend, Page::StreamExtend.subtabs()),
-                content,
-            ))
+            crate::ui::kit::sections((subtabs_bar(ui, Page::StreamExtend), content))
         }
-        Page::About => about::about(ui),
+        SettingsRoute::About => about::about(ui),
     };
     body
 }
 
-/// The open page's title key.
-pub fn title_key(_ui: Ui, page: Page) -> &'static str {
-    page.label_key()
+/// The open route's title key.
+pub fn title_key(_ui: Ui, route: SettingsRoute) -> &'static str {
+    route.page().label_key()
 }
 
-/// The page under `page` that is open in its place, if one is: its title
+/// The page under `route` that is open in its place, if one is: its title
 /// key and its back button's label key.
-pub fn subpage(ui: Ui, page: Page) -> Option<(&'static str, &'static str)> {
-    (page == Page::LookPlayback
-        && ui.settings_ui.subtab.get_untracked() == 0
+pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(&'static str, &'static str)> {
+    (route == SettingsRoute::LookPlayback(LookPlaybackTab::Skins)
         && ui.settings_ui.skins_library.get_untracked())
     .then_some(("skins-library", "skins-library-back"))
 }
 
-/// Back from the page under `page` to `page` itself.
-pub fn close_subpage(ui: Ui, page: Page) {
-    if page == Page::LookPlayback {
+/// Back from the page under `route` to `route` itself.
+pub fn close_subpage(ui: Ui, route: SettingsRoute) {
+    if route.page() == Page::LookPlayback {
         ui.settings_ui.skins_library.set(false);
     }
 }
 
-/// The open page's page-wide actions, shown in its header.
-pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
-    let sub = ui.settings_ui.subtab.get_untracked();
-    match page {
-        Page::LookPlayback if sub == 0 && ui.settings_ui.skins_library.get_untracked() => {
+/// The open route's page-wide actions, shown in its header.
+pub fn actions(ui: Ui, route: SettingsRoute) -> Option<AnyView> {
+    match route {
+        SettingsRoute::LookPlayback(LookPlaybackTab::Skins)
+            if ui.settings_ui.skins_library.get_untracked() =>
+        {
             Some(tool(ui, ti::DOWNLOAD, "skins-import", || {
                 Msg::PickFile(FileTarget::ImportSkin)
             }))
         }
-        Page::LookPlayback if sub == 0 => Some(skins::library_button(ui)),
-        Page::DanmakuHistory if sub == 1 => Some(tool(ui, ti::MESSAGES, "chat-open-panel", || {
-            Msg::Chat(ChatMsg::Show)
-        })),
-        Page::DanmakuHistory if sub == 2 => Some(crate::ui::kit::hstack((
-            history::page_link(ui, Page::LookPlayback, 3, "settings-subtab-windows"),
-            history::page_link(ui, Page::StreamExtend, 0, "settings-subtab-output"),
-        ))),
-        Page::StreamExtend if sub == 0 => Some(tool(ui, ti::PLAYER_PLAY, "output-sample", || {
-            Msg::PlaySample
-        })),
-        Page::StreamExtend if sub == 2 => Some(crate::ui::plugins::actions(ui)),
+        SettingsRoute::LookPlayback(LookPlaybackTab::Skins) => Some(skins::library_button(ui)),
+        SettingsRoute::DanmakuHistory(DanmakuHistoryTab::ChatPanel) => {
+            Some(tool(ui, ti::MESSAGES, "chat-open-panel", || {
+                Msg::Chat(ChatMsg::Show)
+            }))
+        }
+        SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History) => {
+            Some(crate::ui::kit::hstack((
+                history::page_link(
+                    ui,
+                    SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+                    "settings-subtab-windows",
+                ),
+                history::page_link(
+                    ui,
+                    SettingsRoute::StreamExtend(StreamExtendTab::Output),
+                    "settings-subtab-output",
+                ),
+            )))
+        }
+        SettingsRoute::StreamExtend(StreamExtendTab::Output) => {
+            Some(tool(ui, ti::PLAYER_PLAY, "output-sample", || {
+                Msg::PlaySample
+            }))
+        }
+        SettingsRoute::StreamExtend(StreamExtendTab::Packages) => {
+            Some(crate::ui::plugins::actions(ui))
+        }
         _ => None,
     }
 }

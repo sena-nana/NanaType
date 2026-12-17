@@ -1,4 +1,3 @@
-use super::switch_row;
 use super::*;
 
 /// Merged Live Output & Windows management overlay card (`InputPopupPanel::Output`).
@@ -54,7 +53,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 spout_switch,
             ))
             .into_any(),
-            switch_row(
+            kit::switch_row(
                 ui.now_t("window-display"),
                 "input-output-display-toggle",
                 move || ui.chrome.settings.with(|s| s.overlays.display.visible),
@@ -88,138 +87,34 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             .into_any(),
         ]));
 
-    let make_sample_btn = move || {
-        widget(
-            Button::new(ui.now_t("output-sample"))
-                .icon(ti::PLAYER_PLAY)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-output-play-sample")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample))
-    };
-
-    let obs_steps = dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.chrome.settings.with(|s| {
-                    (
-                        s.output.display.enabled,
-                        s.output.display.name.clone(),
-                        s.output.display.straight_alpha,
-                    )
-                }),
-            )
-        },
-        move |(_, (enabled, sender_name, straight_alpha))| {
-            if !*enabled {
-                let preview_key = if cfg!(target_os = "macos") {
-                    "wb-obs-preview-hint-mac"
-                } else {
-                    "wb-obs-preview-hint"
-                };
-                let enable_key = if cfg!(target_os = "macos") {
-                    "output-obs-enable-mac"
-                } else {
-                    "output-obs-enable"
-                };
-                let enable_btn = widget(
-                    Button::new(ui.now_t(enable_key))
-                        .icon(ti::BROADCAST)
-                        .icon_size(icon::SM)
-                        .kind(ButtonKind::Primary)
-                        .size(ControlSize::Small),
-                )
-                .key("input-output-enable-spout")
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
-                        target: crate::windows::OverlayId::Display,
-                        enabled: true,
-                    }));
-                });
-                return widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .width(LengthSpec::Fill),
-                )
-                .children((
-                    kit::callout(Tone::Accent, ui.now_t(preview_key)),
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .wrap(true)
-                            .align(AlignSpec::Center),
-                    )
-                    .children((
-                        enable_btn,
-                        cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
-                        make_sample_btn(),
-                    )),
-                ))
-                .into_any();
-            }
-            let step1 = ui.tr(
-                if cfg!(target_os = "macos") {
-                    "wb-obs-step-1-mac"
-                } else {
-                    "wb-obs-step-1"
-                },
-                &[("name", sender_name.as_str().into())],
-            );
-            let step2 = ui.now_t(if *straight_alpha {
-                "output-obs-step-alpha-straight"
-            } else {
-                "output-obs-step-alpha"
-            });
-            let note = ui.now_t("wb-output-hide-display-note");
-            let sender = sender_name.clone();
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
-                kit::callout(Tone::Accent, format!("{step1} · {step2}\n{note}")),
+    let obs_steps = kit::obs_spout_guide(
+        ui,
+        kit::ObsGuideMode::CompactPopover {
+            make_sample_button: Box::new(move || {
                 widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .wrap(true)
-                        .align(AlignSpec::Center),
-                )
-                .children((
-                    widget(
-                        Button::new(
-                            ui.tr("wb-copy-sender", &[("name", sender_name.as_str().into())]),
-                        )
-                        .icon(ti::COPY)
+                    Button::new(ui.now_t("output-sample"))
+                        .icon(ti::PLAYER_PLAY)
                         .kind(ButtonKind::Subtle)
                         .size(ControlSize::Small),
-                    )
-                    .key("input-output-copy-sender")
-                    .on_cx(move |_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::CopyText(sender.clone()));
-                    }),
-                    cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
-                    make_sample_btn(),
-                )),
-            ))
-            .into_any()
+                )
+                .key("input-output-play-sample")
+                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample))
+                .into_any()
+            }),
         },
     );
 
     let obs_btn = kit::settings_link_button(ui.now_t("wb-open-output-settings"), move |cx| {
         InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::StreamExtend,
-            subtab: 0,
+            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
             advanced: false,
         }));
     })
     .key("input-output-open-settings");
 
     let window_rows = kit::rows(vec![
-        switch_row(
+        kit::switch_row(
             ui.now_t("window-history"),
             "input-win-toggle-history",
             move || ui.chrome.settings.with(|s| s.overlays.history.visible),
@@ -230,7 +125,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 })
             },
         ),
-        switch_row(
+        kit::switch_row(
             ui.now_t("window-danmaku"),
             "input-win-toggle-danmaku",
             move || {
@@ -240,7 +135,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             },
             |v| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(v)),
         ),
-        switch_row(
+        kit::switch_row(
             ui.now_t("window-lyrics"),
             "input-win-toggle-lyrics",
             move || ui.chrome.settings.with(|s| s.overlays.lyrics.visible),
@@ -251,7 +146,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 })
             },
         ),
-        switch_row(
+        kit::switch_row(
             ui.now_t("window-script"),
             "input-win-toggle-script",
             move || ui.input.script_window_open.get(),
@@ -384,7 +279,7 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
                 .map(|(id, label)| {
                     let read_id = id.clone();
                     let write_id = id.clone();
-                    switch_row(
+                    kit::switch_row(
                         label.clone(),
                         format!("input-win-toggle-custom-{id}"),
                         move || {

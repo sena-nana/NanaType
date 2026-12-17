@@ -21,9 +21,9 @@ pub use fields::{
     slider, split_terms, switch, term_add_field, text,
 };
 pub use layout::{
-    button, collapsible_advanced, empty_row, heading, info_tip, primary, row, row_live_hint,
-    row_live_notice, row_status, row_status_text, row_tip, section, section_tools, section_with,
-    subheading, toggled_section, tool, when_on,
+    anchor, anchor_row, button, collapsible_advanced, empty_row, heading, info_tip, primary, row,
+    row_live_hint, row_live_notice, row_status, row_status_text, row_tip, section, section_tools,
+    section_with, subheading, toggled_section, tool, when_on,
 };
 pub use status::{
     bilibili_badge, comet_badge, describe_link_state, link_badge, links_pulsing, output_badge,

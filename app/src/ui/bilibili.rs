@@ -3,8 +3,8 @@
 use super::{
     Ui,
     settings::controls::{
-        bilibili_badge, block, comet_badge, port, primary, row, row_status, section, segmented,
-        select_keys, switch, toggled_section,
+        anchor_row, bilibili_badge, block, comet_badge, port, primary, row, row_status, section,
+        segmented, select_keys, switch, toggled_section,
     },
 };
 use crate::msg::{BliveFeedMsg, Msg};
@@ -29,22 +29,28 @@ pub fn settings_page(ui: Ui) -> AnyView {
         toggled_section(
             ui,
             "",
-            row_status(
-                ui,
+            anchor_row(
                 "int-bili",
-                None,
-                bilibili_badge(ui),
-                switch(
+                row_status(
                     ui,
-                    |s| s.integrations.bilibili.enabled,
-                    |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
-                        source: ChatSource::Bilibili,
-                        enabled: v,
-                    },
+                    "int-bili",
+                    None,
+                    bilibili_badge(ui),
+                    switch(
+                        ui,
+                        |s| s.integrations.bilibili.enabled,
+                        |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
+                            source: ChatSource::Bilibili,
+                            enabled: v,
+                        },
+                    ),
                 ),
             ),
             |s| s.integrations.bilibili.enabled,
-            vec![row(ui, "int-bili-source", None, source_choice(ui))],
+            vec![anchor_row(
+                "int-bili-source",
+                row(ui, "int-bili-source", None, source_choice(ui)),
+            )],
         ),
         widget(Stack::column(0.0))
             .visible(source_is(ui, BilibiliSource::Link))
@@ -71,18 +77,21 @@ pub fn other_platforms_page(ui: Ui) -> AnyView {
     section(
         ui,
         "",
-        vec![row_status(
-            ui,
+        vec![anchor_row(
             "int-comet-other",
-            Some("int-comet-other-hint"),
-            comet_badge(ui),
-            switch(
+            row_status(
                 ui,
-                |s| s.integrations.comet.other_platforms,
-                |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
-                    source: ChatSource::OtherPlatforms,
-                    enabled: v,
-                },
+                "int-comet-other",
+                Some("int-comet-other-hint"),
+                comet_badge(ui),
+                switch(
+                    ui,
+                    |s| s.integrations.comet.other_platforms,
+                    |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
+                        source: ChatSource::OtherPlatforms,
+                        enabled: v,
+                    },
+                ),
             ),
         )],
     )
@@ -93,11 +102,14 @@ pub fn comet_advanced(ui: Ui) -> AnyView {
     section(
         ui,
         "settings-comet",
-        vec![row(
-            ui,
-            "int-comet-port",
-            Some("int-comet-port-hint"),
-            comet_port(ui),
+        vec![anchor_row(
+            "comet-port",
+            row(
+                ui,
+                "int-comet-port",
+                Some("int-comet-port-hint"),
+                comet_port(ui),
+            ),
         )],
     )
 }

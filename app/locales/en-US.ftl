@@ -1440,7 +1440,6 @@ wb-reset-positions-confirm = Move the display, history, danmaku, lyrics and scri
 wb-appearance = Appearance
 wb-no-profiles = No saved profiles yet
 wb-open-skins-settings = Manage Skins
-wb-open-profiles-settings = Manage Profiles
 wb-spout-toggle = Spout2 / Syphon Output
 wb-open-output-settings = OBS Setup & Settings
 wb-settings = Settings
@@ -1498,7 +1497,6 @@ wb-character-switch = Switch character
 wb-character-rename-done = Done
 wb-character-rename = Rename
 wb-character-tooltip = Characters & profiles
-wb-open-characters-settings = Manage roles
 wb-mode-title = Input Mode
 wb-insert-image = Insert image…
 

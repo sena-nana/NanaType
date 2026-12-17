@@ -277,8 +277,7 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
     .on_cx(move |_, _: &Activate, cx| {
         crate::ui::InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page: settings::Page::DanmakuHistory,
-            subtab: 1,
+            route: settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::ChatPanel),
             advanced: false,
         }));
     })
@@ -286,8 +285,7 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
     let connect_btn = kit::settings_link_button(ui.now_t("wb-chat-connect-platform"), move |cx| {
         crate::ui::InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page: settings::Page::DanmakuHistory,
-            subtab: 0,
+            route: settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::Platforms),
             advanced: false,
         }));
     })

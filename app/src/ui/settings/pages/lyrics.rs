@@ -776,11 +776,11 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
     let filtering_section = section(ui, "lyrics-section-filtering", filtering_rows);
 
     crate::ui::kit::sections((
-        general_section,
+        anchor("lyrics-mode", general_section),
         appearance_section,
         playback_section,
-        sources_section,
-        filtering_section,
+        anchor("lyrics-sources", sources_section),
+        anchor("lyrics-players", filtering_section),
     ))
 }
 

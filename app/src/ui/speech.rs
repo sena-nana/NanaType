@@ -70,8 +70,9 @@ pub(crate) fn status(ui: Ui) -> AnyView {
                 }));
                 items.push(button(ui, "speech-settings", || {
                     Msg::Window(WindowMsg::SettingsTarget {
-                        page: crate::ui::settings::Page::AssetsVoice,
-                        subtab: 1,
+                        route: crate::ui::settings::SettingsRoute::AssetsVoice(
+                            crate::ui::settings::AssetsVoiceTab::Voice,
+                        ),
                         advanced: false,
                     })
                 }));

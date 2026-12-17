@@ -5,34 +5,40 @@ use super::*;
 
 /// The alert's card: the switch and the list.
 pub(super) fn text_match(ui: Ui) -> AnyView {
-    toggled_section(
-        ui,
+    anchor(
         "text-match",
-        toggle_row!(
+        toggled_section(
             ui,
-            "text-match-alert",
-            text_match.alert,
-            SettingsMsg::SetTextMatchAlert
-        ),
-        |s| s.text_match.alert,
-        vec![
-            row(
+            "text-match",
+            toggle_row!(
                 ui,
-                "text-match-add",
-                Some("text-match-add-hint"),
-                add_field(ui),
+                "text-match-alert",
+                text_match.alert,
+                SettingsMsg::SetTextMatchAlert
             ),
-            words(ui),
-        ],
+            |s| s.text_match.alert,
+            vec![
+                row(
+                    ui,
+                    "text-match-add",
+                    Some("text-match-add-hint"),
+                    add_field(ui),
+                ),
+                words(ui),
+            ],
+        ),
     )
 }
 
 pub(super) fn skip_symbols_row(ui: Ui) -> Row {
-    toggle_row!(
-        ui,
+    anchor_row(
         "text-match-skip-symbols",
-        text_match.skip_symbols,
-        SettingsMsg::SetTextMatchSkipSymbols
+        toggle_row!(
+            ui,
+            "text-match-skip-symbols",
+            text_match.skip_symbols,
+            SettingsMsg::SetTextMatchSkipSymbols
+        ),
     )
 }
 
