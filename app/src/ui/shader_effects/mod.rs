@@ -385,25 +385,20 @@ fn collect_node_kit_shaders(
                 }
             }
         }
-        nanatype_template::TemplateNodeKind::LegacyHostStage { stage, slots, .. } => {
-            if *stage == nanatype_template::LegacyHostStageKind::Dialogue {
-                *uses_dialogue = true;
+        nanatype_template::TemplateNodeKind::DisplayTrack { children } => {
+            *uses_dialogue = true;
+            for child in children {
+                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
             }
-            for slot_children in slots.values() {
-                for child in slot_children {
-                    collect_node_kit_shaders(
-                        child,
-                        skin,
-                        ds,
-                        force_universal,
-                        uses_dialogue,
-                        kit_ids,
-                    );
-                }
+        }
+        nanatype_template::TemplateNodeKind::LogFeed { children, .. } => {
+            for child in children {
+                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
             }
         }
         nanatype_template::TemplateNodeKind::Text { .. }
         | nanatype_template::TemplateNodeKind::RichText { .. }
+        | nanatype_template::TemplateNodeKind::RichTextReveal { .. }
         | nanatype_template::TemplateNodeKind::Image { .. } => {}
     }
 }

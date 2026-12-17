@@ -1,8 +1,9 @@
-//! Dialogue box chrome: box surface, tail, ornaments, nameplate, portrait,
-//! reply quote, continue indicator, and shader layers.
+//! Declarative `<DisplayTrack>` and `<RichTextReveal>` host renderer:
+//! box surface, tail, ornaments, nameplate, portrait, reply quote,
+//! continue indicator, scroll/overflow text port, and shader layers.
 //!
-//! Uses [`crate::skin_theme::resolve_dialogue`] (built on Wave 1's
-//! `Skin::resolve_dialogue`) so responsive layouts never clone the full `Skin`.
+//! Uses [`crate::skin_theme::resolve_dialogue`] (built on `Skin::resolve_dialogue`)
+//! so responsive layouts never clone the full `Skin`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,11 +28,15 @@ use nanatype_skin::{
 use nanatype_template::{Anchor, DecorLayer, DecorSpec, DecorWhen, Edge, Edges, ThemeColor};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::super::dialogue::text_node::{Base, Timing, document_on, skin_mask};
+use super::super::dialogue::track::{
+    box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line,
+};
 use super::super::overflow;
-use super::super::surface::{self, Surface, affine, calc, len};
-use super::super::{I18N, Stage, c, restyle};
-use super::text_node::{Base, Timing, document_on, skin_mask};
-use super::track::{box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line};
+use super::super::surface::{
+    self, Surface, SurfaceLayers, affine, calc, len, render_surface_with_layers_by, surface_stack,
+};
+use super::super::{ChromeStage, DisplayStage, I18N, PreviewStage, SceneStage, Stage, c, restyle};
 use crate::windows::OverlayId;
 
 /// What a dialogue box shows.
@@ -48,7 +53,7 @@ pub enum Source {
 #[derive(Clone)]
 pub struct BoxCtx {
     pub skin: Arc<PreparedSkin>,
-    /// `skin:<path>` → URL for the skin's images.
+    /// `skin:<path>` -> URL for the skin's images.
     pub urls: Arc<HashMap<String, String>>,
     pub source: Source,
     /// The speaker a preview shows.
@@ -56,11 +61,7 @@ pub struct BoxCtx {
 }
 
 impl BoxCtx {
-    fn active_in(
-        display: super::super::DisplayStage,
-        preview: super::super::PreviewStage,
-        source: Source,
-    ) -> Self {
+    fn active_in(display: DisplayStage, preview: PreviewStage, source: Source) -> Self {
         Self {
             skin: display.skin.get_untracked(),
             urls: display.asset_urls.get_untracked(),
@@ -86,6 +87,69 @@ impl BoxCtx {
             materials_enabled,
         )
     }
+}
+
+/// Scoped context passed from `<DisplayTrack>` into descendant `<RichTextReveal>`
+/// nodes so declarative templates render the exact scrollport / single-line /
+/// vertical-rl / text-light reveal pipeline without duplicating state.
+#[derive(Clone)]
+pub(crate) struct DisplayRevealScope {
+    pub ui: Stage,
+    pub source: Source,
+    pub single_line: bool,
+    pub skin: Arc<PreparedSkin>,
+    pub resolved: Computed<Arc<ResolvedDialogue>>,
+}
+
+/// Render a `<RichTextReveal>` nested inside `<DisplayTrack>`.
+pub(crate) fn render_display_track_reveal(scope: &DisplayRevealScope) -> AnyView {
+    text_port(
+        scope.ui,
+        scope.source,
+        scope.single_line,
+        &scope.skin,
+        scope.resolved,
+        line_text(scope.ui, scope.source).into_any(),
+    )
+}
+
+/// Render a declarative `<DisplayTrack>` node with `render_children` producing
+/// its inner content (e.g., `<RichTextReveal>`). When `render_children` returns
+/// an empty vec, falls back to the standard reveal port.
+pub(crate) fn render_display_track(
+    ui: Stage,
+    source: Source,
+    render_children: impl Fn(&DisplayRevealScope) -> Vec<AnyView> + Send + Sync + 'static,
+) -> AnyView {
+    dialogue_frame(ui, source, move |scope| {
+        let reveal_scope = scope.reveal_scope();
+        let mut inner = render_children(&reveal_scope);
+        if inner.is_empty() {
+            inner.push(render_display_track_reveal(&reveal_scope));
+        }
+        let mut content_children = Vec::with_capacity(inner.len() + 3);
+        content_children.push(dialogue_nameplate(scope, NameplatePlacement::ColumnStart));
+        content_children.push(dialogue_reply(scope));
+        content_children.extend(inner);
+        content_children.push(dialogue_nameplate(scope, NameplatePlacement::ColumnEnd));
+
+        vec![
+            dialogue_decor(scope, DecorLayer::Below),
+            dialogue_tail(scope, DecorLayer::Below),
+            dialogue_shaders(scope, DecorLayer::Below),
+            dialogue_surface(scope, content_children),
+            dialogue_tail(scope, DecorLayer::Above),
+            dialogue_decor(scope, DecorLayer::Above),
+            dialogue_portrait(scope),
+            dialogue_nameplate(scope, NameplatePlacement::Anchored),
+            dialogue_continue(scope),
+        ]
+    })
+}
+
+/// The skin's dialogue box for `source` on its own.
+pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
+    render_display_track(ui, source, |scope| vec![render_display_track_reveal(scope)])
 }
 
 fn place_decor_layout(
@@ -177,9 +241,9 @@ pub(crate) fn canvas_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
 }
 
 fn resolve_ctx_dialogue(
-    display: super::super::DisplayStage,
-    scene: super::super::SceneStage,
-    chrome: super::super::ChromeStage,
+    display: DisplayStage,
+    scene: SceneStage,
+    chrome: ChromeStage,
     ctx: &BoxCtx,
 ) -> ResolvedDialogue {
     let [w, h] = display.canvas_size(scene, chrome, &ctx.skin);
@@ -223,9 +287,9 @@ fn mirror_plate(d: &mut Dialogue) {
 #[derive(Clone)]
 struct DialogueScope {
     ui: Stage,
-    display: super::super::DisplayStage,
-    chrome: super::super::ChromeStage,
-    scene: super::super::SceneStage,
+    display: DisplayStage,
+    chrome: ChromeStage,
+    scene: SceneStage,
     ctx: BoxCtx,
     resolved: Computed<Arc<ResolvedDialogue>>,
     single_line: bool,
@@ -253,6 +317,16 @@ impl DialogueScope {
             resolved,
         }
     }
+
+    fn reveal_scope(&self) -> DisplayRevealScope {
+        DisplayRevealScope {
+            ui: self.ui,
+            source: self.ctx.source,
+            single_line: self.single_line,
+            skin: self.ctx.skin.clone(),
+            resolved: self.resolved,
+        }
+    }
 }
 
 /// Where a [`dialogue_nameplate`] stands.
@@ -267,38 +341,6 @@ enum NameplatePlacement {
     /// In the text column after the text: a vertical plate mirrored to the
     /// left closes them.
     ColumnEnd,
-}
-
-/// The skin's dialogue box for `source` on its own.
-pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
-    dialogue_frame(ui, source, |scope| {
-        vec![
-            dialogue_decor(scope, DecorLayer::Below),
-            dialogue_tail(scope, DecorLayer::Below),
-            dialogue_shaders(scope, DecorLayer::Below),
-            dialogue_surface(
-                scope,
-                vec![
-                    dialogue_sweep(scope),
-                    dialogue_shaders(scope, DecorLayer::Above),
-                    dialogue_content(
-                        scope,
-                        vec![
-                            dialogue_nameplate(scope, NameplatePlacement::ColumnStart),
-                            dialogue_reply(scope),
-                            dialogue_text(scope),
-                            dialogue_nameplate(scope, NameplatePlacement::ColumnEnd),
-                        ],
-                    ),
-                ],
-            ),
-            dialogue_tail(scope, DecorLayer::Above),
-            dialogue_decor(scope, DecorLayer::Above),
-            dialogue_portrait(scope),
-            dialogue_nameplate(scope, NameplatePlacement::Anchored),
-            dialogue_continue(scope),
-        ]
-    })
 }
 
 /// The dialogue box's frame for `source`. `parts` builds what the frame
@@ -497,10 +539,9 @@ fn single_line_bounds(
 /// ```text
 /// outer (overscan + margin)
 ///  └ frame (the box's border box; fade and shake move all of it)
-///     └ parts, in stacking order (the standard tree: decor below, tail
-///       shadow, shaders below, box ⟨sweep, shaders above, content ⟨plate,
-///       reply, text, plate⟩⟩, tail, decor above, portrait, name plate,
-///       continue mark)
+///     └ parts, in stacking order (decor below, tail shadow, shaders below,
+///       box <sweep, shaders above, content <plate, reply, reveal, plate>>,
+///       tail, decor above, portrait, name plate, continue mark)
 /// ```
 fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     let display = scope.display;
@@ -650,9 +691,9 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     outer.children((placeholder, frame))
 }
 
-/// The box itself, holding `children`, with the shader artwork's error
-/// notice over them.
-fn dialogue_surface(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
+/// The box itself, assembled through [`render_surface_with_layers_by`] with
+/// sweep, shader layers, content, and shader error overlay in authoritative order.
+fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> AnyView {
     let ui = scope.ui;
     let display = scope.display;
     let chrome = scope.chrome;
@@ -662,7 +703,8 @@ fn dialogue_surface(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
     let material_padding = scope.material_padding;
     let resolved = scope.resolved;
     let box_ctx = scope.ctx.clone();
-    let box_stack = move || {
+
+    let resolve_surface_and_bounds = move || {
         let materials_enabled = super::super::materials::enabled(ui);
         let surface = {
             let r = resolved.get();
@@ -684,34 +726,60 @@ fn dialogue_surface(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
                 )
             })
         });
-        surface
-            .stack(if horizontal_single {
-                Stack::column(0.0)
-            } else {
-                Stack::fill_column(0.0)
-            })
-            .with_layout(move |l| {
-                if let Some(bounds) = &bounds {
-                    l.width = Some(LengthSpec::Shrink);
-                    l.height = Some(LengthSpec::Shrink);
-                    l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
-                    l.max_height = Some(LengthSpec::Px(bounds.avail_h));
-                    l.flex_grow = Some(0.0);
-                }
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.position = PositionSpec::Relative;
-                l.padding_left = Some(LengthSpec::Px(0.));
-                l.padding_top = Some(LengthSpec::Px(0.));
-                l.padding_right = Some(LengthSpec::Px(0.));
-                l.padding_bottom = Some(LengthSpec::Px(0.));
-            })
+        (surface, horizontal_single, bounds)
     };
-    widget(box_stack())
-        .key("dialogue-box")
-        .bind(move |s: &mut Stack| *s = box_stack())
-        .children((children, shader_error_overlay(ui, &scope.ctx, resolved)))
-        .into_any()
+    let apply_box_layout = |bounds: Option<SingleLineBounds>| {
+        move |l: &mut LayoutStyle| {
+            if let Some(bounds) = &bounds {
+                l.width = Some(LengthSpec::Shrink);
+                l.height = Some(LengthSpec::Shrink);
+                l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
+                l.max_height = Some(LengthSpec::Px(bounds.avail_h));
+                l.flex_grow = Some(0.0);
+            }
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.position = PositionSpec::Relative;
+            l.padding_left = Some(LengthSpec::Px(0.));
+            l.padding_top = Some(LengthSpec::Px(0.));
+            l.padding_right = Some(LengthSpec::Px(0.));
+            l.padding_bottom = Some(LengthSpec::Px(0.));
+        }
+    };
+
+    let (init_surface, init_horizontal_single, init_bounds) = resolve_surface_and_bounds();
+    let base_stack = if init_horizontal_single {
+        Stack::column(0.0)
+    } else {
+        Stack::fill_column(0.0)
+    };
+    let layers = SurfaceLayers {
+        below_shaders: vec![
+            dialogue_sweep(scope),
+            dialogue_shaders(scope, DecorLayer::Above),
+        ],
+        content: vec![dialogue_content(scope, content_children)],
+        extra_overlays: vec![shader_error_overlay(ui, &scope.ctx, resolved)],
+        ..SurfaceLayers::default()
+    };
+    render_surface_with_layers_by(
+        Some(&init_surface),
+        base_stack,
+        apply_box_layout(init_bounds),
+        Some("dialogue-box".into()),
+        layers,
+        move |el| {
+            el.bind(move |s: &mut Stack| {
+                let (surf, horizontal_single, bounds) = resolve_surface_and_bounds();
+                let base = if horizontal_single {
+                    Stack::column(0.0)
+                } else {
+                    Stack::fill_column(0.0)
+                };
+                *s = surface_stack(Some(&surf), base, apply_box_layout(bounds));
+            })
+        },
+    )
 }
 
 /// The text column inside the box's padding, holding `children`.
@@ -808,19 +876,6 @@ fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
         })
         .children(children)
         .into_any()
-}
-
-/// The line's text in its port, scrolled and paged by the host.
-fn dialogue_text(scope: &DialogueScope) -> AnyView {
-    let source = scope.ctx.source;
-    text_port(
-        scope.ui,
-        source,
-        scope.single_line,
-        &scope.ctx.skin,
-        scope.resolved,
-        line_text(scope.ui, source).into_any(),
-    )
 }
 
 /// The quoted chat message, on the typewriter only.
@@ -1035,9 +1090,12 @@ fn shader_layers(
         if !decor_shown(&ctx.skin, dec) {
             continue;
         }
-        let shape =
-            Surface::decor_image(&ctx.skin, dec, dec.image.as_ref().and_then(|p| ctx.url(p)))
-                .materials(materials_enabled);
+        let shape = Surface::decor_image_for(
+            &ctx.skin,
+            dec,
+            dec.image.as_ref().and_then(|p| ctx.url(p)),
+            materials_enabled,
+        );
         let Some(v) = super::super::shader_effects::view(
             ui,
             ctx.source,
@@ -1527,77 +1585,87 @@ fn column_nameplate(
         let shown = on_left == left && plate_in_column(p, vertical, on_left) && p.visible;
         (r, shown)
     };
-    widget(Stack::column(0.0))
-        .key(if left {
-            "dialogue-nameplate-column-left"
-        } else {
-            "dialogue-nameplate-column"
-        })
-        .bind(move |s: &mut Stack| {
-            let (r, shown) = spec(&ctx.skin);
-            let shown = shown && named();
-            let p = &r.dialogue.nameplate;
-            let materials_enabled = super::super::materials::enabled(ui);
-            let plate = Surface::nameplate_for(
-                &ctx.skin,
-                p,
-                p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
-                materials_enabled,
-            );
-            let [along, across] = p.padding;
-            let gap = (p.size * 0.5).round().max(6.0);
-            let rotate = p.rotate;
-            *s = plate
-                .stack(Stack::column(0.0).padding_xy(across, along))
-                .with_layout(move |l| {
-                    l.display = Some(if shown {
-                        nana_ui_core::DisplaySpec::Flex
-                    } else {
-                        nana_ui_core::DisplaySpec::None
-                    });
-                    l.align_self = Some(AlignSpec::Start);
-                    l.width = Some(LengthSpec::Shrink);
-                    l.height = Some(LengthSpec::Shrink);
-                    l.flex_grow = Some(0.0);
-                    l.flex_shrink = Some(0.0);
-                    l.min_height = Some(LengthSpec::Px(0.0));
-                    l.max_height = Some(LengthSpec::Percent(100.0));
-                    // The gap faces the text: the columns run on to the left.
-                    if left {
-                        l.margin_right = Some(LengthSpec::Px(gap));
-                    } else {
-                        l.margin_left = Some(LengthSpec::Px(gap));
-                    }
-                    l.pointer_events = Some(PointerEventsSpec::None);
-                    l.transforms.transform = (rotate != 0.0).then(|| affine(0.0, 0.0, rotate, 1.0));
-                });
-        })
-        .children(nameplate_label_view(
-            label_ctx.skin.clone(),
-            label_ctx.skin.dialogue.nameplate.typography.clone(),
-            NodeStyle::default(),
-            name,
-            color,
-            move |col_skin| {
-                let (r, shown) = spec(col_skin);
-                shown.then(|| {
-                    let p = r.dialogue.nameplate.clone();
-                    let mut st = plate_label_style(ui, col_skin, &r.dialogue);
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
-                    l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
-                    l.max_height = Some(LengthSpec::Px(
-                        (ui.display.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
-                    ));
-                    l.text_overflow_ellipsis = true;
-                    (st, p)
-                })
-            },
-        ))
-        .into_any()
+    let key = if left {
+        "dialogue-nameplate-column-left"
+    } else {
+        "dialogue-nameplate-column"
+    };
+    let label = nameplate_label_view(
+        label_ctx.skin.clone(),
+        label_ctx.skin.dialogue.nameplate.typography.clone(),
+        NodeStyle::default(),
+        name,
+        color,
+        move |col_skin| {
+            let (r, shown) = spec(col_skin);
+            shown.then(|| {
+                let p = r.dialogue.nameplate.clone();
+                let mut st = plate_label_style(ui, col_skin, &r.dialogue);
+                let l = Arc::make_mut(&mut st.layout);
+                l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
+                l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
+                l.max_height = Some(LengthSpec::Px(
+                    (ui.display.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
+                ));
+                l.text_overflow_ellipsis = true;
+                (st, p)
+            })
+        },
+    );
+    render_surface_with_layers_by(
+        None,
+        Stack::column(0.0),
+        |_| {},
+        Some(key.into()),
+        SurfaceLayers::with_content(vec![label]),
+        move |el| {
+            el.bind(move |s: &mut Stack| {
+                let (r, shown) = spec(&ctx.skin);
+                let shown = shown && named();
+                let p = &r.dialogue.nameplate;
+                let materials_enabled = super::super::materials::enabled(ui);
+                let plate = Surface::nameplate_for(
+                    &ctx.skin,
+                    p,
+                    p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
+                    materials_enabled,
+                );
+                let [along, across] = p.padding;
+                let gap = (p.size * 0.5).round().max(6.0);
+                let rotate = p.rotate;
+                *s = surface_stack(
+                    Some(&plate),
+                    Stack::column(0.0).padding_xy(across, along),
+                    move |l| {
+                        l.display = Some(if shown {
+                            nana_ui_core::DisplaySpec::Flex
+                        } else {
+                            nana_ui_core::DisplaySpec::None
+                        });
+                        l.align_self = Some(AlignSpec::Start);
+                        l.width = Some(LengthSpec::Shrink);
+                        l.height = Some(LengthSpec::Shrink);
+                        l.flex_grow = Some(0.0);
+                        l.flex_shrink = Some(0.0);
+                        l.min_height = Some(LengthSpec::Px(0.0));
+                        l.max_height = Some(LengthSpec::Percent(100.0));
+                        // The gap faces the text: the columns run on to the left.
+                        if left {
+                            l.margin_right = Some(LengthSpec::Px(gap));
+                        } else {
+                            l.margin_left = Some(LengthSpec::Px(gap));
+                        }
+                        l.pointer_events = Some(PointerEventsSpec::None);
+                        l.transforms.transform =
+                            (rotate != 0.0).then(|| affine(0.0, 0.0, rotate, 1.0));
+                    },
+                );
+            })
+        },
+    )
 }
 
-pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView {
+pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView {
     let skin = &ctx.skin;
     let d = &resolved.dialogue;
     let p = &d.nameplate;
@@ -1661,38 +1729,36 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
     let rotate = p.rotate;
     let anchor = p.anchor;
     let pad = p.padding;
+    let label = nameplate_label_view(
+        skin.clone(),
+        p.typography.clone(),
+        st.clone(),
+        name,
+        color,
+        {
+            let plate_spec = p.clone();
+            move |_| Some((st.clone(), plate_spec.clone()))
+        },
+    );
+    let plate_view = surface::render_surface_with_layers(
+        Some(&plate),
+        Stack::row(0.0).padding_xy(pad[0], pad[1]),
+        move |l| {
+            l.transforms.transform = Some(affine(ox, oy, rotate, 1.0));
+            let inward = if anchor_frac(anchor)[0] >= 1.0 {
+                -ox
+            } else {
+                ox
+            };
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.max_width = Some(calc(100.0, -inward.max(0.0) - right_clearance));
+        },
+        Some("dialogue-nameplate".into()),
+        SurfaceLayers::with_content(vec![label]),
+    );
     widget(anchor_layer(anchor, 3))
         .visible(move || visible && named())
-        .children(
-            widget(
-                plate
-                    .stack(Stack::row(0.0).padding_xy(pad[0], pad[1]))
-                    .with_layout(move |l| {
-                        l.transforms.transform = Some(affine(ox, oy, rotate, 1.0));
-                        {
-                            let inward = if anchor_frac(anchor)[0] >= 1.0 {
-                                -ox
-                            } else {
-                                ox
-                            };
-                            l.min_width = Some(LengthSpec::Px(0.0));
-                            l.max_width = Some(calc(100.0, -inward.max(0.0) - right_clearance));
-                        }
-                    }),
-            )
-            .key("dialogue-nameplate")
-            .children(nameplate_label_view(
-                skin.clone(),
-                p.typography.clone(),
-                st.clone(),
-                name,
-                color,
-                {
-                    let plate_spec = p.clone();
-                    move |_| Some((st.clone(), plate_spec.clone()))
-                },
-            )),
-        )
+        .children(plate_view)
         .into_any()
 }
 
@@ -1820,7 +1886,7 @@ where
     F: Fn() -> bool + Send + 'static,
 {
     let is_image = image_url.is_some();
-    let mut shape = Surface::decor_image(skin, dec, image_url).materials(materials_enabled);
+    let mut shape = Surface::decor_image_for(skin, dec, image_url, materials_enabled);
     let placement = place(dec.anchor, dec.offset, dec.size);
     let [width, height] = dec.size.map(len);
     let inset = dec.inset;

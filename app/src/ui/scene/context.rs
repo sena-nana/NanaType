@@ -197,6 +197,8 @@ impl ListItemOwned {
     }
 }
 
+pub type PluginLookupFn<'a> = dyn Fn(&str, &str) -> BindingValue + 'a;
+
 pub struct SceneEvalCtx<'a> {
     pub media: LazyScene<'a, Arc<MediaSceneState>>,
     pub lyrics: LazyScene<'a, Arc<LyricsSceneState>>,
@@ -212,7 +214,7 @@ pub struct SceneEvalCtx<'a> {
     pub item: Option<ListItemEval<'a>>,
     pub(crate) lazy_item: Option<LazyScene<'a, Option<Arc<ListItemOwned>>>>,
     pub state_lookup: Option<&'a dyn Fn(&str) -> BindingValue>,
-    pub plugin_lookup: Option<&'a dyn Fn(&str, &str) -> BindingValue>,
+    pub plugin_lookup: Option<&'a PluginLookupFn<'a>>,
 }
 
 pub fn format_value(val: &BindingValue, fmt: ValueFormatter) -> String {

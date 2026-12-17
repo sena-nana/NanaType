@@ -354,7 +354,7 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         BUILTIN_TEMPLATE_SOURCES
             .iter()
             .map(|(id, file, source)| {
-                let mut compiled = crate::vue_sfc::compile_builtin_sfc(file, source)
+                let mut compiled = crate::vue_sfc::compile_sfc(file, source)
                     .unwrap_or_else(|errors| panic!("built-in template {file}: {errors:?}"));
                 compiled.spec.id = (*id).to_owned();
                 ((*id).to_owned(), compiled.spec)

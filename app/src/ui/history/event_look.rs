@@ -12,7 +12,7 @@ use super::super::surface::{self, Surface};
 /// A gift, paid message or membership as the skin dresses it, every
 /// fallback to the message row already applied.
 #[derive(Clone)]
-pub(super) struct EventLook {
+pub(crate) struct EventLook {
     pub layout: HistoryEventLayout,
     pub style: nanatype_skin::HistoryEventStyle,
     /// The colour under the text; the bubble's when the row has no own fill.
@@ -30,7 +30,7 @@ pub(super) struct EventLook {
 }
 
 impl EventLook {
-    pub(super) fn of(skin: &Skin, item: &HistoryItem) -> Option<Self> {
+    pub(crate) fn of(skin: &Skin, item: &HistoryItem) -> Option<Self> {
         let h = &skin.history;
         if item.kind != SourceKind::Event {
             return None;
@@ -119,7 +119,7 @@ impl EventLook {
     }
 
     /// The row's surface, the platform's colour laid where the skin put it.
-    pub(super) fn surface(&self, skin: &PreparedSkin, frame_url: Option<String>) -> Surface {
+    pub(crate) fn surface(&self, skin: &PreparedSkin, frame_url: Option<String>) -> Surface {
         let mut surface = Surface::event(skin, &self.style, frame_url);
         match self.price {
             Some((EventPriceColor::Fill, price)) => {
@@ -151,7 +151,7 @@ impl EventLook {
 
     /// The row's text as this look shows it: without the amount the badge
     /// already carries.
-    pub(super) fn dress(&self, doc: &Document) -> Document {
+    pub(crate) fn dress(&self, doc: &Document) -> Document {
         let mut inlines: Vec<Inline> = doc
             .paragraphs
             .iter()
@@ -169,7 +169,7 @@ impl EventLook {
         }
     }
 
-    pub(super) fn icon_view(&self, skin: &Skin, size: f32) -> Option<AnyView> {
+    pub(crate) fn icon_view(&self, skin: &Skin, size: f32) -> Option<AnyView> {
         let glyph = self.style.icon.clone().filter(|g| !g.is_empty())?;
         let mut style = NodeStyle::default();
         let l = Arc::make_mut(&mut style.layout);
@@ -181,7 +181,7 @@ impl EventLook {
         Some(widget(Text::new(glyph).decorative().style(style)).into_any())
     }
 
-    pub(super) fn badge_view(&self, skin: &Skin, size: f32) -> Option<AnyView> {
+    pub(crate) fn badge_view(&self, skin: &Skin, size: f32) -> Option<AnyView> {
         let (amount, plate, lettering) = self.badge.clone()?;
         let spec = self.style.badge.clone().unwrap_or_default();
         let mut style = NodeStyle::default();

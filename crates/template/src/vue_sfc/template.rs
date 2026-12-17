@@ -11,9 +11,8 @@ use crate::skin_kit::{KitComponent, KitDensity};
 use crate::style::TextAlign;
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
-    KitPropValue, LegacyHostStageKind, ListDirection, MAX_CONDITION_DEPTH, NodeLayout,
-    RevealBindingMode, SizeSpec, TemplateNode, TemplateNodeKind, TemplateSpec, TextTemplate,
-    ValueFormatter,
+    KitPropValue, ListDirection, LogFeedKind, MAX_CONDITION_DEPTH, NodeLayout, RevealBindingMode,
+    SizeSpec, TemplateNode, TemplateNodeKind, TemplateSpec, TextTemplate, ValueFormatter,
 };
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,
@@ -57,7 +56,6 @@ struct CompileCtx<'a> {
     map: &'a SourceMap,
     script: &'a ScriptAnalysis,
     styles: &'a StyleSheet,
-    allow_legacy_host_stage: bool,
     sites: Vec<ParamSite>,
     diags: Vec<SkinDiagnostic>,
 }
@@ -112,33 +110,11 @@ pub fn compile_template(
     script: &ScriptAnalysis,
     styles: &StyleSheet,
 ) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
-    compile_template_inner(full_source, map, block, script, styles, false)
-}
-
-pub fn compile_template_builtin(
-    full_source: &str,
-    map: &SourceMap,
-    block: &SfcBlock,
-    script: &ScriptAnalysis,
-    styles: &StyleSheet,
-) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
-    compile_template_inner(full_source, map, block, script, styles, true)
-}
-
-fn compile_template_inner(
-    full_source: &str,
-    map: &SourceMap,
-    block: &SfcBlock,
-    script: &ScriptAnalysis,
-    styles: &StyleSheet,
-    allow_legacy_host_stage: bool,
-) -> Result<TemplateSpec, Vec<SkinDiagnostic>> {
     let mut ctx = CompileCtx {
         full_source,
         map,
         script,
         styles,
-        allow_legacy_host_stage,
         sites: Vec::new(),
         diags: Vec::new(),
     };
@@ -763,33 +739,6 @@ fn compile_concrete_element(
         );
     }
 
-    // 1b. Temporary Wave 4 internal bridge for built-in dialogue/history/danmaku templates.
-    let legacy_stage = match tag.trim() {
-        "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(LegacyHostStageKind::Dialogue),
-        "NanaLog" | "nana-log" | "nana_log" => Some(LegacyHostStageKind::Log),
-        _ => None,
-    };
-    if let Some(stage) = legacy_stage {
-        if ctx.allow_legacy_host_stage {
-            return compile_legacy_host_stage(
-                stage, id, when, layout, attrs, children, loop_alias, node_path, ctx,
-            );
-        }
-        ctx.error(
-            offset,
-            "template.tag",
-            format!(
-                "`<{tag}>` is not a Skin Kit component in Schema 6; build custom scenes with the 12 Skin Kit components (`NanaFrame`, `NanaPanel`, `NanaCard`, ...) and host bindings instead"
-            ),
-        );
-        return TemplateNode::new(TemplateNodeKind::Column {
-            gap: 0.0,
-            align: AxisAlign::Start,
-            justify: JustifyContent::Start,
-            children: Vec::new(),
-        });
-    }
-
     // Reject event bindings on non-KitComponent elements fail-closed
     for a in attrs {
         if a.name.starts_with('@') || a.name.starts_with("v-on:") {
@@ -1020,6 +969,91 @@ fn compile_concrete_element(
                     reveal_mode,
                     vertical_capable: true,
                     max_lines,
+                },
+            }
+        }
+        "richtextreveal" | "rich-text-reveal" | "rich_text_reveal" => {
+            let bind = find_bound_or_static_attr(attrs, "bind")
+                .and_then(|a| {
+                    resolve_binding_path(
+                        a.value.as_deref().unwrap_or(""),
+                        loop_alias,
+                        a.value_offset,
+                        ctx,
+                    )
+                })
+                .unwrap_or_else(|| BindingPath::parse("dialogue.document").unwrap());
+            let role = find_attr(attrs, "role")
+                .and_then(|a| a.value.as_deref())
+                .and_then(|s| TextRole::parse(s).ok())
+                .unwrap_or(TextRole::Body);
+            let reveal_mode = find_attr(attrs, "reveal-mode")
+                .or_else(|| find_attr(attrs, "reveal_mode"))
+                .and_then(|a| a.value.as_deref())
+                .and_then(|s| match s {
+                    "dialogue" => Some(RevealBindingMode::Dialogue),
+                    "lyrics_word_sync" | "lyrics-word-sync" => {
+                        Some(RevealBindingMode::LyricsWordSync)
+                    }
+                    "lyrics_line" | "lyrics-line" => Some(RevealBindingMode::LyricsLine),
+                    "instant" => Some(RevealBindingMode::Instant),
+                    _ => None,
+                })
+                .unwrap_or(RevealBindingMode::Dialogue);
+            let follow_overflow =
+                has_bool_attr(attrs, "follow-overflow") || has_bool_attr(attrs, "follow_overflow");
+            TemplateNode {
+                id,
+                when,
+                layout,
+                kind: TemplateNodeKind::RichTextReveal {
+                    bind,
+                    role,
+                    reveal_mode,
+                    follow_overflow,
+                },
+            }
+        }
+        "displaytrack" | "display-track" | "display_track" => {
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            TemplateNode {
+                id,
+                when,
+                layout,
+                kind: TemplateNodeKind::DisplayTrack {
+                    children: compiled_children,
+                },
+            }
+        }
+        "logfeed" | "log-feed" | "log_feed" => {
+            let feed = match find_attr(attrs, "feed").and_then(|a| a.value.as_deref()) {
+                Some(raw) => {
+                    match LogFeedKind::parse(raw) {
+                        Some(kind) => kind,
+                        None => {
+                            ctx.error(
+                            offset,
+                            "template.log_feed.feed",
+                            format!("unsupported LogFeed feed `{raw}`; expected `history` or `danmaku`"),
+                        );
+                            LogFeedKind::History
+                        }
+                    }
+                }
+                None => LogFeedKind::History,
+            };
+            let searchable = has_bool_attr(attrs, "searchable");
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            TemplateNode {
+                id,
+                when,
+                layout,
+                kind: TemplateNodeKind::LogFeed {
+                    feed,
+                    searchable,
+                    children: compiled_children,
                 },
             }
         }
@@ -1330,53 +1364,6 @@ fn compile_kit_component(
             props,
             slots,
             actions,
-        },
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn compile_legacy_host_stage(
-    stage: LegacyHostStageKind,
-    id: Option<String>,
-    when: Option<Condition>,
-    layout: NodeLayout,
-    attrs: &[RawAttr],
-    children: &[RawNode],
-    loop_alias: Option<&LoopAlias>,
-    node_path: &[NodeStep],
-    ctx: &mut CompileCtx<'_>,
-) -> TemplateNode {
-    let compiled = compile_kit_component(
-        KitComponent::NanaFrame,
-        id,
-        when,
-        layout,
-        attrs,
-        children,
-        loop_alias,
-        node_path,
-        ctx,
-    );
-    let TemplateNodeKind::KitComponent {
-        variant,
-        density,
-        props,
-        slots,
-        ..
-    } = compiled.kind
-    else {
-        unreachable!();
-    };
-    TemplateNode {
-        id: compiled.id,
-        when: compiled.when,
-        layout: compiled.layout,
-        kind: TemplateNodeKind::LegacyHostStage {
-            stage,
-            variant,
-            density,
-            props,
-            slots,
         },
     }
 }

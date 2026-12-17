@@ -1255,8 +1255,8 @@ fn apply_design_system_overrides(
 #[cfg(test)]
 mod tests {
     use crate::template::{
-        LegacyHostStageKind, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY,
-        TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, validate_template,
+        TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
+        TEMPLATE_NOW_PLAYING, validate_template,
     };
     use crate::{SkinRegistry, resolve_template};
 
@@ -1304,22 +1304,13 @@ mod tests {
             let dialogue = resolve_template(TEMPLATE_DIALOGUE, skin, None).unwrap();
             assert!(!dialogue.from_skin_override, "{}", entry.id);
             assert!(dialogue.spec.used_components.is_empty(), "{}", entry.id);
-            assert!(
-                dialogue
-                    .spec
-                    .uses_legacy_host_stage(LegacyHostStageKind::Dialogue),
-                "{}",
-                entry.id
-            );
+            assert!(dialogue.spec.uses_display_track(), "{}", entry.id);
+            assert!(dialogue.spec.uses_rich_text_reveal(), "{}", entry.id);
             for id in [TEMPLATE_HISTORY, TEMPLATE_DANMAKU] {
                 let log = resolve_template(id, skin, None).unwrap();
                 assert!(!log.from_skin_override, "{}: {id}", entry.id);
                 assert!(log.spec.used_components.is_empty(), "{}: {id}", entry.id);
-                assert!(
-                    log.spec.uses_legacy_host_stage(LegacyHostStageKind::Log),
-                    "{}: {id}",
-                    entry.id
-                );
+                assert!(log.spec.uses_log_feed(), "{}: {id}", entry.id);
             }
         }
     }

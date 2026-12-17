@@ -324,7 +324,7 @@ fn validate_node<'a>(
                 ));
             }
         }
-        TemplateNodeKind::RichText { bind, .. } => {
+        TemplateNodeKind::RichText { bind, .. } | TemplateNodeKind::RichTextReveal { bind, .. } => {
             match ctx.resolve_binding_kind(bind, inside_list) {
                 Ok(kind) if kind.matches(BindingKind::RichDocument) => {}
                 Ok(kind) => out.push(SkinDiagnostic::error(
@@ -500,52 +500,19 @@ fn validate_node<'a>(
                 }
             }
         }
-        TemplateNodeKind::LegacyHostStage {
-            variant,
-            props,
-            slots,
-            ..
-        } => {
-            if let Some(v) = variant
-                && (v.trim().is_empty() || v.len() > 32)
-            {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.variant"),
-                    "host stage variant must be 1–32 characters",
-                ));
-            }
-            for (k, val) in props {
-                match val {
-                    KitPropValue::Bind(p) => {
-                        if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
-                            out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
-                        }
-                    }
-                    KitPropValue::Text(tmpl) => {
-                        validate_text_template(
-                            &format!("{prefix}.props.{k}"),
-                            tmpl,
-                            inside_list,
-                            ctx,
-                            out,
-                        );
-                    }
-                    KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
-                }
-            }
-            for (slot_name, children) in slots {
-                for (i, c) in children.iter().enumerate() {
-                    validate_node(
-                        &format!("{prefix}.slots.{slot_name}.{i}"),
-                        c,
-                        depth + 1,
-                        inside_list,
-                        node_count,
-                        seen_ids,
-                        ctx,
-                        out,
-                    );
-                }
+        TemplateNodeKind::DisplayTrack { children }
+        | TemplateNodeKind::LogFeed { children, .. } => {
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
             }
         }
     }

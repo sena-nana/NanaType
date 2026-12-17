@@ -32,7 +32,10 @@ use nanatype_template::{
 use super::super::I18N;
 use super::super::dialogue::Source as DialogueSource;
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
-use super::super::surface::{Surface, affine, apply_text_style, calc, restyle_surface};
+use super::super::surface::{
+    Surface, SurfaceLayers, affine, apply_text_style, calc, render_surface_with_layers_by,
+    restyle_surface,
+};
 use super::super::{ChromeStage, DisplayStage, PluginStage, SceneStage, Stage, c, restyle};
 use super::context::{
     BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, SceneEvalCtx,
@@ -80,6 +83,10 @@ struct RenderCtx {
     /// for body and caption text that does not set a colour of its own
     /// (text on a badge's own fill).
     slot_text: Option<Arc<TextStyleSpec>>,
+    /// Active `<DisplayTrack>` reveal scope when rendering descendant nodes
+    /// (so `<RichTextReveal :bind="dialogue.document" follow-overflow />` binds
+    /// directly to the host's scroll/overflow port).
+    display_reveal: Option<super::display_track::DisplayRevealScope>,
 }
 
 fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
@@ -477,6 +484,7 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         item: None,
         key_suffix: None,
         slot_text: None,
+        display_reveal: None,
     };
     let content = render_node(&input.template.root, &ctx);
     let content = match fit {
@@ -806,10 +814,12 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         TemplateNodeKind::Marquee { .. } => render_marquee_node(node, ctx),
         TemplateNodeKind::Text { .. } => render_text_node(node, ctx),
         TemplateNodeKind::RichText { .. } => render_rich_text_node(node, ctx),
+        TemplateNodeKind::RichTextReveal { .. } => render_rich_text_reveal_node(node, ctx),
+        TemplateNodeKind::DisplayTrack { .. } => render_display_track_node(node, ctx),
+        TemplateNodeKind::LogFeed { .. } => render_log_feed_node(node, ctx),
         TemplateNodeKind::Image { .. } => render_image_node(node, ctx),
         TemplateNodeKind::List { .. } => render_list_node(node, ctx),
         TemplateNodeKind::KitComponent { .. } => render_kit_component_node(node, ctx),
-        TemplateNodeKind::LegacyHostStage { .. } => render_legacy_host_stage_node(node, ctx),
     }
 }
 
@@ -823,74 +833,94 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     else {
         unreachable!()
     };
-    let nl = layout.clone();
-    let role = role.clone();
-    let ds = ctx.design_system.clone();
-    let skin = ctx.input.skin.clone();
-    let urls = ctx.input.urls.clone();
-    let materials_enabled = ctx.materials_enabled;
-    let media_sig = ctx.input.media;
-    let role_for_surface = role.clone();
 
-    let surface_spec_opt = ds.resolve_surface(&role).cloned();
-    let needs_accent = surface_spec_opt
-        .as_ref()
-        .is_some_and(surface_uses_dynamic_accent);
-    let build_surface = move |accent: Option<Rgba8>| -> Surface {
-        match ds.resolve_surface(&role_for_surface) {
+    let surface_spec_opt = ctx.design_system.resolve_surface(role);
+    let needs_accent = surface_spec_opt.is_some_and(surface_uses_dynamic_accent);
+    let build_surface_now = |accent: Option<Rgba8>| -> Surface {
+        match surface_spec_opt {
             Some(spec) => {
                 let frame_url = spec
                     .frame
                     .as_ref()
-                    .and_then(|f| urls.get(&format!("skin:{}", f.image)).cloned());
-                Surface::from_design_surface(&skin, &ds, spec, accent, frame_url, materials_enabled)
+                    .and_then(|f| ctx.input.urls.get(&format!("skin:{}", f.image)).cloned());
+                Surface::from_design_surface(
+                    &ctx.input.skin,
+                    &ctx.design_system,
+                    spec,
+                    accent,
+                    frame_url,
+                    ctx.materials_enabled,
+                )
             }
             None => Surface::default(),
         }
     };
 
     let init_accent = if needs_accent {
-        untrack(|| media_sig.with(|m| m.cover_accent))
+        untrack(|| ctx.input.media.with(|m| m.cover_accent))
     } else {
         None
     };
-    let init_surface = build_surface(init_accent);
-    let mut stack = init_surface.stack(Stack::column(0.0)).with_layout(|l| {
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(0.0));
-        l.position = PositionSpec::Relative;
-        apply_node_layout(l, &nl);
-    });
-    if let Some(surface_spec) = &surface_spec_opt
-        && nl.padding.is_none()
-    {
-        let [left, top, right, bottom] = surface_spec.padding.to_ltrb();
-        stack = stack.with_layout(move |l| {
-            l.padding_left = Some(LengthSpec::Px(left));
-            l.padding_top = Some(LengthSpec::Px(top));
-            l.padding_right = Some(LengthSpec::Px(right));
-            l.padding_bottom = Some(LengthSpec::Px(bottom));
-        });
-    }
-
-    let mut el = widget(stack);
-    if let Some(key) = ctx.scoped_key(id.as_ref()) {
-        el = el.key(key);
-    }
-    if needs_accent {
-        el = el.bind(move |s: &mut Stack| {
-            let accent = media_sig.with(|m| m.cover_accent);
-            let surf = build_surface(accent);
-            restyle_surface(s, &surf);
-            restyle(s, |l| {
-                apply_node_layout(l, &nl);
-            });
-        });
-    }
-    el = attach_when(el, when.as_ref(), ctx);
-
+    let init_surface = build_surface_now(init_accent);
+    let default_padding = surface_spec_opt
+        .filter(|_| layout.padding.is_none())
+        .map(|s| s.padding.to_ltrb());
     let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
-    el.children(views).into_any()
+
+    render_surface_with_layers_by(
+        Some(&init_surface),
+        Stack::column(0.0),
+        move |l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.position = PositionSpec::Relative;
+            apply_node_layout(l, layout);
+            if let Some([left, top, right, bottom]) = default_padding {
+                l.padding_left = Some(LengthSpec::Px(left));
+                l.padding_top = Some(LengthSpec::Px(top));
+                l.padding_right = Some(LengthSpec::Px(right));
+                l.padding_bottom = Some(LengthSpec::Px(bottom));
+            }
+        },
+        ctx.scoped_key(id.as_ref()),
+        SurfaceLayers::with_content(views),
+        |mut el| {
+            if needs_accent {
+                let nl = layout.clone();
+                let role = role.clone();
+                let ds = ctx.design_system.clone();
+                let skin = ctx.input.skin.clone();
+                let urls = ctx.input.urls.clone();
+                let materials_enabled = ctx.materials_enabled;
+                let media_sig = ctx.input.media;
+                el = el.bind(move |s: &mut Stack| {
+                    let accent = media_sig.with(|m| m.cover_accent);
+                    let surf = match ds.resolve_surface(&role) {
+                        Some(spec) => {
+                            let frame_url = spec
+                                .frame
+                                .as_ref()
+                                .and_then(|f| urls.get(&format!("skin:{}", f.image)).cloned());
+                            Surface::from_design_surface(
+                                &skin,
+                                &ds,
+                                spec,
+                                accent,
+                                frame_url,
+                                materials_enabled,
+                            )
+                        }
+                        None => Surface::default(),
+                    };
+                    restyle_surface(s, &surf);
+                    restyle(s, |l| {
+                        apply_node_layout(l, &nl);
+                    });
+                });
+            }
+            attach_when(el, when.as_ref(), ctx)
+        },
+    )
 }
 
 #[inline(never)]
@@ -1089,7 +1119,6 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
 #[inline(never)]
 fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    let (id, when, layout) = (&node.id, &node.when, &node.layout);
     let TemplateNodeKind::RichText {
         bind,
         role,
@@ -1100,38 +1129,85 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     else {
         unreachable!()
     };
+    render_rich_text_impl(
+        &node.id,
+        &node.when,
+        &node.layout,
+        bind,
+        role,
+        *reveal_mode,
+        *vertical_capable,
+        *max_lines,
+        ctx,
+    )
+}
+
+#[inline(never)]
+fn render_rich_text_reveal_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
+    let TemplateNodeKind::RichTextReveal {
+        bind,
+        role,
+        reveal_mode,
+        follow_overflow,
+    } = &node.kind
+    else {
+        unreachable!()
+    };
+    if *follow_overflow
+        && bind.as_str() == "dialogue.document"
+        && let Some(reveal_scope) = ctx.display_reveal.as_ref()
+    {
+        return super::display_track::render_display_track_reveal(reveal_scope);
+    }
+    render_rich_text_impl(
+        &node.id,
+        &node.when,
+        &node.layout,
+        bind,
+        role,
+        *reveal_mode,
+        *follow_overflow,
+        None,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_rich_text_impl(
+    id: &Option<String>,
+    when: &Option<Condition>,
+    layout: &NodeLayout,
+    bind: &nanatype_template::BindingPath,
+    role: &nanatype_template::TextRole,
+    reveal_mode: nanatype_template::RevealBindingMode,
+    vertical_capable: bool,
+    max_lines: Option<u8>,
+    ctx: &RenderCtx,
+) -> AnyView {
     use nanatype_template::RevealBindingMode;
 
-    let nl = layout.clone();
     let style_spec = ctx
         .design_system
         .resolve_text_style(role)
         .cloned()
         .unwrap_or_default();
-    let ds = ctx.design_system.clone();
-    let skin = ctx.input.skin.clone();
-    let urls = ctx.input.urls.clone();
+    let urls = Arc::clone(&ctx.input.urls);
     let locale = ctx.chrome.locale;
-    let bind_path = bind.clone();
-    let reveal_mode = *reveal_mode;
-    let vertical_capable = *vertical_capable;
-    let max_lines = *max_lines;
-    let ctx_base = ctx.clone();
+    let bind_path = Arc::new(bind.clone());
 
-    let inner_nl = if when.is_some() && nl.position == PositionMode::Absolute {
+    let inner_nl = if when.is_some() && layout.position == PositionMode::Absolute {
         NodeLayout {
             width: Some(SizeSpec::Fill),
             height: Some(SizeSpec::Fill),
             ..NodeLayout::default()
         }
     } else {
-        nl.clone()
+        layout.clone()
     };
-    let wrapper_nl = nl;
     let build_style = {
         let style_spec = style_spec.clone();
-        let ds = ds.clone();
-        let skin = skin.clone();
+        let ds = Arc::clone(&ctx.design_system);
+        let skin = Arc::clone(&ctx.input.skin);
         let materials_enabled = ctx.materials_enabled;
         Arc::new(move |accent: Option<Rgba8>, vertical: bool| {
             let mut st = NodeStyle::default();
@@ -1166,8 +1242,8 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
 
     let build_look = {
-        let skin = ctx.input.skin.clone();
-        let ds = ctx.design_system.clone();
+        let skin = Arc::clone(&ctx.input.skin);
+        let ds = Arc::clone(&ctx.design_system);
         let style_spec = style_spec.clone();
         Arc::new(move |accent: Option<Rgba8>| {
             let resolved_col =
@@ -1208,12 +1284,11 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         if let Some(key) = ctx.scoped_key(id.as_ref()) {
             el = el.key(key);
         }
-        let build_style = build_style.clone();
-        let build_look = build_look.clone();
-        let urls = urls.clone();
-        let bind_path = bind_path.clone();
+        type RichRenderKey = (Arc<Document>, Option<Rgba8>, bool, crate::i18n::Locale);
+        let ctx_bind = ctx.clone();
+        let last_rendered: Mutex<Option<RichRenderKey>> = Mutex::new(None);
         el = el.bind(move |v: &mut RichTextView| {
-            let (doc, accent, vertical) = ctx_base.eval_now(|eval_ctx| {
+            let (doc, accent, vertical) = ctx_bind.eval_now(|eval_ctx| {
                 let doc = match eval_binding(&bind_path, eval_ctx) {
                     BindingValue::RichDoc(d) => d,
                     other => Arc::new(Document::plain(&other.as_text())),
@@ -1224,12 +1299,25 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 let vertical = vertical_capable && *eval_ctx.is_vertical.get();
                 (doc, accent, vertical)
             });
+            let loc = locale.get();
+            {
+                let mut guard = last_rendered.lock().unwrap();
+                if let Some((prev_doc, prev_accent, prev_vert, prev_loc)) = guard.as_ref()
+                    && Arc::ptr_eq(prev_doc, &doc)
+                    && *prev_accent == accent
+                    && *prev_vert == vertical
+                    && *prev_loc == loc
+                {
+                    return;
+                }
+                *guard = Some((Arc::clone(&doc), accent, vertical, loc));
+            }
             let look = build_look(accent);
             let env = Env {
                 look: &look,
                 urls: &urls,
                 editor: false,
-                locale: locale.get(),
+                locale: loc,
             };
             let (rich, _) = to_rich_with_palette(&doc, &env);
             if v.value != rich {
@@ -1247,6 +1335,7 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         let ctx_build = ctx.clone();
         let is_lyrics_bind = bind_path.namespace() == BindingNamespace::Lyrics;
         let is_dialogue_bind = bind_path.namespace() == BindingNamespace::Dialogue;
+        let fully_keyed = is_dialogue_bind || is_lyrics_bind;
         dynamic(
             move || {
                 let display = ctx_key.input.display.get();
@@ -1262,6 +1351,7 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     .segment
                     .as_ref()
                     .map(|s| (s.origin_ms, s.start, s.reveal_ms.len()));
+                let loc = locale.get();
                 (
                     display.line,
                     display.revision,
@@ -1271,9 +1361,10 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     accent,
                     vertical,
                     lyric_text,
+                    loc,
                 )
             },
-            move |&(_, _, _, _, reduced, accent, vertical, _)| {
+            move |&(_, _, _, _, reduced, accent, vertical, _, loc)| {
                 let (doc, reveal_val, entrance) = untrack(|| {
                     ctx_build.eval_now(|eval_ctx| {
                         let doc = match eval_binding(&bind_path, eval_ctx) {
@@ -1293,12 +1384,11 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     })
                 });
                 let look = build_look(accent);
-                let urls_now = untrack(|| urls.clone());
                 let env = Env {
                     look: &look,
-                    urls: &urls_now,
+                    urls: &urls,
                     editor: false,
-                    locale: locale.get_untracked(),
+                    locale: loc,
                 };
                 let (rich, palette) = to_rich_with_palette(&doc, &env);
                 let plan = RevealPlan::new(&rich, &reveal_val, entrance);
@@ -1318,13 +1408,19 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 if let Some(key) = &key_id {
                     el = el.key(key.clone());
                 }
+                if fully_keyed {
+                    // All dependencies are tracked in the dynamic key; no redundant
+                    // initial `.bind` recomputation needed.
+                    return el.into_any();
+                }
                 let ctx_bind = ctx_build.clone();
-                let bind_path = bind_path.clone();
-                let build_style = build_style.clone();
-                let build_look = build_look.clone();
-                let urls_bind = urls.clone();
+                let bind_path = Arc::clone(&bind_path);
+                let build_style = Arc::clone(&build_style);
+                let build_look = Arc::clone(&build_look);
+                let urls_bind = Arc::clone(&urls);
+                let last_rendered = Mutex::new((doc, accent, vertical, loc));
                 el.bind(move |v: &mut RichTextView| {
-                    let (doc, accent, vertical) = ctx_bind.eval_now(|eval_ctx| {
+                    let (next_doc, next_accent, next_vertical) = ctx_bind.eval_now(|eval_ctx| {
                         let doc = match eval_binding(&bind_path, eval_ctx) {
                             BindingValue::RichDoc(d) => d,
                             other => Arc::new(Document::plain(&other.as_text())),
@@ -1335,18 +1431,30 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         let vertical = vertical_capable && *eval_ctx.is_vertical.get();
                         (doc, accent, vertical)
                     });
-                    let look = build_look(accent);
+                    let next_loc = locale.get();
+                    {
+                        let mut prev = last_rendered.lock().unwrap();
+                        if Arc::ptr_eq(&prev.0, &next_doc)
+                            && prev.1 == next_accent
+                            && prev.2 == next_vertical
+                            && prev.3 == next_loc
+                        {
+                            return;
+                        }
+                        *prev = (Arc::clone(&next_doc), next_accent, next_vertical, next_loc);
+                    }
+                    let look = build_look(next_accent);
                     let env = Env {
                         look: &look,
                         urls: &urls_bind,
                         editor: false,
-                        locale: locale.get(),
+                        locale: next_loc,
                     };
-                    let (rich, _) = to_rich_with_palette(&doc, &env);
+                    let (rich, _) = to_rich_with_palette(&next_doc, &env);
                     if v.value != rich {
                         v.value = rich;
                     }
-                    let next_st = build_style(accent, vertical);
+                    let next_st = build_style(next_accent, next_vertical);
                     if v.style != next_st {
                         v.style = next_st;
                     }
@@ -1358,6 +1466,7 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
 
     if let Some(cond) = when.as_ref() {
+        let wrapper_nl = layout.clone();
         attach_when(
             widget(Stack::column(0.0).with_layout(move |l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
@@ -1682,7 +1791,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let component = *component;
     let variant = variant.clone();
     let density = *density;
-    let props = props.clone();
+    let props = Arc::new(props.clone());
     let slots = slots.clone();
     let click_command = actions.get("click").cloned();
     let click_pkg = ctx.input.script_package.clone();
@@ -1717,9 +1826,9 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     });
 
     let reactive_reader = (has_dynamic_props || needs_accent).then(|| {
-        let props_eval = props.clone();
+        let props_eval = Arc::clone(&props);
         let ctx_eval = ctx_kit.clone();
-        let props_dyn = props.clone();
+        let props_dyn = Arc::clone(&props);
         let media_sig = ctx_kit.input.media;
         KitPropReader::new(
             move |name| {
@@ -1768,7 +1877,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         };
         untrack(|| {
             ctx_kit.eval_now(|eval_ctx| {
-                for (name, val) in &props {
+                for (name, val) in props.as_ref() {
                     let bv = match val {
                         KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
                         KitPropValue::Text(tmpl) => {
@@ -1847,74 +1956,105 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 }
 
 #[inline(never)]
-fn render_legacy_host_stage_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
+fn render_display_track_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let (id, when, layout) = (&node.id, &node.when, &node.layout);
-    let TemplateNodeKind::LegacyHostStage {
-        stage,
-        variant,
-        density,
-        props,
-        slots,
+    let TemplateNodeKind::DisplayTrack { children } = &node.kind else {
+        unreachable!()
+    };
+    let children = Arc::new(children.clone());
+    let ctx_track = ctx.clone();
+    let needs_wrapper = id.is_some()
+        || layout.position == PositionMode::Absolute
+        || layout.opacity < 1.0
+        || layout.rotate != 0.0;
+    let key = ctx.scoped_key(id.as_ref());
+    let nl = layout.clone();
+    let render_once = move || {
+        let children = Arc::clone(&children);
+        let ctx_children = ctx_track.clone();
+        let track = super::display_track::render_display_track(
+            ctx_track.input.stage,
+            ctx_track.input.dialogue_source,
+            move |reveal_scope| {
+                let child_ctx = RenderCtx {
+                    display_reveal: Some(reveal_scope.clone()),
+                    ..ctx_children.clone()
+                };
+                children
+                    .iter()
+                    .map(|c| render_node(c, &child_ctx))
+                    .collect()
+            },
+        );
+        if needs_wrapper {
+            let nl = nl.clone();
+            let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
+                apply_node_layout(l, &nl);
+            }));
+            if let Some(k) = &key {
+                el = el.key(k.clone());
+            }
+            el.children(track).into_any()
+        } else {
+            track
+        }
+    };
+    if let Some(cond) = when.clone() {
+        let ctx_when = ctx.clone();
+        when_view(
+            move || ctx_when.eval_now(|ec| eval_condition(&cond, ec)),
+            render_once,
+        )
+        .into_any()
+    } else {
+        render_once()
+    }
+}
+
+#[inline(never)]
+fn render_log_feed_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
+    let (id, when, layout) = (&node.id, &node.when, &node.layout);
+    let TemplateNodeKind::LogFeed {
+        feed,
+        searchable,
+        children,
     } = &node.kind
     else {
         unreachable!()
     };
-    let id = id.clone();
-    let layout = layout.clone();
-    let kind = *stage;
-    let variant = variant.clone();
-    let density = *density;
-    let props = props.clone();
-    let slots = slots.clone();
-    let ctx_kit = ctx.clone();
-
+    let feed = *feed;
+    let searchable = *searchable;
+    let children = Arc::new(children.clone());
+    let ctx_log = ctx.clone();
+    let needs_wrapper = id.is_some()
+        || layout.position == PositionMode::Absolute
+        || layout.opacity < 1.0
+        || layout.rotate != 0.0;
+    let key = ctx.scoped_key(id.as_ref());
+    let nl = layout.clone();
     let render_once = move || {
-        let mut kp = KitProps {
-            id: ctx_kit.scoped_key(id.as_ref()),
-            layout: layout.clone(),
-            density: density.unwrap_or_default(),
-            variant: variant.clone(),
-            ..Default::default()
-        };
-        untrack(|| {
-            ctx_kit.eval_now(|eval_ctx| {
-                for (name, val) in &props {
-                    let bv = match val {
-                        KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
-                        KitPropValue::Text(tmpl) => {
-                            BindingValue::String(eval_text_template(tmpl, eval_ctx))
-                        }
-                        KitPropValue::Number(n) => BindingValue::Number(*n),
-                        KitPropValue::Bool(b) => BindingValue::Bool(*b),
-                    };
-                    kp.apply_binding(name, &bv);
-                }
+        let children = Arc::clone(&children);
+        let ctx_children = ctx_log.clone();
+        let log_view =
+            super::log_feed::render_log_feed(ctx_log.input.stage, feed, searchable, move || {
+                children
+                    .iter()
+                    .map(|c| render_node(c, &ctx_children))
+                    .collect()
             });
-        });
-        let kit_ctx = KitContext {
-            skin: ctx_kit.input.skin.clone(),
-            ds: ctx_kit.design_system.clone(),
-            urls: ctx_kit.input.urls.clone(),
-            materials_enabled: ctx_kit.materials_enabled,
-            dynamic_accent: None,
-            stage: Some(ctx_kit.input.stage),
-            dialogue_source: ctx_kit.input.dialogue_source,
-            overrides: Arc::clone(&ctx_kit.input.skin.provided_components),
-            force_universal: ctx_kit.force_universal,
-        };
-        let slot_views: BTreeMap<String, Vec<AnyView>> = slots
-            .iter()
-            .map(|(k, nodes)| {
-                (
-                    k.clone(),
-                    nodes.iter().map(|n| render_node(n, &ctx_kit)).collect(),
-                )
-            })
-            .collect();
-        let kit_slots = KitSlots::from_map(slot_views);
-        super::kit::render_legacy_host_stage(kind, &kit_ctx, &kp, kit_slots)
+        if needs_wrapper {
+            let nl = nl.clone();
+            let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
+                apply_node_layout(l, &nl);
+            }));
+            if let Some(k) = &key {
+                el = el.key(k.clone());
+            }
+            el.children(log_view).into_any()
+        } else {
+            log_view
+        }
     };
-
     if let Some(cond) = when.clone() {
         let ctx_when = ctx.clone();
         when_view(
@@ -2814,6 +2954,7 @@ mod tests {
             item: None,
             key_suffix: None,
             slot_text: None,
+            display_reveal: None,
         };
         let speaker_bp = BindingPath::parse("dialogue.speaker.name").unwrap();
 

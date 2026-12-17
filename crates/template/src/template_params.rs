@@ -239,14 +239,14 @@ fn resolve_node_mut<'a>(
                 TemplateNodeKind::Box { children, .. }
                 | TemplateNodeKind::Row { children, .. }
                 | TemplateNodeKind::Column { children, .. }
-                | TemplateNodeKind::Marquee { children, .. },
+                | TemplateNodeKind::Marquee { children, .. }
+                | TemplateNodeKind::DisplayTrack { children }
+                | TemplateNodeKind::LogFeed { children, .. },
             ) => children.get_mut(*idx)?,
             (NodeStep::ListItem, TemplateNodeKind::List { item, .. }) => item.as_mut(),
-            (
-                NodeStep::KitSlot { slot, index },
-                TemplateNodeKind::KitComponent { slots, .. }
-                | TemplateNodeKind::LegacyHostStage { slots, .. },
-            ) => slots.get_mut(slot)?.get_mut(*index)?,
+            (NodeStep::KitSlot { slot, index }, TemplateNodeKind::KitComponent { slots, .. }) => {
+                slots.get_mut(slot)?.get_mut(*index)?
+            }
             _ => return None,
         };
     }
@@ -466,8 +466,7 @@ fn patch_node_field(
         ParamField::KitVariant => {
             let v = coerce_text(spec, value);
             match &mut node.kind {
-                TemplateNodeKind::KitComponent { variant, .. }
-                | TemplateNodeKind::LegacyHostStage { variant, .. } => patch_opt(variant, v),
+                TemplateNodeKind::KitComponent { variant, .. } => patch_opt(variant, v),
                 _ => false,
             }
         }
@@ -476,8 +475,7 @@ fn patch_node_field(
                 .as_deref()
                 .and_then(KitDensity::parse);
             match &mut node.kind {
-                TemplateNodeKind::KitComponent { density, .. }
-                | TemplateNodeKind::LegacyHostStage { density, .. } => patch_opt(density, v),
+                TemplateNodeKind::KitComponent { density, .. } => patch_opt(density, v),
                 _ => false,
             }
         }
@@ -490,11 +488,9 @@ fn patch_node_field(
                 coerce_text(spec, value).map(|t| KitPropValue::Text(TextTemplate::from(t)))
             };
             match (&mut node.kind, val) {
-                (
-                    TemplateNodeKind::KitComponent { props, .. }
-                    | TemplateNodeKind::LegacyHostStage { props, .. },
-                    Some(new_val),
-                ) if props.get(key) != Some(&new_val) => {
+                (TemplateNodeKind::KitComponent { props, .. }, Some(new_val))
+                    if props.get(key) != Some(&new_val) =>
+                {
                     props.insert(key.clone(), new_val);
                     true
                 }

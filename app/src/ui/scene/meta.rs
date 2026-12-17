@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, Weak};
 use nanatype_model::ParamValue;
 use nanatype_skin::PreparedSkin;
 use nanatype_template::{
-    BindingNamespace, LegacyHostStageKind, ResolvedTemplate, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
-    TemplateNode, TemplateNodeKind, TemplateSpec,
+    BindingNamespace, ResolvedTemplate, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TemplateNode,
+    TemplateNodeKind, TemplateSpec,
 };
 
 use crate::ui::overflow::{PageSlot, PageText};
@@ -100,14 +100,16 @@ fn template_has_marquee(node: &TemplateNode) -> bool {
         TemplateNodeKind::Marquee { .. } => true,
         TemplateNodeKind::Box { children, .. }
         | TemplateNodeKind::Row { children, .. }
-        | TemplateNodeKind::Column { children, .. } => children.iter().any(template_has_marquee),
+        | TemplateNodeKind::Column { children, .. }
+        | TemplateNodeKind::DisplayTrack { children }
+        | TemplateNodeKind::LogFeed { children, .. } => children.iter().any(template_has_marquee),
         TemplateNodeKind::List { item, .. } => template_has_marquee(item),
-        TemplateNodeKind::KitComponent { slots, .. }
-        | TemplateNodeKind::LegacyHostStage { slots, .. } => slots
+        TemplateNodeKind::KitComponent { slots, .. } => slots
             .values()
             .any(|children| children.iter().any(template_has_marquee)),
         TemplateNodeKind::Text { .. }
         | TemplateNodeKind::RichText { .. }
+        | TemplateNodeKind::RichTextReveal { .. }
         | TemplateNodeKind::Image { .. } => false,
     }
 }
@@ -155,9 +157,9 @@ impl CachedTemplateMeta {
                 .collect(),
         );
         let has_marquee = template_has_marquee(&spec.root);
-        let is_scrollable = spec.uses_legacy_host_stage(LegacyHostStageKind::Log);
-        let uses_dialogue = spec.uses_legacy_host_stage(LegacyHostStageKind::Dialogue)
-            || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
+        let is_scrollable = spec.uses_log_feed();
+        let uses_dialogue =
+            spec.uses_display_track() || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
         let uses_lyrics = spec.used_namespaces.contains(&BindingNamespace::Lyrics);
         let uses_log = is_scrollable;
         let uses_history = uses_log || spec.used_namespaces.contains(&BindingNamespace::History);

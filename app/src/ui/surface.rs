@@ -3,6 +3,7 @@
 //! and [`Surface::apply`] is the one place that writes NanaUI paint fields,
 //! so every shape supports the same fills, gradients, borders and shadows.
 
+use nana_ui::runtime::view::{AnyView, El, IntoView, widget};
 use nana_ui_core::{
     BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat, BorderImageSlice,
     BorderImageSpec, BorderStyle, BoxShadowSpec, ClipPath, ClipPoint, CssGradient, GradientStop,
@@ -766,7 +767,7 @@ impl Surface {
         )
     }
 
-    pub fn decor(skin: &PreparedSkin, d: &DecorSpec) -> Self {
+    pub fn decor_for(skin: &PreparedSkin, d: &DecorSpec, materials_enabled: bool) -> Self {
         Self {
             motif: d.motif,
             polygon: (d.polygon.len() >= 3).then(|| d.polygon.clone()),
@@ -779,14 +780,23 @@ impl Surface {
                 d.radius,
                 d.border_color,
                 d.border_width,
-                true,
+                materials_enabled,
             )
         }
     }
 
+    pub fn decor(skin: &PreparedSkin, d: &DecorSpec) -> Self {
+        Self::decor_for(skin, d, true)
+    }
+
     /// Artwork uses the same placement and transforms as vector decorations.
-    pub fn decor_image(skin: &PreparedSkin, d: &DecorSpec, image_url: Option<String>) -> Self {
-        let mut surface = Self::decor(skin, d);
+    pub fn decor_image_for(
+        skin: &PreparedSkin,
+        d: &DecorSpec,
+        image_url: Option<String>,
+        materials_enabled: bool,
+    ) -> Self {
+        let mut surface = Self::decor_for(skin, d, materials_enabled);
         if let Some(url) = image_url {
             surface.fill = None;
             surface.motif = None;
@@ -803,6 +813,10 @@ impl Surface {
             surface.gradient = Some(image);
         }
         surface
+    }
+
+    pub fn decor_image(skin: &PreparedSkin, d: &DecorSpec, image_url: Option<String>) -> Self {
+        Self::decor_image_for(skin, d, image_url, true)
     }
 
     /// One triangle of a tail.
@@ -1065,6 +1079,86 @@ pub fn restyle_surface(stack: &mut nana_ui::runtime::Stack, surf: &Surface) {
         style.painter = needs_painter.then(|| SurfacePainter::new(surf.clone()).into());
     }
     *stack = stack.clone().style(style);
+}
+
+/// Ordered child layers inside a surface-backed container.
+///
+/// The layer order is authoritative across all declarative primitives, Skin Kit
+/// components, dialogue frames, and log surfaces:
+/// `below_decor` -> `below_shaders` -> `content` -> `above_shaders` -> `above_decor` -> `extra_overlays`.
+#[derive(Default)]
+pub struct SurfaceLayers {
+    pub below_decor: Vec<AnyView>,
+    pub below_shaders: Vec<AnyView>,
+    pub content: Vec<AnyView>,
+    pub above_shaders: Vec<AnyView>,
+    pub above_decor: Vec<AnyView>,
+    pub extra_overlays: Vec<AnyView>,
+}
+
+impl SurfaceLayers {
+    pub fn with_content(content: Vec<AnyView>) -> Self {
+        Self {
+            content,
+            ..Self::default()
+        }
+    }
+
+    pub fn into_views(self) -> Vec<AnyView> {
+        let cap = self.below_decor.len()
+            + self.below_shaders.len()
+            + self.content.len()
+            + self.above_shaders.len()
+            + self.above_decor.len()
+            + self.extra_overlays.len();
+        let mut all = Vec::with_capacity(cap);
+        all.extend(self.below_decor);
+        all.extend(self.below_shaders);
+        all.extend(self.content);
+        all.extend(self.above_shaders);
+        all.extend(self.above_decor);
+        all.extend(self.extra_overlays);
+        all
+    }
+}
+
+/// Build a surface-styled [`nana_ui::runtime::Stack`] with `layout_fn` applied
+/// after the surface's paint and vector [`SurfacePainter`].
+pub fn surface_stack(
+    surface: Option<&Surface>,
+    base_stack: nana_ui::runtime::Stack,
+    layout_fn: impl FnOnce(&mut LayoutStyle),
+) -> nana_ui::runtime::Stack {
+    Surface::optional_stack(surface, base_stack).with_layout(layout_fn)
+}
+
+/// Unified surface container builder with ordered [`SurfaceLayers`], optional
+/// keyed identity, and an element customizer for bindings/events/refs.
+pub fn render_surface_with_layers_by(
+    surface: Option<&Surface>,
+    base_stack: nana_ui::runtime::Stack,
+    layout_fn: impl FnOnce(&mut LayoutStyle),
+    key: Option<String>,
+    layers: SurfaceLayers,
+    customize: impl FnOnce(El<nana_ui::runtime::Stack>) -> El<nana_ui::runtime::Stack>,
+) -> AnyView {
+    let stack = surface_stack(surface, base_stack, layout_fn);
+    let mut el = customize(widget(stack));
+    if let Some(k) = key {
+        el = el.key(k);
+    }
+    el.children(layers.into_views()).into_any()
+}
+
+/// Unified surface container builder for static surface containers.
+pub fn render_surface_with_layers(
+    surface: Option<&Surface>,
+    base_stack: nana_ui::runtime::Stack,
+    layout_fn: impl FnOnce(&mut LayoutStyle),
+    key: Option<String>,
+    layers: SurfaceLayers,
+) -> AnyView {
+    render_surface_with_layers_by(surface, base_stack, layout_fn, key, layers, |el| el)
 }
 
 #[cfg(test)]
@@ -1445,5 +1539,70 @@ mod tests {
             "switching from vector back to plain box must detach SurfacePainter"
         );
         assert!(stack.node_style().layout.paint_colors.background.is_some());
+    }
+
+    #[test]
+    fn render_surface_with_layers_preserves_layer_order_and_vector_painter() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+
+        let surface = Surface {
+            contour: Some(nanatype_template::ContourPreset::Cloud),
+            fill: Some([0.2, 0.3, 0.4, 1.0]),
+            ..Default::default()
+        };
+        let label = |name: &'static str| {
+            widget(nana_ui::runtime::Text::new(name))
+                .key(name)
+                .into_any()
+        };
+        let layers = SurfaceLayers {
+            below_decor: vec![label("below_decor")],
+            below_shaders: vec![label("below_shaders")],
+            content: vec![label("content")],
+            above_shaders: vec![label("above_shaders")],
+            above_decor: vec![label("above_decor")],
+            extra_overlays: vec![label("extra_overlays")],
+        };
+        let surface_for_mount = surface.clone();
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                render_surface_with_layers(
+                    Some(&surface_for_mount),
+                    nana_ui::runtime::Stack::column(0.0),
+                    |l| {
+                        l.width = Some(LengthSpec::Px(200.0));
+                        l.height = Some(LengthSpec::Px(100.0));
+                    },
+                    Some("test-surface".into()),
+                    layers,
+                )
+            })
+            .unwrap();
+
+        let mut session = RuntimeAgentSession::new(doc, 240, 140).unwrap();
+        session.screenshot_rgba().unwrap();
+        let dump = session.accessibility_dump();
+        let child_texts: Vec<&str> = dump.iter().filter_map(|n| n.label.as_deref()).collect();
+        assert_eq!(
+            child_texts,
+            vec![
+                "below_decor",
+                "below_shaders",
+                "content",
+                "above_shaders",
+                "above_decor",
+                "extra_overlays",
+            ]
+        );
+        assert!(
+            surface_stack(Some(&surface), nana_ui::runtime::Stack::column(0.0), |_| {})
+                .node_style()
+                .painter
+                .is_some(),
+            "vector surface must attach SurfacePainter via surface_stack"
+        );
     }
 }

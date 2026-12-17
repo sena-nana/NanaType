@@ -69,9 +69,26 @@ pub fn asset_avatar_with_fg(
     .into_any()
 }
 
+/// Resolve an avatar/media asset token against the stage's reactive `asset_urls`
+/// map, falling back to direct URLs/data URIs or local media paths.
+pub(crate) fn resolve_asset_url(ui: Stage, asset: &str) -> Option<String> {
+    ui.display
+        .asset_urls
+        .with(|u| u.get(asset).cloned())
+        .or_else(|| {
+            if asset.starts_with("blob:") {
+                None
+            } else if asset.contains("://") || asset.starts_with("data:") {
+                Some(asset.to_owned())
+            } else {
+                crate::media::url(std::path::Path::new(asset), None)
+            }
+        })
+}
+
 /// Updates only the image node; late downloads never remount a message.
 pub fn reactive_picture(ui: Stage, asset: Option<String>, radius: f32) -> AnyView {
-    widget(
+    let overlay = widget(
         super::kit::corner(Stack::row(0.0), radius).with_layout(move |l| {
             l.position = nana_ui_core::PositionSpec::Absolute;
             l.offset_left = Some(LengthSpec::Px(0.0));
@@ -80,24 +97,19 @@ pub fn reactive_picture(ui: Stage, asset: Option<String>, radius: f32) -> AnyVie
             l.offset_bottom = Some(LengthSpec::Px(0.0));
             l.pointer_events = Some(nana_ui_core::PointerEventsSpec::None);
         }),
-    )
-    .bind(move |s: &mut Stack| {
-        let url = asset.as_ref().and_then(|a| {
-            ui.display
-                .asset_urls
-                .with(|u| u.get(a).cloned())
-                .or_else(|| {
-                    if a.starts_with("blob:") {
-                        None
-                    } else if a.contains("://") || a.starts_with("data:") {
-                        Some(a.clone())
-                    } else {
-                        crate::media::url(std::path::Path::new(a), None)
-                    }
-                })
-        });
-        let image = url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
-        s.layout_mut().paint.background_layers = image.into_iter().collect();
-    })
-    .into_any()
+    );
+    let Some(asset) = asset else {
+        return overlay.into_any();
+    };
+    overlay
+        .bind(move |s: &mut Stack| {
+            let next_layers: Vec<BackgroundImage> = resolve_asset_url(ui, &asset)
+                .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover))
+                .into_iter()
+                .collect();
+            if s.node_style().layout.paint.background_layers != next_layers {
+                s.layout_mut().paint.background_layers = next_layers;
+            }
+        })
+        .into_any()
 }

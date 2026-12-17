@@ -129,18 +129,14 @@ impl Thumb {
     /// The miniature of a loaded skin. Frame images resolve against
     /// `urls` (`skin:<path>` → URL); without one the box takes its fill.
     pub fn of(skin: &PreparedSkin, urls: &HashMap<String, String>) -> Self {
-        let mut static_skin = skin.clone();
-        static_skin.material_programs.clear();
-        if static_skin.dialogue.overflow.unwrapped() {
-            let resolved = static_skin.resolve_dialogue((
-                static_skin.dialogue.region[0],
-                static_skin.dialogue.region[1],
-            ));
-            static_skin.dialogue = resolved.dialogue;
-            static_skin.decor_indices = resolved.decor_indices;
-        }
-        let skin = &static_skin;
-        let d = &skin.dialogue;
+        let resolved_unwrapped = skin
+            .dialogue
+            .overflow
+            .unwrapped()
+            .then(|| skin.resolve_dialogue((skin.dialogue.region[0], skin.dialogue.region[1])));
+        let d = resolved_unwrapped
+            .as_ref()
+            .map_or(&skin.dialogue, |r| &r.dialogue);
         let url = |path: &str| urls.get(&format!("skin:{path}")).cloned();
         let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
         let bh = (d.region[1] - mt - mb).max(24.0);
@@ -155,8 +151,12 @@ impl Thumb {
             native_width.clamp(bh, bh * MAX_ASPECT)
         };
         let sx = bw / native_width.max(1.0);
-        let mut box_surface =
-            Surface::dialogue_box(skin, d.box_.frame.as_ref().and_then(|f| url(&f.image)));
+        let mut box_surface = Surface::dialogue_box_for(
+            skin,
+            d,
+            d.box_.frame.as_ref().and_then(|f| url(&f.image)),
+            false,
+        );
         if box_surface.frame.is_none()
             && artwork
             && let Some(preview_url) = skin.meta.preview.as_deref().and_then(url)
@@ -206,7 +206,12 @@ impl Thumb {
                     pw * sx,
                     ph,
                 ],
-                surface: Surface::nameplate(skin, p.frame.as_ref().and_then(|f| url(&f.image))),
+                surface: Surface::nameplate_for(
+                    skin,
+                    p,
+                    p.frame.as_ref().and_then(|f| url(&f.image)),
+                    false,
+                ),
                 text_color: c(p.text_color),
                 bar: [bar[0] * sx, bar[1]],
             }
@@ -278,10 +283,11 @@ impl Thumb {
             });
             let part = Part {
                 rect,
-                surface: Surface::decor_image(
+                surface: Surface::decor_image_for(
                     skin,
                     dec,
                     dec.image.as_ref().and_then(|path| url(path)),
+                    false,
                 ),
                 glyph,
             };

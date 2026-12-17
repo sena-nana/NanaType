@@ -674,23 +674,32 @@ defineMeta({ name: "Widget", default_size: [300, 120] });
 }
 
 #[test]
-fn builtin_legacy_host_stages_compile_while_user_sfc_rejects_them_and_legacy_tags() {
+fn builtin_declarative_primitives_compile_while_removed_tags_are_rejected() {
     use crate::{
-        KitPropValue, LegacyHostStageKind, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY,
-        TemplateNodeKind, builtin_templates, validate_template,
+        LogFeedKind, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateNodeKind,
+        builtin_templates, validate_template,
     };
 
     let builtins = builtin_templates();
     let dialogue = builtins.get(TEMPLATE_DIALOGUE).unwrap();
     assert!(matches!(
         &dialogue.root.kind,
-        TemplateNodeKind::LegacyHostStage {
-            stage: LegacyHostStageKind::Dialogue,
-            ..
-        }
+        TemplateNodeKind::DisplayTrack { children }
+            if matches!(
+                children.as_slice(),
+                [node] if matches!(
+                    &node.kind,
+                    TemplateNodeKind::RichTextReveal {
+                        bind,
+                        follow_overflow: true,
+                        ..
+                    } if bind.as_str() == "dialogue.document"
+                )
+            )
     ));
     assert!(dialogue.used_components.is_empty());
-    assert!(dialogue.uses_legacy_host_stage(LegacyHostStageKind::Dialogue));
+    assert!(dialogue.uses_display_track());
+    assert!(dialogue.uses_rich_text_reveal());
     let mut diags = Vec::new();
     validate_template("test.dialogue", dialogue, &BTreeMap::new(), &mut diags);
     assert!(
@@ -703,28 +712,28 @@ fn builtin_legacy_host_stages_compile_while_user_sfc_rejects_them_and_legacy_tag
     let history = builtins.get(TEMPLATE_HISTORY).unwrap();
     assert!(matches!(
         &history.root.kind,
-        TemplateNodeKind::LegacyHostStage {
-            stage: LegacyHostStageKind::Log,
-            props,
+        TemplateNodeKind::LogFeed {
+            feed: LogFeedKind::History,
+            searchable: true,
             ..
-        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.as_str() == "history")
+        }
     ));
     assert!(history.used_components.is_empty());
-    assert!(history.uses_legacy_host_stage(LegacyHostStageKind::Log));
+    assert!(history.uses_log_feed());
 
     let danmaku = builtins.get(TEMPLATE_DANMAKU).unwrap();
     assert!(matches!(
         &danmaku.root.kind,
-        TemplateNodeKind::LegacyHostStage {
-            stage: LegacyHostStageKind::Log,
-            props,
+        TemplateNodeKind::LogFeed {
+            feed: LogFeedKind::Danmaku,
+            searchable: true,
             ..
-        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.as_str() == "danmaku")
+        }
     ));
+    assert!(danmaku.used_components.is_empty());
+    assert!(danmaku.uses_log_feed());
 
     for removed in [
-        "<template><NanaDialogue /></template>",
-        "<template><NanaLog feed=\"danmaku\" /></template>",
         "<template><DialogueFrame /></template>",
         "<template><LogFrame /></template>",
         "<template><Decor image=\"a.png\" /></template>",

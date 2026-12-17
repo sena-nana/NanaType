@@ -68,7 +68,7 @@ pub use nanatype_pkg::{
 };
 pub use nanatype_template::{
     AxisAlign, Condition, ConditionLiteral, DesignSystem, Edges, EnumOption, ImageFit, ImageSource,
-    JustifyContent, KitPropValue, LegacyHostStageKind, ListDirection, MAX_CONDITION_DEPTH,
+    JustifyContent, KitPropValue, ListDirection, LogFeedKind, MAX_CONDITION_DEPTH,
     MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MAX_DECOR, MAX_INTERPOLATION_PARTS, MAX_PARAMS,
     MAX_SHADOWS, MAX_STOPS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE,
     MotionTokens, NodeLayout, PaletteSpec, ParamCheck, ParamError, ParamGroup, ParamGroupListing,

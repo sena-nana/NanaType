@@ -7,12 +7,11 @@
 //! and the per-character effects are glyph presentation evaluated on the GPU,
 //! so nothing reshapes while a line plays.
 
-mod chrome;
-mod text_node;
-mod track;
+pub(crate) mod text_node;
+pub(crate) mod track;
 
-pub use chrome::{BoxCtx, Source, dialogue_box, preview_box};
-pub(crate) use chrome::{decor, empty_placeholder, vertical_text};
+pub use super::scene::display_track::{BoxCtx, Source, dialogue_box, preview_box};
+pub(crate) use super::scene::display_track::{decor, empty_placeholder, vertical_text};
 pub use text_node::{Base, Timing, document, has_effects, resolve_entrance};
 pub(crate) use track::fresh_preview_line;
 pub use track::{
@@ -36,7 +35,7 @@ mod decor_tests {
 
     use super::super::Stage;
     use super::super::overflow;
-    use super::chrome::nameplate;
+    use super::super::scene::display_track::nameplate;
 
     #[test]
     fn below_shader_decor_is_not_duplicated_across_decor_and_shader_art() {

@@ -14,7 +14,7 @@ defineMeta({
 </script>
 
 <template>
-  <NanaLog class="log-root" feed="danmaku" />
+  <LogFeed class="log-root" feed="danmaku" searchable />
 </template>
 
 <style scoped>

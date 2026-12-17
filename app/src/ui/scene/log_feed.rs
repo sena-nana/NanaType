@@ -1,24 +1,40 @@
-use std::sync::Arc;
+//! Declarative `<LogFeed>` host renderer: scrollable history & danmaku feed
+//! with search, speaker grouping, fade-out, glide animations, and unified
+//! surface rendering via [`render_surface_with_layers`].
 
-use nana_ui::runtime::view::{AnyView, Computed, IntoView, Signal, Transition, dynamic, widget};
-use nana_ui::runtime::{NodeStyle, PaintTransform, Stack, Text};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use nana_ui::ButtonKind;
+use nana_ui::runtime::view::{
+    AnyView, Computed, Implicit, IntoView, Signal, Transition, computed, dynamic, each, signal,
+    watch_effect, widget,
+};
+use nana_ui::runtime::{
+    Activate, AnimatableProperty, IconButton, NodeStyle, PaintTransform, ScrollAxes, ScrollView,
+    SizeChanged, Stack, Text, TextChanged, TextInput, TextInputState,
+};
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, CssGradient, Easing, FlexWrap, GradientStop, LengthSpec,
-    LinearGradient, OverflowSpec, PointerEventsSpec, PositionSpec, TransformOrigin,
+    AlignSpec, BackgroundImage, ControlSize, CssGradient, Easing, FlexWrap, GradientStop,
+    LengthSpec, LinearGradient, OverflowSpec, PointerEventsSpec, PositionSpec, TransformOrigin,
 };
 use nanatype_core::HistoryRow;
 use nanatype_model::{Document, Entrance, Inline, Rgba8, SourceKind, Stroke};
 use nanatype_skin::{
     AvatarShape, HistoryAlign, HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout,
-    PreparedSkin, Skin,
+    HistoryTitle, PreparedSkin, Skin,
 };
-use nanatype_template::Edges;
+use nanatype_template::{DecorLayer, Edges, LogFeedKind};
 
-use super::super::dialogue::{Base, Timing, document};
-use super::super::surface::{self, Surface};
-use super::super::{ChromeStage, LogStage, Stage, c};
-use super::event_look::EventLook;
-use super::selection::row_opacity;
+use super::super::dialogue::{self, Base, Timing, document};
+use super::super::history::event_look::EventLook;
+use super::super::history::selection::{
+    follow_ups, log_presence, query, row_opacity, search_allowed_for, visible_rows,
+};
+use super::super::surface::{
+    self, Surface, SurfaceLayers, affine, render_surface_with_layers, render_surface_with_layers_by,
+};
+use super::super::{ChromeStage, DisplayStage, LogStage, Stage, c};
 
 pub fn local_hm(unix_ms: u64) -> String {
     local_time(unix_ms, false)
@@ -37,15 +53,15 @@ pub fn local_time(unix_ms: u64, seconds: bool) -> String {
 }
 
 /// The curve a row settles on unless the skin picks another.
-pub(super) const ROW_EASE: Easing = Easing::CubicBezier([0.2, 0.8, 0.2, 1.0]);
+const ROW_EASE: Easing = Easing::CubicBezier([0.2, 0.8, 0.2, 1.0]);
 /// Slow at both ends: paper, ink, water.
-pub(super) const ROW_GENTLE: Easing = Easing::CubicBezier([0.45, 0.05, 0.25, 1.0]);
+const ROW_GENTLE: Easing = Easing::CubicBezier([0.45, 0.05, 0.25, 1.0]);
 /// Past its place by about a tenth, then back.
 const ROW_OVERSHOOT: Easing = Easing::CubicBezier([0.3, 1.45, 0.5, 1.0]);
 /// How long an older row takes to step back when a new one arrives.
-pub(super) const RECEDE_MS: u64 = 320;
-pub(super) const ROW_FADE_MS: u64 = 600;
-pub(super) const FADE_FRAME_SLACK_MS: u64 = 100;
+const RECEDE_MS: u64 = 320;
+pub(crate) const ROW_FADE_MS: u64 = 600;
+pub(crate) const FADE_FRAME_SLACK_MS: u64 = 100;
 /// Space between the rows of a group.
 const GROUP_GAP: f32 = 8.0;
 /// Space between avatar / name / time in an inline or stacked row.
@@ -57,14 +73,836 @@ const CARD_BODY_GAP: f32 = 4.0;
 /// Tight gap between a quote line and its message bubble.
 const QUOTE_GAP: f32 = 2.0;
 
+/// Render a declarative `<LogFeed>` node for `feed` (`History` or `Danmaku`),
+/// with optional search bar and optional custom overlay children.
+pub(crate) fn render_log_feed(
+    ui: Stage,
+    feed: LogFeedKind,
+    searchable: bool,
+    extra_overlays: impl Fn() -> Vec<AnyView> + Send + Sync + 'static,
+) -> AnyView {
+    let log_stage = match feed {
+        LogFeedKind::Danmaku => ui.danmaku_log(),
+        LogFeedKind::History => ui,
+    };
+    log_frame(log_stage, move |scope| {
+        vec![
+            log_panel(scope, extra_overlays()),
+            searchable.then(|| log_search(scope)).into_any(),
+        ]
+    })
+}
+
+pub fn history_window(ui: Stage) -> impl IntoView {
+    history_window_with(ui, false, || widget(Stack::column(0.)).into_any())
+}
+
+/// [`history_window`] with an extra `overlay` layer above the log and an
+/// optional search button: the standard log parts composed directly.
+pub fn history_window_with(
+    ui: Stage,
+    search: bool,
+    overlay: impl Fn() -> AnyView + Send + Sync + 'static,
+) -> impl IntoView {
+    log_frame(ui, move |scope| {
+        vec![
+            log_panel(scope, vec![overlay()]),
+            search.then(|| log_search(scope)).into_any(),
+        ]
+    })
+}
+
+/// Put the caret in the search field as it unfolds; `open` is whether the
+/// last look saw it open. Folding needs nothing: the field hides and clears.
+pub fn focus_search(ui: Stage, doc: &mut nana_ui::runtime::RuntimeDocument, open: &mut bool) {
+    let log = ui.history;
+    if !log.search.with_untracked(Option::is_some) {
+        *open = false;
+        return;
+    }
+    if *open {
+        return;
+    }
+    let document = doc.document();
+    let cx = doc.context_mut();
+    let _ = cx.flush_reactive();
+    // Not mounted yet: try again on the next look.
+    let Some(field) = log.search_field.get_untracked() else {
+        return;
+    };
+    let _ = cx.focus_node(document, field);
+    *open = cx.world().focused(document) == Some(field);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn entry_view(
+    ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
+    row_sig: Signal<Arc<HistoryRow>>,
+    key: u64,
+    first: bool,
+    follows: bool,
+    slide: Option<Slide>,
+    items: Computed<Vec<u64>>,
+    skin: Arc<PreparedSkin>,
+    settings: Arc<nanatype_settings::Settings>,
+    col_w: Computed<f32>,
+) -> AnyView {
+    let gap = if first { 0.0 } else { row_gap(&skin, follows) };
+    let origin = entrance(&skin.history, false).map(|(_, origin)| origin);
+    let rule = (!first && !follows)
+        .then(|| separator_view(&skin, gap))
+        .flatten();
+    let message = message_view(ui, row_sig, follows, skin.clone(), settings.clone(), col_w);
+    // Older rows step back as new ones arrive; a search shows what it found
+    // at full strength.
+    let direction = settings.history.direction;
+    let message = match skin.history.recede {
+        Some(recede) => widget(Stack::column(0.0).width(LengthSpec::Fill))
+            .bind(move |s: &mut Stack| {
+                let rank = items.with(|shown| match direction {
+                    nanatype_settings::HistoryDirection::TopToBottom => {
+                        shown.iter().position(|k| *k == key).unwrap_or_default()
+                    }
+                    nanatype_settings::HistoryDirection::BottomToTop => shown
+                        .iter()
+                        .rev()
+                        .position(|k| *k == key)
+                        .unwrap_or_default(),
+                });
+                let opacity = if query(log, chrome).is_some() {
+                    1.0
+                } else {
+                    recede.opacity(rank)
+                };
+                s.layout_mut().opacity = Some(opacity);
+            })
+            .animate([Implicit::new(
+                AnimatableProperty::Opacity,
+                std::time::Duration::from_millis(RECEDE_MS),
+            )
+            .ease(ROW_GENTLE)])
+            .children(message)
+            .into_any(),
+        None => message,
+    };
+    // The gap is padding, so the row's measured height includes it.
+    let row = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .with_layout(move |l| {
+                l.position = PositionSpec::Relative;
+                l.padding_top = Some(LengthSpec::Px(gap));
+                l.transforms.origin = origin;
+            }),
+    )
+    .children((rule, message));
+    match slide {
+        Some(slide) => {
+            slide.built(key, gap);
+            row.on(move |e: &SizeChanged| slide.row_laid_out(key, e.height))
+                .into_any()
+        }
+        None => row.into_any(),
+    }
+}
+
+/// What the log showed after its last layout, to tell how far the rows
+/// already on screen moved.
+#[derive(Default)]
+struct SlideState {
+    direction: nanatype_settings::HistoryDirection,
+    /// Each row's laid-out height, its gap included.
+    heights: HashMap<u64, f32>,
+    /// Each row's height as of the previous settled pass.
+    laid_heights: HashMap<u64, f32>,
+    /// The gap each row was last built with.
+    gaps: HashMap<u64, f32>,
+    /// The rows, and their gaps, as last laid out.
+    order: Vec<u64>,
+    laid_gaps: HashMap<u64, f32>,
+    /// The list's height and the viewport's.
+    content: f32,
+    viewport: f32,
+    ready: bool,
+}
+
+/// Rows already on screen glide to their new place instead of jumping there.
+#[derive(Clone)]
+struct Slide {
+    state: Arc<Mutex<SlideState>>,
+    /// The sum of all moves so far: the outer layer sits this far away, the
+    /// inner layer eases to as far back.
+    travel: Signal<f32>,
+    items: Computed<Vec<u64>>,
+}
+
+impl Slide {
+    fn new(items: Computed<Vec<u64>>, direction: nanatype_settings::HistoryDirection) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(SlideState {
+                direction,
+                ..SlideState::default()
+            })),
+            travel: signal(0.0),
+            items,
+        }
+    }
+
+    fn built(&self, key: u64, gap: f32) {
+        self.state.lock().unwrap().gaps.insert(key, gap);
+    }
+
+    fn row_laid_out(&self, key: u64, height: f32) {
+        self.state.lock().unwrap().heights.insert(key, height);
+        self.settle();
+    }
+
+    fn content_laid_out(&self, height: f32) {
+        self.state.lock().unwrap().content = height;
+        self.settle();
+    }
+
+    fn viewport_laid_out(&self, height: f32) {
+        // Resizing the window should snap immediately without animating existing rows.
+        let mut state = self.state.lock().unwrap();
+        if (state.viewport - height).abs() <= 0.01 {
+            return;
+        }
+        state.viewport = height;
+        let should_init = !state.ready;
+        drop(state);
+        if should_init {
+            self.settle();
+        }
+    }
+
+    fn settle(&self) {
+        let order = nana_ui::runtime::view::untrack(|| self.items.with(Vec::clone));
+        let moved = self.state.lock().unwrap().moved(order);
+        if moved.abs() > 0.01 {
+            self.travel.update(|t| *t += moved);
+        }
+    }
+}
+
+impl SlideState {
+    /// How far the rows still shown moved up on screen since the last
+    /// call, which now lays out `order` (negative means down).
+    fn moved(&mut self, order: Vec<u64>) -> f32 {
+        if self.content <= 0.0 || self.viewport <= 0.0 {
+            return 0.0;
+        }
+        if !self.ready {
+            if !order.iter().all(|k| self.heights.contains_key(k)) {
+                return 0.0;
+            }
+            self.remember(order);
+            self.ready = true;
+            return 0.0;
+        }
+        // Pick the first row already laid out before and still shown now.
+        let first = order.iter().enumerate().find_map(|(new_at, key)| {
+            if !self.laid_heights.contains_key(key) {
+                return None;
+            }
+            let old_at = self.order.iter().position(|k| k == key)?;
+            Some((*key, old_at, new_at))
+        });
+        let moved = first.map(|(key, old_at, new_at)| {
+            let sum = |slice: &[u64], heights: &HashMap<u64, f32>| -> f32 {
+                slice
+                    .iter()
+                    .map(|k| heights.get(k).copied().unwrap_or(0.0))
+                    .sum()
+            };
+            let gap = |gaps: &HashMap<u64, f32>| gaps.get(&key).copied().unwrap_or(0.0);
+            match self.direction {
+                nanatype_settings::HistoryDirection::TopToBottom => {
+                    let old_y =
+                        sum(&self.order[..old_at], &self.laid_heights) + gap(&self.laid_gaps);
+                    let new_y = sum(&order[..new_at], &self.heights) + gap(&self.gaps);
+                    old_y - new_y
+                }
+                nanatype_settings::HistoryDirection::BottomToTop => {
+                    let old_from_bottom =
+                        sum(&self.order[old_at..], &self.laid_heights) - gap(&self.laid_gaps);
+                    let new_from_bottom = sum(&order[new_at..], &self.heights) - gap(&self.gaps);
+                    new_from_bottom - old_from_bottom
+                }
+            }
+        });
+        self.remember(order);
+        moved.unwrap_or(0.0)
+    }
+
+    fn remember(&mut self, order: Vec<u64>) {
+        self.heights.retain(|k, _| order.contains(k));
+        self.laid_heights.clone_from(&self.heights);
+        self.gaps.retain(|k, _| order.contains(k));
+        self.laid_gaps.clone_from(&self.gaps);
+        self.order = order;
+    }
+}
+
+/// Keep one `Signal<Arc<HistoryRow>>` per visible key so individual row reveal ticks
+/// update only that row without forcing all other rows to inspect `ui.history`.
+fn sync_row_signals(map: &Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>, rows: &[Arc<HistoryRow>]) {
+    let mut map = map.lock().unwrap();
+    for row in rows {
+        if let Some(sig) = map.get(&row.key).copied() {
+            let same_ptr = sig.with_untracked(|cur| Arc::ptr_eq(cur, row));
+            if !same_ptr {
+                sig.try_set_if_changed(Arc::clone(row));
+            }
+        }
+    }
+    map.retain(|k, sig| sig.defined_at().is_some() && rows.iter().any(|r| r.key == *k));
+}
+
+fn row_signal_for(
+    map: &Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>,
+    visible: Computed<Arc<Vec<Arc<HistoryRow>>>>,
+    key: u64,
+) -> Option<Signal<Arc<HistoryRow>>> {
+    if let Some(sig) = map
+        .lock()
+        .unwrap()
+        .get(&key)
+        .copied()
+        .filter(|sig| sig.defined_at().is_some())
+    {
+        return Some(sig);
+    }
+    let found = nana_ui::runtime::view::untrack(|| {
+        visible.with(|rows| rows.iter().find(|r| r.key == key).cloned())
+    })?;
+    let mut guard = map.lock().unwrap();
+    let entry = guard.entry(key);
+    let sig = match entry {
+        std::collections::hash_map::Entry::Occupied(mut o) => {
+            if o.get().defined_at().is_none() {
+                *o.get_mut() = signal(found);
+            }
+            *o.get()
+        }
+        std::collections::hash_map::Entry::Vacant(v) => *v.insert(signal(found)),
+    };
+    Some(sig)
+}
+
+/// The settings the history window reads while it builds its rows.
+#[derive(Clone, PartialEq)]
+struct LogSettings {
+    history: nanatype_settings::HistorySettings,
+    lock: nanatype_settings::Lock,
+    entrance: Option<nanatype_model::EntranceKind>,
+    typing: bool,
+    advanced_effects: bool,
+    motion: bool,
+    skin: String,
+    overrides: nanatype_settings::SkinOverrides,
+    personalization: Option<nanatype_settings::SkinPersonalization>,
+}
+
+impl LogSettings {
+    fn of(overlay: &crate::windows::OverlayId, s: &Arc<nanatype_settings::Settings>) -> Self {
+        let lock = overlay
+            .overlay_settings(s)
+            .map_or(nanatype_settings::Lock::Interactive, |o| o.lock);
+        Self {
+            history: s.history.clone(),
+            lock,
+            entrance: s.playback.entrance,
+            typing: s.playback.typing,
+            advanced_effects: s.skin.advanced_effects,
+            motion: s.skin.motion,
+            skin: s.skin.id.clone(),
+            overrides: s.skin.overrides.clone(),
+            personalization: s.skin.personalizations.get(&s.skin.id).cloned(),
+        }
+    }
+}
+
+/// What every part of one message log draws from: the log's stage, the
+/// skin and settings it was built for, and the rows it shows.
+#[derive(Clone)]
+struct LogScope {
+    ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+    skin: Arc<PreparedSkin>,
+    settings: Arc<nanatype_settings::Settings>,
+    shown_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
+    items: Computed<Vec<u64>>,
+    follows: Computed<Vec<u64>>,
+    /// Moves the list as rows arrive, when the skin animates entrances.
+    slide: Option<Slide>,
+    col_w: Computed<f32>,
+    vp_h: Computed<f32>,
+    is_compact: Computed<bool>,
+    materials_on: bool,
+}
+
+/// The message log's frame: the skin's margin, the window's size report
+/// and the unlocked overlay's placeholder.
+fn log_frame(
+    ui: Stage,
+    parts: impl Fn(&LogScope) -> Vec<AnyView> + Send + Sync + 'static,
+) -> AnyView {
+    let log = ui.history;
+    let chrome = ui.chrome;
+    let display = ui.display;
+    let shown_rows = computed(move || visible_rows(log, chrome, display));
+    let items =
+        computed(move || shown_rows.with(|rows| rows.iter().map(|r| r.key).collect::<Vec<_>>()));
+    let follows = computed(move || {
+        if display.skin.with(|s| !s.history.group_speakers) {
+            return Vec::new();
+        }
+        let dir = chrome.settings.with(|s| s.history.direction);
+        shown_rows.with(|rows| follow_ups(rows, dir))
+    });
+    let key = move || {
+        let skin = display.skin.get();
+        (
+            Arc::as_ptr(&skin) as usize,
+            chrome
+                .settings
+                .with(|s| log.overlay.with_untracked(|id| LogSettings::of(id, s))),
+            chrome.locale.get(),
+            chrome.reduced_motion.get(),
+        )
+    };
+    dynamic(key, move |_| {
+        let skin = display.skin.get_untracked();
+        let settings = chrome.settings.get_untracked();
+        let reduced = chrome.reduced_motion.get_untracked();
+        let slide = entrance(&skin.history, reduced)
+            .is_some()
+            .then(|| Slide::new(items, settings.history.direction));
+        let col_w = computed({
+            let skin = skin.clone();
+            let settings = settings.clone();
+            move || column_width(log, &skin, &settings)
+        });
+        let vp_h = computed({
+            let skin = skin.clone();
+            let settings = settings.clone();
+            move || viewport_height(log, &skin, &settings)
+        });
+        let is_compact = computed(move || vp_h.get() < 180.0);
+        let scope = LogScope {
+            ui,
+            log,
+            chrome,
+            display,
+            materials_on: super::super::materials::enabled(ui),
+            skin,
+            settings,
+            shown_rows,
+            items,
+            follows,
+            slide,
+            col_w,
+            vp_h,
+            is_compact,
+        };
+        let h = &scope.skin.history;
+        let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin).to_trbl();
+        let unlocked = chrome.settings.with_untracked(|x| {
+            log.overlay.with_untracked(|id| {
+                id.window_config(x)
+                    .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked)
+            })
+        });
+        widget(Stack::fill_column(0.0))
+            .bind(move |s: &mut Stack| {
+                let compact = is_compact.get();
+                let l = s.layout_mut();
+                l.padding_top = Some(LengthSpec::Px(if compact { mt.min(4.0) } else { mt }));
+                l.padding_right = Some(LengthSpec::Px(mr));
+                l.padding_bottom = Some(LengthSpec::Px(if compact { mb.min(4.0) } else { mb }));
+                l.padding_left = Some(LengthSpec::Px(ml));
+            })
+            .on(move |e: &SizeChanged| {
+                log.width.set_if_changed(e.width);
+                log.height.set_if_changed(e.height);
+            })
+            .children((
+                // An empty log is invisible without a panel: outline the window
+                // while it can be dragged, as the display window does.
+                unlocked.then(|| {
+                    let (id, key) = if log
+                        .overlay
+                        .with_untracked(|id| *id == crate::windows::OverlayId::Danmaku)
+                    {
+                        ("danmaku-empty-placeholder", "danmaku-placeholder")
+                    } else {
+                        ("history-empty-placeholder", "history-placeholder")
+                    };
+                    dialogue::empty_placeholder(ui, id, key, move || {
+                        log_presence(log, chrome, display)
+                    })
+                }),
+                parts(&scope),
+            ))
+            .into_any()
+    })
+    .into_any()
+}
+
+/// The log's panel (`[history.panel]`), assembled via [`render_surface_with_layers`].
+fn log_panel(scope: &LogScope, extra_overlays: Vec<AnyView>) -> AnyView {
+    let panel_surface =
+        Surface::history_panel(&scope.skin).map(|s| s.materials(scope.materials_on));
+    let layers = SurfaceLayers {
+        below_decor: vec![log_decor(scope, DecorLayer::Below)],
+        content: vec![log_title(scope), log_list(scope)],
+        above_decor: vec![log_decor(scope, DecorLayer::Above)],
+        extra_overlays,
+        ..SurfaceLayers::default()
+    };
+    render_surface_with_layers(
+        panel_surface.as_ref(),
+        Stack::fill_column(0.0),
+        |l| {
+            l.position = PositionSpec::Relative;
+        },
+        None,
+        layers,
+    )
+}
+
+/// The log's still ornaments on `layer` (`[[history.decor]]`), shrunk with
+/// a compact window.
+fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
+    let display = scope.display;
+    let skin = scope.skin.clone();
+    let h = &skin.history;
+    let materials_on = scope.materials_on;
+    let vp_h = scope.vp_h;
+    let compact_height = computed(move || {
+        let height = vp_h.get();
+        (height < 180.0).then_some(height)
+    });
+    if !h.decor.iter().any(|d| d.layer == layer) {
+        return widget(Stack::row(0.0)).into_any();
+    }
+    let skin = skin.clone();
+    dynamic(
+        move || compact_height.get().map(|h| h.to_bits()),
+        move |compact_bits| {
+            let compact_h = compact_bits.map(f32::from_bits);
+            let children: Vec<AnyView> = skin
+                .history
+                .decor
+                .iter()
+                .filter(|d| d.layer == layer)
+                .map(|d| {
+                    let image = d.image.as_ref().and_then(|path| {
+                        display
+                            .asset_urls
+                            .with_untracked(|urls| urls.get(&format!("skin:{path}")).cloned())
+                    });
+                    let mut decor = d.clone();
+                    if let Some(height) = compact_h {
+                        let extent = decor
+                            .size
+                            .iter()
+                            .filter_map(|v| match v {
+                                nanatype_template::Len::Px(v) => Some(*v),
+                                _ => None,
+                            })
+                            .fold(1.0_f32, f32::max);
+                        let scale = (height * 0.25 / extent).min(1.0);
+                        for v in &mut decor.size {
+                            if let nanatype_template::Len::Px(v) = v {
+                                *v *= scale;
+                            }
+                        }
+                        decor.offset = decor.offset.map(|v| v * scale);
+                        decor.text_size *= scale;
+                    }
+                    dialogue::decor(&skin, &decor, None::<fn() -> bool>, image, materials_on)
+                })
+                .collect();
+            widget(Stack::row(0.0)).children(children).into_any()
+        },
+    )
+    .into_any()
+}
+
+/// The log's title bar (`[history.title]`), hidden in a compact window.
+fn log_title(scope: &LogScope) -> AnyView {
+    let is_compact = scope.is_compact;
+    scope
+        .skin
+        .history
+        .title
+        .as_ref()
+        .map(|t| {
+            widget(Stack::row(0.0).width(LengthSpec::Fill))
+                .visible(move || !is_compact.get())
+                .children(title_view(&scope.skin, t))
+        })
+        .into_any()
+}
+
+/// The search button that unfolds into a field.
+fn log_search(scope: &LogScope) -> AnyView {
+    search_bar(scope.log, scope.chrome)
+}
+
+/// The rows, scrolling in what height the panel leaves them.
+fn log_list(scope: &LogScope) -> AnyView {
+    let ui = scope.ui;
+    let log = scope.log;
+    let chrome = scope.chrome;
+    let skin = scope.skin.clone();
+    let settings = scope.settings.clone();
+    let shown_rows = scope.shown_rows;
+    let items = scope.items;
+    let follows = scope.follows;
+    let col_w = scope.col_w;
+    let is_compact = scope.is_compact;
+    let slide = scope.slide.clone();
+    let reduced = chrome.reduced_motion.get_untracked();
+    let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
+    let glide = glide_ease(&skin.history);
+    let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
+    let bottom_to_top =
+        settings.history.direction == nanatype_settings::HistoryDirection::BottomToTop;
+
+    let row_signals: Arc<Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>> = Arc::default();
+    let row_signals_effect = row_signals.clone();
+    watch_effect(move || {
+        shown_rows.with(|rows| sync_row_signals(&row_signals_effect, rows));
+    });
+
+    let row_slide = slide.clone();
+    let row_skin = skin.clone();
+    let row_settings = settings.clone();
+    let is_inline_skin = skin.history.layout == HistoryLayout::Inline;
+    let list = each(
+        items,
+        |k: &u64| *k,
+        move |k: u64| {
+            let Some(row_sig) = row_signal_for(&row_signals, shown_rows, k) else {
+                return widget(Stack::row(0.0)).into_any();
+            };
+            let slide = row_slide.clone();
+            let skin = row_skin.clone();
+            let settings = row_settings.clone();
+            let h_for_key = skin.history.clone();
+            dynamic(
+                move || {
+                    let inline_mode = is_inline_skin.then(|| {
+                        let cw = col_w.get();
+                        (cw >= 160.0, inline_time_fits(&h_for_key, cw))
+                    });
+                    (
+                        items.with(|i| i.first() == Some(&k)),
+                        follows.with(|f| f.contains(&k)),
+                        inline_mode,
+                    )
+                },
+                move |(first, f, _)| {
+                    entry_view(
+                        ui,
+                        log,
+                        chrome,
+                        row_sig,
+                        k,
+                        *first,
+                        *f,
+                        slide.clone(),
+                        items,
+                        skin.clone(),
+                        settings.clone(),
+                        col_w,
+                    )
+                },
+            )
+            .into_any()
+        },
+    );
+    let list = match transition {
+        Some(t) => list.transition(t),
+        None => list,
+    };
+    let list = match &slide {
+        Some(slide) => {
+            let travel = slide.travel;
+            widget(Stack::column(0.0).width(LengthSpec::Fill))
+                .bind(move |s: &mut Stack| {
+                    s.layout_mut().transforms.transform =
+                        Some(affine(0.0, -travel.get(), 0.0, 1.0));
+                })
+                .animate([Implicit::new(AnimatableProperty::Transform, ms).ease(glide)])
+                .children(list)
+                .into_any()
+        }
+        None => list.into_any(),
+    };
+    let h = &skin.history;
+    let [pl, pt, pr, pb] = h.panel.as_ref().map_or(h.padding, |p| p.padding).to_ltrb();
+    let scroll = widget(
+        ScrollView::new(ScrollAxes::Vertical)
+            .follow_end(bottom_to_top)
+            .with_layout(|l| {
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+                l.min_height = Some(LengthSpec::Px(0.0));
+            }),
+    );
+    let travel_sig = slide.as_ref().map(|s| s.travel);
+    let justify = if bottom_to_top {
+        nana_ui_core::JustifySpec::End
+    } else {
+        nana_ui_core::JustifySpec::Start
+    };
+    let content = widget(Stack::column(0.0).with_layout(move |l| {
+        l.min_height = Some(LengthSpec::Percent(100.0));
+        l.justify_content = justify;
+    }))
+    .bind(move |s: &mut Stack| {
+        let compact = is_compact.get();
+        let l = s.layout_mut();
+        l.padding_left = Some(LengthSpec::Px(pl));
+        l.padding_top = Some(LengthSpec::Px(if compact { pt.min(4.0) } else { pt }));
+        l.padding_right = Some(LengthSpec::Px(pr));
+        l.padding_bottom = Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
+        if let Some(travel) = travel_sig {
+            l.transforms.transform = Some(affine(0.0, travel.get(), 0.0, 1.0));
+        }
+    });
+    match slide {
+        Some(slide) => {
+            let viewport = slide.clone();
+            scroll
+                .on(move |e: &SizeChanged| {
+                    viewport.viewport_laid_out(e.height);
+                })
+                .children(
+                    content
+                        .on(move |e: &SizeChanged| {
+                            slide.content_laid_out(e.height);
+                        })
+                        .children(list),
+                )
+                .into_any()
+        }
+        None => scroll.children(content.children(list)).into_any(),
+    }
+}
+
+/// A quiet search button in the window's top corner that unfolds into a
+/// field. The button again (or Esc, through the host) folds it and clears it.
+fn search_bar(log: LogStage, chrome: ChromeStage) -> AnyView {
+    let open = move || log.search.with(Option::is_some);
+    let label = chrome.now_t("history-search");
+    let close = chrome.now_t("history-search-close");
+    let cluster = widget(Stack::row(0.0).gap(4.0).align(AlignSpec::Center));
+    let layer = widget(
+        Stack::column(0.0)
+            .padding(6.0)
+            .align(AlignSpec::End)
+            .with_layout(|l| {
+                l.position = PositionSpec::Absolute;
+                l.offset_left = Some(LengthSpec::Px(0.0));
+                l.offset_top = Some(LengthSpec::Px(0.0));
+                l.offset_right = Some(LengthSpec::Px(0.0));
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }),
+    );
+    layer
+        .visible(move || {
+            chrome
+                .settings
+                .with(|s| log.overlay.with_untracked(|id| search_allowed_for(id, s)))
+        })
+        .children(
+            cluster.children((
+                widget(Stack::row(0.0).width(LengthSpec::Px(160.0)))
+                    .visible(open)
+                    .children(
+                        widget(
+                            super::super::kit::text_input("")
+                                .placeholder(chrome.now_t("history-search-placeholder"))
+                                .label(label.clone())
+                                .size(ControlSize::Small),
+                        )
+                        .node_ref(log.search_field)
+                        .bind(move |t: &mut TextInput| {
+                            if !open() && !t.state.value.is_empty() {
+                                t.state = TextInputState::new(String::new());
+                            }
+                        })
+                        .on(move |e: &TextChanged| {
+                            log.search.set(Some(e.value.to_string()));
+                        }),
+                    ),
+                widget(
+                    IconButton::new(nana_ui::icons_tabler::SEARCH, label.clone())
+                        .size(ControlSize::Small)
+                        .kind(ButtonKind::Ghost)
+                        .with_tooltip(label.clone()),
+                )
+                .bind(move |b: &mut IconButton| {
+                    let shown = open();
+                    b.icon = if shown {
+                        nana_ui::icons_tabler::X
+                    } else {
+                        nana_ui::icons_tabler::SEARCH
+                    };
+                    b.label = if shown { close.clone() } else { label.clone() }.into();
+                })
+                .on(move |_: &Activate| {
+                    log.search
+                        .set(if open() { None } else { Some(String::new()) });
+                }),
+            )),
+        )
+        .into_any()
+}
+
+/// The header bar across the top of the panel.
+fn title_view(skin: &Skin, t: &HistoryTitle) -> AnyView {
+    let mut st = NodeStyle::default();
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        l.font_size = Some(t.size);
+        l.font_weight = Some(t.weight);
+        l.text_ext.font_family = skin.fonts.name.families.first().cloned();
+        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(t.color)));
+        l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+    }
+    let background = c(t.background);
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .height(LengthSpec::Px(t.height))
+            .padding_xy(t.padding, 0.0)
+            .align(AlignSpec::Center)
+            .with_layout(move |l| {
+                l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(background));
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .children(widget(Text::new(t.text.clone()).style(st)))
+    .into_any()
+}
+
 /// Meta text (time, role) is a step below the name: 11px beside a 14px name.
-pub(super) fn time_size(h: &nanatype_skin::History) -> f32 {
+fn time_size(h: &nanatype_skin::History) -> f32 {
     h.time_size.unwrap_or((h.name_size - 3.0).max(10.0))
 }
 
 /// Keep enough room for a short phrase and an @ label in narrow inline logs.
-/// At the skin's normal width this leaves its requested name column unchanged.
-pub(super) fn inline_name_width(h: &nanatype_skin::History, col_w: f32, show_time: bool) -> f32 {
+pub(crate) fn inline_name_width(h: &nanatype_skin::History, col_w: f32, show_time: bool) -> f32 {
     let time = if show_time {
         time_size(h) * if h.time_seconds { 4.6 } else { 2.9 } + AVATAR_GAP
     } else {
@@ -75,10 +913,8 @@ pub(super) fn inline_name_width(h: &nanatype_skin::History, col_w: f32, show_tim
         .min((col_w - time - body - AVATAR_GAP).max(32.0))
 }
 
-/// Whether a narrow inline log still has room for the time: beside it the
-/// name must keep about three characters. Below that the time goes first,
-/// the least of the three; with it kept, the name was cut to "…".
-pub(super) fn inline_time_fits(h: &nanatype_skin::History, col_w: f32) -> bool {
+/// Whether a narrow inline log still has room for the time.
+pub(crate) fn inline_time_fits(h: &nanatype_skin::History, col_w: f32) -> bool {
     inline_name_width(h, col_w, true) >= (h.name_size * 3.0).min(h.name_width)
 }
 
@@ -142,11 +978,7 @@ fn initial(name: &str) -> String {
 }
 
 /// Width available to a row's text column.
-pub(super) fn column_width(
-    log: LogStage,
-    skin: &PreparedSkin,
-    settings: &nanatype_settings::Settings,
-) -> f32 {
+fn column_width(log: LogStage, skin: &PreparedSkin, settings: &nanatype_settings::Settings) -> f32 {
     let w = viewport_width(log, skin, settings);
     let avatar = if settings.history.show_avatar && skin.history.avatar.shape != AvatarShape::None {
         skin.history.avatar.size + 10.0
@@ -160,7 +992,7 @@ pub(super) fn column_width(
         .max(1.0)
 }
 
-pub(super) fn viewport_width(
+fn viewport_width(
     log: LogStage,
     skin: &PreparedSkin,
     settings: &nanatype_settings::Settings,
@@ -175,7 +1007,7 @@ pub(super) fn viewport_width(
     }
 }
 
-pub(super) fn viewport_height(
+fn viewport_height(
     log: LogStage,
     skin: &PreparedSkin,
     settings: &nanatype_settings::Settings,
@@ -191,7 +1023,7 @@ pub(super) fn viewport_height(
 }
 
 /// Positive spacing between entries: grouping never pulls one bubble into another.
-pub(super) fn row_gap(skin: &Skin, follows: bool) -> f32 {
+fn row_gap(skin: &Skin, follows: bool) -> f32 {
     let h = &skin.history;
     if h.layout == HistoryLayout::Inline {
         h.gap.clamp(8.0, 14.0)
@@ -202,17 +1034,12 @@ pub(super) fn row_gap(skin: &Skin, follows: bool) -> f32 {
     }
 }
 
-/// How a new row arrives, as the skin asked: the transition, and the point
-/// its scale or turn is taken around.
-pub(super) fn entrance(
-    h: &nanatype_skin::History,
-    reduced: bool,
-) -> Option<(Transition, TransformOrigin)> {
+/// How a new row arrives, as the skin asked.
+fn entrance(h: &nanatype_skin::History, reduced: bool) -> Option<(Transition, TransformOrigin)> {
     let ms = std::time::Duration::from_millis(u64::from(h.entrance_ms.min(2000)));
     let (ease, settle) = match h.entrance_ease {
         HistoryEase::Smooth => (ROW_EASE, None),
         HistoryEase::Gentle => (ROW_GENTLE, None),
-        // The opacity must not pass 1: only the movement overshoots.
         HistoryEase::Overshoot => (ROW_EASE, Some(ROW_OVERSHOOT)),
         HistoryEase::Linear => (Easing::Linear, None),
     };
@@ -222,7 +1049,6 @@ pub(super) fn entrance(
     };
     let (from, origin) = match h.entrance {
         HistoryEntrance::None => return None,
-        // Reduced motion keeps the fade and drops the travel.
         HistoryEntrance::Fade => (None, [50.0, 50.0]),
         _ if reduced => (None, [50.0, 50.0]),
         HistoryEntrance::SlideUp => (Some(surface::affine(0.0, 16.0, 0.0, 1.0)), [50.0, 50.0]),
@@ -257,13 +1083,10 @@ pub(super) fn entrance(
         x: LengthSpec::Percent(origin[0]),
         y: LengthSpec::Percent(origin[1]),
     };
-    // A dropped row goes at once: the rows below glide into its place.
     Some((Transition::new().enter(enter), origin))
 }
 
-/// The curve rows already on screen glide on: the skin's, without the
-/// overshoot a whole list would wobble with.
-pub(super) fn glide_ease(h: &nanatype_skin::History) -> Easing {
+fn glide_ease(h: &nanatype_skin::History) -> Easing {
     match h.entrance_ease {
         HistoryEase::Gentle => ROW_GENTLE,
         HistoryEase::Linear => Easing::Linear,
@@ -272,7 +1095,7 @@ pub(super) fn glide_ease(h: &nanatype_skin::History) -> Easing {
 }
 
 /// The rule between two speakers, in the middle of the gap above a row.
-pub(super) fn separator_view(skin: &Skin, gap: f32) -> Option<AnyView> {
+fn separator_view(skin: &Skin, gap: f32) -> Option<AnyView> {
     let rule = skin.history.separator.as_ref().filter(|r| r.width > 0.0)?;
     let color = skin.color(rule.color);
     let (width, inset, fade) = (rule.width, rule.inset, rule.fade);
@@ -309,9 +1132,8 @@ pub(super) fn separator_view(skin: &Skin, gap: f32) -> Option<AnyView> {
     )
 }
 
-/// Fade the entire bubble artwork as one layer, leaving its text at full
-/// strength. Reserving the artwork's borders in the content padding keeps
-/// image frames, retained contours and ordinary CSS surfaces on the same path.
+/// Fade the entire bubble artwork as one layer via [`render_surface_with_layers`],
+/// leaving its text at full strength.
 fn bubble_view_with(
     surface: Surface,
     opacity: f32,
@@ -325,10 +1147,17 @@ fn bubble_view_with(
         |(_, widths)| *widths,
     );
     let [top, right, bottom, left] = widths;
+    let backdrop_surface = render_surface_with_layers(
+        Some(&surface),
+        Stack::fill_column(0.0),
+        |_| {},
+        None,
+        SurfaceLayers::default(),
+    );
+    // Opacity belongs to a parent group. A leaf's CSS gradient does not
+    // participate in NanaUI's primitive alpha path, unlike its solid border.
     let backdrop = widget(Stack::column(0.0).with_layout(move |l| {
         l.position = PositionSpec::Absolute;
-        // An absolute box hangs from its parent's padding box, as in CSS:
-        // zero insets paint the full outer box, reserved padding included.
         l.offset_top = Some(LengthSpec::Px(0.0));
         l.offset_right = Some(LengthSpec::Px(0.0));
         l.offset_bottom = Some(LengthSpec::Px(0.0));
@@ -336,34 +1165,39 @@ fn bubble_view_with(
         l.pointer_events = Some(PointerEventsSpec::None);
         l.opacity = Some(opacity);
     }))
-    // Opacity belongs to a parent group. A leaf's CSS gradient does not
-    // participate in NanaUI's primitive alpha path, unlike its solid border.
-    .children(widget(surface.stack(Stack::fill_column(0.0))));
-    widget(
-        Stack::column(0.0)
-            .width(LengthSpec::Shrink)
-            .with_layout(move |l| {
-                l.position = PositionSpec::Relative;
-                l.padding_top = Some(LengthSpec::Px(pad.top + top));
-                l.padding_right = Some(LengthSpec::Px(pad.right + right));
-                l.padding_bottom = Some(LengthSpec::Px(pad.bottom + bottom));
-                l.padding_left = Some(LengthSpec::Px(pad.left + left));
-            }),
+    .children(backdrop_surface)
+    .into_any();
+    render_surface_with_layers_by(
+        None,
+        Stack::column(0.0).width(LengthSpec::Shrink),
+        move |l| {
+            l.position = PositionSpec::Relative;
+            l.padding_top = Some(LengthSpec::Px(pad.top + top));
+            l.padding_right = Some(LengthSpec::Px(pad.right + right));
+            l.padding_bottom = Some(LengthSpec::Px(pad.bottom + bottom));
+            l.padding_left = Some(LengthSpec::Px(pad.left + left));
+        },
+        None,
+        SurfaceLayers {
+            below_decor: vec![backdrop],
+            content: vec![body],
+            ..SurfaceLayers::default()
+        },
+        move |el| {
+            el.bind(move |s: &mut Stack| {
+                let m = max();
+                let l = s.layout_mut();
+                l.max_width = Some(LengthSpec::Px(m));
+                if stretch {
+                    l.width = Some(LengthSpec::Px(m));
+                }
+            })
+        },
     )
-    .bind(move |s: &mut Stack| {
-        let m = max();
-        let l = s.layout_mut();
-        l.max_width = Some(LengthSpec::Px(m));
-        if stretch {
-            l.width = Some(LengthSpec::Px(m));
-        }
-    })
-    .children((backdrop, body))
-    .into_any()
 }
 
 #[cfg(test)]
-pub(super) fn bubble_view(
+pub(crate) fn bubble_view(
     surface: Surface,
     opacity: f32,
     pad: Edges,
@@ -377,7 +1211,7 @@ pub(super) fn bubble_view(
 #[cfg(test)]
 thread_local! {
     /// Rows built on this thread, to tell a rebuild from a kept row.
-    pub(super) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Which of a log's row trees a row is built from.
@@ -402,7 +1236,6 @@ struct RowData {
 
 struct RowMetrics {
     col_w: Computed<f32>,
-    /// The column's width when the row was built.
     cw: f32,
     mode: RowMode,
     follows: bool,
@@ -445,8 +1278,7 @@ struct RowPaintStyle {
     surface_alpha: f32,
 }
 
-/// What every part of one row draws from: the row, the skin and settings it
-/// was built for, and the styles and sizes its parts share.
+/// What every part of one row draws from.
 struct RowScope {
     data: RowData,
     metrics: RowMetrics,
@@ -479,8 +1311,6 @@ impl RowScope {
         let inline = h.layout == HistoryLayout::Inline && cw >= 160.0;
         let centered = h.align == HistoryAlign::Center && !inline;
         let look = EventLook::of(&skin, &row.item);
-        // A card or a notice is the whole row: it neither groups nor sits in
-        // the name and time columns.
         let boxed = look
             .as_ref()
             .map(|l| l.layout)
@@ -491,15 +1321,12 @@ impl RowScope {
             None if inline => RowMode::Inline,
             None => RowMode::Stacked,
         };
-        // Echo-Live's log names every line; bubble lists group.
         let follows = follows && !inline && boxed.is_none();
         let size = h.avatar.size;
         let radius = match h.avatar.shape {
             AvatarShape::Circle => size / 2.0,
             _ => h.avatar.radius.unwrap_or(size * 0.18),
         };
-        // Chat rows name a saved picture (`blob:…`); the local speaker's
-        // avatar is a path or a URL.
         let chat = row.item.kind != SourceKind::Typewriter;
         let bubble_opacity = match &look {
             Some(look) => look.opacity,
@@ -507,9 +1334,6 @@ impl RowScope {
             None => 1.0,
         };
         let has_reply = row.item.reply.is_some() && settings.history.show_quote && h.reply.visible;
-        // All picture-less speakers use the skin's palette. Real profile
-        // pictures remain intact; speaker identity is carried by the name
-        // and role label.
         let accent = skin.palette().accent;
         let (fill, fill_gradient) = match h.avatar.color {
             Some(col) => (skin.color(col), None),
@@ -583,7 +1407,6 @@ impl RowScope {
                 .overlay
                 .with_untracked(|id| *id == crate::windows::OverlayId::History)
             && (chat || !settings.history.chat.separate);
-        // On a card the name and the time sit on the event's own colour.
         let card_styles = look.as_ref().map(|look| {
             let (mut name, mut time) = (name_style.clone(), time_style.clone());
             let opaque = look.fill.a >= 128;
@@ -594,7 +1417,6 @@ impl RowScope {
                     l.paint.text_stroke = None;
                 }
             }
-            // A long name gives way to the amount and time beside it.
             {
                 let nl = Arc::make_mut(&mut name.layout);
                 nl.min_width = Some(LengthSpec::Px(0.0));
@@ -629,11 +1451,9 @@ impl RowScope {
             None => Surface::bubble(&skin, frame_url),
         }
         .materials(materials_on);
-        // How much of what is behind the row its artwork hides.
         let surface_alpha =
             f32::from(look.as_ref().map_or(h.bubble.color, |l| l.fill).a) * bubble_opacity;
         if follows {
-            // Only a group's first bubble points at the avatar.
             bubble_surface.radii[0] = bubble_surface.radii[0].max(h.bubble.radius);
         }
         let mark_size = (h.text.size * look.as_ref().map_or(1.0, |l| l.scale)).max(9.0);
@@ -709,7 +1529,6 @@ impl RowScope {
         matches!(self.metrics.mode, RowMode::Card | RowMode::Notice)
     }
 
-    /// How wide the name may grow in a column `cw` wide.
     fn max_name_for(&self) -> impl Fn(f32) -> f32 + Clone + Send + Sync + 'static {
         let h = self.data.h.clone();
         let (inline, show_time) = (self.inline(), self.metrics.show_time);
@@ -724,8 +1543,6 @@ impl RowScope {
         }
     }
 
-    /// How wide the bubble may grow. Inline rows share the column with the
-    /// name and the time; the time's width is estimated from its digits.
     fn bubble_max(&self) -> impl Fn() -> f32 + Clone + Send + Sync + 'static {
         let h = self.data.h.clone();
         let (inline, show_name, show_time) = (
@@ -759,15 +1576,12 @@ impl RowScope {
         self.paint.card_styles.clone().unwrap_or_default()
     }
 
-    // ---- fields
-
     fn avatar(&self) -> Option<AnyView> {
         if !self.metrics.show_avatar {
             return None;
         }
         let size = self.avatar.size;
         if self.metrics.follows {
-            // The group's later rows keep the slot, so bubbles line up.
             return Some(
                 widget(
                     Stack::row(0.0)
@@ -793,8 +1607,6 @@ impl RowScope {
                 },
             )));
         }
-        // The initial on its colour, with the picture laid over it: a
-        // picture still loading (or unreadable) leaves the initial showing.
         let asset = self.data.row.item.avatar.clone();
         let (radius, ring, fill, fill_gradient) = (
             self.avatar.radius,
@@ -847,42 +1659,39 @@ impl RowScope {
         let mut name_style = self.paint.name_style.clone();
         {
             let l = Arc::make_mut(&mut name_style.layout);
-            // A longer role or time shrinks the plate further: the name
-            // shrinks with it, so its ellipsis stays inside rather than
-            // clipped.
             l.min_width = Some(LengthSpec::Px(0.0));
             l.flex_shrink = Some(1.0);
         }
         let max_name_text = self.max_name_for();
         let max_name_plate = self.max_name_for();
-        widget(
-            Surface::optional_stack(
-                self.paint.name_plate.as_ref(),
-                Stack::row(0.0).padding_xy(plate_pad[0], plate_pad[1]),
-            )
-            .with_layout(|l| {
+        let text = widget(
+            Text::new(self.data.h.name(&self.data.row.item.author))
+                .style(name_style)
+                .truncating(),
+        )
+        .bind(move |t: &mut Text| {
+            let mn = max_name_text(col_w.get());
+            Arc::make_mut(&mut t.style.layout).max_width = Some(LengthSpec::Px(
+                (mn - plate_pad[0] * 2.0 - plate_border).max(12.0),
+            ));
+        })
+        .into_any();
+        render_surface_with_layers_by(
+            self.paint.name_plate.as_ref(),
+            Stack::row(0.0).padding_xy(plate_pad[0], plate_pad[1]),
+            |l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.overflow_x = OverflowSpec::Hidden;
                 l.flex_shrink = Some(1.0);
-            }),
+            },
+            None,
+            SurfaceLayers::with_content(vec![text]),
+            move |el| {
+                el.bind(move |s: &mut Stack| {
+                    s.layout_mut().max_width = Some(LengthSpec::Px(max_name_plate(col_w.get())));
+                })
+            },
         )
-        .bind(move |s: &mut Stack| {
-            s.layout_mut().max_width = Some(LengthSpec::Px(max_name_plate(col_w.get())));
-        })
-        .children(
-            widget(
-                Text::new(self.data.h.name(&self.data.row.item.author))
-                    .style(name_style)
-                    .truncating(),
-            )
-            .bind(move |t: &mut Text| {
-                let mn = max_name_text(col_w.get());
-                Arc::make_mut(&mut t.style.layout).max_width = Some(LengthSpec::Px(
-                    (mn - plate_pad[0] * 2.0 - plate_border).max(12.0),
-                ));
-            }),
-        )
-        .into_any()
     }
 
     fn name(&self) -> Option<AnyView> {
@@ -938,7 +1747,6 @@ impl RowScope {
         })
     }
 
-    /// Who is talking, once live chat shares the history list.
     fn role(&self) -> Option<AnyView> {
         let shows = self.metrics.show_name
             && !self.inline()
@@ -998,7 +1806,6 @@ impl RowScope {
             return None;
         }
         let reply = self.data.row.item.reply.as_ref()?;
-        // The quote sits above the bubble, on the panel (if any).
         Some(super::super::quote::quote_view(
             self.data.ui,
             &self.data.skin,
@@ -1031,7 +1838,6 @@ impl RowScope {
         })
     }
 
-    /// The line's document, revealed as it types.
     fn body(&self) -> AnyView {
         let ui = self.data.ui;
         let row_sig = self.data.row_sig;
@@ -1074,8 +1880,6 @@ impl RowScope {
                 }
                 if let Some(look) = body_look.as_ref().filter(|l| l.text != base.color) {
                     base.color = look.text;
-                    // An outline or glow drawn for the skin's own ink would
-                    // smear a colour chosen for this fill.
                     if look.fill.a >= 128 {
                         base.stroke = None;
                         base.shadow = None;
@@ -1114,8 +1918,6 @@ impl RowScope {
             .into_any()
         })
     }
-
-    // ---- sections
 
     fn wrap_frame(&self, children: Vec<AnyView>) -> AnyView {
         row_frame(
@@ -1381,7 +2183,7 @@ impl RowScope {
     }
 }
 
-pub(super) fn message_view(
+fn message_view(
     ui: Stage,
     row_sig: Signal<Arc<HistoryRow>>,
     follows: bool,

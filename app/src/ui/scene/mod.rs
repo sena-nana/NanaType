@@ -3,7 +3,9 @@
 
 pub mod compat;
 pub mod context;
+pub(crate) mod display_track;
 pub mod kit;
+pub(crate) mod log_feed;
 pub mod meta;
 pub mod renderer;
 pub mod windows;

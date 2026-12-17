@@ -3,13 +3,12 @@
 //! keeps its colours, effects and stickers; with "typing along" sync the
 //! newest row reveals in step with the typewriter.
 
-mod event_look;
-mod list;
-mod row;
-mod selection;
+pub(crate) mod event_look;
+pub(crate) mod selection;
 
-pub use list::{focus_search, history_window as history_window_stage, history_window_with};
-pub use row::{local_hm, local_time};
+pub use super::scene::log_feed::{
+    focus_search, history_window as history_window_stage, history_window_with, local_hm, local_time,
+};
 pub use selection::{
     FadeSchedule, fade_schedule, frame_demand, row_matches, search_allowed, search_allowed_for,
 };
@@ -25,9 +24,11 @@ mod tests {
     use nanatype_model::{Document, HistoryItem, LineId, Rgba8, SourceKind};
     use nanatype_skin::{HistoryEase, HistoryEntrance};
 
+    use super::super::scene::log_feed::{
+        ROWS_BUILT, bubble_view, inline_name_width, inline_time_fits,
+    };
     use super::super::surface::Surface;
     use super::super::{SceneFrameDemand, Stage, c};
-    use super::row::{ROWS_BUILT, bubble_view, inline_name_width, inline_time_fits};
     use super::selection::{Selection, follow_ups, selected_rows, visible_keys};
     use super::*;
 

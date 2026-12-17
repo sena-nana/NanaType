@@ -14,11 +14,17 @@ defineMeta({
 </script>
 
 <template>
-  <NanaDialogue class="dialogue-root" />
+  <DisplayTrack class="dialogue-root">
+    <RichTextReveal class="dialogue-text" :bind="dialogue.document" follow-overflow />
+  </DisplayTrack>
 </template>
 
 <style scoped>
 .dialogue-root {
+  width: fill;
+  height: fill;
+}
+.dialogue-text {
   width: fill;
   height: fill;
 }

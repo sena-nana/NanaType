@@ -14,9 +14,9 @@ use nanatype_template::{TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec 
 
 use super::super::overflow;
 use super::super::rich::{Env, Look, RevealPlan, to_rich_with_palette};
+use super::super::scene::display_track::{Source, vertical_text};
 use super::super::surface::{self};
 use super::super::{Stage, c};
-use super::chrome::{Source, vertical_text};
 use super::track::drawn_untracked_for;
 
 /// Base text look a document is drawn with (skin dialogue text or history text).
@@ -54,7 +54,7 @@ pub struct Base {
     pub ink: Option<super::super::rich::BoxInk>,
 }
 
-pub(super) fn skin_mask(
+pub(crate) fn skin_mask(
     skin: &PreparedSkin,
     name: Option<&str>,
     scope: nanatype_skin::TransitionScope,
@@ -337,7 +337,7 @@ fn select_presentation_mode(
 
 /// [`document`] for the typewriter's page `follow`: the node is recorded in
 /// `ui.display.text_node` and its reveal times published for the host to follow.
-pub(super) fn document_on(
+pub(crate) fn document_on(
     ui: Stage,
     doc: &Document,
     base: &Base,
@@ -345,13 +345,15 @@ pub(super) fn document_on(
     follow: Option<overflow::PageKey>,
     source: Source,
 ) -> AnyView {
-    let urls = ui.display.asset_urls.get_untracked();
+    let init_urls = ui.display.asset_urls.get_untracked();
+    let init_locale = ui.chrome.locale.get_untracked();
+    let init_urls_ptr = Arc::as_ptr(&init_urls) as usize;
     let look = base.look();
     let env = Env {
         look: &look,
-        urls: &urls,
+        urls: &init_urls,
         editor: false,
-        locale: ui.chrome.locale.get_untracked(),
+        locale: init_locale,
     };
     let (rich, palette) = to_rich_with_palette(doc, &env);
     let setting = ui.chrome.settings.with_untracked(|s| s.playback.entrance);
@@ -468,9 +470,10 @@ pub(super) fn document_on(
     let doc = doc.clone();
     let look = look.clone();
     let responsive = base.responsive_text;
+    let last_rich_key = std::sync::Mutex::new((init_urls_ptr, init_locale, false, 0u32));
     let update_view = move |v: &mut RichTextView| {
+        let vertical = responsive && vertical_text(ui);
         if responsive {
-            let vertical = vertical_text(ui);
             let l = Arc::make_mut(&mut v.style.layout);
             l.writing_mode = Some(if vertical {
                 nana_ui_core::WritingModeSpec::VerticalRl
@@ -487,30 +490,45 @@ pub(super) fn document_on(
             l.flex_shrink = Some(0.0);
         }
         let urls = ui.display.asset_urls.get();
-        let (mut rich, _) = to_rich_with_palette(
-            &doc,
-            &Env {
-                look: &look,
-                urls: &urls,
-                editor: false,
-                locale: ui.chrome.locale.get(),
-            },
+        let locale = ui.chrome.locale.get();
+        let vertical_h = if vertical {
+            ui.display.size.get()[1]
+        } else {
+            0.0
+        };
+        let key = (
+            Arc::as_ptr(&urls) as usize,
+            locale,
+            vertical,
+            vertical_h.to_bits(),
         );
-        if responsive && vertical_text(ui) {
-            let h = ui.display.size.get()[1];
-            super::super::rich::vertical_objects(&mut rich, &look, h * 0.5);
+        let mut last = last_rich_key.lock().unwrap();
+        if *last != key {
+            *last = key;
+            let (mut rich, _) = to_rich_with_palette(
+                &doc,
+                &Env {
+                    look: &look,
+                    urls: &urls,
+                    editor: false,
+                    locale,
+                },
+            );
+            if vertical {
+                super::super::rich::vertical_objects(&mut rich, &look, vertical_h * 0.5);
+            }
+            if v.value != rich {
+                v.value = rich;
+            }
         }
-        if v.value != rich {
-            v.value = rich;
-        }
+        drop(last);
         if responsive {
-            let vertical = vertical_text(ui);
             let width = vertical.then(|| {
                 super::super::rich::vertical_extent(
                     &v.value,
                     &v.style,
                     ui.display.text_area_height.get().max(1.),
-                    ui.chrome.locale.get(),
+                    locale,
                 )
             });
             let l = Arc::make_mut(&mut v.style.layout);

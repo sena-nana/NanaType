@@ -11,8 +11,8 @@ use nana_ui::runtime::view::{Signal, signal};
 use nanatype_core::DisplayView;
 use nanatype_model::{EntranceKind, LineId};
 
+use super::super::scene::display_track::Source;
 use super::super::{ChromeStage, DisplayStage, PreviewStage, SceneFrameDemand, Stage};
-use super::chrome::Source;
 
 /// The box fades in and rises into place when a line appears on an empty
 /// box, and fades out when it clears. No overshoot: a box that bounces
@@ -112,7 +112,7 @@ impl DisplayTrackState {
 
     /// Seed state for a fresh `dialogue_box` mount: a box mounted with a line
     /// already present starts opaque at once.
-    pub(super) fn reset(&self, initial: Arc<DisplayView>) {
+    pub(crate) fn reset(&self, initial: Arc<DisplayView>) {
         let empty = initial.empty;
         self.state.set(TrackSnapshot {
             shown: initial,
@@ -160,11 +160,11 @@ impl DisplayTrackState {
 }
 
 /// The typewriter's view as drawn, pure tracked read.
-pub(super) fn drawn(display: DisplayStage) -> Arc<DisplayView> {
+pub(crate) fn drawn(display: DisplayStage) -> Arc<DisplayView> {
     display.track.drawn()
 }
 
-pub(super) fn drawn_for_stage(
+pub(crate) fn drawn_for_stage(
     display: DisplayStage,
     preview: PreviewStage,
     source: Source,
@@ -175,11 +175,11 @@ pub(super) fn drawn_for_stage(
     }
 }
 
-pub(super) fn drawn_for(ui: Stage, source: Source) -> Arc<DisplayView> {
+pub(crate) fn drawn_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     drawn_for_stage(ui.display, ui.preview, source)
 }
 
-pub(super) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView> {
+pub(crate) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     match source {
         Source::Preview => ui.preview.display.get_untracked(),
         Source::Display => ui.display.track.drawn_untracked(),
@@ -188,7 +188,7 @@ pub(super) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView>
 
 /// The display box's opacity and entrance rise at `now`: hidden while empty,
 /// then its entrance, exit and `[fade]`.
-pub(super) fn box_presence(
+pub(crate) fn box_presence(
     display: DisplayStage,
     view: &DisplayView,
     now: u64,

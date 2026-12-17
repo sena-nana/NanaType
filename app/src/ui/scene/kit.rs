@@ -1,15 +1,15 @@
 //! Skin Kit v1 host authoritative renderers.
 //!
-//! Renders the 14 medium-granularity Skin Kit v1 components using the active
+//! Renders the 12 medium-granularity Skin Kit v1 components using the active
 //! skin's [`DesignSystem`], [`Surface`], and [`apply_text_style`] primitives,
-//! reusing host [`dialogue`], [`history`], [`avatar`], and [`shader_effects`] helpers.
+//! reusing host [`avatar`] and [`shader_effects`] helpers.
 //!
 //! Unified onto `nanatype_template::skin_kit` (`SKIN_KIT_VERSION = 1`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
 
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nana_ui::runtime::{
@@ -24,14 +24,17 @@ use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_skin::PreparedSkin;
 use nanatype_template::{
-    DecorLayer, DecorWhen, DesignSystem, LegacyHostStageKind, NodeLayout, ProgressVariant,
-    SizeSpec, SurfaceRole, SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
+    DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, SurfaceRole,
+    SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
 };
 
-use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
+use super::super::avatar::{asset_avatar_with_fg, reactive_picture, resolve_asset_url};
 use super::super::dialogue::{self, Source as DialogueSource};
 use super::super::shader_effects;
-use super::super::surface::{Surface, apply_text_style, restyle_surface};
+use super::super::surface::{
+    Surface, SurfaceLayers, apply_text_style, render_surface_with_layers,
+    render_surface_with_layers_by, restyle_surface, surface_stack,
+};
 use super::super::{Stage, c, restyle, tnum};
 use super::context::BindingValue;
 use super::renderer::{RingPainter, apply_node_layout};
@@ -168,12 +171,14 @@ impl KitSlots {
     }
 }
 
+type KitPropEvalFn = Arc<dyn Fn(&str) -> Option<BindingValue> + Send + Sync>;
+
 /// Per-prop reactive evaluator passed by the scene renderer so Skin Kit
 /// components update leaf nodes in place via `.bind(...)` without full
 /// subtree teardown.
 #[derive(Clone)]
 pub struct KitPropReader {
-    eval_prop: Arc<dyn Fn(&str) -> Option<BindingValue> + Send + Sync>,
+    eval_prop: KitPropEvalFn,
     eval_accent: Arc<dyn Fn() -> Option<Rgba8> + Send + Sync>,
     is_dynamic: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     needs_accent: bool,
@@ -257,7 +262,6 @@ pub struct KitProps {
     pub vertical: bool,
     pub size: Option<f32>,
     pub active: bool,
-    pub feed: Option<String>,
     pub draw: Vec<DrawCommand>,
     pub canvas_signal: Option<Signal<Arc<nanatype_plugins::CanvasBuffer>>>,
     pub reactive: Option<KitPropReader>,
@@ -305,7 +309,6 @@ impl KitProps {
             "vertical" => self.vertical = val.is_truthy(),
             "size" => self.size = val.as_number().map(|n| n as f32),
             "active" => self.active = val.is_truthy(),
-            "feed" => self.feed = Some(val.as_text()),
             _ => {}
         }
     }
@@ -502,83 +505,90 @@ fn build_surface_container(
         resolved.min_height,
         resolved.max_height,
     );
-    let stack = surf.stack(base_stack).with_layout(move |l| {
-        l.position = PositionSpec::Relative;
-        apply_kit_layout_safety(l, &nl, pad, min_w, max_w, min_h, max_h);
-        // Re-apply merged padding when `nl.padding` was None/Some, preserving
-        // the box-size clamp above so fixed-size boxes never overflow.
-        if nl.padding.is_some() {
-            clear_decor(l, clearance);
-            if let Some(SizeSpec::Px(w)) = nl.width {
-                let w = w.max(0.0);
-                if let (Some(LengthSpec::Px(pl)), Some(LengthSpec::Px(pr))) =
-                    (l.padding_left, l.padding_right)
-                    && pl + pr > w
-                    && (pl + pr) > 0.0
-                {
-                    let scale = w / (pl + pr);
-                    l.padding_left = Some(LengthSpec::Px(pl * scale));
-                    l.padding_right = Some(LengthSpec::Px(pr * scale));
-                }
-            }
-            if let Some(SizeSpec::Px(h)) = nl.height {
-                let h = h.max(0.0);
-                if let (Some(LengthSpec::Px(pt)), Some(LengthSpec::Px(pb))) =
-                    (l.padding_top, l.padding_bottom)
-                    && pt + pb > h
-                    && (pt + pb) > 0.0
-                {
-                    let scale = h / (pt + pb);
-                    l.padding_top = Some(LengthSpec::Px(pt * scale));
-                    l.padding_bottom = Some(LengthSpec::Px(pb * scale));
-                }
-            }
-        }
-    });
-
-    let mut all_children: Vec<AnyView> = Vec::new();
-    all_children.extend(below_decor);
-    all_children.extend(below_shaders);
-    all_children.extend(content);
-    all_children.extend(above_shaders);
-    all_children.extend(above_decor);
-    if let Some(slot_layer) = wrap_decor_slot(decor_slot) {
-        all_children.push(slot_layer);
-    }
-
-    let mut el = widget(stack);
-    if let Some(k) = props.id.as_deref() {
-        el = el.key(k.to_owned());
-    }
-    if let Some(reader) = props.reactive.as_ref() {
+    let layers = SurfaceLayers {
+        below_decor,
+        below_shaders,
+        content,
+        above_shaders,
+        above_decor,
+        extra_overlays: wrap_decor_slot(decor_slot).into_iter().collect(),
+    };
+    let reactive = props.reactive.as_ref().and_then(|reader| {
         let dynamic_variant = reader.has_dynamic(&["variant"]);
         let dynamic_active =
             component == KitComponent::NanaListItem && reader.has_dynamic(&["active"]);
-        if reader.needs_accent() || dynamic_variant || dynamic_active {
-            let reader = reader.clone();
-            let ctx = ctx.clone();
-            let density = props.density;
-            let static_variant = props.variant.clone();
-            let static_active = props.active;
-            el = el.bind(move |s: &mut Stack| {
-                let variant = reader.text("variant").or_else(|| static_variant.clone());
-                let mut resolved = ctx.resolve_component(component, density, variant.as_deref());
-                if component == KitComponent::NanaListItem
-                    && reader.bool("active").unwrap_or(static_active)
-                {
-                    resolved.surface.border_color = ThemeColor::Accent;
-                    resolved.surface.border_width = resolved.surface.border_width.max(1.0);
+        (reader.needs_accent() || dynamic_variant || dynamic_active).then(|| {
+            (
+                reader.clone(),
+                ctx.clone(),
+                props.density,
+                props.variant.clone(),
+                props.active,
+            )
+        })
+    });
+
+    render_surface_with_layers_by(
+        Some(&surf),
+        base_stack,
+        move |l| {
+            l.position = PositionSpec::Relative;
+            apply_kit_layout_safety(l, &nl, pad, min_w, max_w, min_h, max_h);
+            // Re-apply merged padding when `nl.padding` was None/Some, preserving
+            // the box-size clamp above so fixed-size boxes never overflow.
+            if nl.padding.is_some() {
+                clear_decor(l, clearance);
+                if let Some(SizeSpec::Px(w)) = nl.width {
+                    let w = w.max(0.0);
+                    if let (Some(LengthSpec::Px(pl)), Some(LengthSpec::Px(pr))) =
+                        (l.padding_left, l.padding_right)
+                        && pl + pr > w
+                        && (pl + pr) > 0.0
+                    {
+                        let scale = w / (pl + pr);
+                        l.padding_left = Some(LengthSpec::Px(pl * scale));
+                        l.padding_right = Some(LengthSpec::Px(pr * scale));
+                    }
                 }
-                let mut ctx_eval = ctx.clone();
-                if reader.needs_accent() {
-                    ctx_eval.dynamic_accent = reader.accent();
+                if let Some(SizeSpec::Px(h)) = nl.height {
+                    let h = h.max(0.0);
+                    if let (Some(LengthSpec::Px(pt)), Some(LengthSpec::Px(pb))) =
+                        (l.padding_top, l.padding_bottom)
+                        && pt + pb > h
+                        && (pt + pb) > 0.0
+                    {
+                        let scale = h / (pt + pb);
+                        l.padding_top = Some(LengthSpec::Px(pt * scale));
+                        l.padding_bottom = Some(LengthSpec::Px(pb * scale));
+                    }
                 }
-                let surf = surface_from_spec(&ctx_eval, &resolved.surface);
-                restyle_surface(s, &surf);
-            });
-        }
-    }
-    el.children(all_children).into_any()
+            }
+        },
+        props.id.clone(),
+        layers,
+        move |mut el| {
+            if let Some((reader, ctx, density, static_variant, static_active)) = reactive {
+                el = el.bind(move |s: &mut Stack| {
+                    let variant = reader.text("variant").or_else(|| static_variant.clone());
+                    let mut resolved =
+                        ctx.resolve_component(component, density, variant.as_deref());
+                    if component == KitComponent::NanaListItem
+                        && reader.bool("active").unwrap_or(static_active)
+                    {
+                        resolved.surface.border_color = ThemeColor::Accent;
+                        resolved.surface.border_width = resolved.surface.border_width.max(1.0);
+                    }
+                    let mut ctx_eval = ctx.clone();
+                    if reader.needs_accent() {
+                        ctx_eval.dynamic_accent = reader.accent();
+                    }
+                    let surf = surface_from_spec(&ctx_eval, &resolved.surface);
+                    restyle_surface(s, &surf);
+                });
+            }
+            el
+        },
+    )
 }
 
 /// Space kept between a foreground decoration and the content it borders.
@@ -806,19 +816,6 @@ pub fn render_kit_component(
         KitComponent::NanaAlert => render_nana_alert(ctx, props, slots),
         KitComponent::NanaStat => render_nana_stat(ctx, props, slots),
         KitComponent::NanaCanvas => render_nana_canvas(ctx, props, slots),
-    }
-}
-
-/// Temporary Wave-4 bridge for built-in `<NanaDialogue>` / `<NanaLog>` host stages.
-pub fn render_legacy_host_stage(
-    kind: LegacyHostStageKind,
-    ctx: &KitContext,
-    props: &KitProps,
-    slots: KitSlots,
-) -> AnyView {
-    match kind {
-        LegacyHostStageKind::Dialogue => render_nana_dialogue(ctx, props, slots),
-        LegacyHostStageKind::Log => render_nana_log(ctx, props, slots),
     }
 }
 
@@ -1288,32 +1285,34 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
     let surf = surface_from_spec(ctx, &resolved.surface);
     let nl = props.layout.clone();
 
-    let stack = surf.stack(Stack::column(0.0)).with_layout(move |l| {
-        l.position = PositionSpec::Relative;
-        l.padding = Default::default();
-        if vertical {
-            l.width = Some(LengthSpec::Px(thickness));
-            l.height = Some(LengthSpec::Fill);
-        } else {
-            l.width = Some(LengthSpec::Fill);
-            l.height = Some(LengthSpec::Px(thickness));
-        }
-        l.overflow_x = OverflowSpec::Visible;
-        l.overflow_y = OverflowSpec::Visible;
-        apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
-    });
-    let mut children = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
-    children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, false));
-    children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, true));
-    children.extend(decor_overlay_views(
-        ctx,
-        &resolved.surface,
-        DecorLayer::Above,
-    ));
-    if let Some(extra) = wrap_decor_slot(slots.decor) {
-        children.push(extra);
-    }
-    attach_id_and_children(stack, props.id.as_deref(), children)
+    let layers = SurfaceLayers {
+        below_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
+        below_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, false),
+        content: Vec::new(),
+        above_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, true),
+        above_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+        extra_overlays: wrap_decor_slot(slots.decor).into_iter().collect(),
+    };
+    render_surface_with_layers(
+        Some(&surf),
+        Stack::column(0.0),
+        move |l| {
+            l.position = PositionSpec::Relative;
+            l.padding = Default::default();
+            if vertical {
+                l.width = Some(LengthSpec::Px(thickness));
+                l.height = Some(LengthSpec::Fill);
+            } else {
+                l.width = Some(LengthSpec::Fill);
+                l.height = Some(LengthSpec::Px(thickness));
+            }
+            l.overflow_x = OverflowSpec::Visible;
+            l.overflow_y = OverflowSpec::Visible;
+            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
+        },
+        props.id.clone(),
+        layers,
+    )
 }
 
 /// 7. `NanaAvatar`: circular/rounded avatar with image & initial fallback,
@@ -1419,24 +1418,16 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             )
             .bind(move |s: &mut Stack| {
                 let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
-                let url = raw.filter(|s| !s.is_empty()).and_then(|a| {
-                    stage
-                        .display
-                        .asset_urls
-                        .with(|u| u.get(&a).cloned())
-                        .or_else(|| {
-                            if a.starts_with("blob:") {
-                                None
-                            } else if a.contains("://") || a.starts_with("data:") {
-                                Some(a)
-                            } else {
-                                crate::media::url(std::path::Path::new(&a), None)
-                            }
-                        })
-                });
-                let image =
-                    url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
-                s.layout_mut().paint.background_layers = image.into_iter().collect();
+                let url = raw
+                    .filter(|s| !s.is_empty())
+                    .and_then(|a| resolve_asset_url(stage, &a));
+                let next_layers: Vec<BackgroundImage> = url
+                    .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover))
+                    .into_iter()
+                    .collect();
+                if s.node_style().layout.paint.background_layers != next_layers {
+                    s.layout_mut().paint.background_layers = next_layers;
+                }
             })
             .into_any()
         } else {
@@ -1897,92 +1888,34 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
     )
 }
 
-/// 12. `NanaDialogue`: specialized primitive delegating to the host's authoritative
-///     [`dialogue`] module without duplicating layout/typewriter/shader logic.
-pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
-    let nl = props.layout.clone();
-    let wrap_bounds = |inner: AnyView| -> AnyView {
-        if nl == NodeLayout::default() && props.id.is_none() {
-            return inner;
-        }
-        let stack = Stack::fill_column(0.0).with_layout(move |l| {
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-            l.overflow_x = OverflowSpec::Visible;
-            l.overflow_y = OverflowSpec::Visible;
-            l.position = PositionSpec::Relative;
-            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
-        });
-        attach_id_and_children(stack, props.id.as_deref(), inner)
-    };
-
-    let host_frame = ctx
-        .stage
-        .map(|stage| dialogue::dialogue_box(stage, ctx.dialogue_source));
-    if let Some(frame) = host_frame {
-        let has_extra =
-            slots.title.is_some() || !slots.default.is_empty() || !slots.decor.is_empty();
-        if !has_extra {
-            return wrap_bounds(frame);
-        }
-        let mut children = Vec::new();
-        if let Some(t) = slots.title {
-            children.push(t);
-        }
-        children.push(frame);
-        children.extend(slots.default);
-        if let Some(extra_decor) = wrap_decor_slot(slots.decor) {
-            children.push(extra_decor);
-        }
-        let stack = Stack::column(0.0).with_layout(|l| {
-            l.position = PositionSpec::Relative;
-        });
-        return wrap_bounds(attach_id_and_children(stack, None, children));
-    }
-
-    // Static fallback when mounted without a live Stage (e.g. isolated unit render).
-    let resolved = ctx.resolve_component(
-        KitComponent::NanaFrame,
-        props.density,
-        props.variant.as_deref(),
-    );
-    let mut children = Vec::new();
-    if let Some(t) = slots.title {
-        children.push(t);
-    } else if let Some(title) = &props.title {
-        children.push(single_line_text(
-            title.clone(),
-            ctx.text_style(&resolved.heading, None, None),
-            true,
-        ));
-    }
-    if !slots.default.is_empty() {
-        children.extend(slots.default);
-    } else if let Some(text) = &props.text {
-        children.push(single_line_text(
-            text.clone(),
-            ctx.text_style(&resolved.body, None, None),
-            false,
-        ));
-    }
-    build_surface_container(
-        ctx,
-        KitComponent::NanaFrame,
-        &resolved,
-        Stack::column(resolved.gap),
-        props,
-        slots.decor,
-        children,
-    )
-}
-
 static NEXT_CANVAS_PAINTER_REV: AtomicU64 = AtomicU64::new(1);
 
+/// Minimal lock-guarded atomic `Arc` slot for sharing reactive [`CanvasBuffer`]
+/// snapshots between the UI binding closure and [`KitCanvasPainter`].
+struct ArcSwap<T>(RwLock<Arc<T>>);
+
+impl<T> ArcSwap<T> {
+    fn new(val: Arc<T>) -> Self {
+        Self(RwLock::new(val))
+    }
+
+    fn load(&self) -> Arc<T> {
+        Arc::clone(&self.0.read().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn store(&self, val: Arc<T>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = val;
+    }
+}
+
 enum CanvasPainterSource {
-    Static(Vec<DrawCommand>),
+    Static {
+        commands: Vec<DrawCommand>,
+        key: u64,
+    },
     Reactive {
-        _signal: Signal<Arc<nanatype_plugins::CanvasBuffer>>,
-        buffer: Arc<nanatype_plugins::CanvasBuffer>,
+        slot: Arc<ArcSwap<nanatype_plugins::CanvasBuffer>>,
+        key: u64,
     },
 }
 
@@ -1990,7 +1923,18 @@ struct KitCanvasPainter {
     source: CanvasPainterSource,
     padding: [f32; 4],
     radius: f32,
-    key: u64,
+}
+
+/// Slice `commands` starting at the final `DrawCommand::Clear`, so commands
+/// emitted before a clear never paint underneath it.
+fn effective_draw_commands(commands: &[DrawCommand]) -> &[DrawCommand] {
+    match commands
+        .iter()
+        .rposition(|cmd| matches!(cmd, DrawCommand::Clear { .. }))
+    {
+        Some(idx) => &commands[idx..],
+        None => commands,
+    }
 }
 
 impl KitCanvasPainter {
@@ -2065,19 +2009,20 @@ impl KitCanvasPainter {
             }
         }
         Self {
-            source: CanvasPainterSource::Static(draw),
+            source: CanvasPainterSource::Static {
+                commands: draw,
+                key: hash.finish(),
+            },
             padding,
             radius,
-            key: hash.finish(),
         }
     }
 
-    fn from_signal(
-        signal: Signal<Arc<nanatype_plugins::CanvasBuffer>>,
-        buffer: Arc<nanatype_plugins::CanvasBuffer>,
+    fn from_slot(
+        slot: Arc<ArcSwap<nanatype_plugins::CanvasBuffer>>,
+        revision: u64,
         padding: [f32; 4],
         radius: f32,
-        revision: u64,
     ) -> Self {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         padding.map(f32::to_bits).hash(&mut hash);
@@ -2085,73 +2030,50 @@ impl KitCanvasPainter {
         revision.hash(&mut hash);
         Self {
             source: CanvasPainterSource::Reactive {
-                _signal: signal,
-                buffer,
+                slot,
+                key: hash.finish(),
             },
             padding,
             radius,
-            key: hash.finish(),
         }
     }
 
-    fn commands(&self) -> &[DrawCommand] {
-        match &self.source {
-            CanvasPainterSource::Static(cmds) => cmds.as_slice(),
-            CanvasPainterSource::Reactive { buffer, .. } => buffer.commands.as_slice(),
-        }
-    }
-}
-
-fn rgba8_to_f32(color: [u8; 4]) -> [f32; 4] {
-    color.map(|ch| f32::from(ch) / 255.0)
-}
-
-impl Painter for KitCanvasPainter {
-    fn paint(&self, cx: &mut PaintContext<'_>) {
-        let b = cx.bounds();
-        let [pl, pt, pr, pb] = self.padding;
-        let cx_x = b.x + pl;
-        let cx_y = b.y + pt;
-        let inner_w = (b.width - pl - pr).max(1.0);
-        let inner_h = (b.height - pt - pb).max(1.0);
-        let mut clip = PaintPath::new();
-        let r = self.radius.clamp(0.0, (inner_w * 0.5).min(inner_h * 0.5));
-        if r > 0.5 {
-            let k = r * 0.552_284_8;
-            let (x0, y0, x1, y1) = (cx_x, cx_y, cx_x + inner_w, cx_y + inner_h);
-            clip.move_to(x0 + r, y0);
-            clip.line_to(x1 - r, y0);
-            clip.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
-            clip.line_to(x1, y1 - r);
-            clip.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
-            clip.line_to(x0 + r, y1);
-            clip.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
-            clip.line_to(x0, y0 + r);
-            clip.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
-        } else {
-            clip.move_to(cx_x, cx_y);
-            clip.line_to(cx_x + inner_w, cx_y);
-            clip.line_to(cx_x + inner_w, cx_y + inner_h);
-            clip.line_to(cx_x, cx_y + inner_h);
-        }
-        clip.close();
-
-        cx.save();
-        cx.push_clip(&clip);
-        cx.translate(cx_x, cx_y);
-        for cmd in self.commands() {
+    fn paint_commands(
+        cx: &mut PaintContext<'_>,
+        commands: &[DrawCommand],
+        inner_w: f32,
+        inner_h: f32,
+        logical_dims: Option<[f32; 2]>,
+    ) {
+        let (logical_w, logical_h) = match logical_dims {
+            Some([w, h]) if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 => {
+                let sx = inner_w / w;
+                let sy = inner_h / h;
+                if (sx - 1.0).abs() > 1e-4 || (sy - 1.0).abs() > 1e-4 {
+                    cx.scale(sx, sy);
+                }
+                (w, h)
+            }
+            _ => (inner_w, inner_h),
+        };
+        for cmd in effective_draw_commands(commands) {
             match cmd {
                 DrawCommand::Clear { color } => {
-                    cx.rounded_rect(
-                        LayoutBox {
-                            x: 0.0,
-                            y: 0.0,
-                            width: inner_w,
-                            height: inner_h,
-                        },
-                        0.0,
-                        BoxPaint::fill(rgba8_to_f32(*color)),
-                    );
+                    // Commands prior to the final Clear were already skipped;
+                    // a transparent Clear leaves the canvas background cleanly
+                    // empty without painting an invisible rect.
+                    if color[3] > 0 {
+                        cx.rounded_rect(
+                            LayoutBox {
+                                x: 0.0,
+                                y: 0.0,
+                                width: logical_w,
+                                height: logical_h,
+                            },
+                            0.0,
+                            BoxPaint::fill(rgba8_to_f32(*color)),
+                        );
+                    }
                 }
                 DrawCommand::Rect { rect, color } => {
                     cx.rounded_rect(
@@ -2251,8 +2173,8 @@ impl Painter for KitCanvasPainter {
                             LayoutBox {
                                 x: pos[0],
                                 y: pos[1],
-                                width: (inner_w - pos[0]).max(1.0),
-                                height: (inner_h - pos[1]).max(1.0),
+                                width: (logical_w - pos[0]).max(1.0),
+                                height: (logical_h - pos[1]).max(1.0),
                             },
                             pt,
                         );
@@ -2260,87 +2182,75 @@ impl Painter for KitCanvasPainter {
                 }
             }
         }
+    }
+}
+
+fn rgba8_to_f32(color: [u8; 4]) -> [f32; 4] {
+    color.map(|ch| f32::from(ch) / 255.0)
+}
+
+impl Painter for KitCanvasPainter {
+    fn paint(&self, cx: &mut PaintContext<'_>) {
+        let b = cx.bounds();
+        let [pl, pt, pr, pb] = self.padding;
+        let cx_x = b.x + pl;
+        let cx_y = b.y + pt;
+        let inner_w = (b.width - pl - pr).max(1.0);
+        let inner_h = (b.height - pt - pb).max(1.0);
+        let mut clip = PaintPath::new();
+        let r = self.radius.clamp(0.0, (inner_w * 0.5).min(inner_h * 0.5));
+        if r > 0.5 {
+            let k = r * 0.552_284_8;
+            let (x0, y0, x1, y1) = (cx_x, cx_y, cx_x + inner_w, cx_y + inner_h);
+            clip.move_to(x0 + r, y0);
+            clip.line_to(x1 - r, y0);
+            clip.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
+            clip.line_to(x1, y1 - r);
+            clip.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
+            clip.line_to(x0 + r, y1);
+            clip.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
+            clip.line_to(x0, y0 + r);
+            clip.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
+        } else {
+            clip.move_to(cx_x, cx_y);
+            clip.line_to(cx_x + inner_w, cx_y);
+            clip.line_to(cx_x + inner_w, cx_y + inner_h);
+            clip.line_to(cx_x, cx_y + inner_h);
+        }
+        clip.close();
+
+        cx.save();
+        cx.push_clip(&clip);
+        cx.translate(cx_x, cx_y);
+        match &self.source {
+            CanvasPainterSource::Static { commands, .. } => {
+                Self::paint_commands(cx, commands, inner_w, inner_h, None);
+            }
+            CanvasPainterSource::Reactive { slot, .. } => {
+                let buf = slot.load();
+                Self::paint_commands(
+                    cx,
+                    &buf.commands,
+                    inner_w,
+                    inner_h,
+                    Some([buf.width, buf.height]),
+                );
+            }
+        }
         cx.pop_clip();
         cx.restore();
     }
 
     fn paint_key(&self) -> u64 {
-        self.key
+        match &self.source {
+            CanvasPainterSource::Static { key, .. } | CanvasPainterSource::Reactive { key, .. } => {
+                *key
+            }
+        }
     }
 }
 
-/// 13. `NanaLog`: specialized primitive delegating to the host's authoritative
-///     [`history`] module.
-pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
-    let nl = props.layout.clone();
-    let host_frame = ctx.stage.map(|stage| {
-        let log_stage = if props.feed.as_deref() == Some("danmaku") {
-            stage.danmaku_log()
-        } else {
-            stage
-        };
-        super::super::history::history_window_with(log_stage, true, || {
-            widget(Stack::column(0.0)).into_any()
-        })
-        .into_any()
-    });
-    if let Some(frame) = host_frame {
-        let has_decor = !slots.decor.is_empty();
-        if nl == NodeLayout::default() && props.id.is_none() && !has_decor {
-            return frame;
-        }
-        let stack = Stack::fill_column(0.0).with_layout(move |l| {
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-            l.overflow_x = OverflowSpec::Visible;
-            l.overflow_y = OverflowSpec::Visible;
-            l.position = PositionSpec::Relative;
-            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
-        });
-        let mut children = vec![frame];
-        if let Some(extra) = wrap_decor_slot(slots.decor) {
-            children.push(extra);
-        }
-        return attach_id_and_children(stack, props.id.as_deref(), children);
-    }
-
-    // Static fallback when mounted without a live Stage (e.g. isolated unit render).
-    let resolved = ctx.resolve_component(
-        KitComponent::NanaPanel,
-        props.density,
-        props.variant.as_deref(),
-    );
-    let mut children = Vec::new();
-    if let Some(t) = slots.title {
-        children.push(t);
-    } else if let Some(title) = &props.title {
-        children.push(single_line_text(
-            title.clone(),
-            ctx.text_style(&resolved.heading, None, None),
-            true,
-        ));
-    }
-    if !slots.default.is_empty() {
-        children.extend(slots.default);
-    } else if let Some(text) = &props.text {
-        children.push(single_line_text(
-            text.clone(),
-            ctx.text_style(&resolved.body, None, None),
-            false,
-        ));
-    }
-    build_surface_container(
-        ctx,
-        KitComponent::NanaPanel,
-        &resolved,
-        Stack::column(resolved.gap),
-        props,
-        slots.decor,
-        children,
-    )
-}
-
-/// 14. `NanaCanvas`: bounded 2D drawing surface clipped to caller dimensions.
+/// 12. `NanaCanvas`: bounded 2D drawing surface clipped to caller dimensions.
 pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaCanvas,
@@ -2348,10 +2258,14 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         props.variant.as_deref(),
     );
     let surf = surface_from_spec(ctx, &resolved.surface);
-    let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
-    let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
-    let below_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, false);
-    let above_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, true);
+    let layers = SurfaceLayers {
+        below_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
+        below_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, false),
+        content: slots.default,
+        above_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, true),
+        above_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+        extra_overlays: wrap_decor_slot(slots.decor).into_iter().collect(),
+    };
     let clearance = decor_clearance(&resolved.surface.decor);
     let nl = props.layout.clone();
     let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
@@ -2361,7 +2275,7 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         base_pad[2].max(clearance[2]),
         base_pad[3].max(clearance[3]),
     ];
-    let mut stack = surf.stack(Stack::column(0.0)).with_layout(move |l| {
+    let mut stack = surface_stack(Some(&surf), Stack::column(0.0), move |l| {
         l.position = PositionSpec::Relative;
         l.overflow_x = OverflowSpec::Hidden;
         l.overflow_y = OverflowSpec::Hidden;
@@ -2381,47 +2295,51 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             resolved.max_height,
         );
     });
-    if props.canvas_signal.is_none() && !props.draw.is_empty() {
+    let radius = resolved.surface.radius;
+    let reactive_canvas = props.canvas_signal.map(|canvas_sig| {
+        let initial_buf = canvas_sig.get_untracked();
+        let initial_ptr = Arc::as_ptr(&initial_buf) as usize;
+        let slot = Arc::new(ArcSwap::new(initial_buf));
+        let initial_rev = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
+        (canvas_sig, initial_ptr, slot, initial_rev)
+    });
+    if let Some((_, _, ref slot, initial_rev)) = reactive_canvas {
+        stack = stack.painter(KitCanvasPainter::from_slot(
+            Arc::clone(slot),
+            initial_rev,
+            pad,
+            radius,
+        ));
+    } else if !props.draw.is_empty() {
         stack = stack.painter(KitCanvasPainter::from_static(
             props.draw.clone(),
             pad,
-            resolved.surface.radius,
+            radius,
         ));
     }
-    let mut children = Vec::new();
-    children.extend(below_decor);
-    children.extend(below_shaders);
-    children.extend(slots.default);
-    children.extend(above_shaders);
-    children.extend(above_decor);
-    if let Some(extra) = wrap_decor_slot(slots.decor) {
-        children.push(extra);
-    }
+
     let mut el = widget(stack);
     if let Some(k) = &props.id {
         el = el.key(k.clone());
     }
-    if let Some(canvas_sig) = props.canvas_signal {
-        let last_ptr = AtomicUsize::new(0);
-        let rev = AtomicU64::new(0);
-        let radius = resolved.surface.radius;
+    if let Some((canvas_sig, initial_ptr, slot, _)) = reactive_canvas {
+        let last_ptr = AtomicUsize::new(initial_ptr);
         el = el.bind(move |s: &mut Stack| {
             let buf = canvas_sig.get();
             let ptr = Arc::as_ptr(&buf) as usize;
-            let prev = last_ptr.swap(ptr, Ordering::Relaxed);
-            let cur_rev = if prev != ptr {
-                let next = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
-                rev.store(next, Ordering::Relaxed);
-                next
-            } else {
-                rev.load(Ordering::Relaxed)
-            };
-            *s = s.clone().painter(KitCanvasPainter::from_signal(
-                canvas_sig, buf, pad, radius, cur_rev,
-            ));
+            if last_ptr.swap(ptr, Ordering::Relaxed) != ptr {
+                slot.store(buf);
+                let next_rev = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
+                *s = s.clone().painter(KitCanvasPainter::from_slot(
+                    Arc::clone(&slot),
+                    next_rev,
+                    pad,
+                    radius,
+                ));
+            }
         });
     }
-    el.children(children).into_any()
+    el.children(layers.into_views()).into_any()
 }
 
 #[cfg(test)]
@@ -2610,25 +2528,6 @@ mod tests {
                                                     },
                                                     KitSlots::default(),
                                                 ),
-                                                render_legacy_host_stage(
-                                                    LegacyHostStageKind::Dialogue,
-                                                    &ctx_render,
-                                                    &KitProps {
-                                                        text: Some("Dialogue line".into()),
-                                                        ..Default::default()
-                                                    },
-                                                    KitSlots::default(),
-                                                ),
-                                                render_legacy_host_stage(
-                                                    LegacyHostStageKind::Log,
-                                                    &ctx_render,
-                                                    &KitProps {
-                                                        title: Some("Log title".into()),
-                                                        text: Some("Log row".into()),
-                                                        ..Default::default()
-                                                    },
-                                                    KitSlots::default(),
-                                                ),
                                                 render_kit_component(
                                                     KitComponent::NanaCanvas,
                                                     &ctx_render,
@@ -2677,9 +2576,6 @@ mod tests {
             "Check bounds",
             "TOTAL",
             "420",
-            "Dialogue line",
-            "Log title",
-            "Log row",
         ] {
             assert!(
                 labels.contains(&expected),
@@ -2723,83 +2619,112 @@ mod tests {
     }
 
     #[test]
-    fn render_nana_log_and_dialogue_static_fallbacks_pass_their_own_component() {
-        use nana_ui::runtime::{DocumentId, RuntimeDocument};
-        use nana_ui_devtools::agent::RuntimeAgentSession;
-
-        let mut skin = PreparedSkin::default();
-        let mut log_style =
-            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaPanel);
-        log_style.surface.border_width = 7.0;
-        let mut dlg_style =
-            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaFrame);
-        dlg_style.surface.border_width = 5.0;
-        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaPanel, log_style);
-        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaFrame, dlg_style);
-
-        let ctx = KitContext::new(Arc::new(skin));
-        let has_border = |view: AnyView, expected_width: f32| -> bool {
-            let id = DocumentId::new(1).unwrap();
-            let mut doc = RuntimeDocument::new(id);
-            doc.context_mut().mount_view_root(id, move || view).unwrap();
-            let mut session = RuntimeAgentSession::new(doc, 400, 200).unwrap();
-            session.screenshot_rgba().unwrap();
-            let dump = session.accessibility_dump();
-            let world = session.document().context().world();
-            let mut root = nana_ui::runtime::StableNodeId::new(dump[0].id).unwrap();
-            while let Some(snap) = world.node(root) {
-                let Some(parent) = snap.parent else { break };
-                root = parent;
-            }
-            let mut stack = vec![root];
-            while let Some(nid) = stack.pop() {
-                if world
-                    .node_style(nid)
-                    .is_some_and(|st| st.layout.border_sides.top_width == Some(expected_width))
-                {
-                    return true;
-                }
-                if let Some(snap) = world.node(nid) {
-                    stack.extend(snap.children);
-                }
-            }
-            false
-        };
-
-        let reactive_props = KitProps {
-            reactive: Some(KitPropReader::new(
-                |name| (name == "variant").then(|| BindingValue::String("default".into())),
-                || None,
-                |name| name == "variant",
-                false,
-            )),
-            ..Default::default()
-        };
-
-        let log_view = render_nana_log(
-            &ctx,
-            &reactive_props,
-            KitSlots {
-                default: vec![widget(Text::new("Log row")).into_any()],
-                ..Default::default()
+    fn kit_canvas_painter_respects_clear_and_logical_dimensions() {
+        let cmds = vec![
+            DrawCommand::Rect {
+                rect: [0.0, 0.0, 100.0, 50.0],
+                color: [255, 0, 0, 255],
             },
-        );
+            DrawCommand::Clear {
+                color: [0, 0, 0, 0],
+            },
+            DrawCommand::Rect {
+                rect: [10.0, 5.0, 20.0, 10.0],
+                color: [0, 255, 0, 255],
+            },
+        ];
+        let sliced = effective_draw_commands(&cmds);
+        assert_eq!(sliced.len(), 2);
+        assert!(matches!(
+            sliced[0],
+            DrawCommand::Clear {
+                color: [0, 0, 0, 0]
+            }
+        ));
+        assert!(matches!(
+            sliced[1],
+            DrawCommand::Rect {
+                color: [0, 255, 0, 255],
+                ..
+            }
+        ));
+
+        // Verify reactive CanvasBuffer renders with logical dimension scaling and
+        // updates paint_key when ArcSwap receives a new buffer.
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        let initial = Arc::new(nanatype_plugins::CanvasBuffer {
+            id: "meter".into(),
+            width: 200.0,
+            height: 100.0,
+            commands: vec![
+                DrawCommand::Rect {
+                    rect: [0.0, 0.0, 200.0, 100.0],
+                    color: [255, 0, 0, 255],
+                },
+                DrawCommand::Clear {
+                    color: [0, 0, 0, 0],
+                },
+                DrawCommand::Rect {
+                    rect: [0.0, 0.0, 200.0, 100.0],
+                    color: [20, 200, 80, 255],
+                },
+            ],
+        });
+        let sig = nana_ui::runtime::view::signal(initial);
+        let ctx = KitContext::new(Arc::new(PreparedSkin::default()));
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                render_kit_component(
+                    KitComponent::NanaCanvas,
+                    &ctx,
+                    &KitProps {
+                        id: Some("logical_canvas".into()),
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Px(100.0)),
+                            height: Some(SizeSpec::Px(50.0)),
+                            padding: Some(nanatype_template::Edges::ZERO),
+                            ..Default::default()
+                        },
+                        canvas_signal: Some(sig),
+                        ..Default::default()
+                    },
+                    KitSlots::default(),
+                )
+            })
+            .unwrap();
+
+        let mut session = RuntimeAgentSession::new(doc, 120, 70).unwrap();
+        let (size1, pixels1) = session.screenshot_rgba().unwrap();
+        // Inside the 100x50 canvas, the green rect (scaled from 200x100 logical coords)
+        // must cover pixel (50, 25) cleanly and NOT show the pre-clear red rect.
+        let idx = ((25 * size1.width + 50) * 4) as usize;
         assert!(
-            has_border(log_view, 7.0),
-            "render_nana_log static fallback should pass KitComponent::NanaPanel"
+            pixels1[idx + 1] > 150 && pixels1[idx] < 80,
+            "expected green scaled rect at (50, 25), got {:?}",
+            &pixels1[idx..idx + 4]
         );
 
-        let dlg_view = render_nana_dialogue(
-            &ctx,
-            &reactive_props,
-            KitSlots {
-                default: vec![widget(Text::new("Dialogue row")).into_any()],
-                ..Default::default()
-            },
-        );
+        // Swap in a transparent clear with no subsequent fill; pre-clear green must disappear.
+        sig.set(Arc::new(nanatype_plugins::CanvasBuffer {
+            id: "meter".into(),
+            width: 200.0,
+            height: 100.0,
+            commands: vec![
+                DrawCommand::Rect {
+                    rect: [0.0, 0.0, 200.0, 100.0],
+                    color: [20, 200, 80, 255],
+                },
+                DrawCommand::Clear {
+                    color: [0, 0, 0, 0],
+                },
+            ],
+        }));
+        let (_size2, pixels2) = session.screenshot_rgba().unwrap();
         assert!(
-            has_border(dlg_view, 5.0),
-            "render_nana_dialogue static fallback should pass KitComponent::NanaFrame"
+            pixels2[idx + 1] < 120,
+            "transparent clear should erase earlier green rect at (50, 25), got {:?}",
+            &pixels2[idx..idx + 4]
         );
     }
 }

@@ -5,8 +5,8 @@ use nanatype_model::{HistoryItem, LineId};
 use nanatype_settings::HistoryDirection;
 
 use super::super::dialogue;
+use super::super::scene::log_feed::{FADE_FRAME_SLACK_MS, ROW_FADE_MS};
 use super::super::{ChromeStage, DisplayStage, LogStage, SceneFrameDemand, Stage};
-use super::row::{FADE_FRAME_SLACK_MS, ROW_FADE_MS};
 
 pub(super) fn direction(chrome: ChromeStage) -> HistoryDirection {
     chrome.settings.with(|s| s.history.direction)
@@ -72,7 +72,7 @@ pub fn search_allowed(s: &nanatype_settings::Settings) -> bool {
 }
 
 /// The search that filters the window now, lowercased; `None` shows all.
-pub(super) fn query(log: LogStage, chrome: ChromeStage) -> Option<String> {
+pub(crate) fn query(log: LogStage, chrome: ChromeStage) -> Option<String> {
     let q = log
         .search
         .with(|q| q.as_deref().map(|q| q.trim().to_lowercase()))?;
@@ -102,7 +102,7 @@ pub(super) fn continues(prev: &HistoryItem, row: &HistoryItem) -> bool {
 }
 
 /// The shown rows that continue the row above them.
-pub(super) fn follow_ups(shown: &[Arc<HistoryRow>], direction: HistoryDirection) -> Vec<u64> {
+pub(crate) fn follow_ups(shown: &[Arc<HistoryRow>], direction: HistoryDirection) -> Vec<u64> {
     shown
         .windows(2)
         .filter(|w| match direction {
@@ -115,7 +115,7 @@ pub(super) fn follow_ups(shown: &[Arc<HistoryRow>], direction: HistoryDirection)
 
 /// Visible rows in display order (newest first in `TopToBottom`, oldest first
 /// in `BottomToTop`, across the whole kept log during a search).
-pub(super) fn visible_rows(
+pub(crate) fn visible_rows(
     log: LogStage,
     chrome: ChromeStage,
     display: DisplayStage,
@@ -267,7 +267,7 @@ pub fn frame_demand(ui: Stage, now: u64) -> SceneFrameDemand {
 
 /// How visible the log is: the newest shown row's opacity, which `fade_after_s`
 /// fades like every row; 0 when no row is shown.
-pub(super) fn log_presence(log: LogStage, chrome: ChromeStage, display: DisplayStage) -> f32 {
+pub(crate) fn log_presence(log: LogStage, chrome: ChromeStage, display: DisplayStage) -> f32 {
     let selection = selection(log, chrome, display);
     let fade_after = chrome.settings.with(|s| s.history.fade_after_s);
     log.rows
@@ -276,7 +276,7 @@ pub(super) fn log_presence(log: LogStage, chrome: ChromeStage, display: DisplayS
 }
 
 /// A row said at `at` (unix ms), faded out `fade_after_s` seconds later.
-pub(super) fn row_opacity(
+pub(crate) fn row_opacity(
     log: LogStage,
     chrome: ChromeStage,
     at: u64,

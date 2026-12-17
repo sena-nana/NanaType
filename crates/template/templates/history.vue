@@ -14,7 +14,7 @@ defineMeta({
 </script>
 
 <template>
-  <NanaLog class="log-root" feed="history" />
+  <LogFeed class="log-root" feed="history" searchable />
 </template>
 
 <style scoped>
