@@ -53,12 +53,12 @@ cargo run -p nanatype --release --example render_perf -- target/audit-render-per
 | Wasm Fuel 预算 | 单事件 `100_000_000` fuel（`DEFAULT_FUEL`），初始化 `500_000_000` fuel（`DEFAULT_INIT_FUEL`） |
 | Epoch 超时片与熔断 | 单事件 `25` ticks（`DEFAULT_EPOCH_DEADLINE_TICKS`），初始化 `100` ticks，连续失败 `3` 次熔断（`DEFAULT_CIRCUIT_BREAKER_THRESHOLD`） |
 | 事件队列与 Tick | 队列 `32` 条（`MAX_QUEUED_EVENTS`），`TICK_INTERVAL_MS = 1000` ms |
-| 状态绑定差分 | 每帧最多 `64` 个键、`32 KiB`（单字符串 `2048` B，列表最多 `64` 项 × `16` 字段） |
-| 画布直绘指令 | 单帧 `2048` 条绘制指令（`MAX_DRAW_COMMANDS`），零拷贝二进制定长帧 `NCAN` 解码 |
-| 数据请求与日志 | 每更新最多 `8` 次请求 / `4` 轮，单结果 `64 KiB`、单事件总计 `120 KiB`、查询 `1024` B；日志 `16` 行 × `512` B |
+| 状态绑定差分 | 每次更新最多 `64` 个键、`32 KiB`（单字符串 `2048` B，列表最多 `64` 项 × `16` 字段） |
+| 画布直绘指令 | 每次更新 `2048` 条绘制指令（`MAX_DRAW_COMMANDS`），零拷贝二进制定长帧 `NCAN` 解码 |
+| 数据请求与日志 | 每次分发最多 `8` 次同步查询，查询序列化上限 `1024` B，单结果 `64 KiB`、单次分发总计 `120 KiB`、结果最多 `32` 层；日志每次分发 `16` 行 × `512` B，宿主再限为每插件每秒 `10` 行 |
 
 ## 隔离结论
 
-- **能力最小化**：QuickJS-NG 编译为纯计算 Wasm 模块并在 Wasmtime 内进程运行，**不挂载 WASI**，不提供文件系统、网络、环境变量、子进程或宿主指针访问；沙箱内所有时间/数据必须通过受控主机 API 或声明的 `permissions` 通道交换，并在 UI 中展示权限同意与依赖哈希审计。
+- **能力最小化**：QuickJS-NG 编译为纯计算 Wasm 模块并在 Wasmtime 内进程运行，**不挂载 WASI**，不提供文件系统、网络、环境变量、子进程或宿主指针访问；脚本只能处理已订阅的宿主事件、按值查询 `[script].reads` 声明的数据，并通过受限模板 / Canvas / 命令输出结果，同意页展示能力范围、数据读取与依赖闭包指纹。
 - **确定性资源界限**：Wasmtime Fuel 与后台 Epoch 计数器共同截断死循环与超限脚本，配合 8–16 MiB Wasm 线性内存上限与按 `EventMask` 过滤订阅，使插件错误只触发单实例熔断，不影响主程序 UI 与渲染线程。
 - **许可证随包随行**：QuickJS-NG 许可证文本（`crates/plugins/runtime/QUICKJS-LICENSE`）已纳入 `scripts/third-party-notices.py` 打包审计清单，发布物不再依赖外部 Lua worker、AppContainer 或 Seatbelt。
