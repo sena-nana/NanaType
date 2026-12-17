@@ -50,7 +50,7 @@ macOS では `NanaType.app`、zip、dmg を作ります（`nana-packager` が必
 scripts/package-macos.sh
 ```
 
-Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラムに静的リンクしているため、`Syphon.framework` を同梱する必要はありません。初回ビルドには Xcode Command Line Tools が必要です。ライセンス全文（Syphon Metal サーバーの表記を含む）は `Contents/Resources/THIRD_PARTY_LICENSES.txt` にあり、`scripts/macos-licenses.py` が macOS ターゲットの依存から生成します。
+Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラムに静的リンクしているため、`Syphon.framework` を同梱する必要はありません。初回ビルドには Xcode Command Line Tools が必要です。ライセンス全文（Syphon Metal サーバーの表記を含む）は `Contents/Resources/THIRD_PARTY_LICENSES.txt` にあり、`scripts/third-party-notices.py --bundle` が macOS ターゲットの依存から生成します。
 
 `vX.Y.Z` タグを push すると、`.github/workflows/release.yml` が Windows と macOS でこの 2 つのスクリプトを実行し、署名付きの更新マニフェストを生成してドラフト Release を作成します。[アップデートの確認](updates.md) を参照してください。
 

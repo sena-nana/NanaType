@@ -50,5 +50,4 @@ jobs:
       # of date.
       - name: Third-party notices
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/third-party-notices.ps1 -Check -Texts target/licenses-app
+        run: python scripts/third-party-notices.py --check --texts target/licenses-app

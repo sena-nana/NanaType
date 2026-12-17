@@ -11,11 +11,18 @@ use std::sync::{Arc, Mutex};
 // These cases intentionally inspect the process-wide immutable image cache.
 static PICKER_CACHE: Mutex<()> = Mutex::new(());
 
+fn init_media() {
+    static MEDIA_ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let dir = MEDIA_ROOT.get_or_init(|| tempfile::tempdir().unwrap());
+    nanatype::media::init(&dir.path().join("media")).unwrap();
+}
+
 #[test]
 fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     let _cache = PICKER_CACHE.lock().unwrap();
-    let root = std::env::temp_dir().join(format!("nanatype-catalogue-{}", std::process::id()));
-    nanatype::media::init(&root.join("media")).unwrap();
+    init_media();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
     let mut registry = SkinRegistry::new(Some(root.join("skins")), env!("CARGO_PKG_VERSION"));
     let first = ui::skin_rows(&registry, Locale::ZhCn);
     assert_eq!(first.len(), registry.entries().len());
@@ -199,11 +206,9 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
 
 #[test]
 fn material_input_textures_are_not_loaded_by_static_previews() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../target/material-preview-inputs")
-        .join(std::process::id().to_string());
-    std::fs::create_dir_all(&root).unwrap();
-    nanatype::media::init(&root.join("media")).unwrap();
+    init_media();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
     let png = include_bytes!("../../crates/skin/builtin/crayon/still.png");
     std::fs::write(root.join("fallback.png"), png).unwrap();
     std::fs::write(root.join("input.png"), png).unwrap();
@@ -217,7 +222,7 @@ fn material_input_textures_are_not_loaded_by_static_previews() {
             ..Default::default()
         },
     );
-    let urls = assets::skin_preview_urls(&skin, &nanatype_pkg::DirFiles::new(root));
+    let urls = assets::skin_preview_urls(&skin, &nanatype_pkg::DirFiles::new(root.to_path_buf()));
     assert!(urls.contains_key("skin:fallback.png"));
     assert!(!urls.contains_key("skin:input.png"));
 }

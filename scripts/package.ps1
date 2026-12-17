@@ -67,7 +67,7 @@ foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
 # a DXC release's own licence files (bin\x64\ -> two levels up).
 $staged = Join-Path $root "target\licenses"
 Remove-Item -Recurse -Force $staged -ErrorAction SilentlyContinue
-pwsh (Join-Path $PSScriptRoot "third-party-notices.ps1") -Check -Texts $staged
+python (Join-Path $PSScriptRoot "third-party-notices.py") --check --texts $staged
 if ($LASTEXITCODE -ne 0) { throw "Third-party notices validation failed ($LASTEXITCODE)" }
 if ($env:DXC_DLL) {
     $release = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $env:DXC_DLL))
@@ -76,7 +76,8 @@ if ($env:DXC_DLL) {
     New-Item -ItemType Directory -Force (Join-Path $staged "dxc") | Out-Null
     Copy-Item $dxcLicenses (Join-Path $staged "dxc")
 }
-& (Join-Path $PSScriptRoot "package-licenses.ps1") -Staged $staged
+python (Join-Path $PSScriptRoot "third-party-notices.py") --staged $staged --bundle (Join-Path $staged "THIRD_PARTY_LICENSES.txt")
+if ($LASTEXITCODE -ne 0) { throw "Third-party licence bundling failed ($LASTEXITCODE)" }
 # The built-in skins ship as a folder in the runtime resources, not in the
 # executable (which keeps only the default skin, as a fallback). The SVG design
 # masters and dotfiles stay in the repository: skins load only rendered PNGs.

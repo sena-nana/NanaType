@@ -125,14 +125,13 @@ fn match_secret_key(bytes: &[u8], i: usize) -> Option<&'static str> {
             "api_key",
             "apikey",
         ],
-        b'b' => &["buvid3"],
         b'c' => &["client_secret", "cookie"],
         b'i' => &["id_token"],
         b'k' => &["key"],
         b'o' => &["oauth"],
         b'p' => &["password", "passwd"],
         b'r' => &["refresh_token"],
-        b's' => &["set-cookie", "sessdata", "secret"],
+        b's' => &["set-cookie", "secret"],
         b't' => &["token"],
         _ => return None,
     };
@@ -316,8 +315,6 @@ mod tests {
     #[test]
     fn match_secret_key_covers_every_secret_key_case_insensitively() {
         const SECRET_KEYS: &[&str] = &[
-            "sessdata",
-            "buvid3",
             "access_token",
             "refresh_token",
             "id_token",

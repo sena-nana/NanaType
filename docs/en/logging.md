@@ -61,13 +61,13 @@ nana-nlog text <文件.nlog> --redact-home
 
 The runtime always records Debug, so a crash snapshot contains the last minute of debug context; the switches only decide how much goes into the session log. The setting is read once, read-only, before any window opens, via `nanatype_settings::peek_startup` (no migration, no quarantining of corrupt files); changes take effect after a restart. The editor follows the same switch in NanaType's settings.
 
-Dependencies log through `log` (and tracing's `log` feature). By default only Warn and above is taken, Info with detailed logs on; `hyper`, `reqwest`, `ureq`, `rustls`, `h2` and `tungstenite` are limited to Error because their lower levels contain request details. Each crate gets at most one line per second, and the number of dropped lines is recorded in the next line's `suppressed` field.
+Dependencies log through `log` (and tracing's `log` feature). By default only Warn and above is taken, Info with detailed logs on; `ureq`, `rustls`, `h2` and `tungstenite` are limited to Error because their lower levels contain request details. Each crate gets at most one line per second, and the number of dropped lines is recorded in the next line's `suppressed` field.
 
 ## Privacy rules
 
 Logs must be safe to attach to a bug report by default, so sensitive content is never written in the first place:
 
-- **Never logged**: cookies (`SESSDATA`, `bili_jct` and so on), tokens, authorisation codes, passwords, proxy credentials; chat message text, user names, avatars; the lines the user types; room numbers, channel names, video IDs; audio device names.
+- **Never logged**: cookies, tokens, authorisation codes, passwords, proxy credentials; chat message text, user names, avatars; the lines the user types; room numbers, channel names, video IDs; audio device names.
 - **May be logged**: status codes, error codes, counts, durations, byte counts, window or source indices, boolean switches, skin IDs, plugin IDs.
 - Event fields can only be numbers or booleans (at most 4 per event), so they can never carry a string out.
 - Free text may appear only in fault messages, and only through `nanatype_diag::report!`. It calls `redact::text`: URLs keep only scheme, host and path; values such as `token=`, `Cookie:` and `Authorization: Bearer` become `***`; the home directory becomes `~`; the text is truncated to 512 bytes. Redaction is a safety net, not a licence: don't format strings that might contain personal information into messages.
@@ -112,7 +112,7 @@ nanatype_diag::event!(crate::diag::RELAY_SWITCHED, ms = took.as_millis() as u64)
 nanatype_diag::report!(crate::diag::ONLINE_TIMEOUT; "{error}");
 ```
 
-Then add it to the crate's `EVENTS`. On hot paths, count with `metric!` or rate-limit with `Throttle`; for milestones use `nanatype_diag::marker` (fixed text only). The session header's `edition`, `features`, `os`, `locale`, `skin` and `verbose` are written by `set_session_info`.
+Then add it to the crate's `EVENTS`. On hot paths, count with `metric!` or rate-limit with `Throttle`; for milestones use `nanatype_diag::marker` (fixed text only). The session header's `features`, `os`, `locale`, `skin` and `verbose` are written by `set_session_info`.
 
 ## Plugins
 
@@ -126,7 +126,7 @@ The host records each instance's startup latency (`plugins.runtime_ready`), init
 
 1. Writes a snapshot of the current flight recorder and flushes pending writes to disk;
 2. Exports the 5 most recent sessions and 5 snapshots as text (`.txt`) and JSON Lines (`.jsonl`), with the home directory replaced by `~` and no raw `.nlog` included;
-3. Adds `manifest.json` and `summary.json` (version, build number, edition, OS, language, skin ID, which platforms and outputs are enabled (booleans only), plugin count, and the detailed-logs switch);
+3. Adds `manifest.json` and `summary.json` (version, build number, OS, language, skin ID, which platforms and outputs are enabled (booleans only), plugin count, and the detailed-logs switch);
 4. Zips it as `dev.sena-nana.nanatype-diagnostics-<时间>.zip` (`<时间>` is a timestamp) in the log directory and opens that directory.
 
 The package stays on your machine; whether to attach it to a bug report is up to you. If the previous run crashed (there is a panic, native crash or unclean-exit snapshot newer than `diagnostics.crash_seen`), the next launch reminds you once.

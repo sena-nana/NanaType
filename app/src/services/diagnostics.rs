@@ -67,7 +67,6 @@ pub fn summary(settings: &nanatype_settings::Settings, locale: &str) -> serde_js
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "build": env!("NANATYPE_BUILD_ID"),
-        "edition": "standalone",
         "features": { "updates": UPDATES },
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,

@@ -26,15 +26,7 @@ pub static EXTERNAL_ERROR: EventDescriptor =
 const SUPPRESSED: &[FieldDescriptor] = &[FieldDescriptor::u64("suppressed")];
 
 /// Crates held to Error.
-const ERROR_ONLY: &[&str] = &[
-    "hyper",
-    "hyper_util",
-    "reqwest",
-    "ureq",
-    "rustls",
-    "h2",
-    "tungstenite",
-];
+const ERROR_ONLY: &[&str] = &["ureq", "rustls", "h2", "tungstenite"];
 
 /// One record per crate per interval.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -141,7 +133,7 @@ mod tests {
 
     #[test]
     fn http_and_tls_crates_are_held_to_error() {
-        assert_eq!(max_level("reqwest", LevelFilter::Info), LevelFilter::Error);
+        assert_eq!(max_level("ureq", LevelFilter::Info), LevelFilter::Error);
         assert_eq!(max_level("rustls", LevelFilter::Warn), LevelFilter::Error);
         assert_eq!(max_level("wgpu_core", LevelFilter::Info), LevelFilter::Info);
         assert_eq!(max_level("wgpu_core", LevelFilter::Warn), LevelFilter::Warn);
@@ -169,15 +161,15 @@ mod tests {
         let meta = |level, target| Metadata::builder().level(level).target(target).build();
         assert!(bridge.enabled(&meta(Level::Warn, "wgpu_hal::vulkan")));
         assert!(!bridge.enabled(&meta(Level::Info, "wgpu_hal::vulkan")));
-        assert!(!bridge.enabled(&meta(Level::Warn, "hyper::proto")));
-        assert!(bridge.enabled(&meta(Level::Error, "hyper::proto")));
+        assert!(!bridge.enabled(&meta(Level::Warn, "ureq::agent")));
+        assert!(bridge.enabled(&meta(Level::Error, "ureq::agent")));
     }
 
     #[test]
     fn budgets_are_stable_and_collision_free() {
         let a = budget_for("wgpu_core");
         let a_again = budget_for("wgpu_core");
-        let b = budget_for("iroh");
+        let b = budget_for("naga");
         assert!(Arc::ptr_eq(&a, &a_again));
         assert!(!Arc::ptr_eq(&a, &b));
 

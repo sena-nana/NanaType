@@ -61,4 +61,4 @@ cargo run -p nanatype --release --example render_perf -- target/audit-render-per
 
 - **能力最小化**：QuickJS-NG 编译为纯计算 Wasm 模块并在 Wasmtime 内进程运行，**不挂载 WASI**，不提供文件系统、网络、环境变量、子进程或宿主指针访问；沙箱内所有时间/数据必须通过受控主机 API 或声明的 `permissions` 通道交换，并在 UI 中展示权限同意与依赖哈希审计。
 - **确定性资源界限**：Wasmtime Fuel 与后台 Epoch 计数器共同截断死循环与超限脚本，配合 8–16 MiB Wasm 线性内存上限与按 `EventMask` 过滤订阅，使插件错误只触发单实例熔断，不影响主程序 UI 与渲染线程。
-- **许可证随包随行**：QuickJS-NG 许可证文本（`crates/plugins/runtime/QUICKJS-LICENSE`）已纳入 `scripts/package-licenses.ps1` 与 `scripts/macos-licenses.py` 打包审计清单，发布物不再依赖外部 Lua worker、AppContainer 或 Seatbelt。
+- **许可证随包随行**：QuickJS-NG 许可证文本（`crates/plugins/runtime/QUICKJS-LICENSE`）已纳入 `scripts/third-party-notices.py` 打包审计清单，发布物不再依赖外部 Lua worker、AppContainer 或 Seatbelt。

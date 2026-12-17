@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use nanatype_diag::domains::{APP, CHAT, OUTPUT, PLUGIN_LOG, PLUGINS, STICKERS, TWITCH};
+use nanatype_diag::domains::{APP, CHAT, OUTPUT, PLUGIN_LOG, STICKERS, TWITCH};
 use nanatype_diag::{EventDescriptor, FieldDescriptor, Metric, Severity};
 use nanatype_plugins::PluginLog;
 
@@ -288,13 +288,8 @@ pub static SKIN_TEMPLATE_INCOMPATIBLE: EventDescriptor = EventDescriptor::new(
     Severity::Warn,
     &[],
 );
-pub static BACKGROUND_UNAVAILABLE: EventDescriptor = EventDescriptor::new(
-    PLUGINS,
-    100,
-    "plugins.background_unavailable",
-    Severity::Error,
-    &[],
-);
+pub static BACKGROUND_UNAVAILABLE: EventDescriptor =
+    EventDescriptor::new(APP, 108, "app.background_unavailable", Severity::Error, &[]);
 
 /// Lines dropped (by the plugin's per-dispatch budget or the host's rate
 /// limit) since this plugin's previous recorded line.
@@ -406,7 +401,6 @@ fn gpu_adapter_source(choice: &crate::scheduling::GpuChoice) -> &'static str {
 /// loaded; nothing here identifies the user.
 pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
     use crate::UPDATES;
-    nanatype_diag::set_session_info("edition", "standalone");
     nanatype_diag::set_session_info("features", format!("updates={UPDATES}"));
     nanatype_diag::set_session_info(
         "os",

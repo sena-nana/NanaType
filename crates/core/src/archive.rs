@@ -20,8 +20,6 @@ pub enum Source {
     /// The streamer.
     #[serde(rename = "self")]
     Own,
-    /// A co-op partner in a P2P room.
-    Partner,
     /// Viewer chat or a paid event from a live platform.
     Chat,
 }
@@ -461,9 +459,6 @@ mod tests {
         assert_eq!(own.source, Source::Own);
         assert_eq!(own.text, "你好\n世界");
         assert!(own.markup.as_deref().is_some_and(|m| m.contains("[b]你好")));
-        let mut partner = Record::of(&item(SourceKind::Typewriter, "peer:b", "hi"));
-        partner.source = Source::Partner;
-        assert_eq!(partner.source, Source::Partner);
         let chat = Record::of(&item(SourceKind::Chat, "twitch", "gg"));
         assert_eq!(
             (chat.source, chat.platform.as_deref(), chat.markup.as_ref()),
@@ -479,7 +474,7 @@ mod tests {
         let media_markup = media.markup.as_deref().expect("chat media markup");
         assert_eq!(nanatype_markup::parse(media_markup).doc, media_item.doc);
         let mut file = Vec::new();
-        for r in [&own, &partner, &chat, &media] {
+        for r in [&own, &chat, &media] {
             let line = r.line();
             assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
             file.extend(line);
@@ -487,7 +482,7 @@ mod tests {
         // A crash can leave half a line at the end.
         file.extend(br#"{"at":1,"speak"#);
         let text = String::from_utf8(file).unwrap();
-        assert_eq!(parse(&text), vec![own.clone(), partner, chat, media]);
+        assert_eq!(parse(&text), vec![own.clone(), chat, media]);
         let json = String::from_utf8(own.line()).unwrap();
         assert!(json.contains(r#""source":"self""#), "{json}");
         assert!(!json.contains("platform"), "{json}");

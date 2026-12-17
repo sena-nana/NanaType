@@ -212,8 +212,19 @@ fn sticker(
     let mut markup = l.sticker.to_owned();
     let mut gifs = Vec::new();
     if let Some(dir) = GIF_STICKERS.get() {
+        let root = dir.join("nana");
+        let mut scanned: Vec<_> = nanatype_stickers::util::scan_dir_stickers(&root)
+            .into_iter()
+            .map(|(lib_name, name, path)| nanatype::assets::Sticker {
+                lib: lib_name,
+                name,
+                path,
+                root: root.clone(),
+            })
+            .collect();
+        scanned.sort_by(|a, b| (&a.lib, &a.name).cmp(&(&b.lib, &b.name)));
         let mut lib = nanatype::assets::AssetLibrary::new(work.join("cache").join("images"));
-        lib.scan(&[dir.join("nana").display().to_string()]);
+        lib.set_stickers(scanned);
         markup = l.sticker.split('[').next().unwrap_or(l.sticker).to_owned();
         for s in &lib.stickers {
             let image = nanatype::stickers::cache::prepare(
@@ -402,7 +413,7 @@ fn twitch(scene: Scene, core: Core, out: &Path, work: &Path, l: &Lines) {
                 rows.push(m.clone());
                 ui.chat.messages.set(Arc::new(rows));
                 r.cmd(
-                    Cmd::External(m.history_item(ui.chrome.locale.get_untracked())),
+                    Cmd::External(m.history_item(ui.chrome.locale.get_untracked()).into()),
                     ms(f),
                 );
             }
@@ -588,8 +599,11 @@ fn complete(scene: Scene, core: Core, out: &Path, l: &Lines) {
 fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
     use nanatype::stickers::telegram::State;
     let ui = scene.ui;
-    ui.settings_ui.page.set(settings::Page::AssetsVoice);
-    ui.settings_ui.subtab.set(0);
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::AssetsVoice(
+            settings::AssetsVoiceTab::Assets,
+        ));
     let (_, packs) = l.telegram;
     let pack_url = format!("https://t.me/addstickers/{}", packs[0].0);
     let state = |busy: bool, progress: Option<(usize, usize)>| State {

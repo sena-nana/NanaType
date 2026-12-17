@@ -1,7 +1,6 @@
 # Licence texts the crates' packages leave out
 
-`scripts/third-party-notices.ps1 -Texts` (Windows) and `scripts/macos-licenses.py`
-(macOS) write each linked Rust crate's own `LICENSE*`/`COPYING*`/`NOTICE*` files
+`scripts/third-party-notices.py` (`--texts` / `--bundle`) writes each linked Rust crate's own `LICENSE*`/`COPYING*`/`NOTICE*` files
 into the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt`. Some crates
 publish no such file, or keep the licence of the C/C++ code they compile in a
 subfolder. [crates.json](crates.json) adds those texts, by crate name (every
@@ -25,7 +24,7 @@ version of that name):
 | `tabler-icons-LICENSE.txt` | <https://github.com/tabler/tabler-icons/blob/v3.46.0/LICENSE> (the icons in `nana-icons-tabler`) |
 | `webview2-rs-LICENSE.txt` | <https://github.com/wravery/webview2-rs/blob/main/LICENSE> |
 
-Both scripts fail when a linked crate has no licence text and its licence
+The script fails when a linked crate has no licence text and its licence
 expression offers no term that needs none of its own: `Apache-2.0` and
 `Apache-2.0 WITH LLVM-exception` (the full text already ships with many other
 crates), `BSL-1.0` (no notice for

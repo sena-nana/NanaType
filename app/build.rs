@@ -95,13 +95,15 @@ fn main_stack(link_arg: &str) {
     println!("{link_arg}/STACK:8388608");
 }
 
-/// The development copy of the shader compiler, then the icon and version
-/// resources (when building on Windows, which has the resource compiler).
+/// Icon and version resources (when building on Windows, which has the resource
+/// compiler). Packaged builds ship `dxcompiler.dll` through `nana-package.toml`
+/// rather than copying files outside `OUT_DIR` during Cargo builds.
 fn windows_resources(build: &str) {
-    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    copy_dxc_for_dev(&out_dir);
     #[cfg(windows)]
-    embed_resources(&out_dir, build);
+    {
+        let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+        embed_resources(&out_dir, build);
+    }
     #[cfg(not(windows))]
     let _ = build;
 }
@@ -163,33 +165,5 @@ END
         Err(error) => println!(
             "cargo:warning=icon and version info not embedded ({error}); install the Windows SDK"
         ),
-    }
-}
-
-/// NanaUI compiles its DX12 shaders with `dxcompiler.dll` when it sits next
-/// to the executable (about twice as fast as the FXC fallback). For local
-/// builds, copy it from the Windows SDK into the profile directory; packaged
-/// builds ship it through their `nana-package.toml`.
-fn copy_dxc_for_dev(out_dir: &std::path::Path) {
-    let Some(profile_dir) = out_dir.ancestors().nth(3) else {
-        return;
-    };
-    let target = profile_dir.join("dxcompiler.dll");
-    if target.exists() {
-        return;
-    }
-    let kits = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
-    let Ok(entries) = std::fs::read_dir(kits) else {
-        return;
-    };
-    let mut versions: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    versions.sort();
-    if let Some(dll) = versions
-        .iter()
-        .rev()
-        .map(|v| v.join("x64").join("dxcompiler.dll"))
-        .find(|p| p.is_file())
-    {
-        let _ = std::fs::copy(dll, target);
     }
 }

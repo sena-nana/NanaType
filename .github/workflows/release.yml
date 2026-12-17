@@ -21,12 +21,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the tag against Cargo.toml
+      - name: Check the tag against Cargo.toml and nana-package.toml
         shell: bash
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
+            exit 1
+          fi
+          pkg_version=$(sed -n 's/^version = "\(.*\)"/\1/p' packaging/nana-package.toml | head -n 1)
+          if [ "$pkg_version" != "$version" ]; then
+            echo "packaging/nana-package.toml version $pkg_version does not match Cargo.toml version $version" >&2
             exit 1
           fi
           echo "NANATYPE_BUILD_ID=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
