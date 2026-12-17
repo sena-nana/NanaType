@@ -29,7 +29,7 @@ impl App {
             SkinMsg::FilesChanged => {
                 self.request_skin_reload(true);
             }
-            SkinMsg::LayoutMaterialsReady => self.ui.layout_epoch.update(|e| *e += 1),
+            SkinMsg::LayoutMaterialsReady => self.ui.chrome.layout_epoch.update(|e| *e += 1),
             SkinMsg::ScanReady { ticket, result } => {
                 match self.appearance.skin_reload.finish(ticket) {
                     Err(latest) => {
@@ -154,7 +154,7 @@ impl App {
             }
             n += 1;
         };
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let base_name = self
             .ui
             .media

@@ -10,7 +10,7 @@ use crate::{
     msg::{Msg, NoticeSource, WindowMsg},
     services::tray::{MenuAction, clear_overlay_actions, register_menu_action},
     ui::{I18N, SkinRow, Ui},
-    windows::OverlayId,
+    windows::{AppWindow, OverlayId},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +51,7 @@ impl Action {
         Self::ClearDanmaku,
     ];
 
-    pub(crate) fn message(self, target: OverlayId) -> Msg {
+    pub(crate) fn message(self, target: OverlayId, settings: &Settings) -> Msg {
         use crate::msg::SettingsMsg;
         match self {
             Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
@@ -68,13 +68,29 @@ impl Action {
                 },
                 advanced: false,
             }),
-            Self::VerticalText => Msg::Settings(SettingsMsg::ToggleOverlayVerticalText(target)),
-            Self::OnTop => Msg::Settings(SettingsMsg::ToggleOverlayOnTop(target)),
+            Self::VerticalText => {
+                let cur = target
+                    .window_config(settings)
+                    .is_some_and(|w| w.vertical_text);
+                Msg::Settings(SettingsMsg::SetOverlayVerticalText {
+                    target,
+                    vertical: !cur,
+                })
+            }
+            Self::OnTop => {
+                let cur = target
+                    .window_config(settings)
+                    .is_some_and(|w| w.always_on_top);
+                Msg::Settings(SettingsMsg::SetOverlayOnTop {
+                    target,
+                    on_top: !cur,
+                })
+            }
             Self::Lock => Msg::Settings(SettingsMsg::SetOverlayLock {
                 target,
                 lock: Lock::Locked,
             }),
-            Self::Reset => Msg::Window(WindowMsg::ResetOverlay(target)),
+            Self::Reset => Msg::Window(WindowMsg::Reset(AppWindow::Overlay(target))),
             Self::Close => Msg::Settings(SettingsMsg::SetOverlayVisible {
                 target,
                 visible: false,
@@ -82,9 +98,11 @@ impl Action {
             Self::Continue => Msg::Core(Cmd::Continue),
             Self::Skip => Msg::Core(Cmd::Skip),
             Self::ClearDisplay => Msg::Core(Cmd::ClearDisplay),
-            Self::Avatar => Msg::Settings(SettingsMsg::ToggleHistoryAvatar),
-            Self::Name => Msg::Settings(SettingsMsg::ToggleHistoryName),
-            Self::Time => Msg::Settings(SettingsMsg::ToggleHistoryTime),
+            Self::Avatar => {
+                Msg::Settings(SettingsMsg::SetHistoryAvatar(!settings.history.show_avatar))
+            }
+            Self::Name => Msg::Settings(SettingsMsg::SetHistoryName(!settings.history.show_name)),
+            Self::Time => Msg::Settings(SettingsMsg::SetHistoryTime(!settings.history.show_time)),
             Self::ClearHistory => Msg::Core(Cmd::ClearHistory),
             Self::ClearDanmaku => Msg::Core(Cmd::ClearDanmaku),
         }
@@ -105,7 +123,7 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     pub(crate) fn new(target: OverlayId, ui: Ui) -> Option<Self> {
-        let settings = ui.settings.get_untracked();
+        let settings = ui.chrome.settings.get_untracked();
         let overlay = target.window_config(&settings)?;
         if !overlay.visible || overlay.lock == Lock::Locked {
             return None;
@@ -114,10 +132,10 @@ impl Snapshot {
             target,
             settings,
             skins: ui.media.skins.get_untracked(),
-            external_templates: ui.external_templates.get_untracked(),
-            locale: ui.locale.get_untracked(),
-            history_empty: ui.history.get_untracked().is_empty(),
-            danmaku_empty: ui.danmaku.get_untracked().is_empty(),
+            external_templates: ui.scene.external_templates.get_untracked(),
+            locale: ui.chrome.locale.get_untracked(),
+            history_empty: ui.history.rows_raw.get_untracked().is_empty(),
+            danmaku_empty: ui.danmaku.rows_raw.get_untracked().is_empty(),
         })
     }
 
@@ -126,25 +144,13 @@ impl Snapshot {
             Action::Skin(id) => self.skins.iter().any(|skin| {
                 skin.id == *id
                     && skin.error.is_none()
-                    && match &self.target {
-                        OverlayId::Custom(_) => true,
-                        OverlayId::Lyrics => skin.skin.as_deref().is_none_or(|sk| {
-                            let resolved = crate::canvas::Canvas::Lyrics.template(
-                                &self.settings,
-                                sk,
-                                Some(&*self.external_templates),
-                            );
-                            crate::ui::scene::check_skin_template(sk, resolved.spec).compatible
-                        }),
-                        _ => skin.skin.as_deref().is_none_or(|sk| {
-                            crate::ui::scene::check_skin_against_active_overlays(
-                                sk,
-                                &self.settings,
-                                Some(&*self.external_templates),
-                            )
-                            .is_empty()
-                        }),
-                    }
+                    && skin.skin.as_deref().is_none_or(|sk| {
+                        self.target
+                            .template(&self.settings, sk, Some(&*self.external_templates))
+                            .is_some_and(|resolved| {
+                                crate::ui::scene::check_skin_template(sk, resolved.spec).compatible
+                            })
+                    })
             }),
             Action::Continue | Action::Skip => {
                 self.target == OverlayId::Display
@@ -348,7 +354,7 @@ pub(crate) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::windows::WindowKind;
+    use crate::windows::AppWindow;
 
     const BUILTINS: [OverlayId; 4] = OverlayId::BUILTINS;
 
@@ -374,6 +380,7 @@ mod tests {
         core.handle(Cmd::SendMarkup("History".into()), 0);
         let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
         ui.history
+            .rows_raw
             .set(Arc::new(core.history().iter().cloned().collect()));
         let mut skins = crate::ui::skin_rows(&registry, Locale::ZhCn);
         let mut failed = skins[0].clone();
@@ -390,15 +397,11 @@ mod tests {
         let ui = fixture();
         let enabled =
             |id: OverlayId, action| Snapshot::new(id, ui).is_some_and(|s| s.enabled(&action));
-        for kind in WindowKind::ALL {
-            let is_overlay = matches!(
-                kind,
-                WindowKind::Display
-                    | WindowKind::Lyrics
-                    | WindowKind::History
-                    | WindowKind::Danmaku
-            );
-            let close_ok = OverlayId::from_kind(kind).is_some_and(|id| enabled(id, Action::Close));
+        for win in AppWindow::FIXED {
+            let is_overlay = win.is_overlay();
+            let close_ok = win
+                .overlay()
+                .is_some_and(|id| enabled(id.clone(), Action::Close));
             assert_eq!(close_ok, is_overlay);
         }
         for id in BUILTINS {
@@ -427,25 +430,27 @@ mod tests {
             Action::Skin("broken:skin".into())
         ));
         assert!(!enabled(OverlayId::Display, Action::Skin("removed".into())));
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Mirror);
         assert!(!enabled(OverlayId::Display, Action::Continue));
         assert!(!enabled(OverlayId::Display, Action::Skip));
         assert!(enabled(OverlayId::Display, Action::ClearDisplay));
-        let danmaku_row = ui.history.get_untracked()[0].clone();
-        ui.danmaku.set(Arc::new(vec![danmaku_row]));
+        let danmaku_row = ui.history.rows_raw.get_untracked()[0].clone();
+        ui.danmaku.rows_raw.set(Arc::new(vec![danmaku_row]));
         assert!(enabled(OverlayId::History, Action::ClearHistory));
         assert!(enabled(OverlayId::History, Action::Avatar));
         assert!(enabled(OverlayId::Danmaku, Action::ClearDanmaku));
-        ui.danmaku.set(Arc::new(Vec::new()));
+        ui.danmaku.rows_raw.set(Arc::new(Vec::new()));
         assert!(!enabled(OverlayId::Danmaku, Action::ClearDanmaku));
-        ui.history.set(Arc::new(Vec::new()));
+        ui.history.rows_raw.set(Arc::new(Vec::new()));
         assert!(!enabled(OverlayId::History, Action::ClearHistory));
         for id in BUILTINS {
-            ui.settings
+            ui.chrome
+                .settings
                 .update(|s| id.window_config_mut(Arc::make_mut(s)).unwrap().lock = Lock::Locked);
             assert!(!enabled(id.clone(), Action::Close));
-            ui.settings.update(|s| {
+            ui.chrome.settings.update(|s| {
                 let o = id.window_config_mut(Arc::make_mut(s)).unwrap();
                 o.lock = Lock::Interactive;
                 o.visible = false;
@@ -469,21 +474,23 @@ mod tests {
                     matches!(menu_action.into_msg(), Msg::Window(WindowMsg::OverlayAction(target, decoded)) if target == id && decoded == action)
                 );
             }
+            let settings = Settings::default();
+            let cur_on_top = id.window_config(&settings).is_some_and(|w| w.always_on_top);
             assert!(matches!(
-                Action::OnTop.message(id.clone()),
-                Msg::Settings(crate::msg::SettingsMsg::ToggleOverlayOnTop(ref target)) if *target == id
+                Action::OnTop.message(id.clone(), &settings),
+                Msg::Settings(crate::msg::SettingsMsg::SetOverlayOnTop { ref target, on_top }) if *target == id && on_top == !cur_on_top
             ));
             assert!(matches!(
-                Action::Lock.message(id.clone()),
+                Action::Lock.message(id.clone(), &settings),
                 Msg::Settings(crate::msg::SettingsMsg::SetOverlayLock { ref target, lock: Lock::Locked }) if *target == id
             ));
             assert!(matches!(
-                Action::Close.message(id.clone()),
+                Action::Close.message(id.clone(), &settings),
                 Msg::Settings(crate::msg::SettingsMsg::SetOverlayVisible { ref target, visible: false }) if *target == id
             ));
             assert!(matches!(
-                Action::VerticalText.message(id.clone()),
-                Msg::Settings(crate::msg::SettingsMsg::ToggleOverlayVerticalText(ref target)) if *target == id
+                Action::VerticalText.message(id.clone(), &settings),
+                Msg::Settings(crate::msg::SettingsMsg::SetOverlayVerticalText { ref target, vertical: true }) if *target == id
             ));
         }
     }
@@ -498,7 +505,7 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         let ui = fixture();
         for locale in Locale::ALL {
-            ui.locale.set(locale);
+            ui.chrome.locale.set(locale);
             for id in BUILTINS {
                 let menu = Snapshot::new(id.clone(), ui).unwrap().native().unwrap();
                 let items = menu.items();
@@ -509,7 +516,7 @@ mod tests {
                     .filter_map(|i| i.as_submenu())
                     .flat_map(|s| s.items())
                     .collect();
-                let active_skin = ui.settings.get_untracked().skin.id.clone();
+                let active_skin = ui.chrome.settings.get_untracked().skin.id.clone();
                 assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::Skin(active_skin.clone()) }) && i.is_checked())));
                 assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::Skin("broken:skin".into()) }) && !i.is_enabled() && i.text() == "Broken && skin")));
                 assert_eq!(
@@ -528,13 +535,14 @@ mod tests {
     #[test]
     fn lyrics_skin_menu_tracks_lyrics_override_and_targets_lyrics_overlay() {
         let ui = fixture();
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             Arc::make_mut(s).overlays.lyrics.skin = Some("nanatype.night".into());
         });
         let snap = Snapshot::new(OverlayId::Lyrics, ui).unwrap();
         assert_eq!(snap.active_skin_id(), "nanatype.night");
+        let settings = ui.chrome.settings.get_untracked();
         assert!(matches!(
-            Action::Skin("nanatype.night".into()).message(OverlayId::Lyrics),
+            Action::Skin("nanatype.night".into()).message(OverlayId::Lyrics, &settings),
             Msg::Settings(crate::msg::SettingsMsg::SetOverlaySkin {
                 target: OverlayId::Lyrics,
                 skin_id,

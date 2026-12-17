@@ -76,7 +76,7 @@ fn groups(ui: Ui) -> Vec<Group> {
         WrapTagKind, WrapTagSpec, marker_tool,
     };
     let t = |k: &str| ui.now_t(k);
-    let skin = ui.skin.get_untracked();
+    let skin = ui.display.skin.get_untracked();
     let chip = Face::Chip;
     let wait_spec = CHEAT_MARKERS[0];
     let expr_spec = CHEAT_MARKERS[3];
@@ -368,11 +368,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     let body = dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.chrome_dark.get(),
-                ui.chrome_accent.get(),
-                ui.chrome_contrast.get(),
-                ui.skin.with(|s| Arc::as_ptr(s) as usize),
+                ui.chrome.locale.get(),
+                ui.chrome.chrome_dark.get(),
+                ui.chrome.chrome_accent.get(),
+                ui.chrome.chrome_contrast.get(),
+                ui.display.skin.with(|s| Arc::as_ptr(s) as usize),
             )
         },
         move |_| {

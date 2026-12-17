@@ -17,7 +17,7 @@ use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
     settings::{self, Page},
 };
-use nanatype::windows::{INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind};
+use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE};
 use nanatype_core::{Cmd, DisplayView, HistoryRow, script::LineState};
 use nanatype_model::{
     ChatRef, ChatUser, Document, Entrance, EntranceKind, HistoryItem, SourceId, SourceKind,
@@ -54,7 +54,7 @@ impl ReviewSession {
             .unwrap_or_else(|_| registry.load(nanatype_skin::DEFAULT_SKIN).unwrap())
             .skin;
         let ui = Ui::new(Arc::new(settings), skin, locale);
-        ui.chrome_dark.set(dark);
+        ui.chrome.chrome_dark.set(dark);
         ui.media
             .skins
             .set(Arc::new(ui::skin_rows(&registry, locale)));
@@ -230,6 +230,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     assert!(
         coach
             .ui
+            .chrome
             .settings
             .with_untracked(|s| s.general.onboarding_done)
     );
@@ -374,7 +375,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.sync_popup_viewport();
     r.capture("review_popup_stickers_light");
 
-    r.ui.settings.update(|cfg| {
+    r.ui.chrome.settings.update(|cfg| {
         Arc::make_mut(cfg)
             .assets
             .phrases
@@ -438,7 +439,7 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     view.empty = false;
     view.continue_indicator = true;
     view.doc = Arc::new(parsed.doc);
-    r.ui.display.set(Arc::new(view));
+    r.ui.display.display.set(Arc::new(view));
     r.ui.status
         .playback
         .set(nanatype_core::PlaybackStatus::Paused);
@@ -484,10 +485,12 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     );
     active_footer.capture("review_workbench_mirror_locked_reply_light");
 
-    r.ui.display.set(Arc::new(DisplayView::empty(Entrance {
-        kind: EntranceKind::None,
-        ms: 0,
-    })));
+    r.ui.display
+        .display
+        .set(Arc::new(DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        })));
     r.ui.input.no_output_hint.set(false);
     r.ui.input.close_prompt_open.set(true);
     r.resize(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
@@ -538,7 +541,7 @@ fn journey_d_expanded_qq_chat_and_script_window() {
         INPUT_SIZE.0 as u32,
         INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
+            ui.history.rows_raw.set(Arc::new(vec![Arc::new(HistoryRow {
                 key: 1,
                 item: HistoryItem {
                     source: SourceId::local(),
@@ -687,7 +690,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     assert_eq!(r.ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Input))))
     );
     assert!(msgs.iter().any(|m| matches!(
         m,
@@ -700,7 +703,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     assert_eq!(r.ui.input.popup.get_untracked(), InputPopupPanel::Effects);
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Input))))
     );
     assert!(msgs.iter().any(|m| matches!(
         m,

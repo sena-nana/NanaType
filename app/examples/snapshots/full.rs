@@ -21,13 +21,13 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
     use nanatype_settings::{BilibiliLink, BilibiliSource, BliveRoomKind};
     let ui = scene.ui;
     let theme = &scene.theme;
-    let before_settings = ui.settings.get_untracked();
+    let before_settings = ui.chrome.settings.get_untracked();
     let before_chat = ui.chat.source.get_untracked();
     let before_page = ui.settings_ui.page.get_untracked();
     let before_tab = ui.settings_ui.platform_tab.get_untracked();
     ui.settings_ui.page.set(settings::Page::DanmakuHistory);
     ui.settings_ui.subtab.set(0);
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     let shoot = |name: &'static str| {
         shot(name, out, 920, 1100, theme.clone(), |doc, id| {
             doc.context_mut()
@@ -65,7 +65,7 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
             &ui.status.output.get_untracked(),
             &chat,
         );
-        ui.settings.set(Arc::new(s));
+        ui.chrome.settings.set(Arc::new(s));
         ui.chat.source.set(Arc::new(chat));
     };
     ui.settings_ui.platform_tab.set(PlatformTab::Bilibili);
@@ -102,7 +102,7 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
         .set_chat_source(nanatype_settings::ChatSource::OtherPlatforms, true);
     shows(s);
     shoot("other-platforms-settings");
-    ui.settings.set(before_settings);
+    ui.chrome.settings.set(before_settings);
     ui.chat.source.set(before_chat);
     ui.settings_ui.page.set(before_page);
     ui.settings_ui.platform_tab.set(before_tab);
@@ -167,17 +167,19 @@ fn overlays(scene: &Scene, out: &std::path::Path) {
     // quotes it and @-mentions the viewer, unclipped at the list's foot.
     // The box has cleared, so skins that hide the line still on it (the
     // echo_* logs, `hide_latest`) list the reply too.
-    let all_rows = ui.history.get_untracked();
-    ui.history.set(Arc::new(
+    let all_rows = ui.history.rows_raw.get_untracked();
+    ui.history.rows_raw.set(Arc::new(
         all_rows[all_rows.len().saturating_sub(3)..].to_vec(),
     ));
-    let on_screen = ui.display.get_untracked();
-    ui.display.set(Arc::new(nanatype_core::DisplayView::empty(
-        nanatype_model::Entrance {
-            kind: nanatype_model::EntranceKind::None,
-            ms: 0,
-        },
-    )));
+    let on_screen = ui.display.display.get_untracked();
+    ui.display
+        .display
+        .set(Arc::new(nanatype_core::DisplayView::empty(
+            nanatype_model::Entrance {
+                kind: nanatype_model::EntranceKind::None,
+                ms: 0,
+            },
+        )));
     shot(
         "history-reply",
         out,
@@ -190,16 +192,16 @@ fn overlays(scene: &Scene, out: &std::path::Path) {
                 .unwrap();
         },
     );
-    ui.history.set(all_rows);
-    ui.display.set(on_screen);
+    ui.history.rows_raw.set(all_rows);
+    ui.display.display.set(on_screen);
     shot("chat", out, 400, 640, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || danmaku::chat_panel(ui))
             .unwrap();
     });
-    let mut card_settings = (*ui.settings.get_untracked()).clone();
+    let mut card_settings = (*ui.chrome.settings.get_untracked()).clone();
     card_settings.integrations.chat.panel_style = nanatype_settings::ChatPanelStyle::History;
-    ui.settings.set(Arc::new(card_settings));
+    ui.chrome.settings.set(Arc::new(card_settings));
     shot("chat-cards", out, 400, 640, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || danmaku::chat_panel(ui))
@@ -212,7 +214,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     let ui = scene.ui;
     let theme = &scene.theme;
     let settings = &scene.settings;
-    ui.settings.set(Arc::new(settings.clone()));
+    ui.chrome.settings.set(Arc::new(settings.clone()));
     // The Packages page lists the built-in package, as the app does once
     // its background listing lands.
     ui.plugins
@@ -282,7 +284,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     if std::env::var_os("NANATYPE_SNAPSHOT_TALL").is_some() {
         let mut done = settings.clone();
         done.general.onboarding_done = true;
-        ui.settings.set(Arc::new(done));
+        ui.chrome.settings.set(Arc::new(done));
         for page in settings::Page::ALL {
             ui.settings_ui.page.set(page);
             shot(
@@ -298,7 +300,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
                 },
             );
         }
-        ui.settings.set(Arc::new(settings.clone()));
+        ui.chrome.settings.set(Arc::new(settings.clone()));
     }
     // The skin library, the page under LookPlayback: as cards whole, then as a
     // list (the view switch's other state), in the window and whole.
@@ -339,7 +341,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     use nanatype::completion::{self, CompletionView, Trigger};
     let ui = scene.ui;
     let theme = &scene.theme;
-    let before_draft = ui.draft.get_untracked();
+    let before_draft = ui.editor.draft.get_untracked();
     let chat = ui.chat.messages.get_untracked();
     // Sound effects to list, for a skin that ships none.
     let mut skin = (*scene.skin).clone();
@@ -371,12 +373,12 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
             "",
         ),
     ];
-    let before_settings = ui.settings.get_untracked();
+    let before_settings = ui.chrome.settings.get_untracked();
     let preview = Arc::new((*before_settings).clone());
     // The same list over the scaled skin preview.
     let previewed = [("input-complete-preview", "今天 /", Trigger::Command, "")];
     for (i, (name, draft, trigger, needle)) in cases.into_iter().chain(previewed).enumerate() {
-        ui.settings.set(if i < cases.len() {
+        ui.chrome.settings.set(if i < cases.len() {
             before_settings.clone()
         } else {
             preview.clone()
@@ -391,7 +393,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
                 scene.locale,
             ),
         };
-        ui.draft.set(Arc::new(Document::plain(draft)));
+        ui.editor.draft.set(Arc::new(Document::plain(draft)));
         ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger,
             start: draft.rfind([' ', '/', '@']).map_or(0, |i| i + 1),
@@ -434,18 +436,18 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
-    ui.settings.set(before_settings);
+    ui.chrome.settings.set(before_settings);
     ui.input.completion.set(None);
     ui.input.completion_at.set(None);
-    ui.draft.set(before_draft);
+    ui.editor.draft.set(before_draft);
 }
 
 fn empty_input(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     let ui = scene.ui;
     let theme = &scene.theme;
     // An empty draft shows the editor's placeholder.
-    ui.draft.set(Arc::new(Document::new()));
-    ui.editor_value.set(nana_ui_core::RichText::new(""));
+    ui.editor.draft.set(Arc::new(Document::new()));
+    ui.editor.value.set(nana_ui_core::RichText::new(""));
     ui.chat.reply.set(None);
     shot("input-empty", out, iw, ih, theme.clone(), |doc, id| {
         doc.context_mut()
@@ -454,7 +456,7 @@ fn empty_input(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     });
     // The footer's status badges: a line waiting its turn, then mirror mode.
     let before_queued = ui.status.queued.get_untracked();
-    let before_settings = ui.settings.get_untracked();
+    let before_settings = ui.chrome.settings.get_untracked();
     ui.status.queued.set(2);
     shot("input-queued", out, iw, ih, theme.clone(), |doc, id| {
         doc.context_mut()
@@ -464,13 +466,13 @@ fn empty_input(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     ui.status.queued.set(before_queued);
     let mut mirror = (*before_settings).clone();
     mirror.general.input_mode = nanatype_settings::InputMode::Mirror;
-    ui.settings.set(Arc::new(mirror));
+    ui.chrome.settings.set(Arc::new(mirror));
     shot("input-mirror", out, iw, ih, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
     });
-    ui.settings.set(before_settings);
+    ui.chrome.settings.set(before_settings);
 }
 
 /// The link pages with every link on, as the clients report it.
@@ -509,7 +511,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
         ],
     );
     assert_consistent(&on, &links, &outputs, &ui.chat.source.get_untracked());
-    ui.settings.set(Arc::new(on));
+    ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
     ui.status.output.set(Arc::new(outputs));
     for (page, subtab) in [
@@ -534,7 +536,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
 
     // OBS linked: the display follows a box past 1080p, the history's
     // source has no box yet.
-    let mut on = (*ui.settings.get_untracked()).clone();
+    let mut on = (*ui.chrome.settings.get_untracked()).clone();
     on.output.obs.enabled = true;
     on.output.display.obs_source = "NanaType Display".into();
     on.output.history.obs_source = "NanaType History".into();
@@ -568,7 +570,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
         &[("scene", "直播".into())],
     ));
     ui.status.obs.set(Arc::new(state));
-    ui.settings.set(Arc::new(on));
+    ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
     ui.settings_ui.page.set(settings::Page::StreamExtend);
     ui.settings_ui.subtab.set(0);
@@ -590,7 +592,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
 
     // VTube Studio authorised with a model's hotkeys listed (one mapped by
     // hand), and quick phrases with a hotkey.
-    let mut on = (*ui.settings.get_untracked()).clone();
+    let mut on = (*ui.chrome.settings.get_untracked()).clone();
     on.integrations
         .vts
         .expressions
@@ -643,7 +645,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
         ("perf-1a2b".into(), "Wave".into()),
     ];
     assert_consistent(&on, &links, &outputs, &ui.chat.source.get_untracked());
-    ui.settings.set(Arc::new(on));
+    ui.chrome.settings.set(Arc::new(on));
     ui.status.links.set(Arc::new(links));
     ui.status.output.set(Arc::new(outputs));
     for (page, subtab) in [

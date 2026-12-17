@@ -1064,7 +1064,8 @@ fn manager_stop_all_clears_outputs_and_unloads_without_blocking() {
         nanatype::ui::scene::BindingValue::Number(120.0)
     );
     assert!(
-        ui.plugin_commands
+        ui.plugin
+            .commands
             .with_untracked(|c| c.contains_key(&reviewed.id))
     );
 
@@ -1076,7 +1077,7 @@ fn manager_stop_all_clears_outputs_and_unloads_without_blocking() {
         ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
         nanatype::ui::scene::BindingValue::None
     );
-    assert!(ui.plugin_commands.with_untracked(|c| c.is_empty()));
+    assert!(ui.plugin.commands.with_untracked(|c| c.is_empty()));
 }
 
 #[test]
@@ -1229,7 +1230,7 @@ fn script_toggle_command_grouping_force_universal_owner_and_plugin_cap() {
         integrity: Ok(reviewed.integrity.clone()),
     };
     ui.plugins.packages.set(Arc::new(vec![row]));
-    ui.plugin_stage().commands.set(Arc::new(BTreeMap::from([(
+    ui.plugin.commands.set(Arc::new(BTreeMap::from([(
         "example.script".to_owned(),
         vec![nanatype_plugins::PluginCommand {
             id: "reset".into(),
@@ -1267,7 +1268,7 @@ fn script_toggle_command_grouping_force_universal_owner_and_plugin_cap() {
         .filter_map(|n| n.label)
         .collect();
     assert!(labels_en.iter().any(|l| l == "Reset BPM"), "{labels_en:?}");
-    ui.locale.set(Locale::ZhCn);
+    ui.chrome.locale.set(Locale::ZhCn);
     session.flush().unwrap();
     let labels_zh: Vec<_> = session
         .accessibility_dump()

@@ -256,7 +256,7 @@ impl App {
                 let had_skin_watch = self.appearance.skin_watch.take().is_some();
                 match self.appearance.registry.remove(&id) {
                     Ok(()) => {
-                        self.ui.plugin_stage().prune_package(&id);
+                        self.ui.plugin.prune_package(&id);
                         let mut next = self.settings.clone();
                         next.enabled_plugins.retain(|p| p != &id);
                         next.disabled_packages.retain(|p| p != &id);
@@ -314,7 +314,7 @@ impl App {
                 .plugins
                 .receive_owned(&id, generation, *response, self.ui),
             PackageMsg::PluginCommand { id, command } => {
-                let allowed = self.ui.plugin_commands.with_untracked(|cmds| {
+                let allowed = self.ui.plugin.commands.with_untracked(|cmds| {
                     cmds.get(&id)
                         .is_some_and(|list| list.iter().any(|c| c.id == command))
                 });

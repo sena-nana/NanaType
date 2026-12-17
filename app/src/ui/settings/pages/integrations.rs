@@ -92,7 +92,8 @@ pub(super) fn vts_map_row(ui: Ui, app: AvatarApp, key: String, options: Vec<Sele
     let current = {
         let key = key.clone();
         move || {
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| app.expressions(s).get(&key).cloned())
                 .unwrap_or_default()
         }
@@ -191,7 +192,7 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
                 .visible(move || {
                     !authorized()
                         && (ui.status.links.with(|s| !app.hotkeys(s).is_empty())
-                            || ui.settings.with(|s| !app.expressions(s).is_empty()))
+                            || ui.chrome.settings.with(|s| !app.expressions(s).is_empty()))
                 })
                 .children(button(ui, "int-vts-authorize", move || {
                     Msg::AvatarAuthorize(sink)
@@ -212,7 +213,7 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
                     matches!(app.link(s), LinkState::Connected(_)),
                 )
             });
-            let mapped = ui.settings.with(|s| {
+            let mapped = ui.chrome.settings.with(|s| {
                 app.expressions(s)
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))

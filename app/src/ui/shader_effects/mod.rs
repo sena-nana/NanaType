@@ -6,14 +6,14 @@ mod renderer;
 
 use super::effects::{CustomGpuHandle, custom_gpu_view};
 use super::{Stage, dialogue::Source, surface::Surface};
-use crate::canvas::{Canvas, resolve_overlay_template};
+use crate::windows::OverlayId;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nanatype_core::DisplayView;
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::{PreparedSkin, check_skin_template_compat};
 use nanatype_template::{
-    BindingNamespace, DesignSystem, KitComponentStyle, TemplateNode, TemplateSpec,
-    resolve_base_kit_component, resolve_kit_style,
+    DesignSystem, KitComponentStyle, TemplateNode, TemplateSpec, resolve_base_kit_component,
+    resolve_kit_style,
 };
 use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderSpec};
 use std::collections::BTreeMap;
@@ -58,11 +58,16 @@ fn runnable(skin: &PreparedSkin, id: &str) -> bool {
 /// Skin backgrounds may move: skin motion is on and reduced motion is off.
 /// Off, each program is drawn once at rest and reused.
 pub fn motion(ui: Stage) -> bool {
-    !ui.reduced_motion.get_untracked() && ui.settings.with_untracked(|s| s.skin.motion)
+    !ui.chrome.reduced_motion.get_untracked()
+        && ui.chrome.settings.with_untracked(|s| s.skin.motion)
 }
 
 pub fn enabled(ui: Stage) -> bool {
-    motion(ui) && ui.settings.with_untracked(|s| s.skin.advanced_effects)
+    motion(ui)
+        && ui
+            .chrome
+            .settings
+            .with_untracked(|s| s.skin.advanced_effects)
 }
 
 pub fn animating(ui: Stage) -> bool {
@@ -143,33 +148,47 @@ pub fn wake(ui: Stage) -> Wake {
         return Wake::Idle;
     }
     let now = crate::clock::frame_ms();
-    let settings = ui.settings.get_untracked();
-    let external = ui.external_templates.get_untracked();
+    let settings = ui.chrome.settings.get_untracked();
+    let external = ui.scene.external_templates.get_untracked();
+    let overlay_id = ui.display.overlay_id();
+    let (primary_skin, _) = ui.scene.effective_skin_and_urls_untracked(
+        &overlay_id,
+        &ui.display.skin.get_untracked(),
+        &ui.display.asset_urls.get_untracked(),
+    );
 
-    let mut wake = ui.skin.with_untracked(|s| {
-        let size = super::dialogue::canvas_size(ui, s);
-        let display_empty = ui.display.with_untracked(|d| d.empty);
-        let overlay = ui.display_canvas.overlay(&settings);
-        let resolved = ui.display_canvas.template(&settings, s, Some(&*external));
-        let scope = ShaderCacheScope::Canvas(ui.display_canvas);
+    let mut wake = {
+        let size = ui.display.canvas_size(ui.scene, ui.chrome, &primary_skin);
+        let display_empty = ui.display.display.with_untracked(|d| d.empty);
+        let force_universal = overlay_id
+            .overlay_settings(&settings)
+            .is_some_and(|o| o.force_universal_template);
+        let meta = ui
+            .scene
+            .resolve_overlay_meta_untracked(ui.chrome, &overlay_id, &primary_skin);
         let key = ShaderCacheQuery {
-            scope,
-            skin: s,
+            scope: overlay_id.clone(),
+            skin: &primary_skin,
             external: &external,
-            template_id: overlay.template.as_deref(),
-            force_universal: overlay.force_universal_template,
+            template_id: meta.as_ref().map(|m| m.id.as_str()),
+            force_universal,
             size,
         };
         cached_overlay_shaders(
             key,
-            || resolve_template_shaders(s, resolved.spec, size, overlay.force_universal_template),
+            || {
+                meta.as_ref().map_or_else(
+                    || (Vec::new(), Vec::new()),
+                    |m| resolve_template_shaders(&primary_skin, &m.spec, size, force_universal),
+                )
+            },
             |dialogue_ids, kit_ids| {
-                wake_for_resolved_ids(ui, s, dialogue_ids, kit_ids, display_empty, now)
+                wake_for_resolved_ids(ui, &primary_skin, dialogue_ids, kit_ids, display_empty, now)
             },
         )
-    });
+    };
 
-    if matches!(ui.display_canvas, Canvas::Display | Canvas::Lyrics)
+    if matches!(overlay_id, OverlayId::Display | OverlayId::Lyrics)
         && !settings.overlays.custom.is_empty()
     {
         for cfg in &settings.overlays.custom {
@@ -182,42 +201,36 @@ pub fn wake(ui: Stage) -> Wake {
             if !active {
                 continue;
             }
-            let custom_skin = ui
-                .custom_overlay_skins
-                .with_untracked(|map| map.get(&cfg.id).map(|(sk, _)| Arc::clone(sk)))
-                .unwrap_or_else(|| ui.skin.get_untracked());
-            let Some(resolved) = resolve_overlay_template(
-                &cfg.template,
-                &custom_skin,
-                Some(&*external),
-                cfg.overlay.force_universal_template,
-            ) else {
+            let custom_id = OverlayId::Custom(cfg.id.clone());
+            let (custom_skin, _) = ui.scene.effective_skin_and_urls_untracked(
+                &custom_id,
+                &ui.display.skin.get_untracked(),
+                &ui.display.asset_urls.get_untracked(),
+            );
+            let Some(meta) =
+                ui.scene
+                    .resolve_overlay_meta_untracked(ui.chrome, &custom_id, &custom_skin)
+            else {
                 continue;
             };
-            let is_lyrics = uses_lyrics_stream(&resolved.id, resolved.spec);
-            if ui.display_canvas == Canvas::Lyrics && !is_lyrics {
+            let is_lyrics = meta.uses_lyrics_stream;
+            if overlay_id == OverlayId::Lyrics && !is_lyrics {
                 continue;
             }
-            let stream_stage = if is_lyrics && ui.display_canvas != Canvas::Lyrics {
+            let stream_stage = if is_lyrics && overlay_id != OverlayId::Lyrics {
                 ui.lyrics_display()
             } else {
                 ui
             };
-            let stream_empty = stream_stage.display.with_untracked(|d| d.empty);
+            let stream_empty = stream_stage.display.display.with_untracked(|d| d.empty);
             let size = ui
+                .scene
                 .custom_overlay_sizes
                 .with_untracked(|m| m.get(&cfg.id).copied())
                 .or(cfg.overlay.size)
-                .unwrap_or_else(|| {
-                    let pad = resolved.spec.overscan * 2.0;
-                    [
-                        resolved.spec.default_size[0] + pad,
-                        resolved.spec.default_size[1] + pad,
-                    ]
-                });
-            let scope = ShaderCacheScope::Custom(cfg.id.clone());
+                .unwrap_or([meta.default_bounds.0, meta.default_bounds.1]);
             let key = ShaderCacheQuery {
-                scope,
+                scope: custom_id,
                 skin: &custom_skin,
                 external: &external,
                 template_id: Some(cfg.template.as_str()),
@@ -229,7 +242,7 @@ pub fn wake(ui: Stage) -> Wake {
                 || {
                     resolve_template_shaders(
                         &custom_skin,
-                        resolved.spec,
+                        &meta.spec,
                         size,
                         cfg.overlay.force_universal_template,
                     )
@@ -307,14 +320,6 @@ fn eval_ids(
                 wake
             }
         })
-}
-
-fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
-    tmpl_id == nanatype_template::TEMPLATE_LYRICS
-        || tmpl_id == nanatype_template::TEMPLATE_NOW_PLAYING
-        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_LYRICS)
-        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
-        || spec.used_namespaces.contains(&BindingNamespace::Lyrics)
 }
 
 fn collect_node_kit_shaders(
@@ -441,14 +446,8 @@ fn resolve_template_shaders(
     (dialogue_ids, kit_ids)
 }
 
-#[derive(Clone, PartialEq, Eq)]
-enum ShaderCacheScope {
-    Canvas(Canvas),
-    Custom(String),
-}
-
 struct CachedOverlayShaders {
-    scope: ShaderCacheScope,
+    scope: OverlayId,
     skin: Weak<PreparedSkin>,
     ext_ptr: usize,
     template_id: Option<String>,
@@ -465,14 +464,13 @@ static SHADER_CACHE_MISSES: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     /// Resolved shaders per `(scope, skin, external_templates, template, force_universal, size)`.
-    /// Keyed across canvases and custom overlays so Display and Lyrics stop
-    /// thrashing a single slot every loop turn.
+    /// Keyed across overlays so Display and Lyrics stop thrashing a single slot every loop turn.
     static DISPLAY_SHADERS: std::cell::RefCell<Vec<CachedOverlayShaders>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 struct ShaderCacheQuery<'a> {
-    scope: ShaderCacheScope,
+    scope: OverlayId,
     skin: &'a Arc<PreparedSkin>,
     external: &'a Arc<BTreeMap<String, TemplateSpec>>,
     template_id: Option<&'a str>,
@@ -548,8 +546,8 @@ pub fn preview_animating(ui: Stage) -> bool {
         return true;
     }
     enabled(ui)
-        && ui.shader_preview.get_untracked()
-        && ui.live_preview.get()
+        && ui.chrome.shader_preview.get_untracked()
+        && ui.chrome.live_preview.get()
         && MATERIALS.snapshot().into_iter().any(|m| {
             m.source == Source::Preview
                 && m.spec.animated
@@ -655,7 +653,7 @@ pub fn artwork_error(
     skin: &PreparedSkin,
     resolved: &nanatype_skin::ResolvedDialogue,
 ) -> Option<String> {
-    let _ = ui.shader_epoch.get();
+    let _ = ui.chrome.shader_epoch.get();
     for e in resolved
         .dialogue
         .shader_effects
@@ -678,11 +676,12 @@ pub fn artwork_error(
 /// The artwork draws its own continue indicator right now: it declares
 /// `owns_continue`, compiled, and is playing rather than frozen or off.
 pub fn owns_continue(ui: Stage, source: Source, skin: &PreparedSkin) -> bool {
-    let playing = !ui.reduced_motion.get()
+    let playing = !ui.chrome.reduced_motion.get()
         && ui
+            .chrome
             .settings
             .with(|s| s.skin.advanced_effects && s.skin.motion)
-        && (source != Source::Preview || ui.shader_preview.get());
+        && (source != Source::Preview || ui.chrome.shader_preview.get());
     playing
         && skin.dialogue.shader_effects.iter().any(|e| {
             e.target == ShaderTarget::Artwork
@@ -702,9 +701,10 @@ fn warming(ui: Stage, source: Source) -> bool {
             && m.spec.static_fallback
             && m.is_warming()
             && if source == Source::Preview {
-                m.ui.now == ui.now && ui.live_preview.get()
+                m.ui.display.now == ui.display.now && ui.chrome.live_preview.get()
             } else {
-                m.ui.display == ui.display && !ui.display.with_untracked(|d| d.empty)
+                m.ui.display.display == ui.display.display
+                    && !ui.display.display.with_untracked(|d| d.empty)
             }
     })
 }
@@ -713,7 +713,7 @@ pub(super) fn playing(m: &Material) -> bool {
     m.spec.animated
         && !throttled(&m.program.hash)
         && enabled(m.ui)
-        && (m.source != Source::Preview || m.ui.shader_preview.get_untracked())
+        && (m.source != Source::Preview || m.ui.chrome.shader_preview.get_untracked())
 }
 
 impl PartialEq for Material {
@@ -903,9 +903,9 @@ pub(super) fn event_values(ui: Stage, source: Source, now: u64) -> [f32; 4] {
 /// stages do not collide, while outputs of the same track share ages.
 pub(super) fn event_values_with_idle(ui: Stage, source: Source, now: u64) -> ([f32; 4], [f32; 4]) {
     let signal = if source == Source::Preview {
-        ui.preview_display
+        ui.preview.display
     } else {
-        ui.display
+        ui.display.display
     };
     let v = signal.get_untracked();
     let source_tag = source as u8;
@@ -1026,13 +1026,13 @@ mod tests {
     fn events_are_shared_by_outputs_and_isolated_across_preview_stages() {
         let ui_a = ui();
         let ui_b = ui();
-        ui_a.preview_display.update(|v| {
+        ui_a.preview.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(10));
             v.speaker.name = "Alpha".into();
         });
-        ui_b.preview_display.update(|v| {
+        ui_b.preview.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(20));
@@ -1047,7 +1047,7 @@ mod tests {
     #[test]
     fn events_are_shared_by_outputs_and_not_retriggered_by_repaints() {
         let ui = ui();
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(100));
@@ -1059,7 +1059,7 @@ mod tests {
             event_values(ui, Source::Display, 1500),
             event_values(ui, Source::Display, 1500)
         );
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.line = Some(nanatype_model::LineId(101));
             v.continue_indicator = true;
@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn preview_events_follow_the_sample_segment_like_a_live_line() {
         let ui = ui();
-        ui.preview_display.update(|v| {
+        ui.preview.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(7));
@@ -1089,7 +1089,7 @@ mod tests {
         let later = event_values(ui, Source::Preview, 1_500);
         assert_eq!(later[0], 0.5);
         assert_eq!(later[2], 1.);
-        ui.preview_display.update(|v| {
+        ui.preview.display.update(|v| {
             Arc::make_mut(v).line = Some(nanatype_model::LineId(8));
         });
         assert_eq!(event_values(ui, Source::Preview, 1_800)[0], 0.);
@@ -1098,7 +1098,7 @@ mod tests {
     #[test]
     fn idle_tracking_starts_after_reveal_and_captures_melt_on_new_text() {
         let ui = ui();
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(1));
@@ -1107,7 +1107,7 @@ mod tests {
         });
         // While still revealing, idle_age stays 0.
         assert_eq!(event_values_with_idle(ui, Source::Display, 1_000).1[0], 0.);
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             Arc::make_mut(v).reveal.shown = 2;
         });
         // Reveal finishes at t = 2_000: stillness starts at 0 and counts up.
@@ -1115,7 +1115,7 @@ mod tests {
         let (_, idle_15) = event_values_with_idle(ui, Source::Display, 17_000);
         assert_eq!(idle_15[0], 15.);
         // New line arrives: prev_idle_age = 15.0, idle_age = 0.0, activity_age = 0.0.
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.line = Some(nanatype_model::LineId(2));
             v.reveal.shown = 2;
@@ -1126,7 +1126,7 @@ mod tests {
         assert_eq!(melt_3[1], 15.);
         assert!((melt_3[2] - 0.3).abs() < 1e-4);
         // Rapid consecutive line at activity_age == 0.3s does not clobber prev_idle_age.
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.line = Some(nanatype_model::LineId(3));
             v.reveal.shown = 2;
@@ -1137,7 +1137,7 @@ mod tests {
         // Document replacement on the same LineId also breaks stillness.
         let (_, settled) = event_values_with_idle(ui, Source::Display, 27_300);
         assert!((settled[0] - 10.).abs() < 1e-4);
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.doc = Arc::new(nanatype_model::Document::plain("updated"));
         });
@@ -1193,7 +1193,7 @@ mod tests {
     #[test]
     fn an_artwork_owns_the_continue_mark_only_while_it_plays() {
         let ui = ui();
-        let mut skin = (*ui.skin.get_untracked()).clone();
+        let mut skin = (*ui.display.skin.get_untracked()).clone();
         let artwork = skin
             .dialogue
             .shader_effects
@@ -1206,10 +1206,11 @@ mod tests {
         assert!(owns_continue(ui, Source::Display, &skin));
         // A preview owns it only while it plays effects.
         assert!(!owns_continue(ui, Source::Preview, &skin));
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         assert!(!owns_continue(ui, Source::Display, &skin));
-        ui.reduced_motion.set(false);
-        ui.settings
+        ui.chrome.reduced_motion.set(false);
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         assert!(!owns_continue(ui, Source::Display, &skin));
     }
@@ -1217,12 +1218,12 @@ mod tests {
     #[test]
     fn declared_programs_wake_only_while_they_move() {
         let ui = ui();
-        let mut skin = (*ui.skin.get_untracked()).clone();
+        let mut skin = (*ui.display.skin.get_untracked()).clone();
         for s in skin.shaders.values_mut() {
             s.active = vec![ShaderActive::Line(0.6)];
         }
-        ui.skin.set(Arc::new(skin.clone()));
-        ui.display.update(|v| {
+        ui.display.skin.set(Arc::new(skin.clone()));
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(7));
@@ -1232,13 +1233,14 @@ mod tests {
         assert_eq!(at(10_500), Wake::Continuous);
         assert_eq!(at(10_700), Wake::Idle);
         ui.display
+            .display
             .update(|v| Arc::make_mut(v).line = Some(nanatype_model::LineId(8)));
         assert_eq!(at(11_000), Wake::Continuous);
         for s in skin.shaders.values_mut() {
             s.active.clear();
             s.cadence = 2.;
         }
-        ui.skin.set(Arc::new(skin));
+        ui.display.skin.set(Arc::new(skin));
         assert_eq!(at(11_100), Wake::At(11_500));
         assert_eq!(at(11_500), Wake::At(12_000));
         assert_eq!(Wake::At(3).or(Wake::At(2)), Wake::At(2));
@@ -1273,12 +1275,15 @@ mod tests {
     fn only_enabled_nonempty_display_tracks_request_frames() {
         let ui = ui();
         assert!(!animating(ui));
-        ui.display.update(|v| Arc::make_mut(v).empty = false);
+        ui.display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         assert!(animating(ui));
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         assert!(!animating(ui));
-        ui.reduced_motion.set(false);
-        ui.settings
+        ui.chrome.reduced_motion.set(false);
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         assert!(!animating(ui));
         assert!(!preview_animating(ui));
@@ -1287,13 +1292,17 @@ mod tests {
     #[test]
     fn skin_motion_off_freezes_programs_and_the_continue_mark() {
         let ui = ui();
-        ui.display.update(|v| Arc::make_mut(v).empty = false);
-        let mut skin = (*ui.skin.get_untracked()).clone();
+        ui.display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
+        let mut skin = (*ui.display.skin.get_untracked()).clone();
         for s in skin.shaders.values_mut() {
             s.owns_continue = true;
         }
         assert!(animating(ui) && owns_continue(ui, Source::Display, &skin));
-        ui.settings.update(|s| Arc::make_mut(s).skin.motion = false);
+        ui.chrome
+            .settings
+            .update(|s| Arc::make_mut(s).skin.motion = false);
         assert!(!motion(ui) && !enabled(ui) && !animating(ui));
         assert!(!owns_continue(ui, Source::Display, &skin));
         assert!(!super::super::sweep::animating(ui));
@@ -1304,7 +1313,9 @@ mod tests {
     fn printed_classics_have_no_animation_frame_schedule() {
         let ui = ui();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        ui.display.update(|v| Arc::make_mut(v).empty = false);
+        ui.display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         for name in [
             "halo",
             "parchment",
@@ -1321,9 +1332,9 @@ mod tests {
             let skin = registry.load(&format!("nanatype.{name}")).unwrap().skin;
             assert!(skin.shaders.values().all(|s| !s.animated));
             assert!(skin.dialogue.shader_effects.is_empty());
-            ui.skin.set(skin);
+            ui.display.skin.set(skin);
             for size in [[952., 252.], [300., 1200.], [300., 240.], [160., 96.]] {
-                ui.display_size.set(size);
+                ui.display.size.set(size);
                 assert!(!animating(ui), "{name} {size:?}");
             }
         }
@@ -1333,18 +1344,20 @@ mod tests {
     fn event_and_stepped_classics_never_loop_at_the_frame_rate() {
         let ui = ui();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(1));
         });
         let at = |ms| crate::clock::capture_at(ms, || wake(ui));
         let sizes = [[952., 252.], [300., 1200.], [300., 240.], [160., 96.]];
-        ui.skin.set(registry.load("nanatype.night").unwrap().skin);
-        ui.display_size.set(sizes[0]);
+        ui.display
+            .skin
+            .set(registry.load("nanatype.night").unwrap().skin);
+        ui.display.size.set(sizes[0]);
         assert_eq!(at(60_000), Wake::Continuous);
         for size in sizes {
-            ui.display_size.set(size);
+            ui.display.size.set(size);
             assert_eq!(at(61_000), Wake::Idle, "night {size:?}");
         }
         for (name, waiting, steps) in [
@@ -1353,12 +1366,14 @@ mod tests {
             ("terminal", false, true),
             ("pixel", false, true),
         ] {
-            ui.skin
+            ui.display
+                .skin
                 .set(registry.load(&format!("nanatype.{name}")).unwrap().skin);
             ui.display
+                .display
                 .update(|v| Arc::make_mut(v).continue_indicator = waiting);
             for size in sizes {
-                ui.display_size.set(size);
+                ui.display.size.set(size);
                 let wake = at(62_000);
                 assert_ne!(wake, Wake::Continuous, "{name} {size:?}");
                 if size == sizes[0] {
@@ -1372,7 +1387,9 @@ mod tests {
     fn frozen_authored_artwork_does_not_request_an_animation_loop() {
         let ui = ui();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        ui.display.update(|v| Arc::make_mut(v).empty = false);
+        ui.display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         for name in [
             "gothic",
             "celestial",
@@ -1382,17 +1399,20 @@ mod tests {
             "citrus",
             "crayon",
         ] {
-            ui.skin
+            ui.display
+                .skin
                 .set(registry.load(&format!("nanatype.{name}")).unwrap().skin);
             for size in [[952., 252.], [300., 1200.], [300., 240.], [160., 96.]] {
-                ui.display_size.set(size);
-                ui.reduced_motion.set(true);
+                ui.display.size.set(size);
+                ui.chrome.reduced_motion.set(true);
                 assert!(!animating(ui), "{name} {size:?}: reduced motion");
-                ui.reduced_motion.set(false);
-                ui.settings
+                ui.chrome.reduced_motion.set(false);
+                ui.chrome
+                    .settings
                     .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
                 assert!(!animating(ui), "{name} {size:?}: effects disabled");
-                ui.settings
+                ui.chrome
+                    .settings
                     .update(|s| Arc::make_mut(s).skin.advanced_effects = true);
                 assert_eq!(animating(ui), name != "crayon", "{name} {size:?}");
             }
@@ -1451,14 +1471,14 @@ mod tests {
         };
         skin.templates.insert(custom_tmpl_id.clone(), custom_tmpl);
         let shared_skin = Arc::new(skin);
-        ui.skin.set(shared_skin.clone());
-        ui.lyrics_skin.set(shared_skin);
+        ui.display.skin.set(shared_skin.clone());
+        ui.lyrics.skin.set(shared_skin);
 
-        // Baseline: Display uses default TEMPLATE_DIALOGUE while ui.display.empty == true -> Idle.
+        // Baseline: Display uses default TEMPLATE_DIALOGUE while ui.display.display.empty == true -> Idle.
         assert_eq!(wake(ui), Wake::Idle);
 
         // Enable custom overlay rendering the SkinKit card while display.empty == true.
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let s = Arc::make_mut(s);
             let mut cfg = SceneOverlayConfig {
                 id: "card_overlay".into(),
@@ -1499,7 +1519,7 @@ mod tests {
         );
 
         // Switching Display itself onto the SkinKit card template also wakes while empty.
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let s = Arc::make_mut(s);
             s.overlays.custom.clear();
             s.overlays.display.template = Some(custom_tmpl_id.clone());
@@ -1533,7 +1553,10 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         assert_eq!(wake(raw_ui), Wake::Idle);
-        raw_ui.display.update(|v| Arc::make_mut(v).empty = false);
+        raw_ui
+            .display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         assert_eq!(wake(raw_ui), Wake::Continuous);
     }
 }

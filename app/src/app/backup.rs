@@ -299,6 +299,7 @@ impl App {
         self.replace_settings(settings);
         if let Some(geometry) = geometry {
             self.shell.windows.replace_geometry(*geometry);
+            self.mark_dirty(crate::app::AppDirty::WINDOWS);
             self.save_geometry();
         }
         let text = self.ui.now_t("backup-imported");
@@ -524,7 +525,7 @@ impl App {
             .into_iter()
             .map(|action| {
                 crate::ui::settings::action_name(
-                    self.ui.locale.get_untracked(),
+                    self.ui.chrome.locale.get_untracked(),
                     &next,
                     Shortcut::Global(action),
                 )

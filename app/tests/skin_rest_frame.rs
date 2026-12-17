@@ -68,7 +68,9 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
         skin.clone(),
         nanatype::i18n::Locale::ZhCn,
     );
-    ui.display.update(|v| Arc::make_mut(v).empty = false);
+    ui.display
+        .display
+        .update(|v| Arc::make_mut(v).empty = false);
     // A rotated, rounded background lands on sub-pixel origins; a complete
     // artwork covers its whole canvas.
     let background = shader_effects::view(
@@ -117,7 +119,9 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
     assert_eq!(shader_effects::cache_stats().frozen, 0);
 
     // Motion off: one rest frame per material, reused at any time.
-    ui.settings.update(|s| Arc::make_mut(s).skin.motion = false);
+    ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).skin.motion = false);
     assert!(!shader_effects::enabled(*ui));
     let rest = frame(1000);
     assert_eq!(shader_effects::cache_stats().frozen, 2);
@@ -143,7 +147,9 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
     );
 
     // Motion back on: it plays again and the rest frames are released.
-    ui.settings.update(|s| Arc::make_mut(s).skin.motion = true);
+    ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).skin.motion = true);
     assert!(shader_effects::enabled(*ui));
     assert_ne!(frame(1000), frame(3000), "the program should play again");
     assert_eq!(shader_effects::cache_stats().frozen, 0);

@@ -176,13 +176,13 @@ pub(super) fn drawn_for_stage(
 }
 
 pub(super) fn drawn_for(ui: Stage, source: Source) -> Arc<DisplayView> {
-    drawn_for_stage(ui.display_stage(), ui.preview_stage(), source)
+    drawn_for_stage(ui.display, ui.preview, source)
 }
 
 pub(super) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     match source {
-        Source::Preview => ui.preview_stage().display.get_untracked(),
-        Source::Display => ui.display_stage().track.drawn_untracked(),
+        Source::Preview => ui.preview.display.get_untracked(),
+        Source::Display => ui.display.track.drawn_untracked(),
     }
 }
 
@@ -215,8 +215,8 @@ pub(crate) fn fresh_preview_line() -> LineId {
 /// Scramble requests its own frames (`text_scramble::animating`).
 pub fn display_compositor_needs_tick(ui: Stage, now: u64) -> bool {
     display_compositor_needs_tick_stage(
-        ui.display_stage(),
-        ui.chrome_stage(),
+        ui.display,
+        ui.chrome,
         super::super::materials::enabled(ui),
         now,
     )
@@ -251,7 +251,7 @@ fn display_compositor_needs_tick_stage(
 /// Whether the display needs frames for the box itself (fade, shake, the
 /// continue mark). Text reveal and effects request their own frames.
 pub fn display_animating(ui: Stage, now: u64) -> bool {
-    display_animating_stage(ui.display_stage(), ui.chrome_stage(), now)
+    display_animating_stage(ui.display, ui.chrome, now)
 }
 
 fn display_animating_stage(display: DisplayStage, chrome: ChromeStage, now: u64) -> bool {

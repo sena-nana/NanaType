@@ -17,7 +17,7 @@ use nanatype_settings::InputMode;
 use super::{I18N, InputPopupPanel, Ui};
 use crate::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 const PLAYBOOK_CARD_MIN_W: f32 = 280.0;
 const FALLBACK_EFFECTS_SAMPLE: &str = "[wave]大家好！[/wave][wait=400][shake]哇～[/shake]";
@@ -279,7 +279,7 @@ pub fn overlay_dialog(ui: Ui) -> AnyView {
         l.min_height = Some(LengthSpec::Px(0.0));
     }))
     .children(dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| overlay_cards_body(ui),
     ));
 
@@ -336,7 +336,7 @@ pub fn overlay_dialog(ui: Ui) -> AnyView {
 /// Playbook overlay panel inside the Input Workbench (standalone view for tests).
 pub fn overlay_panel(ui: Ui) -> AnyView {
     dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             let header = widget(
                 Stack::bar(0.0)
@@ -389,7 +389,7 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
 /// Playbook section/view inside the Settings window.
 pub fn settings_view(ui: Ui) -> AnyView {
     dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             let cards: Vec<AnyView> = CARDS
                 .iter()
@@ -474,14 +474,17 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
             });
             if matches!(kind, CardActionKind::TriggerQuickInput) {
                 btn.bind(move |b: &mut Button| {
-                    let _ = ui.locale.get();
-                    let label = ui.settings.with(|s| match GlobalAction::QuickInput.get(s) {
-                        Some(hk) => ui.tr(
-                            "playbook-profiles-action-key",
-                            &[("key", hk.label(crate::ui::META_LABEL).into())],
-                        ),
-                        None => ui.now_t("playbook-profiles-action"),
-                    });
+                    let _ = ui.chrome.locale.get();
+                    let label =
+                        ui.chrome
+                            .settings
+                            .with(|s| match GlobalAction::QuickInput.get(s) {
+                                Some(hk) => ui.tr(
+                                    "playbook-profiles-action-key",
+                                    &[("key", hk.label(crate::ui::META_LABEL).into())],
+                                ),
+                                None => ui.now_t("playbook-profiles-action"),
+                            });
                     if b.label != label {
                         b.label = label;
                     }
@@ -540,7 +543,7 @@ fn dispatch_card_action(
             close_overlay();
             InputPopupPanel::Stickers.show(cx);
             if !in_overlay {
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
             }
         }
         CardActionKind::OpenAssetsSettings => {
@@ -556,6 +559,7 @@ fn dispatch_card_action(
             };
             if !in_overlay
                 && ui
+                    .chrome
                     .settings
                     .with_untracked(|s| !s.overlays.display.visible && !s.output.display.enabled)
             {
@@ -571,14 +575,14 @@ fn dispatch_card_action(
             close_overlay();
             InputPopupPanel::Effects.show(cx);
             if !in_overlay {
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
             }
         }
         CardActionKind::OpenChatWindow => {
             close_overlay();
             cx.dispatch_program_all(Msg::Chat(ChatMsg::Show));
             if !in_overlay {
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
             }
         }
         CardActionKind::OpenPlatformsSettings => {
@@ -598,14 +602,14 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
                 InputMode::Script,
             )));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
         }
         CardActionKind::OpenScriptImport => {
             close_overlay();
             cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
                 InputMode::Script,
             )));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
             cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
         }
         CardActionKind::OpenIntegrationsSettings => {

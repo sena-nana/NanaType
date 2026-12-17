@@ -336,7 +336,7 @@ pub fn cache_counts_for(ui: Stage) -> (usize, usize) {
         .filter(|p| {
             p.light
                 .upgrade()
-                .is_some_and(|l| l.ui.display == ui.display)
+                .is_some_and(|l| l.ui.display.display == ui.display.display)
         })
         .fold((0, 0), |(count, bytes), p| (count + 1, bytes + p.bytes))
 }

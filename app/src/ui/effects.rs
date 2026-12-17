@@ -858,11 +858,8 @@ pub(super) fn wrap_text_overlay(
     objects: Option<AnyView>,
     layer: AnyView,
 ) -> AnyView {
-    let initial_shrink = ui.skin.with_untracked(|s| {
-        s.dialogue.overflow.unwrapped()
-            && !ui
-                .settings
-                .with_untracked(|settings| ui.display_canvas.vertical_text(settings, s))
+    let initial_shrink = ui.display.skin.with_untracked(|s| {
+        s.dialogue.overflow.unwrapped() && !ui.display.vertical_text(ui.chrome)
     });
     widget(
         Stack::column(0.)
@@ -877,11 +874,11 @@ pub(super) fn wrap_text_overlay(
             }),
     )
     .bind(move |v: &mut Stack| {
-        let [w, h] = ui.display_size.get();
-        let shrink_width = ui.skin.with(|s| s.dialogue.overflow.unwrapped())
+        let [w, h] = ui.display.size.get();
+        let shrink_width = ui.display.skin.with(|s| s.dialogue.overflow.unwrapped())
             && !super::dialogue::vertical_text(ui);
         let height = (!shrink_width && h > w && w > 0.)
-            .then(|| LengthSpec::Px(ui.text_area_height.get().max(1.)));
+            .then(|| LengthSpec::Px(ui.display.text_area_height.get().max(1.)));
         super::restyle(v, |l| {
             l.width = Some(if shrink_width {
                 LengthSpec::Shrink
@@ -1019,10 +1016,10 @@ pub(super) fn text_effect_active(
     now: u64,
     has_active_entrance: impl FnOnce() -> bool,
 ) -> bool {
-    if preview && (!ui.shader_preview.get_untracked() || !ui.live_preview.get()) {
+    if preview && (!ui.chrome.shader_preview.get_untracked() || !ui.chrome.live_preview.get()) {
         return false;
     }
-    if !super::materials::enabled(ui) || ui.reduced_motion.get_untracked() {
+    if !super::materials::enabled(ui) || ui.chrome.reduced_motion.get_untracked() {
         return false;
     }
     if let Some((at, ms)) = exit
@@ -1046,9 +1043,9 @@ pub(super) fn track_text_animating<T>(
         let (item_preview, item_ui) = meta(&item);
         item_preview == preview
             && if preview {
-                item_ui.shader_preview == ui.shader_preview
+                item_ui.chrome.shader_preview == ui.chrome.shader_preview
             } else {
-                item_ui.display == ui.display
+                item_ui.display.display == ui.display.display
             }
             && active(&item, now)
     })

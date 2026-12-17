@@ -21,7 +21,7 @@ use crate::msg::{GlobalAction, Msg, ProfileMsg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{Page, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 mod appearance;
 mod lyrics;
@@ -47,13 +47,13 @@ pub(super) fn any_overlay_locked(s: &Settings) -> bool {
 }
 
 pub(super) fn active_skin_name(ui: Ui) -> String {
-    let id = ui.settings.with(|s| s.skin.id.clone());
-    let locale = ui.locale.get();
+    let id = ui.chrome.settings.with(|s| s.skin.id.clone());
+    let locale = ui.chrome.locale.get();
     ui.media.skins.with(|rows| {
         rows.iter()
             .find(|r| r.id == id)
             .map(|r| r.name.clone())
-            .unwrap_or_else(|| ui.skin.with(|s| s.display_name(locale.tag())))
+            .unwrap_or_else(|| ui.display.skin.with(|s| s.display_name(locale.tag())))
     })
 }
 
@@ -100,7 +100,7 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
     FramePaint::WARNING.apply(&mut b.style);
     widget(b)
         .key("input-status-unlock")
-        .visible(move || ui.settings.with(|s| any_overlay_locked(s)))
+        .visible(move || ui.chrome.settings.with(|s| any_overlay_locked(s)))
         .on_cx(|_, _: &Activate, cx| {
             cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaysLockAll(false)));
         })

@@ -300,6 +300,7 @@ impl App {
         }
         if changed {
             self.ui.status.runtime_output_sizes.set(sizes);
+            self.mark_dirty(crate::app::AppDirty::OUTPUTS);
         }
         changed
     }
@@ -326,7 +327,7 @@ impl App {
     }
 
     fn obs_link_state(&self) -> LinkState {
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let state = self.ui.status.obs.get_untracked();
         let t = |key: &str| crate::ui::I18N.t_in(locale, key);
         match &state.status {

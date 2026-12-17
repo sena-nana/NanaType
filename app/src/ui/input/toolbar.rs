@@ -302,8 +302,8 @@ fn toggle(
     tool_of: fn() -> Tool,
     pressed: fn(&RichSelectionAttrs) -> bool,
 ) -> AnyView {
-    let editor = ui.editor_stage();
-    let chrome = ui.chrome_stage();
+    let editor = ui.editor;
+    let chrome = ui.chrome;
     widget(tool_button(
         icon,
         chrome.now_t(label),
@@ -525,7 +525,7 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
                 spec.more_key,
                 spec.icon,
                 spec.label_key,
-                move |ui| ui.editor_stage().sel_attrs.with(active),
+                move |ui| ui.editor.sel_attrs.with(active),
                 move || act(tool()),
             ),
             OverflowAction::ClearFormat => more_tools_toggle_row(
@@ -576,13 +576,13 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
 pub(super) fn toolbar(ui: Ui) -> AnyView {
     let key = move || {
         (
-            ui.locale.get(),
-            ui.chrome_dark.get(),
-            ui.chrome_accent.get(),
-            ui.chrome_contrast.get(),
+            ui.chrome.locale.get(),
+            ui.chrome.chrome_dark.get(),
+            ui.chrome.chrome_accent.get(),
+            ui.chrome.chrome_contrast.get(),
             ToolbarLayout::for_width(ui.input.toolbar_width.get()),
-            ui.skin.with(|s| Arc::as_ptr(s) as usize),
-            ui.settings.with(|s| s.hotkeys.input.clone()),
+            ui.display.skin.with(|s| Arc::as_ptr(s) as usize),
+            ui.chrome.settings.with(|s| s.hotkeys.input.clone()),
         )
     };
     dynamic(key, move |(_, _, _, _, layout, _, _)| {
@@ -731,7 +731,10 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         ))
         .into_any();
 
-        let input_keys = ui.settings.with_untracked(|s| s.hotkeys.input.clone());
+        let input_keys = ui
+            .chrome
+            .settings
+            .with_untracked(|s| s.hotkeys.input.clone());
         let bound_key = |k: nanatype_settings::InputKey| {
             k.get(&input_keys)
                 .map(|h| h.label(super::super::META_LABEL))

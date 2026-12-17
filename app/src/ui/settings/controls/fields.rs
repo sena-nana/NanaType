@@ -36,12 +36,12 @@ pub fn chat_filter_chips(
         .map(|(key, field, get)| {
             widget(
                 Chip::new(ui.now_t(key))
-                    .selected(get(read(&ui.settings.get_untracked())))
+                    .selected(get(read(&ui.chrome.settings.get_untracked())))
                     .size(ControlSize::Small),
             )
-            .bind(move |c: &mut Chip| c.selected = ui.settings.with(|s| get(read(s))))
+            .bind(move |c: &mut Chip| c.selected = ui.chrome.settings.with(|s| get(read(s))))
             .on_cx(move |_, _: &Activate, cx| {
-                let enabled = !ui.settings.with_untracked(|s| get(read(s)));
+                let enabled = !ui.chrome.settings.with_untracked(|s| get(read(s)));
                 cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetChatFilterField {
                     target,
                     field,
@@ -174,12 +174,15 @@ pub fn switch(
     get: impl Fn(&Settings) -> bool + Send + Sync + 'static,
     msg: impl Fn(bool) -> SettingsMsg + Send + Sync + Clone + 'static,
 ) -> AnyView {
-    widget(kit::compact_switch(get(&ui.settings.get_untracked())))
-        .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| get(x)))
-        .on_cx(move |_, e: &ToggleChanged, cx| {
-            cx.dispatch_program_all(Msg::Settings(msg(e.checked)));
-        })
-        .into_any()
+    widget(kit::compact_switch(get(&ui
+        .chrome
+        .settings
+        .get_untracked())))
+    .bind(move |s: &mut Switch| s.checked = ui.chrome.settings.with(|x| get(x)))
+    .on_cx(move |_, e: &ToggleChanged, cx| {
+        cx.dispatch_program_all(Msg::Settings(msg(e.checked)));
+    })
+    .into_any()
 }
 
 /// A select whose options are `(value, label)`.
@@ -207,12 +210,12 @@ pub fn select_width(
     widget(Stack::row(0.0).width(LengthSpec::Px(width)))
         .children(
             widget(
-                Select::new(Some(get(&ui.settings.get_untracked())))
+                Select::new(Some(get(&ui.chrome.settings.get_untracked())))
                     .options(opts)
                     .size(ControlSize::Small),
             )
             .bind(move |s: &mut Select| {
-                let v: Arc<str> = ui.settings.with(|x| get(x)).into();
+                let v: Arc<str> = ui.chrome.settings.with(|x| get(x)).into();
                 if s.value.as_ref() != Some(&v) {
                     s.value = Some(v);
                 }
@@ -241,7 +244,7 @@ pub fn live_select(
     widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
         .children(
             widget(
-                Select::new(Some(get(&ui.settings.get_untracked())))
+                Select::new(Some(get(&ui.chrome.settings.get_untracked())))
                     .options(initial)
                     .size(ControlSize::Small),
             )
@@ -254,7 +257,7 @@ pub fn live_select(
                         .map(|(v, l)| SelectOption::new(v, l))
                         .collect();
                 }
-                let v: Arc<str> = ui.settings.with(|x| get(x)).into();
+                let v: Arc<str> = ui.chrome.settings.with(|x| get(x)).into();
                 if s.value.as_ref() != Some(&v) {
                     s.value = Some(v);
                 }
@@ -267,7 +270,7 @@ pub fn live_select(
 }
 
 pub fn select_keys(ui: Ui, options: &[(&'static str, &'static str)]) -> Vec<(String, String)> {
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     options
         .iter()
         .map(|(v, k)| ((*v).to_owned(), I18N.t_in(locale, k)))
@@ -329,19 +332,19 @@ fn value_slider(
         .children(
             widget(Stack::row(0.0).grow(1.0).shrink(1.0)).children(
                 widget(compact_thumb(
-                    RangeField::new(shown(&ui.settings.get_untracked()), min, max, step)
+                    RangeField::new(shown(&ui.chrome.settings.get_untracked()), min, max, step)
                         .value_thumb(true)
                         .show_bounds(true)
-                        .unit(unit_word(ui.locale.get_untracked(), unit))
+                        .unit(unit_word(ui.chrome.locale.get_untracked(), unit))
                         .default_value(Some(default))
                         .show_label(false),
                 ))
                 .bind(move |r: &mut RangeField| {
-                    let v = ui.settings.with(|s| shown(s));
+                    let v = ui.chrome.settings.with(|s| shown(s));
                     if (r.value - v).abs() > f64::EPSILON {
                         r.value = v;
                     }
-                    let word = unit_word(ui.locale.get(), unit);
+                    let word = unit_word(ui.chrome.locale.get(), unit);
                     if r.unit.as_deref().unwrap_or("") != word {
                         r.unit = (!word.is_empty()).then(|| word.into());
                     }
@@ -365,7 +368,7 @@ pub fn segmented(
         .map(|(value, text)| {
             let current = value.clone();
             segmented_option(text)
-                .selected(move || ui.settings.with(|s| get(s)) == current)
+                .selected(move || ui.chrome.settings.with(|s| get(s)) == current)
                 .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
                     cx.dispatch_program_all(Msg::Settings(msg(&value)));
                 })
@@ -411,7 +414,7 @@ fn number_field(
     )
     .children(
         widget({
-            let mut n = kit::number_input(get(&ui.settings.get_untracked()))
+            let mut n = kit::number_input(get(&ui.chrome.settings.get_untracked()))
                 .range(range.0, range.1)
                 .size(ControlSize::Small);
             if let Some(unit) = unit {
@@ -424,7 +427,7 @@ fn number_field(
             focused.set_if_changed(e.focused);
         })
         .bind(move |n: &mut NumberInput| {
-            let want = ui.settings.with(|s| get(s));
+            let want = ui.chrome.settings.with(|s| get(s));
             if !focused.get() {
                 n.assign(want);
             }
@@ -449,7 +452,7 @@ pub fn port(
     )
     .children(
         widget({
-            let mut input = kit::text_input(get(&ui.settings.get_untracked()).to_string())
+            let mut input = kit::text_input(get(&ui.chrome.settings.get_untracked()).to_string())
                 .size(ControlSize::Small);
             crate::ui::mono(Arc::make_mut(&mut input.style.layout));
             input
@@ -458,7 +461,7 @@ pub fn port(
             focused.set_if_changed(e.focused);
         })
         .bind(move |input: &mut TextInput| {
-            let want = ui.settings.with(|s| get(s)).to_string();
+            let want = ui.chrome.settings.with(|s| get(s)).to_string();
             if !focused.get() && input.state.value.as_ref() != want.as_str() {
                 input.state.replace_value(want);
             }
@@ -514,7 +517,7 @@ fn text_field(
     )
     .children(
         widget({
-            let mut input = kit::text_input(get(&ui.settings.get_untracked()))
+            let mut input = kit::text_input(get(&ui.chrome.settings.get_untracked()))
                 .placeholder(placeholder)
                 .size(ControlSize::Small);
             if code {
@@ -526,7 +529,7 @@ fn text_field(
             focused.set_if_changed(e.focused);
         })
         .bind(move |input: &mut TextInput| {
-            let want = ui.settings.with(|s| get(s));
+            let want = ui.chrome.settings.with(|s| get(s));
             if !focused.get() && input.state.value.as_ref() != want.as_str() {
                 input.state.replace_value(want);
             }
@@ -544,8 +547,8 @@ pub fn color(
     get: fn(&Settings) -> Option<Rgba8>,
     msg: fn(Option<Rgba8>) -> SettingsMsg,
 ) -> AnyView {
-    let default = ui.skin.with_untracked(|sk| fallback(sk));
-    let start = get(&ui.settings.get_untracked()).unwrap_or(default);
+    let default = ui.display.skin.with_untracked(|sk| fallback(sk));
+    let start = get(&ui.chrome.settings.get_untracked()).unwrap_or(default);
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(field::MD))
@@ -553,8 +556,8 @@ pub fn color(
     )
     .children(
         kit::color_field(start, None, move || {
-            let default = ui.skin.with(|sk| fallback(sk));
-            ui.settings.with(|s| get(s)).unwrap_or(default)
+            let default = ui.display.skin.with(|sk| fallback(sk));
+            ui.chrome.settings.with(|s| get(s)).unwrap_or(default)
         })
         .on_cx(move |_, e: &ColorChanged, cx| {
             let c = crate::skin_theme::rgba8_from_f32(e.value);

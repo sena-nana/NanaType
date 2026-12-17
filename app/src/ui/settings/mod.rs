@@ -161,7 +161,7 @@ fn nav_item(
     }
     widget(item)
         .bind(move |item: &mut ListItem| {
-            let label = super::I18N.t_in(ui.locale.get(), label_key);
+            let label = super::I18N.t_in(ui.chrome.locale.get(), label_key);
             if item.label != label {
                 item.label = label;
             }
@@ -214,7 +214,7 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
 
 fn search_box(ui: Ui) -> AnyView {
     let text = move |key: &'static str| {
-        move || -> Arc<str> { super::I18N.t_in(ui.locale.get(), key).into() }
+        move || -> Arc<str> { super::I18N.t_in(ui.chrome.locale.get(), key).into() }
     };
     crate::ui::kit::search_input(ui.settings_ui.search)
         .placeholder(text("settings-search-placeholder"))
@@ -243,7 +243,7 @@ fn nav_playbook(ui: Ui) -> AnyView {
 /// dark. It follows the resolved appearance, so clicking while in system mode
 /// chooses the opposite explicit mode in one step.
 fn theme_toggle(ui: Ui) -> AnyView {
-    let dark = ui.chrome_dark.get_untracked();
+    let dark = ui.chrome.chrome_dark.get_untracked();
     let key = if dark {
         "settings-theme-switch-light"
     } else {
@@ -256,7 +256,7 @@ fn theme_toggle(ui: Ui) -> AnyView {
             .with_tooltip(ui.now_t(key)),
     )
     .bind(move |button: &mut IconButton| {
-        let dark = ui.chrome_dark.get();
+        let dark = ui.chrome.chrome_dark.get();
         let key = if dark {
             "settings-theme-switch-light"
         } else {
@@ -270,7 +270,7 @@ fn theme_toggle(ui: Ui) -> AnyView {
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        let dark = ui.chrome_dark.get_untracked();
+        let dark = ui.chrome.chrome_dark.get_untracked();
         cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetChromeMode(if dark {
             nanatype_settings::ChromeMode::Light
         } else {
@@ -479,7 +479,7 @@ pub fn sync_reveal(ui: Ui, doc: &mut nana_ui::runtime::RuntimeDocument) {
     let Some(scroll) = ui.settings_ui.scroll.get_untracked() else {
         return;
     };
-    let label = super::I18N.t_in(ui.locale.get_untracked(), anchor.title_key);
+    let label = super::I18N.t_in(ui.chrome.locale.get_untracked(), anchor.title_key);
     let world = doc.context().world();
     let Some(view) = world.layout_box(scroll).filter(|b| b.height > 0.0) else {
         return;
@@ -554,7 +554,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                     (
                         ui.settings_ui.page.get(),
                         ui.settings_ui.subtab.get(),
-                        ui.locale.get(),
+                        ui.chrome.locale.get(),
                         ui.settings_ui.skins_library.get(),
                         ui.input.playbook_open.get(),
                         ui.settings_ui.search.get(),

@@ -1420,15 +1420,19 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             .bind(move |s: &mut Stack| {
                 let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
                 let url = raw.filter(|s| !s.is_empty()).and_then(|a| {
-                    stage.asset_urls.with(|u| u.get(&a).cloned()).or_else(|| {
-                        if a.starts_with("blob:") {
-                            None
-                        } else if a.contains("://") || a.starts_with("data:") {
-                            Some(a)
-                        } else {
-                            crate::media::url(std::path::Path::new(&a), None)
-                        }
-                    })
+                    stage
+                        .display
+                        .asset_urls
+                        .with(|u| u.get(&a).cloned())
+                        .or_else(|| {
+                            if a.starts_with("blob:") {
+                                None
+                            } else if a.contains("://") || a.starts_with("data:") {
+                                Some(a)
+                            } else {
+                                crate::media::url(std::path::Path::new(&a), None)
+                            }
+                        })
                 });
                 let image =
                     url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));

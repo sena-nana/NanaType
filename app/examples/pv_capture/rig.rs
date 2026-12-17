@@ -79,7 +79,7 @@ impl Rig {
         let id = DocumentId::new(self.next_doc).unwrap();
         self.next_doc += 1;
         let mut doc = RuntimeDocument::new(id);
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         nanatype::apply_locale(doc.context_mut(), locale);
         let _ = doc.context_mut().set_theme_tokens(self.theme.clone());
         (doc, id)
@@ -123,7 +123,7 @@ impl Rig {
 
     /// The display box over a transparent stream background.
     pub fn display(&mut self, name: &'static str, scale: f32) -> usize {
-        let skin = self.ui.skin.get_untracked();
+        let skin = self.ui.display.skin.get_untracked();
         let d = &skin.dialogue;
         let size = (
             (d.region[0] + d.overscan * 2.0) as u32,
@@ -136,7 +136,7 @@ impl Rig {
     }
 
     pub fn history(&mut self, name: &'static str, scale: f32) -> usize {
-        let skin = self.ui.skin.get_untracked();
+        let skin = self.ui.display.skin.get_untracked();
         let size = (skin.history.width as u32, skin.history.height as u32);
         let ui = self.ui;
         self.mount(name, size, scale, true, move || {
@@ -174,10 +174,10 @@ impl Rig {
             return;
         };
         let items = completion::commands(
-            &self.ui.skin.get_untracked(),
+            &self.ui.display.skin.get_untracked(),
             Default::default(),
             &token.needle,
-            self.ui.locale.get_untracked(),
+            self.ui.chrome.locale.get_untracked(),
         );
         self.ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger: token.trigger,
@@ -256,17 +256,21 @@ impl Rig {
             }
         }
         if let Some(draft) = fx.replace_draft {
-            self.ui.draft.set(Arc::new(draft.doc.clone()));
+            self.ui.editor.draft.set(Arc::new(draft.doc.clone()));
         }
         if fx.reply_changed {
             self.ui.chat.reply.set(self.core.pending_reply().cloned());
         }
         if fx.display_changed {
-            self.ui.display.set(Arc::new(self.core.display().clone()));
+            self.ui
+                .display
+                .display
+                .set(Arc::new(self.core.display().clone()));
         }
         if fx.history_changed {
             self.ui
                 .history
+                .rows_raw
                 .set(Arc::new(self.core.history().iter().cloned().collect()));
         }
     }
@@ -279,10 +283,10 @@ impl Rig {
     fn route(&mut self, message: Msg, now: u64) {
         match message {
             Msg::Editor(EditorMsg::Changed(rich)) => {
-                let look = dialogue::Base::editor(&self.ui.skin.get_untracked()).look();
+                let look = dialogue::Base::editor(&self.ui.display.skin.get_untracked()).look();
                 let doc = ui::rich::from_rich(&rich, &look);
-                self.ui.editor_value.set(rich);
-                self.ui.draft.set(Arc::new(doc.clone()));
+                self.ui.editor.value.set(rich);
+                self.ui.editor.draft.set(Arc::new(doc.clone()));
                 self.cmd(Cmd::DraftChanged(doc), now);
             }
             Msg::Chat(ChatMsg::Mention { seq, reply: true }) => {
@@ -292,7 +296,7 @@ impl Rig {
                     .messages
                     .with_untracked(|rows| rows.iter().find(|m| m.seq == seq).cloned());
                 if let Some(m) = m {
-                    let quote = m.quote(self.ui.locale.get_untracked());
+                    let quote = m.quote(self.ui.chrome.locale.get_untracked());
                     self.cmd(Cmd::SetReply(Some(quote)), now);
                     self.ui.chat.target.set(Some(seq));
                     self.focus_editor();
@@ -309,7 +313,9 @@ impl Rig {
                 self.cmd(Cmd::SetReply(None), now);
                 self.ui.chat.target.set(None);
             }
-            Msg::Skin(SkinMsg::LayoutMaterialsReady) => self.ui.layout_epoch.update(|e| *e += 1),
+            Msg::Skin(SkinMsg::LayoutMaterialsReady) => {
+                self.ui.chrome.layout_epoch.update(|e| *e += 1)
+            }
             // Window chrome and side effects the footage does not need.
             _ => {}
         }
@@ -411,8 +417,8 @@ impl Rig {
             for f in 0..frames {
                 nanatype::clock::capture_at(ms(f), || {
                     let now = ms(f);
-                    self.ui.now.set(now);
-                    self.ui.history_now.set(now);
+                    self.ui.display.now.set(now);
+                    self.ui.history.now.set(now);
                     while let Some(i) = self.wakes.iter().position(|w| w.at_ms <= now) {
                         let w = self.wakes.remove(i);
                         self.cmd(

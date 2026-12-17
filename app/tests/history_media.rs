@@ -71,13 +71,14 @@ fn history_renders_yen_emoji_and_inline_picture() {
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
     let image_url = format!("data:image/png;base64,{}", nanatype::assets::base64(&png));
-    ui.asset_urls.set(Arc::new(HashMap::from([(
+    ui.display.asset_urls.set(Arc::new(HashMap::from([(
         "blob:history-red".to_owned(),
         image_url,
     )])));
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
-    ui.now.set(100_000);
+    ui.history.now.set(100_000);
 
     let mut session = common::session()
         .themed(false)

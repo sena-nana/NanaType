@@ -159,7 +159,14 @@ fn pack_row(ui: Ui, token_draft: Signal<String>, pack: Signal<String>) -> crate:
     let download_cmd = move || {
         let token =
             token_draft.with_untracked(|t| (!t.trim().is_empty()).then(|| t.trim().to_owned()));
-        let proxy = ui.settings.get_untracked().assets.telegram.proxy.clone();
+        let proxy = ui
+            .chrome
+            .settings
+            .get_untracked()
+            .assets
+            .telegram
+            .proxy
+            .clone();
         Command::Download {
             pack: pack.get_untracked(),
             token,

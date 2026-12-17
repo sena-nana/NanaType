@@ -41,16 +41,20 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
         move || {
             let id = previewing
                 .get()
-                .unwrap_or_else(|| ui.settings.with(|s| s.skin.id.clone()));
+                .unwrap_or_else(|| ui.chrome.settings.with(|s| s.skin.id.clone()));
             let version = ui
                 .media
                 .skins
                 .with(|rows| param_schema_version(rows.iter().find(|r| r.id == id)));
             let compat_key = ui
+                .chrome
                 .settings
                 .with(|s| crate::ui::scene::global_skin_compat_key(s));
-            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(e) as usize);
-            (id, version, ui.locale.get(), compat_key, ext_ptr)
+            let ext_ptr = ui
+                .scene
+                .external_templates
+                .with(|e| Arc::as_ptr(e) as usize);
+            (id, version, ui.chrome.locale.get(), compat_key, ext_ptr)
         },
         move |(id, _, locale, _, _)| {
             let id = id.clone();
@@ -99,7 +103,7 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                     kit::spacer(),
                     widget(action(ui, ti::CHECK, "common-apply").disabled(incompatible))
                         .key("apply-preview")
-                        .visible(move || ui.settings.with(|s| s.skin.id != apply_read))
+                        .visible(move || ui.chrome.settings.with(|s| s.skin.id != apply_read))
                         .on_cx(move |_, _: &Activate, cx| {
                             if incompatible {
                                 return;
@@ -190,7 +194,7 @@ mod tests {
     #[test]
     fn drafts_keep_each_skin_and_surface_separate_and_validate_both_before_save() {
         let (ui, base) = fixture();
-        let original = ui.settings.get_untracked();
+        let original = ui.chrome.settings.get_untracked();
         change(ui, "nanatype.halo", |d| {
             d.display.size = "48".into();
             d.history.line_height = "2".into();
@@ -201,7 +205,7 @@ mod tests {
         assert_eq!(p.history.text_size, None);
         assert_eq!(p.history.line_height, Some(2.0));
         assert_eq!(draft(ui, "nanatype.night").display.size, "32");
-        assert!(Arc::ptr_eq(&ui.settings.get_untracked(), &original));
+        assert!(Arc::ptr_eq(&ui.chrome.settings.get_untracked(), &original));
         for bad in ["NaN", "inf", "201", "7", "abc"] {
             change(ui, "nanatype.halo", |d| d.history.size = bad.into());
             assert!(draft(ui, "nanatype.halo").profile(&base).is_err(), "{bad}");
@@ -226,8 +230,8 @@ mod tests {
     #[test]
     fn native_controls_edit_only_the_draft_and_save_the_browsed_skin_without_activation() {
         let (ui, base) = fixture();
-        let active = ui.settings.get_untracked();
-        let history = ui.history.get_untracked();
+        let active = ui.chrome.settings.get_untracked();
+        let history = ui.history.rows_raw.get_untracked();
         let id = "nanatype.night";
         let doc_id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
@@ -260,8 +264,8 @@ mod tests {
             .key_press("Enter", "Enter", Default::default())
             .unwrap();
         assert_eq!(draft(ui, id).display.size, "42");
-        assert_eq!(ui.settings.get_untracked(), active);
-        assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
+        assert_eq!(ui.chrome.settings.get_untracked(), active);
+        assert!(Arc::ptr_eq(&ui.history.rows_raw.get_untracked(), &history));
         assert!(
             session
                 .document_mut()
@@ -305,20 +309,24 @@ mod tests {
         };
         assert_eq!(saved_id, id);
         assert_eq!(profile.display.text_size, Some(42.0));
-        assert_eq!(ui.settings.get_untracked(), active);
+        assert_eq!(ui.chrome.settings.get_untracked(), active);
         click(&mut session, &ui.now_t("skin-edit-reset"));
         let restored = draft(ui, id).profile(&base).unwrap();
         assert_eq!(restored.display, SurfacePersonalization::default());
         assert_eq!(restored.history, SurfacePersonalization::default());
         change(ui, id, |d| d.history.size = "72".into());
         click(&mut session, &ui.now_t("skin-edit-discard"));
-        assert!(!ui.skin_drafts.with_untracked(|m| m.contains_key(id)));
+        assert!(
+            !ui.preview
+                .skin_drafts
+                .with_untracked(|m| m.contains_key(id))
+        );
     }
 
     #[test]
     fn name_plate_and_ornament_fields_sit_with_the_display_and_edit_this_skins_draft() {
         let (ui, base) = fixture();
-        let active = ui.settings.get_untracked();
+        let active = ui.chrome.settings.get_untracked();
         let id = "nanatype.night";
         let doc_id = DocumentId::new(11).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
@@ -354,7 +362,7 @@ mod tests {
         session.flush().unwrap();
         assert_eq!(draft(ui, id).name_visible, Some(false));
         // Only the draft changes; nothing is saved yet.
-        assert_eq!(ui.settings.get_untracked(), active);
+        assert_eq!(ui.chrome.settings.get_untracked(), active);
         change(ui, id, |d| d.name_scale = Some(1.5));
         click(&mut session, &ui.now_t("skin-edit-save"));
         let saved = session
@@ -785,9 +793,9 @@ align = { param = "align" }
     #[test]
     fn sample_does_not_write_to_live_settings_history_or_editors() {
         let (ui, base) = fixture();
-        let settings = ui.settings.get_untracked();
-        let history = ui.history.get_untracked();
-        let draft = ui.draft.get_untracked();
+        let settings = ui.chrome.settings.get_untracked();
+        let history = ui.history.rows_raw.get_untracked();
+        let draft = ui.editor.draft.get_untracked();
         let mut edited = load_draft(&settings, &settings.skin.id, ui);
         edited.history.size = "56".into();
         let doc_id = DocumentId::new(2).unwrap();
@@ -801,9 +809,9 @@ align = { param = "align" }
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 300, 560).unwrap();
         session.flush().unwrap();
-        assert_eq!(ui.settings.get_untracked(), settings);
-        assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
-        assert!(Arc::ptr_eq(&ui.draft.get_untracked(), &draft));
+        assert_eq!(ui.chrome.settings.get_untracked(), settings);
+        assert!(Arc::ptr_eq(&ui.history.rows_raw.get_untracked(), &history));
+        assert!(Arc::ptr_eq(&ui.editor.draft.get_untracked(), &draft));
         assert!(
             session
                 .document_mut()
@@ -1111,7 +1119,11 @@ align = { param = "align" }
         let (ui, _) = fixture();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let base = registry.load("nanatype.celestial").unwrap().skin;
-        let edited = load_draft(&ui.settings.get_untracked(), "nanatype.celestial", ui);
+        let edited = load_draft(
+            &ui.chrome.settings.get_untracked(),
+            "nanatype.celestial",
+            ui,
+        );
         let doc_id = DocumentId::new(3).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
@@ -1147,7 +1159,7 @@ align = { param = "align" }
     #[test]
     fn an_unsaved_skin_preview_starts_from_the_windows_sizes() {
         let (ui, base) = fixture();
-        let mut settings = (*ui.settings.get_untracked()).clone();
+        let mut settings = (*ui.chrome.settings.get_untracked()).clone();
         settings.overlays.display.size = Some([900.0, 240.0]);
         settings.overlays.history.size = Some([300.0, 560.0]);
         let d = load_draft(&settings, "other.skin", ui);

@@ -13,7 +13,7 @@ pub fn capture(
 ) {
     use nanatype::{clock, ui::shader_effects};
     let frames = frames.clamp(4, 512);
-    let skin = ui.skin.get_untracked();
+    let skin = ui.display.skin.get_untracked();
     let effect = skin
         .dialogue
         .shader_effects
@@ -24,7 +24,7 @@ pub fn capture(
     // for these captures rather than requiring the completed state to animate.
     let status = match skin.meta.id.as_str() {
         "nanatype.livechat" => {
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.reveal.shown /= 2;
                 v.reveal.segment = None;
@@ -34,6 +34,7 @@ pub fn capture(
         }
         "nanatype.rpg" => {
             ui.display
+                .display
                 .update(|v| Arc::make_mut(v).continue_indicator = true);
             "waiting"
         }
@@ -41,7 +42,7 @@ pub fn capture(
     };
     let start = period * 8;
     let id = DocumentId::new(1).unwrap();
-    ui.now.set(start);
+    ui.display.now.set(start);
     let mut session = clock::capture_at(start - period, || {
         let mut doc = crate::document(id);
         doc.context_mut().set_theme_tokens(theme).unwrap();
@@ -72,13 +73,14 @@ pub fn capture(
     let cache = shader_effects::cache_stats();
     // Capture the real static fallback in the same retained scene. This also
     // supplies the gallery without a second GPU context or a fake redraw.
-    let original_settings = ui.settings.get_untracked();
-    ui.settings
+    let original_settings = ui.chrome.settings.get_untracked();
+    ui.chrome
+        .settings
         .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
     clock::capture_at(start, || {
         session.screenshot_png(out.join("display.png")).unwrap()
     });
-    ui.settings.set(original_settings);
+    ui.chrome.settings.set(original_settings);
     let [left, top, right, bottom] = skin.dialogue.padding.to_ltrb();
     let inset = skin.dialogue.overscan;
     let [mt, mr, mb, ml] = skin.dialogue.box_.margin.to_trbl();
@@ -137,7 +139,7 @@ pub fn capture(
     assert!(moving > 16, "no visible ornamental motion");
     // Exercise opening and speaker-change accents in the same scene. Metadata
     // changes trigger the shader events without replacing the reading fixture.
-    ui.display.update(|v| {
+    ui.display.display.update(|v| {
         let v = Arc::make_mut(v);
         v.line = Some(nanatype_model::LineId::next());
         v.speaker.name = "宁宁".into();
@@ -166,7 +168,7 @@ pub fn capture(
         skin.meta.id.as_str(),
         "nanatype.livechat" | "nanatype.rpg" | "nanatype.terminal"
     ) {
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.reveal.shown = v.reveal.hidden_from;
             v.reveal.segment = None;

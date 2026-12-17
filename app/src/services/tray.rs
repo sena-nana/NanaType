@@ -15,7 +15,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::msg::{GlobalAction, Msg, WindowMsg};
-use crate::windows::WindowKind;
+use crate::windows::{AppWindow, OverlayId};
 
 /// Windows keeps 128 UTF-16 units of a tooltip, terminator included.
 const TOOLTIP_MAX: usize = 120;
@@ -23,7 +23,7 @@ const TOOLTIP_MAX: usize = 120;
 /// Typed action bound to each native menu item's [`MenuId`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuAction {
-    ToggleWindow(WindowKind),
+    ToggleWindow(AppWindow),
     ToggleLyrics,
     ToggleLock,
     QuickInput,
@@ -309,8 +309,10 @@ impl Tray {
             register_menu_action(item.id(), action);
             item
         };
-        let input = item(MenuAction::ToggleWindow(WindowKind::Input));
-        let display = item(MenuAction::ToggleWindow(WindowKind::Display));
+        let input = item(MenuAction::ToggleWindow(AppWindow::Input));
+        let display = item(MenuAction::ToggleWindow(AppWindow::Overlay(
+            OverlayId::Display,
+        )));
         let lyrics = item(MenuAction::ToggleLyrics);
         let lock = item(MenuAction::ToggleLock);
         let quick = item(MenuAction::QuickInput);
@@ -345,7 +347,7 @@ impl Tray {
                 ..
             } = event
             {
-                post(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+                post(Msg::Window(WindowMsg::Show(AppWindow::Input)));
             }
         }));
         Ok(Self {
@@ -491,8 +493,11 @@ mod tests {
         let id_quit = MenuId::new("test.quit");
         let id_overlay = MenuId::new("test.overlay");
 
-        register_menu_action(&id_input, MenuAction::ToggleWindow(WindowKind::Input));
-        register_menu_action(&id_display, MenuAction::ToggleWindow(WindowKind::Display));
+        register_menu_action(&id_input, MenuAction::ToggleWindow(AppWindow::Input));
+        register_menu_action(
+            &id_display,
+            MenuAction::ToggleWindow(AppWindow::Overlay(OverlayId::Display)),
+        );
         register_menu_action(&id_lock, MenuAction::ToggleLock);
         register_menu_action(&id_quick, MenuAction::QuickInput);
         register_menu_action(&id_settings, MenuAction::OpenSettings);
@@ -507,11 +512,13 @@ mod tests {
 
         assert!(matches!(
             dispatch_menu_id(&id_input),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::Input)))
+            Some(Msg::Window(WindowMsg::Toggle(AppWindow::Input)))
         ));
         assert!(matches!(
             dispatch_menu_id(&id_display),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::Display)))
+            Some(Msg::Window(WindowMsg::Toggle(AppWindow::Overlay(
+                OverlayId::Display
+            ))))
         ));
         assert!(matches!(
             dispatch_menu_id(&id_lock),
@@ -551,8 +558,8 @@ mod tests {
     #[test]
     fn six_core_tray_actions_cover_expected_messages() {
         let core_actions = [
-            MenuAction::ToggleWindow(WindowKind::Input),
-            MenuAction::ToggleWindow(WindowKind::Display),
+            MenuAction::ToggleWindow(AppWindow::Input),
+            MenuAction::ToggleWindow(AppWindow::Overlay(OverlayId::Display)),
             MenuAction::ToggleLock,
             MenuAction::QuickInput,
             MenuAction::OpenSettings,

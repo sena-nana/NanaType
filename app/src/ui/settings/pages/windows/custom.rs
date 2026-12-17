@@ -1,7 +1,7 @@
 use super::{background_rows_for, size_control_inner};
 use crate::msg::WindowMsg;
 use crate::ui::settings::pages::*;
-use crate::windows::OverlayId;
+use crate::windows::{AppWindow, OverlayId};
 
 fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
     let cid_read = custom_id.clone();
@@ -10,9 +10,9 @@ fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
         move |s| OverlayId::Custom(cid_read.clone()).saved_size(s),
         "windows-size-skin",
         move || {
-            Msg::Window(WindowMsg::ResetOverlay(OverlayId::Custom(
+            Msg::Window(WindowMsg::Reset(AppWindow::Overlay(OverlayId::Custom(
                 custom_id.clone(),
-            )))
+            ))))
         },
     )
 }
@@ -47,7 +47,7 @@ pub(super) fn custom_overlay_template_options(
             ids.push(id.clone());
         }
     }
-    ui.external_templates.with_untracked(|ext| {
+    ui.scene.external_templates.with_untracked(|ext| {
         for id in ext.keys() {
             if !ids.contains(id) {
                 ids.push(id.clone());
@@ -55,7 +55,7 @@ pub(super) fn custom_overlay_template_options(
         }
     });
     let tag = locale.tag();
-    let external = ui.external_templates.get_untracked();
+    let external = ui.scene.external_templates.get_untracked();
     ids.into_iter()
         .map(|id| {
             let resolved = crate::canvas::resolve_overlay_template(
@@ -88,8 +88,8 @@ pub(super) fn custom_overlay_skin_options(
     force_universal: bool,
     locale: Locale,
 ) -> Vec<SelectOption> {
-    let external = ui.external_templates.get_untracked();
-    let global_skin = ui.skin.get_untracked();
+    let external = ui.scene.external_templates.get_untracked();
+    let global_skin = ui.display.skin.get_untracked();
     let mut follow = SelectOption::new(
         String::new(),
         I18N.t_in(locale, "lyrics-skin-override-follow"),
@@ -138,31 +138,32 @@ fn effective_custom_skin(
         }) {
             return row_skin;
         }
-        if let Some(prepared) = ui
-            .custom_overlay_skins
-            .with_untracked(|m| m.get(custom_id).map(|(sk, _)| sk.clone()))
-        {
+        if let Some(prepared) = ui.scene.overlay_skins.with_untracked(|m| {
+            m.get(&OverlayId::Custom(custom_id.to_owned()))
+                .map(|(sk, _)| sk.clone())
+        }) {
             return prepared;
         }
     }
-    ui.skin.get_untracked()
+    ui.display.skin.get_untracked()
 }
 
 fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
-    let (init_template, init_skin_id, init_force_universal) = ui.settings.with_untracked(|s| {
-        s.overlays
-            .custom
-            .iter()
-            .find(|c| c.id == custom_id)
-            .map(|c| {
-                (
-                    c.template.clone(),
-                    c.overlay.skin.clone(),
-                    c.overlay.force_universal_template,
-                )
-            })
-            .unwrap_or_default()
-    });
+    let (init_template, init_skin_id, init_force_universal) =
+        ui.chrome.settings.with_untracked(|s| {
+            s.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == custom_id)
+                .map(|c| {
+                    (
+                        c.template.clone(),
+                        c.overlay.skin.clone(),
+                        c.overlay.force_universal_template,
+                    )
+                })
+                .unwrap_or_default()
+        });
     let init_skin = effective_custom_skin(ui, &custom_id, init_skin_id.as_deref());
     let tmpl_opts = custom_overlay_template_options(ui, &init_skin, init_force_universal, locale);
     let skin_opts = custom_overlay_skin_options(ui, &init_template, init_force_universal, locale);
@@ -180,7 +181,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let cid_vis_r = custom_id.clone();
     let cid_vis_w = custom_id.clone();
     let visible_ctl = widget(
-        crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| {
+        crate::ui::kit::compact_switch(ui.chrome.settings.with_untracked(|s| {
             s.overlays
                 .custom
                 .iter()
@@ -190,7 +191,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         .accessible_name(custom_id.clone()),
     )
     .bind(move |s: &mut Switch| {
-        s.checked = ui.settings.with(|x| {
+        s.checked = ui.chrome.settings.with(|x| {
             x.overlays
                 .custom
                 .iter()
@@ -219,7 +220,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                     .size(ControlSize::Small),
             )
             .bind(move |s: &mut Select| {
-                let (v_str, skin_id, force_uni) = ui.settings.with(|x| {
+                let (v_str, skin_id, force_uni) = ui.chrome.settings.with(|x| {
                     x.overlays
                         .custom
                         .iter()
@@ -247,7 +248,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
             .on_cx(move |_, e: &SelectChanged, cx| {
                 let v = e.value.to_string();
                 let cid = cid_tmpl_w.clone();
-                let (skin_id, force_uni) = ui.settings.with_untracked(|s| {
+                let (skin_id, force_uni) = ui.chrome.settings.with_untracked(|s| {
                     s.overlays
                         .custom
                         .iter()
@@ -256,7 +257,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                         .unwrap_or_default()
                 });
                 let eff_skin = effective_custom_skin(ui, &cid_tmpl_opts, skin_id.as_deref());
-                let ext = ui.external_templates.get_untracked();
+                let ext = ui.scene.external_templates.get_untracked();
                 if let Some(compat) = crate::ui::scene::check_skin_for_template_id(
                     &eff_skin,
                     &v,
@@ -287,7 +288,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                     .size(ControlSize::Small),
             )
             .bind(move |s: &mut Select| {
-                let (skin_val, tmpl_id, force_uni) = ui.settings.with(|x| {
+                let (skin_val, tmpl_id, force_uni) = ui.chrome.settings.with(|x| {
                     x.overlays
                         .custom
                         .iter()
@@ -314,7 +315,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
             .on_cx(move |_, e: &SelectChanged, cx| {
                 let v = e.value.to_string();
                 let cid = cid_skin_w.clone();
-                let (tmpl_id, force_uni) = ui.settings.with_untracked(|s| {
+                let (tmpl_id, force_uni) = ui.chrome.settings.with_untracked(|s| {
                     s.overlays
                         .custom
                         .iter()
@@ -327,7 +328,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                     &cid_skin_opts,
                     (!v.is_empty()).then_some(v.as_str()),
                 );
-                let ext = ui.external_templates.get_untracked();
+                let ext = ui.scene.external_templates.get_untracked();
                 if let Some(compat) = crate::ui::scene::check_skin_for_template_id(
                     &eff_skin,
                     &tmpl_id,
@@ -357,6 +358,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
             )
             .bind(move |s: &mut Select| {
                 let v: Arc<str> = ui
+                    .chrome
                     .settings
                     .with(|x| {
                         x.overlays
@@ -390,7 +392,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let cid_top_r = custom_id.clone();
     let cid_top_w = custom_id.clone();
     let top_ctl = widget(
-        crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| {
+        crate::ui::kit::compact_switch(ui.chrome.settings.with_untracked(|s| {
             s.overlays
                 .custom
                 .iter()
@@ -400,7 +402,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         .accessible_name(ui.now_t("windows-on-top")),
     )
     .bind(move |s: &mut Switch| {
-        s.checked = ui.settings.with(|x| {
+        s.checked = ui.chrome.settings.with(|x| {
             x.overlays
                 .custom
                 .iter()
@@ -430,7 +432,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     .into_any();
 
     let cid_lbl = custom_id.clone();
-    let overlay_label = ui.settings.with_untracked(|s| {
+    let overlay_label = ui.chrome.settings.with_untracked(|s| {
         s.overlays
             .custom
             .iter()
@@ -442,7 +444,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let cid_lbl_bind = custom_id.clone();
     let title_text = widget(Text::new(overlay_label.clone()).style(Type::Strong.style())).bind(
         move |t: &mut Text| {
-            let next = ui.settings.with(|s| {
+            let next = ui.chrome.settings.with(|s| {
                 s.overlays
                     .custom
                     .iter()
@@ -471,7 +473,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let cid_uni_r = custom_id.clone();
     let cid_uni_w = custom_id.clone();
     let force_universal_ctl = widget(
-        crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| {
+        crate::ui::kit::compact_switch(ui.chrome.settings.with_untracked(|s| {
             s.overlays
                 .custom
                 .iter()
@@ -481,7 +483,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         .accessible_name(ui.now_t("windows-force-universal")),
     )
     .bind(move |s: &mut Switch| {
-        s.checked = ui.settings.with(|x| {
+        s.checked = ui.chrome.settings.with(|x| {
             x.overlays
                 .custom
                 .iter()
@@ -501,7 +503,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let cid_compat_body = custom_id.clone();
     let compat_banner = dynamic(
         move || {
-            let (template_id, skin_id, force_uni) = ui.settings.with(|s| {
+            let (template_id, skin_id, force_uni) = ui.chrome.settings.with(|s| {
                 s.overlays
                     .custom
                     .iter()
@@ -515,11 +517,15 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                     })
                     .unwrap_or_default()
             });
-            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(e) as usize);
-            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(sk) as usize);
-            let custom_ptr = ui
-                .custom_overlay_skins
-                .with(|m| m.get(&cid_compat).map(|(sk, _)| Arc::as_ptr(sk) as usize));
+            let ext_ptr = ui
+                .scene
+                .external_templates
+                .with(|e| Arc::as_ptr(e) as usize);
+            let skin_ptr = ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize);
+            let custom_ptr = ui.scene.overlay_skins.with(|m| {
+                m.get(&OverlayId::Custom(cid_compat.clone()))
+                    .map(|(sk, _)| Arc::as_ptr(sk) as usize)
+            });
             (
                 template_id,
                 skin_id,
@@ -531,7 +537,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         },
         move |(template_id, skin_id, force_uni, _, _, _)| {
             let eff_skin = effective_custom_skin(ui, &cid_compat_body, skin_id.as_deref());
-            let ext = ui.external_templates.get_untracked();
+            let ext = ui.scene.external_templates.get_untracked();
             let compat = crate::ui::scene::check_skin_for_template_id(
                 &eff_skin,
                 template_id,
@@ -603,7 +609,7 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
     let read_id = custom_id.clone();
     dynamic(
         move || {
-            let (template, force_universal) = ui.settings.with(|s| {
+            let (template, force_universal) = ui.chrome.settings.with(|s| {
                 s.overlays
                     .custom
                     .iter()
@@ -612,10 +618,14 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
                     .unwrap_or_default()
             });
             let skin = ui
-                .custom_overlay_skins
-                .with(|m| m.get(&read_id).map(|(sk, _)| sk.clone()))
-                .unwrap_or_else(|| ui.skin.get());
-            let external = ui.external_templates.get();
+                .scene
+                .overlay_skins
+                .with(|m| {
+                    m.get(&OverlayId::Custom(read_id.clone()))
+                        .map(|(sk, _)| sk.clone())
+                })
+                .unwrap_or_else(|| ui.display.skin.get());
+            let external = ui.scene.external_templates.get();
             // Pointers, so editing a param (a settings change) keeps the panel.
             (
                 template,
@@ -627,10 +637,14 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
         move |(template, force_universal, _, _)| {
             let (skin, external) = nana_ui::runtime::view::untrack(|| {
                 (
-                    ui.custom_overlay_skins
-                        .with(|m| m.get(&custom_id).map(|(sk, _)| sk.clone()))
-                        .unwrap_or_else(|| ui.skin.get()),
-                    ui.external_templates.get(),
+                    ui.scene
+                        .overlay_skins
+                        .with(|m| {
+                            m.get(&OverlayId::Custom(custom_id.clone()))
+                                .map(|(sk, _)| sk.clone())
+                        })
+                        .unwrap_or_else(|| ui.display.skin.get()),
+                    ui.scene.external_templates.get(),
                 )
             });
             let spec = crate::canvas::resolve_overlay_template(
@@ -642,7 +656,7 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
             .map(|r| Arc::new(r.spec.clone()))?;
             let panel = crate::ui::param_controls::overlay_view(
                 *ui,
-                crate::ui::param_controls::OverlayRef::Custom(custom_id.as_str().into()),
+                OverlayId::Custom(custom_id.clone()),
                 spec,
             )?;
             Some(
@@ -669,6 +683,7 @@ pub(super) fn custom_overlays_section(ui: Ui) -> AnyView {
     )
     .bind(move |b: &mut Button| {
         b.disabled = ui
+            .chrome
             .settings
             .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
     })
@@ -692,12 +707,16 @@ pub(super) fn custom_overlays_section(ui: Ui) -> AnyView {
     let list_row = Row::inset(dynamic(
         move || {
             let ids: Vec<String> = ui
+                .chrome
                 .settings
                 .with(|s| s.overlays.custom.iter().map(|c| c.id.clone()).collect());
             let skins_ptr = ui.media.skins.with(|r| Arc::as_ptr(r) as usize);
-            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(e) as usize);
-            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(sk) as usize);
-            (ids, skins_ptr, ext_ptr, skin_ptr, ui.locale.get())
+            let ext_ptr = ui
+                .scene
+                .external_templates
+                .with(|e| Arc::as_ptr(e) as usize);
+            let skin_ptr = ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize);
+            (ids, skins_ptr, ext_ptr, skin_ptr, ui.chrome.locale.get())
         },
         move |&(ref ids, _, _, _, locale)| {
             if ids.is_empty() {

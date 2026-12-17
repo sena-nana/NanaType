@@ -20,7 +20,7 @@ fn entrance(
     session: &mut nana_ui_devtools::agent::RuntimeAgentSession,
     ui: Ui,
 ) -> (Option<[u32; 2]>, Clock) {
-    let node = ui.text_node.get_untracked().unwrap();
+    let node = ui.display.text_node.get_untracked().unwrap();
     let p = session
         .document()
         .context()
@@ -98,7 +98,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
         ),
         base,
     );
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     let mut session = common::session().mount_at(base, 932, 272, move || {
         nanatype::ui::scene::display_window(ui)
     });
@@ -126,7 +126,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     // Partial maps may arrive first; each keeps the clock until the final one.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        ui.layout_epoch.update(|e| *e += 1);
+        ui.chrome.layout_epoch.update(|e| *e += 1);
         common::frame(&mut session, ui, base + 80, 80, "ready", CAPTURES);
         let (size, partial) = entrance(&mut session, ui);
         assert!(size.is_some_and(|s| s != [1, 1]), "map applied: {size:?}");
@@ -142,7 +142,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
             .expect("the final map follows its partial maps");
     }
     let (_, after) = entrance(&mut session, ui);
-    let node = ui.text_node.get_untracked().unwrap();
+    let node = ui.display.text_node.get_untracked().unwrap();
     let presentation = session
         .document()
         .context()
@@ -184,8 +184,8 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     assert_eq!(pipeline::builds(), builds + 1);
     assert!(wakes.try_recv().is_err(), "no duplicate background work");
     // Font and width changes replace the map, preserving playback progress.
-    let original = ui.skin.get_untracked();
-    let mut changed = (*ui.settings.get_untracked()).clone();
+    let original = ui.display.skin.get_untracked();
+    let mut changed = (*ui.chrome.settings.get_untracked()).clone();
     changed.overlays.display.size = Some([300., 300.]);
     changed.skin.personalizations.insert(
         "nanatype.love_letter".into(),
@@ -197,12 +197,14 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
             ..Default::default()
         },
     );
-    ui.skin.set(Arc::new(nanatype::skin_theme::personalized(
-        &original,
-        &changed,
-        "nanatype.love_letter",
-    )));
-    ui.settings.set(Arc::new(changed));
+    ui.display
+        .skin
+        .set(Arc::new(nanatype::skin_theme::personalized(
+            &original,
+            &changed,
+            "nanatype.love_letter",
+        )));
+    ui.chrome.settings.set(Arc::new(changed));
     nanatype::clock::capture_at(base + 800, || session.set_viewport(300, 300, 1.5)).unwrap();
     let resized = Instant::now();
     common::frame(&mut session, ui, base + 800, 800, "resized", CAPTURES);
@@ -213,7 +215,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
         wakes
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .unwrap();
-        ui.layout_epoch.update(|e| *e += 1);
+        ui.chrome.layout_epoch.update(|e| *e += 1);
         common::frame(&mut session, ui, base + 840, 840, "resized-ready", CAPTURES);
     }
     let (size, after) = entrance(&mut session, ui);

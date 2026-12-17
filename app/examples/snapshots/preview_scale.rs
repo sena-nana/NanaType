@@ -4,7 +4,7 @@ use super::*;
 
 pub fn audit(ui: Ui, out: &std::path::Path, theme: Arc<nana_ui::CompiledTheme>) {
     ui.settings_ui.page.set(settings::Page::LookPlayback);
-    let id = ui.settings.with_untracked(|s| s.skin.id.clone());
+    let id = ui.chrome.settings.with_untracked(|s| s.skin.id.clone());
     for (name, [w, h], font) in [
         ("tall", [300, 1200], 48),
         ("very-tall", [800, 2400], 48),
@@ -12,13 +12,13 @@ pub fn audit(ui: Ui, out: &std::path::Path, theme: Arc<nana_ui::CompiledTheme>) 
         ("maximum-square", [8192, 8192], 200),
         ("maximum-width", [8192, 96], 48),
     ] {
-        let mut draft = settings::preview::load_draft(&ui.settings.get_untracked(), &id, ui);
+        let mut draft = settings::preview::load_draft(&ui.chrome.settings.get_untracked(), &id, ui);
         for pane in [&mut draft.display, &mut draft.history] {
             pane.width = w.to_string();
             pane.height = h.to_string();
             pane.size = font.to_string();
         }
-        ui.skin_drafts.update(|drafts| {
+        ui.preview.skin_drafts.update(|drafts| {
             drafts.insert(id.clone(), draft);
         });
         shot(

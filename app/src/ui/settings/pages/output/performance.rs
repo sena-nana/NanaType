@@ -10,7 +10,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         "output-gpu-high",
         move || Some(ui.tr("output-gpu-high-hint", &[])),
         move || {
-            let refused = ui.settings.with(|s| s.performance.gpu_high)
+            let refused = ui.chrome.settings.with(|s| s.performance.gpu_high)
                 && !ui.status.performance.with(|p| p.gpu_high);
             refused.then(|| ui.tr("output-not-in-effect", &[]))
         },
@@ -72,7 +72,13 @@ fn gpu_adapter(ui: Ui) -> Row {
             .map(|name| (name.clone(), name.clone())),
     );
     // A GPU chosen before it was removed stays listed, so the select shows it.
-    if let Some(saved) = ui.settings.get_untracked().performance.gpu_adapter.clone()
+    if let Some(saved) = ui
+        .chrome
+        .settings
+        .get_untracked()
+        .performance
+        .gpu_adapter
+        .clone()
         && !choice.adapters.contains(&saved)
     {
         options.push((saved.clone(), saved));
@@ -81,7 +87,10 @@ fn gpu_adapter(ui: Ui) -> Row {
         ui,
         "output-gpu-adapter",
         move || {
-            let saved = ui.settings.with(|s| s.performance.gpu_adapter.clone());
+            let saved = ui
+                .chrome
+                .settings
+                .with(|s| s.performance.gpu_adapter.clone());
             let (choice, running) = ui
                 .status
                 .performance
@@ -96,7 +105,10 @@ fn gpu_adapter(ui: Ui) -> Row {
             Some(ui.tr("output-gpu-adapter-hint", &[("name", name.into())]))
         },
         move || {
-            let saved = ui.settings.with(|s| s.performance.gpu_adapter.clone());
+            let saved = ui
+                .chrome
+                .settings
+                .with(|s| s.performance.gpu_adapter.clone());
             let (choice, running, multi_gpu_integrated) = ui.status.performance.with(|p| {
                 (
                     p.gpu.clone(),

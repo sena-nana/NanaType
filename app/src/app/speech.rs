@@ -311,7 +311,7 @@ impl App {
             .speech
             .language
             .clone()
-            .unwrap_or_else(|| self.ui.locale.get_untracked().tag().to_string());
+            .unwrap_or_else(|| self.ui.chrome.locale.get_untracked().tag().to_string());
         self.session.speech.service.start(
             self.settings.speech.clone(),
             self.settings.update.proxy.clone(),

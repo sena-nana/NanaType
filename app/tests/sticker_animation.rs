@@ -12,7 +12,7 @@ use nana_ui_devtools::offscreen::{OffscreenSnapshots, Size, write_painter_png};
 use nanatype::i18n::Locale;
 use nanatype::stickers::{cache, playback::Playback};
 use nanatype::ui::{dialogue::Base, rich};
-use nanatype::windows::WindowKind;
+use nanatype::windows::AppWindow;
 
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -147,7 +147,7 @@ fn cached_animation_changes_pixels_without_relayout_and_respects_motion_and_visi
         width: 220,
         height: 180,
     };
-    let window = WindowKind::Display.id();
+    let window = AppWindow::DISPLAY_ID;
     let mut playback = Playback::default();
     playback.prepare(window, &painter.gpu, 1000, false);
     let registry = playback.registry(window).unwrap();
@@ -187,7 +187,7 @@ fn cached_animation_changes_pixels_without_relayout_and_respects_motion_and_visi
     // A window that does not paint the sticker (a Spout output reusing its
     // frame while the editor that shows it is hidden) must not advance it:
     // each advance queues an upload that only the painting window submits.
-    let other = WindowKind::History.id();
+    let other = AppWindow::HISTORY_ID;
     playback.prepare(other, &painter.gpu, 1000, false);
     let held = painter
         .paint(&scene, size, [0.0; 4], Some(&registry), Some(&renderers))
@@ -265,8 +265,8 @@ fn catalog_publish_registers_slots_for_all_existing_windows() {
     };
 
     let mut playback = Playback::default();
-    let input = WindowKind::Input.id();
-    let display = WindowKind::Display.id();
+    let input = AppWindow::INPUT_ID;
+    let display = AppWindow::DISPLAY_ID;
     playback.prepare(input, &painter.gpu, 1000, false);
     playback.prepare(display, &painter.gpu, 1000, false);
 
@@ -359,7 +359,7 @@ fn prepare_reports_gpu_uploads_only_when_painted_frames_advance() {
     };
 
     let mut playback = Playback::default();
-    let display = WindowKind::Display.id();
+    let display = AppWindow::DISPLAY_ID;
     playback.ensure_window(display, &painter.gpu, false);
     let registry = playback.registry(display).unwrap();
     assert!(registry.get(&slot).is_some());

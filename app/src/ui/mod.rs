@@ -545,14 +545,16 @@ pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
         return;
     };
     let mut keep: std::collections::HashSet<String> = ui
+        .display
         .asset_urls
         .with_untracked(|u| u.values().cloned().collect());
     ui.media.skins.with_untracked(|rows| {
         keep.extend(rows.iter().flat_map(|r| r.image_urls.values().cloned()))
     });
-    ui.portraits
+    ui.display
+        .portraits
         .with_untracked(|urls| keep.extend(urls.values().cloned()));
-    let avatars: Vec<String> = ui.settings.with_untracked(|s| {
+    let avatars: Vec<String> = ui.chrome.settings.with_untracked(|s| {
         s.general
             .characters
             .iter()

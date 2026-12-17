@@ -15,7 +15,7 @@ use nanatype_settings::{
     SpeechDownloadSource, SpeechMode, SpeechModelPreset,
 };
 
-use crate::windows::{OverlayId, WindowKind};
+use crate::windows::{AppWindow, OverlayId};
 
 #[path = "hotkeys.rs"]
 mod hotkeys;
@@ -72,7 +72,6 @@ pub enum SettingsMsg {
         index: usize,
         voice: Option<String>,
     },
-    ToggleInputMode,
     SetInputMode(InputMode),
     SetInputPresence(InputPresence),
     SetInputOpacity(f32),
@@ -100,12 +99,10 @@ pub enum SettingsMsg {
     ToggleAllOverlays,
     ToggleOverlaysLock,
     SetOverlaysLockAll(bool),
-    ToggleOverlayVisible(WindowKind),
     SetOverlayVisible {
         target: OverlayId,
         visible: bool,
     },
-    ToggleOverlayVerticalText(OverlayId),
     SetOverlayVerticalText {
         target: OverlayId,
         vertical: bool,
@@ -114,7 +111,6 @@ pub enum SettingsMsg {
         target: OverlayId,
         side: NameSide,
     },
-    ToggleOverlayOnTop(OverlayId),
     SetOverlayOnTop {
         target: OverlayId,
         on_top: bool,
@@ -158,7 +154,6 @@ pub enum SettingsMsg {
     ClearFloatingOverlaySizes,
     SetInputVisible(bool),
     SetInputAlwaysOnTop(bool),
-    ToggleInputAlwaysOnTop,
     SetDanmakuSeparateAndVisible(bool),
     AddCustomOverlay {
         template: String,
@@ -273,9 +268,6 @@ pub enum SettingsMsg {
     SetHistoryVisibleItems(u32),
     SetHistoryMaxItems(u32),
     SetHistoryFadeAfterS(Option<u32>),
-    ToggleHistoryAvatar,
-    ToggleHistoryName,
-    ToggleHistoryTime,
     SetHistoryAvatar(bool),
     SetHistoryName(bool),
     SetHistoryTime(bool),
@@ -486,10 +478,7 @@ pub enum HostMsg {
         action: nana_ui::runtime::TextEditAction,
     },
     /// A toast timed out or was closed; the host takes it out of its window.
-    ToastDismissed(
-        WindowKind,
-        nana_ui::runtime::Entity<nana_ui::runtime::Toast>,
-    ),
+    ToastDismissed(AppWindow, nana_ui::runtime::Entity<nana_ui::runtime::Toast>),
     /// Show or close the independent floating popup window above Input.
     SetInputPopup(crate::ui::InputPopupPanel),
     /// Flush debounced window geometry persistence after a move.
@@ -745,17 +734,16 @@ pub enum EditorMsg {
 }
 
 pub enum WindowMsg {
-    Toggle(WindowKind),
-    Show(WindowKind),
+    Toggle(AppWindow),
+    Show(AppWindow),
     OverlayAction(
         crate::windows::OverlayId,
         crate::services::overlay_menu::Action,
     ),
     HideInput,
-    Reset(WindowKind),
-    ResetOverlay(crate::windows::OverlayId),
+    Reset(AppWindow),
     /// [`Self::Reset`] for every floating window the input's Output card
-    /// lists: Display, History, Danmaku, Lyrics and Script.
+    /// lists: Display, History, Danmaku, Lyrics, Script, and custom overlays.
     ResetFloating,
     OpenSettings,
     SettingsPage(crate::ui::settings::Page),

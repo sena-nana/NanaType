@@ -3,7 +3,7 @@
 //! agree on how a line looks.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::i18n::{Arg, I18n, Locale};
 use nana_ui::runtime::view::{
@@ -15,7 +15,7 @@ use nanatype_settings::Settings;
 use nanatype_skin::PreparedSkin;
 use nanatype_template::TemplateSpec;
 
-use crate::canvas::Canvas;
+use crate::windows::OverlayId;
 
 /// Every UI string in NanaType.
 pub static I18N: LazyLock<I18n> = LazyLock::new(I18n::new);
@@ -49,138 +49,32 @@ pub struct SceneFrameDemand {
 }
 
 pub type CustomSkinAssets = (Arc<PreparedSkin>, Arc<HashMap<String, String>>);
-pub type CustomOverlaySkins = HashMap<String, CustomSkinAssets>;
+pub type OverlaySkins = HashMap<OverlayId, CustomSkinAssets>;
 pub type PluginStateMap = BTreeMap<(String, String), Signal<super::scene::BindingValue>>;
 pub type PluginCanvasMap = BTreeMap<(String, String), Signal<Arc<nanatype_plugins::CanvasBuffer>>>;
 
 /// What the skin renderer reads. `Copy`: views capture it freely.
 ///
-/// The app keeps one for its windows; the skin preview builds a private one
-/// per sample, so a preview never writes the live draft, history or display.
+/// Composed of real nested domain sub-structs (`chrome`, `display`, `history`,
+/// `danmaku`, `lyrics`, `editor`, `scene`, `preview`, `plugin`).
 #[derive(Clone, Copy)]
 pub struct Stage {
-    pub speaker: Signal<nanatype_model::Speaker>,
-    pub locale: Signal<Locale>,
-    pub settings: Signal<Arc<Settings>>,
-    /// Unsaved personalization fields of the skin previews, by skin id.
-    pub skin_drafts: Signal<HashMap<String, super::preview::Draft>>,
-    pub display_canvas: Canvas,
-    pub log_canvas: Canvas,
-    pub history_width: Signal<f32>,
-    pub history_height: Signal<f32>,
-    pub danmaku_width: Signal<f32>,
-    pub danmaku_height: Signal<f32>,
-    pub skin: Signal<Arc<PreparedSkin>>,
-    /// Resolved application appearance, independent of the selected skin.
-    pub chrome_dark: Signal<bool>,
-    /// Accent colour palette of the application's own windows.
-    pub chrome_accent: Signal<nanatype_settings::ChromeAccent>,
-    /// The application's own windows paint in high contrast (never a skin).
-    pub chrome_contrast: Signal<bool>,
-    pub display: Signal<Arc<DisplayView>>,
-    /// Owned per-track presence/exit state for `display` (pure reactive reads).
-    pub track: super::dialogue::DisplayTrackState,
-    /// A private display snapshot used by isolated skin previews. It keeps
-    /// the preview on the same dialogue renderer without touching the live
-    /// typewriter state.
-    pub preview_display: Signal<Arc<DisplayView>>,
-    /// How long the preview sample's text exit runs, in milliseconds. Zero
-    /// means the line clears without a disappearance.
-    pub preview_text_exit_ms: Signal<u16>,
-    /// Speaker label used by the isolated display preview.
-    pub preview_name: Signal<String>,
-    /// Animation clock (ms); advanced every frame while something moves.
-    pub now: Signal<u64>,
-    /// History-sample playback: messages revealed, and the wall time of the
-    /// latest step. A zero time means playback has not started.
-    pub preview_playback: Signal<(u64, u64)>,
-    pub history_now: Signal<u64>,
-    pub history: Signal<Arc<Vec<Arc<HistoryRow>>>>,
-    /// Reactive row source read by the history renderer (equals `history` in the
-    /// app, or a `Computed` playback view in previews).
-    pub history_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
-    /// The history window's search: `None` while folded away. It filters
-    /// that window only, and only while [`history::search_allowed`].
-    pub history_search: Signal<Option<String>>,
-    /// The search field, which takes the caret as it unfolds.
-    pub history_search_field: NodeRef,
-    pub history_index: Computed<Arc<HashMap<u64, usize>>>,
-    pub danmaku_now: Signal<u64>,
-    pub danmaku: Signal<Arc<Vec<Arc<HistoryRow>>>>,
-    pub danmaku_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
-    pub danmaku_search: Signal<Option<String>>,
-    pub danmaku_search_field: NodeRef,
-    pub danmaku_index: Computed<Arc<HashMap<u64, usize>>>,
-    /// The draft being typed, and the editor around it.
-    pub draft: Signal<Arc<Document>>,
-    /// The rich editor's document, as the program last set or received it.
-    pub editor_value: Signal<nana_ui_core::RichText>,
-    /// Suppress the native text-only intermediate of a rich-fragment insertion.
-    pub editor_transaction: Signal<bool>,
-    /// An IME composition is open in the draft; its preedit is not in `draft`.
-    pub composing: Signal<bool>,
-    /// Attributes at the editor's selection (toolbar pressed states).
-    pub sel_attrs: Signal<nana_ui::runtime::RichSelectionAttrs>,
-    /// Asset reference → `file://` URL, for documents' atoms.
-    pub asset_urls: Signal<Arc<HashMap<String, String>>>,
-    /// Portrait variant → `file://` URL for the active skin.
-    pub portraits: Signal<Arc<HashMap<String, String>>>,
-    /// Motion is reduced by the app's reduce-motion setting.
-    pub reduced_motion: Signal<bool>,
-    pub shader_preview: Signal<bool>,
-    /// Skin previews are on screen, so their effects may animate (derived from
-    /// what the open windows show).
-    pub live_preview: Computed<bool>,
-    /// Advances when background layout materials finish (stroke-time maps).
-    pub layout_epoch: Signal<u64>,
-    /// Advances when shader policy state changes (disabled, throttled, retried).
-    pub shader_epoch: Signal<u64>,
-    /// The typewriter's text node and the box it is clipped to, read back by
-    /// the host to follow long text.
-    pub text_node: NodeRef,
-    pub text_port: NodeRef,
-    /// How far the typewriter's text is scrolled up, and slid back along a
-    /// ticker's line (logical px).
-    pub text_scroll: Signal<super::overflow::Scroll>,
-    pub display_size: Signal<[f32; 2]>,
-    pub text_area_height: Signal<f32>,
-    /// Independent display track signals for the Lyrics window (`Canvas::Lyrics`).
-    pub lyrics_skin: Signal<Arc<PreparedSkin>>,
-    pub lyrics_urls: Signal<Arc<HashMap<String, String>>>,
-    pub lyrics_display: Signal<Arc<DisplayView>>,
-    pub lyrics_track: super::dialogue::DisplayTrackState,
-    pub lyrics_now: Signal<u64>,
-    pub lyrics_size: Signal<[f32; 2]>,
-    pub lyrics_text_area_height: Signal<f32>,
-    pub lyrics_text_node: NodeRef,
-    pub lyrics_text_port: NodeRef,
-    pub lyrics_text_scroll: Signal<super::overflow::Scroll>,
-    /// Per-custom-overlay resolved skins & URLs (`id` -> `(skin, asset_urls)`).
-    pub custom_overlay_skins: Signal<Arc<CustomOverlaySkins>>,
-    /// Last measured logical sizes for open dynamic custom overlays.
-    pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
-    /// Live media & lyrics data contexts for universal scene templates.
-    pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
-    pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
-    /// Live chat digest and wall clock for `chat.*` / `clock.*` bindings.
-    pub chat_scene: Signal<Arc<super::scene::ChatSceneState>>,
-    pub clock_scene: Signal<super::scene::ClockSceneState>,
-    /// Merged scene templates from enabled external template packages.
-    pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
-    /// Template ID -> owning package ID for external templates (`state.*` / `NanaCanvas`).
-    pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
-    /// Fine-grained per-field reactive state signals for scripted `.vue` packages (`(package_id, key)`).
-    pub plugin_state: Const<Arc<std::sync::Mutex<PluginStateMap>>>,
-    /// Fine-grained per-canvas draw buffers for scripted `.vue` packages (`(package_id, canvas_id)`).
-    pub plugin_canvases: Const<Arc<std::sync::Mutex<PluginCanvasMap>>>,
-    /// Declared local commands for running scripted `.vue` packages (`package_id -> commands`).
-    pub plugin_commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
+    pub chrome: ChromeStage,
+    pub display: DisplayStage,
+    pub history: LogStage,
+    pub danmaku: LogStage,
+    pub lyrics: LyricsStage,
+    pub editor: EditorStage,
+    pub scene: SceneStage,
+    pub preview: PreviewStage,
+    pub plugin: PluginStage,
 }
 
 /// Logical display/typewriter signals slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct DisplayStage {
-    pub canvas: Canvas,
+    pub overlay: Const<OverlayId>,
+    pub runtimes: Const<Arc<super::scene::OverlayRuntimes>>,
     pub skin: Signal<Arc<PreparedSkin>>,
     pub display: Signal<Arc<DisplayView>>,
     pub track: super::dialogue::DisplayTrackState,
@@ -197,7 +91,7 @@ pub struct DisplayStage {
 /// Logical history/danmaku log signals slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct LogStage {
-    pub canvas: Canvas,
+    pub overlay: Const<OverlayId>,
     pub width: Signal<f32>,
     pub height: Signal<f32>,
     pub now: Signal<u64>,
@@ -211,6 +105,8 @@ pub struct LogStage {
 /// Logical lyrics-window signals slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct LyricsStage {
+    pub overlay: Const<OverlayId>,
+    pub runtimes: Const<Arc<super::scene::OverlayRuntimes>>,
     pub skin: Signal<Arc<PreparedSkin>>,
     pub urls: Signal<Arc<HashMap<String, String>>>,
     pub display: Signal<Arc<DisplayView>>,
@@ -233,10 +129,10 @@ pub struct EditorStage {
     pub sel_attrs: Signal<nana_ui::runtime::RichSelectionAttrs>,
 }
 
-/// Logical scene-binding / custom-overlay slice of [`Stage`].
+/// Logical scene-binding / per-overlay slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct SceneStage {
-    pub custom_overlay_skins: Signal<Arc<CustomOverlaySkins>>,
+    pub overlay_skins: Signal<Arc<OverlaySkins>>,
     pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
     pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
     pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
@@ -244,6 +140,8 @@ pub struct SceneStage {
     pub clock_scene: Signal<super::scene::ClockSceneState>,
     pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
     pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
+    pub template_cache: Const<Arc<super::scene::TemplateMetaCache>>,
+    pub runtimes: Const<Arc<super::scene::OverlayRuntimes>>,
 }
 
 /// Logical application-chrome & global reactive config slice of [`Stage`].
@@ -275,8 +173,8 @@ pub struct PreviewStage {
 /// Logical plugin-runtime slice of [`Stage`].
 #[derive(Clone, Copy)]
 pub struct PluginStage {
-    pub state: Const<Arc<std::sync::Mutex<PluginStateMap>>>,
-    pub canvases: Const<Arc<std::sync::Mutex<PluginCanvasMap>>>,
+    pub state: Const<Arc<Mutex<PluginStateMap>>>,
+    pub canvases: Const<Arc<Mutex<PluginCanvasMap>>>,
     pub commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
 }
 
@@ -453,7 +351,8 @@ impl LyricsStage {
         portraits: Signal<Arc<HashMap<String, String>>>,
     ) -> DisplayStage {
         DisplayStage {
-            canvas: Canvas::Lyrics,
+            overlay: self.overlay,
+            runtimes: self.runtimes,
             skin: self.skin,
             display: self.display,
             track: self.track,
@@ -470,9 +369,29 @@ impl LyricsStage {
 }
 
 impl DisplayStage {
+    pub fn overlay_id(self) -> OverlayId {
+        self.overlay.with(|id| id.clone())
+    }
+
+    pub fn runtime(self) -> Arc<super::scene::OverlayRuntime> {
+        self.overlay
+            .with_untracked(|id| self.runtimes.with_untracked(|rs| rs.get(id)))
+    }
+
+    pub fn publish_page(self, page: super::overflow::PageText) {
+        self.runtime().publish_page(page);
+    }
+
+    pub fn published_page(self) -> Option<Arc<super::overflow::PageText>> {
+        self.runtime().published_page()
+    }
+
     pub fn vertical_text(self, chrome: ChromeStage) -> bool {
-        self.skin
-            .with(|skin| chrome.settings.with(|s| self.canvas.vertical_text(s, skin)))
+        self.skin.with(|skin| {
+            chrome
+                .settings
+                .with(|s| self.overlay.with(|id| id.vertical_text(s, skin)))
+        })
     }
 
     pub fn canvas_size(
@@ -486,70 +405,180 @@ impl DisplayStage {
             return size;
         }
         let (w, h) = scene.external_templates.with_untracked(|ext| {
-            crate::canvas::size_of_with_templates(
-                self.canvas,
-                skin,
-                &chrome.settings.get(),
-                Some(&**ext),
-            )
+            self.overlay.with(|id| {
+                crate::canvas::size_of_with_templates(
+                    id,
+                    skin,
+                    &chrome.settings.get(),
+                    Some(&**ext),
+                )
+            })
         });
         [w, h]
     }
 }
 
 impl SceneStage {
-    /// The resolved template `canvas` renders for `skin` (see [`Canvas::template`]).
-    pub fn resolve_canvas_template(
-        self,
-        chrome: ChromeStage,
-        canvas: Canvas,
-        skin: &PreparedSkin,
-    ) -> (String, Arc<TemplateSpec>) {
-        let (id, spec, _) = self.resolve_canvas_template_with_owner(chrome, canvas, skin);
-        (id, spec)
+    pub fn runtime(self, id: &OverlayId) -> Arc<super::scene::OverlayRuntime> {
+        self.runtimes.with_untracked(|r| r.get(id))
     }
 
-    /// Resolve `canvas`'s active template together with the script-owning package
-    /// (`None` when the resolved template is built-in or owns no runtime script).
-    pub fn resolve_canvas_template_with_owner(
+    pub fn effective_skin_and_urls(
         self,
-        chrome: ChromeStage,
-        canvas: Canvas,
-        skin: &PreparedSkin,
-    ) -> (String, Arc<TemplateSpec>, Option<String>) {
+        id: &OverlayId,
+        default_skin: &Arc<PreparedSkin>,
+        default_urls: &Arc<HashMap<String, String>>,
+    ) -> CustomSkinAssets {
+        if let Some(assets) = self.overlay_skins.with(|map| map.get(id).cloned()) {
+            return assets;
+        }
+        (default_skin.clone(), default_urls.clone())
+    }
+
+    pub fn effective_skin_for_untracked(
+        self,
+        id: &OverlayId,
+        _settings: &Settings,
+        default_skin: &Arc<PreparedSkin>,
+    ) -> Arc<PreparedSkin> {
+        if let Some((skin, _)) = self
+            .overlay_skins
+            .with_untracked(|map| map.get(id).cloned())
+        {
+            return skin;
+        }
+        default_skin.clone()
+    }
+
+    pub fn effective_skin_and_urls_untracked(
+        self,
+        id: &OverlayId,
+        default_skin: &Arc<PreparedSkin>,
+        default_urls: &Arc<HashMap<String, String>>,
+    ) -> CustomSkinAssets {
+        if let Some(assets) = self
+            .overlay_skins
+            .with_untracked(|map| map.get(id).cloned())
+        {
+            return assets;
+        }
+        (default_skin.clone(), default_urls.clone())
+    }
+
+    /// Resolve an explicit `(chosen, standard, force_universal)` template
+    /// triple using [`TemplateMetaCache`], avoiding cloning [`TemplateSpec`].
+    pub fn resolve_template_meta(
+        self,
+        skin: &Arc<PreparedSkin>,
+        chosen: Option<&str>,
+        standard: Option<&'static str>,
+        force_universal: bool,
+    ) -> Option<Arc<super::scene::CachedTemplateMeta>> {
         let external = self.external_templates.get();
         let owners = self.external_template_owners.get();
-        chrome.settings.with_untracked(|s| {
-            let resolved = canvas.template_with_owners(s, skin, Some(&*external), Some(&*owners));
-            let owner = Self::script_package_for_resolved(skin, &resolved, &owners);
-            (resolved.id, Arc::new(resolved.spec.clone()), owner)
+        self.template_cache.with_untracked(|cache| {
+            cache.resolve(skin, &external, &owners, chosen, standard, force_universal)
         })
     }
 
-    pub fn script_package_for_resolved(
-        skin: &PreparedSkin,
-        resolved: &nanatype_template::ResolvedTemplate<'_>,
-        external_owners: &BTreeMap<String, String>,
-    ) -> Option<String> {
-        let owner = resolved.owner_package.as_ref()?;
-        if !matches!(
-            resolved.spec.script,
-            nanatype_template::ScriptArtifact::None
-        ) {
-            return Some(owner.clone());
-        }
-        if owner == &skin.meta.id
-            && skin
-                .templates
-                .values()
-                .any(|t| !matches!(t.script, nanatype_template::ScriptArtifact::None))
-        {
-            return Some(owner.clone());
-        }
-        external_owners
-            .get(&resolved.id)
-            .filter(|o| *o == owner)
-            .cloned()
+    /// [`Self::resolve_template_meta`] without reactive dependency tracking.
+    pub fn resolve_template_meta_untracked(
+        self,
+        skin: &Arc<PreparedSkin>,
+        chosen: Option<&str>,
+        standard: Option<&'static str>,
+        force_universal: bool,
+    ) -> Option<Arc<super::scene::CachedTemplateMeta>> {
+        let external = self.external_templates.get_untracked();
+        let owners = self.external_template_owners.get_untracked();
+        self.template_cache.with_untracked(|cache| {
+            cache.resolve(skin, &external, &owners, chosen, standard, force_universal)
+        })
+    }
+
+    /// Resolve `id`'s active [`CachedTemplateMeta`] for `skin`.
+    pub fn resolve_overlay_meta(
+        self,
+        chrome: ChromeStage,
+        id: &OverlayId,
+        skin: &Arc<PreparedSkin>,
+    ) -> Option<Arc<super::scene::CachedTemplateMeta>> {
+        let (chosen, standard, force_universal) = chrome.settings.with(|s| match id {
+            OverlayId::Custom(cid) => {
+                let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
+                Some((
+                    Some(cfg.template.clone()),
+                    None,
+                    cfg.overlay.force_universal_template,
+                ))
+            }
+            _ => {
+                let ov = id.overlay_settings(s)?;
+                Some((
+                    ov.template.clone(),
+                    id.standard_template(),
+                    ov.force_universal_template,
+                ))
+            }
+        })?;
+        self.resolve_template_meta(skin, chosen.as_deref(), standard, force_universal)
+    }
+
+    /// [`Self::resolve_overlay_meta`] without reactive dependency tracking.
+    pub fn resolve_overlay_meta_untracked(
+        self,
+        chrome: ChromeStage,
+        id: &OverlayId,
+        skin: &Arc<PreparedSkin>,
+    ) -> Option<Arc<super::scene::CachedTemplateMeta>> {
+        let (chosen, standard, force_universal) = chrome.settings.with_untracked(|s| match id {
+            OverlayId::Custom(cid) => {
+                let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
+                Some((
+                    Some(cfg.template.clone()),
+                    None,
+                    cfg.overlay.force_universal_template,
+                ))
+            }
+            _ => {
+                let ov = id.overlay_settings(s)?;
+                Some((
+                    ov.template.clone(),
+                    id.standard_template(),
+                    ov.force_universal_template,
+                ))
+            }
+        })?;
+        self.resolve_template_meta_untracked(skin, chosen.as_deref(), standard, force_universal)
+    }
+
+    /// Resolve `id`'s active [`CachedTemplateMeta`] against its effective skin override.
+    pub fn resolve_overlay_meta_for(
+        self,
+        id: &OverlayId,
+        s: &Settings,
+        fallback_skin: &Arc<PreparedSkin>,
+    ) -> Option<Arc<super::scene::CachedTemplateMeta>> {
+        let (chosen, standard, force_universal) = match id {
+            OverlayId::Custom(cid) => {
+                let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
+                (
+                    Some(cfg.template.as_str()),
+                    None,
+                    cfg.overlay.force_universal_template,
+                )
+            }
+            _ => {
+                let ov = id.overlay_settings(s)?;
+                (
+                    ov.template.as_deref(),
+                    id.standard_template(),
+                    ov.force_universal_template,
+                )
+            }
+        };
+        let eff_skin = self.effective_skin_for_untracked(id, s, fallback_skin);
+        self.resolve_template_meta_untracked(&eff_skin, chosen, standard, force_universal)
     }
 
     pub fn script_package_for(self, skin: &PreparedSkin, template_id: &str) -> Option<String> {
@@ -573,16 +602,16 @@ impl Stage {
             kind: EntranceKind::None,
             ms: 0,
         };
-        let history = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
-        let history_rows = computed(move || history.get());
+        let history_raw = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
+        let history_rows = computed(move || history_raw.get());
         let history_index = computed(move || {
             Arc::new(
                 history_rows
                     .with(|rows| rows.iter().enumerate().map(|(i, r)| (r.key, i)).collect()),
             )
         });
-        let danmaku = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
-        let danmaku_rows = computed(move || danmaku.get());
+        let danmaku_raw = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
+        let danmaku_rows = computed(move || danmaku_raw.get());
         let danmaku_index = computed(move || {
             Arc::new(
                 danmaku_rows
@@ -595,267 +624,191 @@ impl Stage {
         let track = super::dialogue::DisplayTrackState::new(entrance_view.clone());
         let lyrics_view = Arc::new(DisplayView::empty(entrance));
         let lyrics_track = super::dialogue::DisplayTrackState::new(lyrics_view.clone());
+
+        let runtimes = constant(Arc::new(super::scene::OverlayRuntimes::default()));
+
         Self {
-            speaker: signal(speaker),
-            chrome_dark: signal(crate::skin_theme::dark_mode(
-                settings.accessibility.chrome,
-                false,
-            )),
-            chrome_accent: signal(settings.accessibility.accent),
-            chrome_contrast: signal(settings.accessibility.high_contrast(false)),
-            locale: signal(locale),
-            settings: signal(settings),
-            skin_drafts: signal(HashMap::new()),
-            display_canvas: Canvas::Display,
-            log_canvas: Canvas::History,
-            history_width: signal(0.0),
-            history_height: signal(0.0),
-            danmaku_width: signal(0.0),
-            danmaku_height: signal(0.0),
-            skin: signal(skin.clone()),
-            display: signal(entrance_view),
-            track,
-            preview_display: signal(Arc::new(DisplayView::empty(entrance))),
-            preview_text_exit_ms: signal(0),
-            preview_name: signal(preview_name),
-            now: signal(crate::clock::now_ms()),
-            preview_playback: signal((0, 0)),
-            history_now: signal(crate::clock::now_ms()),
-            history,
-            history_rows,
-            history_search: signal(None),
-            history_search_field: node_ref(),
-            history_index,
-            danmaku_now: signal(crate::clock::now_ms()),
-            danmaku,
-            danmaku_rows,
-            danmaku_search: signal(None),
-            danmaku_search_field: node_ref(),
-            danmaku_index,
-            draft: signal(Arc::new(Document::new())),
-            editor_value: signal(nana_ui_core::RichText::new("")),
-            editor_transaction: signal(false),
-            composing: signal(false),
-            sel_attrs: signal(nana_ui::runtime::RichSelectionAttrs::default()),
-            asset_urls: signal(Arc::new(HashMap::new())),
-            portraits: signal(Arc::new(HashMap::new())),
-            reduced_motion: signal(false),
-            shader_preview: signal(false),
-            live_preview: computed(|| false),
-            layout_epoch: signal(0),
-            shader_epoch: signal(super::shader_effects::policy_epoch()),
-            text_node: node_ref(),
-            text_port: node_ref(),
-            text_scroll: signal(super::overflow::Scroll::default()),
-            display_size: signal([0.0; 2]),
-            text_area_height: signal(0.),
-            lyrics_skin: signal(skin),
-            lyrics_urls: signal(Arc::new(HashMap::new())),
-            lyrics_display: signal(lyrics_view),
-            lyrics_track,
-            lyrics_now: signal(crate::clock::now_ms()),
-            lyrics_size: signal([0.0; 2]),
-            lyrics_text_area_height: signal(0.),
-            lyrics_text_node: node_ref(),
-            lyrics_text_port: node_ref(),
-            lyrics_text_scroll: signal(super::overflow::Scroll::default()),
-            custom_overlay_skins: signal(Arc::new(HashMap::new())),
-            custom_overlay_sizes: signal(Arc::new(HashMap::new())),
-            media_scene: signal(Arc::new(super::scene::MediaSceneState::default())),
-            lyrics_scene: signal(Arc::new(super::scene::LyricsSceneState::default())),
-            chat_scene: signal(Arc::new(super::scene::ChatSceneState::default())),
-            clock_scene: signal(super::scene::ClockSceneState::now()),
-            external_templates: signal(Arc::new(BTreeMap::new())),
-            external_template_owners: signal(Arc::new(BTreeMap::new())),
-            plugin_state: constant(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
-            plugin_canvases: constant(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
-            plugin_commands: signal(Arc::new(BTreeMap::new())),
+            chrome: ChromeStage {
+                locale: signal(locale),
+                chrome_dark: signal(crate::skin_theme::dark_mode(
+                    settings.accessibility.chrome,
+                    false,
+                )),
+                chrome_accent: signal(settings.accessibility.accent),
+                chrome_contrast: signal(settings.accessibility.high_contrast(false)),
+                settings: signal(settings),
+                speaker: signal(speaker),
+                reduced_motion: signal(false),
+                shader_preview: signal(false),
+                live_preview: computed(|| false),
+                layout_epoch: signal(0),
+                shader_epoch: signal(super::shader_effects::policy_epoch()),
+            },
+            display: DisplayStage {
+                overlay: constant(OverlayId::Display),
+                runtimes,
+                skin: signal(skin.clone()),
+                display: signal(entrance_view),
+                track,
+                now: signal(crate::clock::now_ms()),
+                size: signal([0.0; 2]),
+                text_area_height: signal(0.),
+                text_node: node_ref(),
+                text_port: node_ref(),
+                text_scroll: signal(super::overflow::Scroll::default()),
+                asset_urls: signal(Arc::new(HashMap::new())),
+                portraits: signal(Arc::new(HashMap::new())),
+            },
+            history: LogStage {
+                overlay: constant(OverlayId::History),
+                width: signal(0.0),
+                height: signal(0.0),
+                now: signal(crate::clock::now_ms()),
+                rows_raw: history_raw,
+                rows: history_rows,
+                search: signal(None),
+                search_field: node_ref(),
+                index: history_index,
+            },
+            danmaku: LogStage {
+                overlay: constant(OverlayId::Danmaku),
+                width: signal(0.0),
+                height: signal(0.0),
+                now: signal(crate::clock::now_ms()),
+                rows_raw: danmaku_raw,
+                rows: danmaku_rows,
+                search: signal(None),
+                search_field: node_ref(),
+                index: danmaku_index,
+            },
+            lyrics: LyricsStage {
+                overlay: constant(OverlayId::Lyrics),
+                runtimes,
+                skin: signal(skin),
+                urls: signal(Arc::new(HashMap::new())),
+                display: signal(lyrics_view),
+                track: lyrics_track,
+                now: signal(crate::clock::now_ms()),
+                size: signal([0.0; 2]),
+                text_area_height: signal(0.),
+                text_node: node_ref(),
+                text_port: node_ref(),
+                text_scroll: signal(super::overflow::Scroll::default()),
+            },
+            editor: EditorStage {
+                draft: signal(Arc::new(Document::new())),
+                value: signal(nana_ui_core::RichText::new("")),
+                transaction: signal(false),
+                composing: signal(false),
+                sel_attrs: signal(nana_ui::runtime::RichSelectionAttrs::default()),
+            },
+            scene: SceneStage {
+                overlay_skins: signal(Arc::new(HashMap::new())),
+                custom_overlay_sizes: signal(Arc::new(HashMap::new())),
+                media_scene: signal(Arc::new(super::scene::MediaSceneState::default())),
+                lyrics_scene: signal(Arc::new(super::scene::LyricsSceneState::default())),
+                chat_scene: signal(Arc::new(super::scene::ChatSceneState::default())),
+                clock_scene: signal(super::scene::ClockSceneState::now()),
+                external_templates: signal(Arc::new(BTreeMap::new())),
+                external_template_owners: signal(Arc::new(BTreeMap::new())),
+                template_cache: constant(Arc::new(super::scene::TemplateMetaCache::default())),
+                runtimes,
+            },
+            preview: PreviewStage {
+                skin_drafts: signal(HashMap::new()),
+                display: signal(Arc::new(DisplayView::empty(entrance))),
+                text_exit_ms: signal(0),
+                name: signal(preview_name),
+                playback: signal((0, 0)),
+            },
+            plugin: PluginStage {
+                state: constant(Arc::new(Mutex::new(BTreeMap::new()))),
+                canvases: constant(Arc::new(Mutex::new(BTreeMap::new()))),
+                commands: signal(Arc::new(BTreeMap::new())),
+            },
         }
     }
 
-    pub const fn display_stage(&self) -> DisplayStage {
-        DisplayStage {
-            canvas: self.display_canvas,
-            skin: self.skin,
-            display: self.display,
-            track: self.track,
-            now: self.now,
-            size: self.display_size,
-            text_area_height: self.text_area_height,
-            text_node: self.text_node,
-            text_port: self.text_port,
-            text_scroll: self.text_scroll,
-            asset_urls: self.asset_urls,
-            portraits: self.portraits,
-        }
-    }
-
-    pub const fn log_stage(&self) -> LogStage {
-        LogStage {
-            canvas: self.log_canvas,
-            width: self.history_width,
-            height: self.history_height,
-            now: self.history_now,
-            rows_raw: self.history,
-            rows: self.history_rows,
-            search: self.history_search,
-            search_field: self.history_search_field,
-            index: self.history_index,
-        }
-    }
-
-    pub const fn lyrics_stage(&self) -> LyricsStage {
-        LyricsStage {
-            skin: self.lyrics_skin,
-            urls: self.lyrics_urls,
-            display: self.lyrics_display,
-            track: self.lyrics_track,
-            now: self.lyrics_now,
-            size: self.lyrics_size,
-            text_area_height: self.lyrics_text_area_height,
-            text_node: self.lyrics_text_node,
-            text_port: self.lyrics_text_port,
-            text_scroll: self.lyrics_text_scroll,
-        }
-    }
-
-    pub const fn editor_stage(&self) -> EditorStage {
-        EditorStage {
-            draft: self.draft,
-            value: self.editor_value,
-            transaction: self.editor_transaction,
-            composing: self.composing,
-            sel_attrs: self.sel_attrs,
-        }
-    }
-
-    pub const fn scene_stage(&self) -> SceneStage {
-        SceneStage {
-            custom_overlay_skins: self.custom_overlay_skins,
-            custom_overlay_sizes: self.custom_overlay_sizes,
-            media_scene: self.media_scene,
-            lyrics_scene: self.lyrics_scene,
-            chat_scene: self.chat_scene,
-            clock_scene: self.clock_scene,
-            external_templates: self.external_templates,
-            external_template_owners: self.external_template_owners,
-        }
-    }
-
-    pub const fn chrome_stage(&self) -> ChromeStage {
-        ChromeStage {
-            locale: self.locale,
-            settings: self.settings,
-            speaker: self.speaker,
-            chrome_dark: self.chrome_dark,
-            chrome_accent: self.chrome_accent,
-            chrome_contrast: self.chrome_contrast,
-            reduced_motion: self.reduced_motion,
-            shader_preview: self.shader_preview,
-            live_preview: self.live_preview,
-            layout_epoch: self.layout_epoch,
-            shader_epoch: self.shader_epoch,
-        }
-    }
-
-    pub const fn preview_stage(&self) -> PreviewStage {
-        PreviewStage {
-            skin_drafts: self.skin_drafts,
-            display: self.preview_display,
-            text_exit_ms: self.preview_text_exit_ms,
-            name: self.preview_name,
-            playback: self.preview_playback,
-        }
-    }
-
-    pub const fn plugin_stage(&self) -> PluginStage {
-        PluginStage {
-            state: self.plugin_state,
-            canvases: self.plugin_canvases,
-            commands: self.plugin_commands,
-        }
-    }
-
-    /// View of this state whose history log draws the separate viewer danmaku
-    /// buffer on [`Canvas::Danmaku`].
-    pub fn danmaku_log(self) -> Self {
+    /// View of this state whose `history` slice draws the separate viewer danmaku
+    /// buffer on [`OverlayId::Danmaku`].
+    pub const fn danmaku_log(self) -> Self {
         Self {
-            log_canvas: Canvas::Danmaku,
             history: self.danmaku,
-            history_rows: self.danmaku_rows,
-            history_index: self.danmaku_index,
-            history_now: self.danmaku_now,
-            history_width: self.danmaku_width,
-            history_height: self.danmaku_height,
-            history_search: self.danmaku_search,
-            history_search_field: self.danmaku_search_field,
             ..self
         }
     }
 
-    /// View of this state for a further window that shows the same line and
-    /// logs (a custom scene overlay): its dialogue box and message logs lay
+    /// View of this state for a further overlay (`id`) that shows the same line
+    /// and logs (a custom scene overlay): its dialogue box and message logs lay
     /// out, scroll and search on their own, so they never resize or steer the
     /// display, history and danmaku windows'.
-    pub fn mirror(self) -> Self {
-        Self {
-            history_width: signal(0.0),
-            history_height: signal(0.0),
-            history_search: signal(None),
-            history_search_field: node_ref(),
-            danmaku_width: signal(0.0),
-            danmaku_height: signal(0.0),
-            danmaku_search: signal(None),
-            danmaku_search_field: node_ref(),
-            track: super::dialogue::DisplayTrackState::new(self.display.get_untracked()),
+    pub fn mirror_for(self, id: OverlayId) -> Self {
+        let history = LogStage {
+            width: signal(0.0),
+            height: signal(0.0),
+            search: signal(None),
+            search_field: node_ref(),
+            ..self.history
+        };
+        let danmaku = LogStage {
+            width: signal(0.0),
+            height: signal(0.0),
+            search: signal(None),
+            search_field: node_ref(),
+            ..self.danmaku
+        };
+        let display = DisplayStage {
+            overlay: constant(id),
+            track: super::dialogue::DisplayTrackState::new(self.display.display.get_untracked()),
             text_node: node_ref(),
             text_port: node_ref(),
             text_scroll: signal(super::overflow::Scroll::default()),
-            display_size: signal([0.0; 2]),
+            size: signal([0.0; 2]),
             text_area_height: signal(0.),
+            ..self.display
+        };
+        Self {
+            display,
+            history,
+            danmaku,
             ..self
         }
     }
 
-    /// View of this state whose dialogue box draws the lyrics stream on [`Canvas::Lyrics`].
-    pub fn lyrics_display(self) -> Self {
+    /// Convenience alias for [`Self::mirror_for`] targeting [`OverlayId::Display`].
+    pub fn mirror(self) -> Self {
+        self.mirror_for(OverlayId::Display)
+    }
+
+    /// View of this state whose dialogue box draws the lyrics stream on [`OverlayId::Lyrics`].
+    pub const fn lyrics_display(self) -> Self {
         Self {
-            display_canvas: Canvas::Lyrics,
-            skin: self.lyrics_skin,
-            asset_urls: self.lyrics_urls,
-            display: self.lyrics_display,
-            track: self.lyrics_track,
-            now: self.lyrics_now,
-            display_size: self.lyrics_size,
-            text_area_height: self.lyrics_text_area_height,
-            text_node: self.lyrics_text_node,
-            text_port: self.lyrics_text_port,
-            text_scroll: self.lyrics_text_scroll,
+            display: self.lyrics.as_display_stage(self.display.portraits),
             ..self
         }
     }
 
     /// How the application's own chrome paints now (tracked): its colours.
     pub fn chrome(self) -> super::kit::theme::Chrome {
-        self.chrome_stage().chrome()
+        self.chrome.chrome()
     }
 
     /// [`Self::chrome`], untracked.
     pub fn chrome_untracked(self) -> super::kit::theme::Chrome {
-        self.chrome_stage().chrome_untracked()
+        self.chrome.chrome_untracked()
     }
 
     /// A string that follows the language setting.
     pub fn t(self, key: &'static str) -> impl Fn() -> String + Send + 'static {
-        self.chrome_stage().t(key)
+        self.chrome.t(key)
     }
 
     pub fn now_t(self, key: &str) -> String {
-        self.chrome_stage().now_t(key)
+        self.chrome.now_t(key)
     }
 
     pub fn tr(self, key: &str, args: &[(&str, Arg<'_>)]) -> String {
-        self.chrome_stage().tr(key, args)
+        self.chrome.tr(key, args)
     }
 
     /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
@@ -864,17 +817,17 @@ impl Stage {
         package: &str,
         key: &str,
     ) -> Signal<super::scene::BindingValue> {
-        self.plugin_stage().state_signal(package, key)
+        self.plugin.state_signal(package, key)
     }
 
     /// Update a single `(package, key)` reactive state signal without invalidating other fields.
     pub fn set_plugin_state(&self, package: &str, key: &str, value: super::scene::BindingValue) {
-        self.plugin_stage().set_state(package, key, value);
+        self.plugin.set_state(package, key, value);
     }
 
     /// Reset all reactive `state.*` entries belonging to `package` in place.
     pub fn clear_plugin_state(&self, package: &str) {
-        self.plugin_stage().clear_state(package);
+        self.plugin.clear_state(package);
     }
 
     /// Return (or lazily create) the per-canvas reactive signal for `(package, canvas_id)`.
@@ -883,17 +836,17 @@ impl Stage {
         package: &str,
         canvas_id: &str,
     ) -> Signal<Arc<nanatype_plugins::CanvasBuffer>> {
-        self.plugin_stage().canvas_signal(package, canvas_id)
+        self.plugin.canvas_signal(package, canvas_id)
     }
 
     /// Update a single `(package, canvas_id)` draw buffer signal without invalidating siblings.
     pub fn set_plugin_canvas(&self, package: &str, buffer: nanatype_plugins::CanvasBuffer) {
-        self.plugin_stage().set_canvas(package, buffer);
+        self.plugin.set_canvas(package, buffer);
     }
 
     /// Reset all `NanaCanvas` draw command buffers belonging to `package` in place.
     pub fn clear_plugin_canvases(&self, package: &str) {
-        self.plugin_stage().clear_canvases(package);
+        self.plugin.clear_canvases(package);
     }
 }
 
@@ -936,7 +889,7 @@ mod tests {
     #[test]
     fn clear_state_retains_existing_signals_across_restart() {
         let stage = test_stage();
-        let plugins = stage.plugin_stage();
+        let plugins = stage.plugin;
         let count_sig = plugins.state_signal("pkg.a", "count");
         let other_sig = plugins.state_signal("pkg.b", "count");
 
@@ -955,7 +908,7 @@ mod tests {
     #[test]
     fn clear_canvases_retains_existing_signals_across_restart() {
         let stage = test_stage();
-        let plugins = stage.plugin_stage();
+        let plugins = stage.plugin;
         let canvas_sig = plugins.canvas_signal("pkg.a", "viz");
         let other_sig = plugins.canvas_signal("pkg.b", "viz");
 
@@ -1012,7 +965,7 @@ mod tests {
     #[test]
     fn prune_package_removes_entries_and_resets_signals() {
         let stage = test_stage();
-        let plugins = stage.plugin_stage();
+        let plugins = stage.plugin;
         let old_state = plugins.state_signal("pkg.a", "status");
         let old_canvas = plugins.canvas_signal("pkg.a", "viz");
         let keep_state = plugins.state_signal("pkg.b", "status");
@@ -1079,9 +1032,12 @@ mod tests {
         live.doc = Arc::new(Document::plain("hello main"));
         let live = Arc::new(live);
 
-        stage.display.set(live.clone());
-        stage.track.see(live.clone(), 100);
-        assert_eq!(stage.track.drawn_untracked().doc.plain_text(), "hello main");
+        stage.display.display.set(live.clone());
+        stage.display.track.see(live.clone(), 100);
+        assert_eq!(
+            stage.display.track.drawn_untracked().doc.plain_text(),
+            "hello main"
+        );
 
         let mirror = stage.mirror();
         let mut custom = DisplayView::empty(Entrance {
@@ -1090,11 +1046,14 @@ mod tests {
         });
         custom.empty = false;
         custom.doc = Arc::new(Document::plain("mirror replacement"));
-        mirror.track.see(Arc::new(custom), 200);
+        mirror.display.track.see(Arc::new(custom), 200);
 
-        assert_eq!(stage.track.drawn_untracked().doc.plain_text(), "hello main");
         assert_eq!(
-            mirror.track.drawn_untracked().doc.plain_text(),
+            stage.display.track.drawn_untracked().doc.plain_text(),
+            "hello main"
+        );
+        assert_eq!(
+            mirror.display.track.drawn_untracked().doc.plain_text(),
             "mirror replacement"
         );
     }

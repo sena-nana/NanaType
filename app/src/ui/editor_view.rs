@@ -23,8 +23,8 @@ pub const IM_EDITOR_MAX_H: f32 = 120.0;
 /// The editor's base text, preserving rich document skin-relative sizes and
 /// font roles while setting plain IM chrome presentation.
 fn editor_base(ui: Stage) -> Base {
-    let mut base = Base::editor(&ui.skin.get());
-    base.sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
+    let mut base = Base::editor(&ui.display.skin.get());
+    base.sticker_scale = ui.chrome.settings.with(|s| s.assets.sticker_scale);
     base.size = PLAIN_TEXT_SIZE;
     base.line_height = PLAIN_LINE_HEIGHT;
     base.shadow = None;
@@ -149,12 +149,12 @@ pub fn editor_area_responsive<M: Send + 'static>(
             }
         })
         .children((
-            widget(RichTextEditor::new(ui.editor_value.get_untracked()))
+            widget(RichTextEditor::new(ui.editor.value.get_untracked()))
                 .entity_ref(editor)
                 // It draws no label: assistive technology hears what it is
                 // for, then the hint the empty draft shows.
                 .bind(move |e: &mut RichTextEditor| {
-                    let locale = ui.locale.get();
+                    let locale = ui.chrome.locale.get();
                     let name: Arc<str> = I18N.t_in(locale, "editor-label").into();
                     let hint: Arc<str> = I18N.t_in(locale, "editor-placeholder").into();
                     if e.accessible_name.as_ref() != Some(&name) {
@@ -177,15 +177,15 @@ pub fn editor_area_responsive<M: Send + 'static>(
                 .bind(move |e: &mut RichTextEditor| {
                     // Rehydrate image objects in place. NanaUI preserves this
                     // editor's selection and undo stack when its value updates.
-                    let urls = ui.asset_urls.get();
+                    let urls = ui.display.asset_urls.get();
                     let look = editor_base(ui).look();
                     let value = super::rich::to_rich(
-                        &ui.draft.get(),
+                        &ui.editor.draft.get(),
                         &super::rich::Env {
                             look: &look,
                             urls: &urls,
                             editor: true,
-                            locale: ui.locale.get(),
+                            locale: ui.chrome.locale.get(),
                         },
                     );
                     if e.value != value {
@@ -212,13 +212,13 @@ pub fn editor_area_responsive<M: Send + 'static>(
                     move |_, e: &RichTextEditorEvent, cx| {
                         let event = match e {
                             RichTextEditorEvent::Changed(rich)
-                                if !ui.editor_transaction.get_untracked() =>
+                                if !ui.editor.transaction.get_untracked() =>
                             {
                                 EditorEvent::Changed(rich.clone())
                             }
                             RichTextEditorEvent::SelectionChanged { selection, attrs } => {
-                                if ui.sel_attrs.with_untracked(|a| a != attrs) {
-                                    ui.sel_attrs.set(attrs.clone());
+                                if ui.editor.sel_attrs.with_untracked(|a| a != attrs) {
+                                    ui.editor.sel_attrs.set(attrs.clone());
                                 }
                                 EditorEvent::Selection(selection.clone())
                             }
@@ -236,7 +236,7 @@ pub fn editor_area_responsive<M: Send + 'static>(
                     if t.style != st {
                         t.style = st;
                     }
-                    let value = I18N.t_in(ui.locale.get(), "editor-placeholder");
+                    let value = I18N.t_in(ui.chrome.locale.get(), "editor-placeholder");
                     if t.value != value {
                         t.value = value;
                     }
@@ -246,7 +246,9 @@ pub fn editor_area_responsive<M: Send + 'static>(
                 // Markers and whitespace show in the editor though the line is
                 // blank, so the hint waits for a truly empty draft.
                 .key("input-empty-hint")
-                .visible(move || !ui.composing.get() && ui.draft.with(|d| d.is_empty())),
+                .visible(move || {
+                    !ui.editor.composing.get() && ui.editor.draft.with(|d| d.is_empty())
+                }),
         ))
         .into_any()
 }

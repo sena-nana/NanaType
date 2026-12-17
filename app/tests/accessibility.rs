@@ -256,16 +256,16 @@ fn scaled_settings(
 ) -> RuntimeAgentSession {
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nanatype::ui::kit::theme::{Chrome, compile};
-    use nanatype::windows::{WindowKind, minimum_size, zoom};
+    use nanatype::windows::{AppWindow, minimum_size, zoom};
     let mut s = Settings::default();
     s.accessibility.ui_scale = percent;
     s.general.onboarding_done = true;
-    let zoom = zoom(WindowKind::Settings, &s, None);
-    let (w, h) = minimum_size(WindowKind::Settings, zoom).unwrap();
+    let zoom = zoom(&AppWindow::Settings, &s, None);
+    let (w, h) = minimum_size(&AppWindow::Settings, zoom).unwrap();
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::EnUs);
     ui.settings_ui.page.set(page);
     ui.settings_ui.subtab.set(subtab);
-    ui.chrome_contrast.set(high_contrast);
+    ui.chrome.chrome_contrast.set(high_contrast);
     let id = DocumentId::new(1).unwrap();
     let mut doc = RuntimeDocument::new(id);
     let cx = doc.context_mut();

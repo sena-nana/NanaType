@@ -21,7 +21,7 @@ fn icon_action_when(
 fn avatar_preview(ui: Ui, i: usize) -> AnyView {
     dynamic(
         move || {
-            ui.settings.with(|s| {
+            ui.chrome.settings.with(|s| {
                 s.general.characters.get(i).map(|c| {
                     (
                         c.avatar.clone(),
@@ -54,11 +54,13 @@ const AVATAR_PREVIEW: f32 = 32.0;
 /// colour (reset); then which one is in use, order and remove.
 fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
     let c = ui
+        .chrome
         .settings
         .with_untracked(|s| s.general.characters[i].clone());
     let has = move |f: fn(&nanatype_settings::Character) -> bool| {
         move || {
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| s.general.characters.get(i).is_some_and(f))
         }
     };
@@ -120,7 +122,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     ),
             )
             .bind(move |input: &mut nana_ui::runtime::TextInput| {
-                let v = ui.settings.with(|s| {
+                let v = ui.chrome.settings.with(|s| {
                     s.general
                         .characters
                         .get(i)
@@ -155,7 +157,8 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     start,
                     Some(ui.now_t("general-character-color")),
                     move || {
-                        ui.settings
+                        ui.chrome
+                            .settings
                             .with(|s| s.general.characters.get(i).and_then(|c| c.color))
                             .unwrap_or(Rgba8::WHITE)
                     },
@@ -226,7 +229,8 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
 fn characters(ui: Ui) -> Row {
     Row::inset(dynamic(
         move || {
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| (s.general.characters.len(), s.general.character))
         },
         move |(n, active)| {
@@ -241,7 +245,8 @@ fn characters(ui: Ui) -> Row {
 /// The characters' group: what an empty name does and Add on its title.
 fn characters_section(ui: Ui) -> AnyView {
     let room = move || {
-        ui.settings
+        ui.chrome
+            .settings
             .with(|s| s.general.characters.len() < nanatype_settings::MAX_CHARACTERS)
     };
     section_tools(
@@ -269,6 +274,7 @@ fn accessibility(ui: Ui) -> AnyView {
     let follows = move || {
         has_system()
             && ui
+                .chrome
                 .settings
                 .with(|s| s.accessibility.ui_scale_follows_system)
     };
@@ -360,10 +366,11 @@ fn quick_preview(ui: Ui) -> AnyView {
             }),
     )
     .bind(move |bar: &mut Stack| {
-        bar.layout_mut().opacity = Some(ui.settings.with(|s| s.general.quick_opacity).clamp(
-            nanatype_settings::INPUT_OPACITY.0,
-            nanatype_settings::INPUT_OPACITY.1,
-        ));
+        bar.layout_mut().opacity =
+            Some(ui.chrome.settings.with(|s| s.general.quick_opacity).clamp(
+                nanatype_settings::INPUT_OPACITY.0,
+                nanatype_settings::INPUT_OPACITY.1,
+            ));
     })
     .children((
         widget({

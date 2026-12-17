@@ -61,7 +61,8 @@ impl Fixture {
         let skin = common::skin("nanatype.halo");
         let settings = common::compact_settings();
         let ui = nanatype::ui::Ui::new(Arc::new(settings), skin, nanatype::i18n::Locale::ZhCn);
-        ui.draft
+        ui.editor
+            .draft
             .set(Arc::new(nanatype_model::Document::plain(text)));
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
@@ -253,14 +254,15 @@ impl Fixture {
         self.sync(true, Vec::new());
     }
     fn insert_phrase(&mut self, markup: &str) {
-        let look = nanatype::ui::dialogue::Base::editor(&self.ui.skin.get_untracked()).look();
+        let look =
+            nanatype::ui::dialogue::Base::editor(&self.ui.display.skin.get_untracked()).look();
         let fragment = nanatype::ui::rich::to_rich(
             &nanatype_markup::parse(markup).doc,
             &nanatype::ui::rich::Env {
                 look: &look,
-                urls: &self.ui.asset_urls.get_untracked(),
+                urls: &self.ui.display.asset_urls.get_untracked(),
                 editor: true,
-                locale: self.ui.locale.get_untracked(),
+                locale: self.ui.chrome.locale.get_untracked(),
             },
         );
         sync_editor(
@@ -304,7 +306,7 @@ fn rich_phrases_insert_at_the_caret_or_selection_as_one_undo_step() {
             "丙"
         };
         let expected = nanatype_markup::parse(&format!("甲{phrase}{suffix}")).doc;
-        assert_eq!(*f.ui.draft.get_untracked(), expected);
+        assert_eq!(*f.ui.editor.draft.get_untracked(), expected);
         assert_eq!(
             f.edits,
             edits + 1,
@@ -317,7 +319,7 @@ fn rich_phrases_insert_at_the_caret_or_selection_as_one_undo_step() {
         assert_eq!(f.text(), "甲乙丙");
         assert_eq!(f.selection(), (selection.start, selection.end));
         f.action(TextEditAction::Redo);
-        assert_eq!(*f.ui.draft.get_untracked(), expected);
+        assert_eq!(*f.ui.editor.draft.get_untracked(), expected);
         assert_eq!(f.selection(), caret);
     }
 }
@@ -329,14 +331,14 @@ fn same_text_phrases_replace_formatting_and_rich_edits_keep_document_valid() {
     f.sync(true, vec![RichEditCommand::SelectAll]);
     f.insert_phrase("[b]word[/b]");
     let expected = nanatype_markup::parse("[b]word[/b]").doc;
-    assert_eq!(*f.ui.draft.get_untracked(), expected);
+    assert_eq!(*f.ui.editor.draft.get_untracked(), expected);
     f.action(TextEditAction::Undo);
     assert_eq!(
-        *f.ui.draft.get_untracked(),
+        *f.ui.editor.draft.get_untracked(),
         nanatype_model::Document::plain("word")
     );
     f.action(TextEditAction::Redo);
-    assert_eq!(*f.ui.draft.get_untracked(), expected);
+    assert_eq!(*f.ui.editor.draft.get_untracked(), expected);
 }
 
 #[test]
@@ -345,21 +347,21 @@ fn recheck_phrase_then_typing_undo_redo_keep_the_document() {
     f.focus();
     f.sync(true, vec![RichEditCommand::Select(3..3)]);
     f.insert_phrase("[b]你好[/b]\n[ruby=かな]字[/ruby][pause][sticker=cats/hello]");
-    let inserted = f.ui.draft.get_untracked();
+    let inserted = f.ui.editor.draft.get_untracked();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "继续",
     )));
-    let typed = f.ui.draft.get_untracked();
+    let typed = f.ui.editor.draft.get_untracked();
     assert_ne!(typed, inserted);
     f.action(TextEditAction::Undo);
-    assert_eq!(f.ui.draft.get_untracked(), inserted);
+    assert_eq!(f.ui.editor.draft.get_untracked(), inserted);
     f.action(TextEditAction::Undo);
     assert_eq!(f.text(), "甲👩‍💻乙");
     f.action(TextEditAction::Redo);
-    assert_eq!(f.ui.draft.get_untracked(), inserted);
+    assert_eq!(f.ui.editor.draft.get_untracked(), inserted);
     f.action(TextEditAction::Redo);
-    assert_eq!(f.ui.draft.get_untracked(), typed);
-    assert!(!f.ui.editor_transaction.get_untracked());
+    assert_eq!(f.ui.editor.draft.get_untracked(), typed);
+    assert!(!f.ui.editor.transaction.get_untracked());
 }
 
 #[test]
@@ -368,9 +370,9 @@ fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
     f.focus();
     f.sync(true, vec![RichEditCommand::Select(3..3)]);
     f.insert_phrase("[sticker=cats/hello][pause]");
-    let first = f.ui.draft.get_untracked();
+    let first = f.ui.editor.draft.get_untracked();
     f.insert_phrase("[sticker=cats/hello][pause]");
-    let second = f.ui.draft.get_untracked();
+    let second = f.ui.editor.draft.get_untracked();
     let objects = f
         .session
         .document()
@@ -379,9 +381,9 @@ fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
         .unwrap();
     assert_eq!(objects, 4);
     f.action(TextEditAction::Undo);
-    assert_eq!(f.ui.draft.get_untracked(), first);
+    assert_eq!(f.ui.editor.draft.get_untracked(), first);
     f.action(TextEditAction::Redo);
-    assert_eq!(f.ui.draft.get_untracked(), second);
+    assert_eq!(f.ui.editor.draft.get_untracked(), second);
     f.sync(
         true,
         vec![RichEditCommand::Select(3..3 + 2 * '\u{fffc}'.len_utf8())],
@@ -390,11 +392,11 @@ fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
     f.insert_phrase("[i]替换[/i]");
     assert_eq!(f.edits, edits + 1);
     assert_eq!(
-        *f.ui.draft.get_untracked(),
+        *f.ui.editor.draft.get_untracked(),
         nanatype_markup::parse("左[i]替换[/i][sticker=cats/hello][pause]右").doc
     );
     f.action(TextEditAction::Undo);
-    assert_eq!(f.ui.draft.get_untracked(), second);
+    assert_eq!(f.ui.editor.draft.get_untracked(), second);
 }
 
 #[test]
@@ -419,7 +421,7 @@ fn empty_draft_hint_never_overlaps_ime_preedit() {
         selection: None,
     }));
     assert!(
-        f.ui.draft.get_untracked().is_blank(),
+        f.ui.editor.draft.get_untracked().is_blank(),
         "preedit is not yet committed"
     );
     assert!(f.session.document().context().editor_composing(f.id()));
@@ -652,12 +654,13 @@ fn host_handoff_preserves_selection_scroll_and_undo_through_tools_and_refresh() 
     );
     let selection = f.selection();
     let offset = f.offset();
-    f.ui.asset_urls.update(|urls| {
+    f.ui.display.asset_urls.update(|urls| {
         Arc::make_mut(urls).insert("unused".into(), "unused.png".into());
     });
-    f.ui.chrome_dark.set(true);
-    f.ui.skin
-        .set(Arc::new((*f.ui.skin.get_untracked()).clone()));
+    f.ui.chrome.chrome_dark.set(true);
+    f.ui.display
+        .skin
+        .set(Arc::new((*f.ui.display.skin.get_untracked()).clone()));
     f.session
         .document_mut()
         .context_mut()
@@ -790,9 +793,9 @@ fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
             assert_eq!(f.selection(), selection);
         }
     }
-    let base_skin = f.ui.skin.get_untracked();
+    let base_skin = f.ui.display.skin.get_untracked();
     for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
-        let mut settings = (*f.ui.settings.get_untracked()).clone();
+        let mut settings = (*f.ui.chrome.settings.get_untracked()).clone();
         settings.overlays.display.size = Some([width, height]);
         let mut profile = nanatype_settings::SkinPersonalization::default();
         profile.display.text_size = Some(font_size);
@@ -803,8 +806,8 @@ fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
             .personalizations
             .insert(settings.skin.id.clone(), profile);
         let skin = nanatype::skin_theme::personalized(&base_skin, &settings, &settings.skin.id);
-        f.ui.settings.set(Arc::new(settings));
-        f.ui.skin.set(Arc::new(skin));
+        f.ui.chrome.settings.set(Arc::new(settings));
+        f.ui.display.skin.set(Arc::new(skin));
         f.sync(false, Vec::new());
         assert_eq!(f.node(), editor);
         assert_eq!(f.text(), text);
@@ -1099,14 +1102,14 @@ fn inline_images_and_markers_survive_clipboard_undo_scroll_and_resource_refresh(
     ]);
     doc.paragraphs
         .extend(Document::plain(&"long image draft 中文 👩‍💻\n".repeat(80)).paragraphs);
-    f.ui.draft.set(Arc::new(doc));
+    f.ui.editor.draft.set(Arc::new(doc));
     // A generated solid PNG makes image rendering measurable.
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 25, 85, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
     let data_url = format!("data:image/png;base64,{}", base64(&png));
-    f.ui.asset_urls.update(|urls| {
+    f.ui.display.asset_urls.update(|urls| {
         Arc::make_mut(urls).insert(asset.to_string(), data_url);
     });
     f.session.flush().unwrap();
@@ -1147,7 +1150,7 @@ fn inline_images_and_markers_survive_clipboard_undo_scroll_and_resource_refresh(
     f.action(TextEditAction::Redo);
     f.key("Home", CTRL);
     let selection = f.selection();
-    f.ui.asset_urls.update(|urls| {
+    f.ui.display.asset_urls.update(|urls| {
         Arc::make_mut(urls).insert("newly-loaded".into(), "data:,ignored".into());
     });
     f.session.flush().unwrap();
@@ -1179,7 +1182,7 @@ fn layout_switch_preserves_editor_selection_rich_content_and_undo() {
     f.key("End", CTRL);
     f.insert_phrase("[b]中文[/b][size=1.5]大字[/size][pause][sticker=cats/hello]");
     f.key("a", CTRL);
-    let (text, draft, selection) = (f.text(), f.ui.draft.get_untracked(), f.selection());
+    let (text, draft, selection) = (f.text(), f.ui.editor.draft.get_untracked(), f.selection());
     let pin_btn = f
         .session
         .accessibility_dump()
@@ -1204,20 +1207,20 @@ fn layout_switch_preserves_editor_selection_rich_content_and_undo() {
             _ => None,
         })
         .expect("pin button dispatches a settings edit");
-    let mut settings = (*f.ui.settings.get_untracked()).clone();
+    let mut settings = (*f.ui.chrome.settings.get_untracked()).clone();
     let initial_pin = settings.input.always_on_top;
-    let _ = nanatype::app::mutate_settings(&mut settings, edit);
+    let _ = common::apply_test_settings_msg(&mut settings, edit);
     assert_eq!(settings.input.always_on_top, !initial_pin);
-    f.ui.settings.set(Arc::new(settings));
+    f.ui.chrome.settings.set(Arc::new(settings));
     f.sync(true, Vec::new());
     assert_eq!(f.text(), text);
-    assert_eq!(f.ui.draft.get_untracked(), draft);
+    assert_eq!(f.ui.editor.draft.get_untracked(), draft);
     assert_eq!(f.selection(), selection);
     f.action(TextEditAction::Undo);
     assert_eq!(f.text(), "甲乙丙");
     f.action(TextEditAction::Redo);
     assert_eq!(f.text(), text);
-    assert_eq!(f.ui.draft.get_untracked(), draft);
+    assert_eq!(f.ui.editor.draft.get_untracked(), draft);
 }
 
 #[test]
@@ -1391,7 +1394,7 @@ fn open_commands(f: &Fixture, caret: usize) -> nanatype::completion::Completion 
     let text = f.text();
     let token = nanatype::completion::token(&text, caret).unwrap();
     let items = nanatype::completion::commands(
-        &f.ui.skin.get_untracked(),
+        &f.ui.display.skin.get_untracked(),
         Default::default(),
         &token.needle,
         nanatype::i18n::Locale::ZhCn,
@@ -1487,7 +1490,7 @@ fn accepting_replaces_the_token_with_a_mention() {
     let token = nanatype::completion::token(&f.text(), 6).unwrap();
     f.sync(true, vec![RichEditCommand::Select(token.range)]);
     f.insert_phrase("[at=1 name=\"Alice\"] ");
-    let draft = f.ui.draft.get_untracked();
+    let draft = f.ui.editor.draft.get_untracked();
     assert!(draft.plain_text().starts_with("hi @Alice"), "{draft:?}");
     assert!(!f.text().contains('@'), "{:?}", f.text());
     assert!(nanatype::completion::token(&f.text(), f.text().len()).is_none());
@@ -1527,7 +1530,7 @@ fn accepting_an_effect_drops_the_token_and_styles_what_follows() {
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "x",
     )));
-    let draft = f.ui.draft.get_untracked();
+    let draft = f.ui.editor.draft.get_untracked();
     let runs: Vec<_> = draft.paragraphs[0]
         .inlines
         .iter()
@@ -1976,7 +1979,8 @@ fn im_composer_editor_autogrows_between_single_line_and_max_height() {
     );
 
     let three_lines = "第一行\n第二行\n第三行";
-    f.ui.draft
+    f.ui.editor
+        .draft
         .set(Arc::new(nanatype_model::Document::plain(three_lines)));
     f.session.flush().unwrap();
     let multi = f.bounds();
@@ -1989,7 +1993,8 @@ fn im_composer_editor_autogrows_between_single_line_and_max_height() {
         .map(|i| format!("第{i}行内容"))
         .collect::<Vec<_>>()
         .join("\n");
-    f.ui.draft
+    f.ui.editor
+        .draft
         .set(Arc::new(nanatype_model::Document::plain(&long_lines)));
     f.session.flush().unwrap();
     let capped = f.bounds();
@@ -2036,13 +2041,13 @@ fn configured_input_opacity_updates_root_node_opacity() {
 
     assert_eq!(root_opacity(&f.session), Some(None));
 
-    f.ui.settings.update(|s| {
+    f.ui.chrome.settings.update(|s| {
         Arc::make_mut(s).general.input_opacity = 0.65;
     });
     f.session.flush().unwrap();
     assert_eq!(root_opacity(&f.session), Some(Some(0.65)));
 
-    f.ui.settings.update(|s| {
+    f.ui.chrome.settings.update(|s| {
         Arc::make_mut(s).general.input_opacity = 0.05;
     });
     f.session.flush().unwrap();
@@ -2204,7 +2209,7 @@ fn ux_refactor_offscreen_review_captures() {
 
     // 1. Onboarding interactive pass-through & dark/light + compact shots
     let mut f = Fixture::new(false, "");
-    f.ui.settings.update(|s| {
+    f.ui.chrome.settings.update(|s| {
         let mut next = (**s).clone();
         next.general.onboarding_done = false;
         next.general.onboarding_step = 0;
@@ -2249,6 +2254,7 @@ fn ux_refactor_offscreen_review_captures() {
         "Step 0 CTA must send sample line via Cmd::SendMarkup"
     );
     f.ui.history
+        .rows_raw
         .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
             key: 1,
             item: nanatype_model::HistoryItem {
@@ -2298,7 +2304,7 @@ fn ux_refactor_offscreen_review_captures() {
         .context_mut()
         .set_theme_tokens(nanatype::ui::kit::theme::compile(true))
         .unwrap();
-    f.ui.chrome_dark.set(true);
+    f.ui.chrome.chrome_dark.set(true);
     f.ui.onboarding.step.set(2);
     sync_onboard(&mut f);
     save_shot(&mut f.session, "03-onboard-step2-480x560-dark");
@@ -2309,7 +2315,7 @@ fn ux_refactor_offscreen_review_captures() {
         .context_mut()
         .set_theme_tokens(nanatype::ui::kit::theme::compile(false))
         .unwrap();
-    f.ui.chrome_dark.set(false);
+    f.ui.chrome.chrome_dark.set(false);
     f.ui.onboarding.step.set(3);
     sync_onboard(&mut f);
     assert!(find_key(&f.session, "onboard-open-playbook-btn").is_some());
@@ -2321,13 +2327,13 @@ fn ux_refactor_offscreen_review_captures() {
     save_shot(&mut f.session, "05-onboard-step0-360x380-compact");
 
     // 2. Main Workbench post-onboarding states + Floating Playback Pill + Popovers + Dialogs
-    f.ui.settings.update(|s| {
+    f.ui.chrome.settings.update(|s| {
         let mut next = (**s).clone();
         next.general.onboarding_done = true;
         next.output.display.enabled = false;
         *s = Arc::new(next);
     });
-    f.ui.history.set(Arc::new(Vec::new()));
+    f.ui.history.rows_raw.set(Arc::new(Vec::new()));
     f.session.set_viewport(480, 560, 1.0).unwrap();
     f.settle(250);
     save_shot(&mut f.session, "07-workbench-chat-open-empty-480x560");
@@ -2359,7 +2365,7 @@ fn ux_refactor_offscreen_review_captures() {
     f.settle(300);
     assert!(find_key(&f.session, "input-output-enable-spout").is_some());
     save_shot(&mut f.session, "10a-popover-output-spout-off-480x560");
-    f.ui.settings.update(|s| {
+    f.ui.chrome.settings.update(|s| {
         Arc::make_mut(s).output.display.enabled = true;
     });
     f.settle(250);
@@ -2500,7 +2506,7 @@ fn ux_refactor_offscreen_review_captures() {
 
     // 3. Quick Input Bar
     let quick_ui = f.ui;
-    quick_ui.settings.update(|s| {
+    quick_ui.chrome.settings.update(|s| {
         let mut next = (**s).clone();
         next.general.characters[0].name = "七海".to_owned();
         *s = Arc::new(next);
@@ -2532,7 +2538,7 @@ fn ux_refactor_offscreen_review_captures() {
 
     // 4. Script Companion Window (inactive banner + confirm armed focus)
     let script_ui = f.ui;
-    script_ui.settings.update(|s| {
+    script_ui.chrome.settings.update(|s| {
         let mut next = (**s).clone();
         next.general.input_mode = nanatype_settings::InputMode::Compose;
         *s = Arc::new(next);

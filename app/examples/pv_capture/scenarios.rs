@@ -70,11 +70,11 @@ fn setup(
     edit(&mut s);
     let ui = scene.ui;
     let core = nanatype::core_bridge::core_from_settings(&s, &scene.skin);
-    ui.settings.set(Arc::new(s));
-    ui.history.set(Arc::new(Vec::new()));
-    ui.display.set(Arc::new(core.display().clone()));
-    ui.draft.set(Arc::new(Document::default()));
-    ui.editor_value.set(Default::default());
+    ui.chrome.settings.set(Arc::new(s));
+    ui.history.rows_raw.set(Arc::new(Vec::new()));
+    ui.display.display.set(Arc::new(core.display().clone()));
+    ui.editor.draft.set(Arc::new(Document::default()));
+    ui.editor.value.set(Default::default());
     ui.chat.reply.set(None);
     ui.chat.messages.set(Arc::new(Vec::new()));
     ui.chat.target.set(None);
@@ -234,7 +234,7 @@ fn sticker(
     let start = 4;
     rig.run(90, move |r, f| {
         if !gifs.is_empty() {
-            let mut urls = ui.asset_urls.get_untracked().as_ref().clone();
+            let mut urls = ui.display.asset_urls.get_untracked().as_ref().clone();
             for (asset, image) in &gifs {
                 let (frame, _) = image.frame_at(ms(f.saturating_sub(start)));
                 urls.insert(
@@ -242,7 +242,7 @@ fn sticker(
                     nanatype::assets::file_url(&image.frame_path(frame)),
                 );
             }
-            ui.asset_urls.set(Arc::new(urls));
+            ui.display.asset_urls.set(Arc::new(urls));
         }
         if f == start {
             r.event(f, "type", "sticker-text");
@@ -261,8 +261,13 @@ fn type_line(scene: Scene, mut core: Core, out: &Path, l: &Lines) {
     scene
         .ui
         .history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
-    scene.ui.display.set(Arc::new(core.display().clone()));
+    scene
+        .ui
+        .display
+        .display
+        .set(Arc::new(core.display().clone()));
     let mut rig = Rig::new("type", out, scene.ui, core, scene.theme.clone());
     rig.input("input", 2.0);
     rig.display("display", 2.0);
@@ -397,7 +402,7 @@ fn twitch(scene: Scene, core: Core, out: &Path, work: &Path, l: &Lines) {
                 rows.push(m.clone());
                 ui.chat.messages.set(Arc::new(rows));
                 r.cmd(
-                    Cmd::External(m.history_item(ui.locale.get_untracked())),
+                    Cmd::External(m.history_item(ui.chrome.locale.get_untracked())),
                     ms(f),
                 );
             }
@@ -423,7 +428,7 @@ fn viewers(work: &Path, ui: Ui, l: &Lines) -> Vec<ChatMessage> {
     let dir = work.join("cache").join("images");
     std::fs::create_dir_all(&dir).unwrap();
     let blobs = AssetLibrary::new(dir.clone());
-    let mut urls = (*ui.asset_urls.get_untracked()).clone();
+    let mut urls = (*ui.display.asset_urls.get_untracked()).clone();
     let colors = [[145u8, 70, 255], [232, 106, 146], [61, 155, 233]];
     let out = l
         .chat
@@ -462,7 +467,7 @@ fn viewers(work: &Path, ui: Ui, l: &Lines) -> Vec<ChatMessage> {
             }
         })
         .collect();
-    ui.asset_urls.set(Arc::new(urls));
+    ui.display.asset_urls.set(Arc::new(urls));
     out
 }
 
@@ -488,11 +493,13 @@ fn backdrops(registry: &SkinRegistry, out: &Path, work: &Path, locale: Locale) {
         let (scene, _) = setup(registry, work, id, locale, |s| {
             s.general.characters[0].name = String::new();
         });
-        let mut skin = scene.ui.skin.get_untracked();
+        let mut skin = scene.ui.display.skin.get_untracked();
         Arc::make_mut(&mut skin).dialogue.region = [960.0, 540.0];
-        scene.ui.skin.set(skin.clone());
-        let core =
-            nanatype::core_bridge::core_from_settings(&scene.ui.settings.get_untracked(), &skin);
+        scene.ui.display.skin.set(skin.clone());
+        let core = nanatype::core_bridge::core_from_settings(
+            &scene.ui.chrome.settings.get_untracked(),
+            &skin,
+        );
         let short: &'static str =
             Box::leak(format!("bg-{}", id.trim_start_matches("nanatype.")).into());
         let mut rig = Rig::new("backdrop", out, scene.ui, core, scene.theme.clone());

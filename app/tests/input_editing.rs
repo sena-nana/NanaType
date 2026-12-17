@@ -27,9 +27,9 @@ fn editor_keeps_a_bounded_scrollable_viewport_across_skin_scale_and_width_change
             let client_width = (width + 32).max(720);
             let height = 420;
             let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
-            ui.chrome_dark.set(dark);
+            ui.chrome.chrome_dark.set(dark);
             let value = "输入框滚动测试 hello 👨‍👩‍👧‍👦\n".repeat(60);
-            ui.draft.set(Arc::new(Document::plain(&value)));
+            ui.editor.draft.set(Arc::new(Document::plain(&value)));
             let id = DocumentId::new(1).unwrap();
             let (mut session, (_, (editor, _))) = common::session()
                 .themed(dark)
@@ -122,7 +122,7 @@ fn editor_keeps_a_bounded_scrollable_viewport_across_skin_scale_and_width_change
                     .screenshot_png(out.join(format!("{skin_id}-{width}-dark{dark}-{scale}x.png")))
                     .unwrap();
             }
-            assert_eq!(ui.draft.get_untracked().plain_text(), value);
+            assert_eq!(ui.editor.draft.get_untracked().plain_text(), value);
             cases += 1;
         }
     }

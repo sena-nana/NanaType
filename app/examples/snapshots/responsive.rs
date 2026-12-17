@@ -11,7 +11,7 @@ pub fn audit(
     if std::env::var_os("NANATYPE_RESPONSIVE_LONG_TEXT").is_some() {
         let text = format!("[at=1001 name=星野ほたる avatar=blob:blive-face-1001] [sticker=nana/heart]{}", "中文竖排：你好，世界！Hello 2026。[b]字体[/b]与[color=#E8505B]颜色[/color]。[ruby=かんじ]漢字[/ruby]。\n".repeat(12));
         let doc = Arc::new(parse(&text).doc);
-        ui.display.update(|view| {
+        ui.display.display.update(|view| {
             let view = Arc::make_mut(view);
             view.reveal = nanatype_core::Reveal::full(doc.unit_count() as u32);
             view.doc = doc;
@@ -38,15 +38,16 @@ pub fn audit(
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());
     session.set_clear(Some([0.; 4]));
     // Paging rewrites the reveal; every size starts from the whole line.
-    let page = ui.display.get_untracked();
+    let page = ui.display.display.get_untracked();
     for (state, enabled, reduced) in [
         ("static", false, false),
         ("effects", true, false),
         ("reduced", true, true),
     ] {
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = enabled);
-        ui.reduced_motion.set(reduced);
+        ui.chrome.reduced_motion.set(reduced);
         for (case, [w, h]) in [
             ("default", default),
             ("narrow", [300, 240]),
@@ -67,7 +68,7 @@ pub fn audit(
             if !requested(&name) {
                 continue;
             }
-            ui.settings.update(|s| {
+            ui.chrome.settings.update(|s| {
                 let o = &mut Arc::make_mut(s).overlays.display;
                 o.vertical_text = case.contains("-vertical");
                 o.vertical_name_side = if case.ends_with("-left") {
@@ -77,14 +78,14 @@ pub fn audit(
                 };
             });
             let scale = (1080. / w.max(h) as f32).min(1.);
-            if !Arc::ptr_eq(&ui.display.get_untracked(), &page) {
-                ui.display.set(page.clone());
+            if !Arc::ptr_eq(&ui.display.display.get_untracked(), &page) {
+                ui.display.display.set(page.clone());
             }
-            ui.text_scroll.set(Default::default());
+            ui.display.text_scroll.set(Default::default());
             session.set_viewport(w, h, scale).unwrap();
             session.flush().unwrap();
             if std::env::var_os("NANATYPE_RESPONSIVE_LONG_TEXT").is_some()
-                && let Some(node) = ui.text_node.get_untracked()
+                && let Some(node) = ui.display.text_node.get_untracked()
             {
                 let world = session.document().context().world();
                 if let Some((_, layout)) = world.text_layout(node)
@@ -92,7 +93,7 @@ pub fn audit(
                 {
                     let body = world.layout_box(node).unwrap();
                     let port = world
-                        .layout_box(ui.text_port.get_untracked().unwrap())
+                        .layout_box(ui.display.text_port.get_untracked().unwrap())
                         .unwrap();
                     assert!(
                         body.width + 0.5 >= layout.physical_size().0,
@@ -192,14 +193,14 @@ pub fn audit(
     let mut ticker_skin = skin.clone();
     ticker_skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
     let ticker_skin = Arc::new(ticker_skin);
-    ui.skin.set(ticker_skin.clone());
-    ui.settings.update(|s| {
+    ui.display.skin.set(ticker_skin.clone());
+    ui.chrome.settings.update(|s| {
         let s = Arc::make_mut(s);
         s.skin.advanced_effects = true;
         s.overlays.display.vertical_text = false;
         s.overlays.display.vertical_name_side = nanatype_settings::NameSide::Right;
     });
-    ui.reduced_motion.set(false);
+    ui.chrome.reduced_motion.set(false);
     for (name, line) in [
         ("single-line-short", "你好"),
         ("single-line-medium", "晚上好！今天也谢谢你来直播间～"),
@@ -212,7 +213,7 @@ pub fn audit(
             continue;
         }
         let parsed = Arc::new(parse(line).doc);
-        ui.display.update(|view| {
+        ui.display.display.update(|view| {
             let view = Arc::make_mut(view);
             view.empty = false;
             view.line = Some(nanatype_model::LineId(view.revision + 1));
@@ -221,7 +222,7 @@ pub fn audit(
             view.reply = None;
             view.revision += 1;
         });
-        ui.text_scroll.set(Default::default());
+        ui.display.text_scroll.set(Default::default());
         session.set_viewport(1200, 160, 1.0).unwrap();
         session.flush().unwrap();
         follow_typing(ui, &ticker_skin, &session);
@@ -246,9 +247,9 @@ pub fn audit(
             .unwrap();
         windows += 1;
     }
-    ui.skin.set(Arc::new(skin.clone()));
-    ui.display.set(page.clone());
-    ui.text_scroll.set(Default::default());
+    ui.display.skin.set(Arc::new(skin.clone()));
+    ui.display.display.set(page.clone());
+    ui.display.text_scroll.set(Default::default());
     ui.settings_ui.page.set(settings::Page::LookPlayback);
     ui.media.skins.update(|rows| {
         if let Some(row) = Arc::make_mut(rows)
@@ -258,20 +259,21 @@ pub fn audit(
             row.skin = Some(Arc::new(skin.clone()));
         }
     });
-    ui.reduced_motion.set(false);
+    ui.chrome.reduced_motion.set(false);
     for (case, [w, h]) in [
         ("landscape", [920, 220]),
         ("portrait", [300, 1200]),
         ("maximum", [8192, 8192]),
     ] {
-        let skin_id = ui.settings.with_untracked(|s| s.skin.id.clone());
-        let mut draft = settings::preview::load_draft(&ui.settings.get_untracked(), &skin_id, ui);
+        let skin_id = ui.chrome.settings.with_untracked(|s| s.skin.id.clone());
+        let mut draft =
+            settings::preview::load_draft(&ui.chrome.settings.get_untracked(), &skin_id, ui);
         draft.display.width = w.to_string();
         draft.display.height = h.to_string();
         if case == "maximum" {
             draft.display.size = "200".into();
         }
-        ui.skin_drafts.update(|d| {
+        ui.preview.skin_drafts.update(|d| {
             d.insert(skin_id.clone(), draft);
         });
         for (mode, play) in [("static", false), ("effects", true)] {
@@ -279,7 +281,7 @@ pub fn audit(
             if !requested(&name) {
                 continue;
             }
-            ui.shader_preview.set(play);
+            ui.chrome.shader_preview.set(play);
             shot(&name, out, 920, 1000, theme.clone(), |doc, id| {
                 doc.context_mut()
                     .mount_view_root(id, move || settings::settings_window(ui))
@@ -300,14 +302,16 @@ pub fn audit(
 /// at the bottom edge, which the app never draws.
 fn follow_typing(ui: Ui, skin: &nanatype_skin::PreparedSkin, session: &RuntimeAgentSession) {
     use nanatype::ui::overflow::{self, Follow, Measure, PageKey};
-    let view = ui.display.get_untracked();
+    let view = ui.display.display.get_untracked();
     let key = PageKey::of(&view);
-    let Some(page) = overflow::published().filter(|p| p.key == key) else {
+    let Some(page) = ui.display.published_page().filter(|p| p.key == key) else {
         return;
     };
     let world = session.document().context().world();
-    let (Some(node), Some(port)) = (ui.text_node.get_untracked(), ui.text_port.get_untracked())
-    else {
+    let (Some(node), Some(port)) = (
+        ui.display.text_node.get_untracked(),
+        ui.display.text_port.get_untracked(),
+    ) else {
         return;
     };
     let (Some((_, layout)), Some(port)) = (world.text_layout(node), world.layout_box(port)) else {
@@ -331,8 +335,12 @@ fn follow_typing(ui: Ui, skin: &nanatype_skin::PreparedSkin, session: &RuntimeAg
     match skin.dialogue.overflow {
         nanatype_model::Overflow::Clip => {}
         nanatype_model::Overflow::Scroll | nanatype_model::Overflow::Ticker => {
-            ui.text_scroll
-                .set(Follow::default().frame(Some(key), Some(&measure), u64::MAX, true));
+            ui.display.text_scroll.set(Follow::default().frame(
+                Some(key),
+                Some(&measure),
+                u64::MAX,
+                true,
+            ));
         }
         nanatype_model::Overflow::Page => {
             let Some(&first) =
@@ -342,7 +350,7 @@ fn follow_typing(ui: Ui, skin: &nanatype_skin::PreparedSkin, session: &RuntimeAg
             };
             // The core holds the first page until it is continued.
             let end = view.reveal.visible_from + first;
-            ui.display.update(|view| {
+            ui.display.display.update(|view| {
                 let view = Arc::make_mut(view);
                 view.reveal.hidden_from = view.reveal.hidden_from.min(end);
                 view.reveal.shown = view.reveal.shown.min(end);

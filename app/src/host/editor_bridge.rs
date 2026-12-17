@@ -10,7 +10,7 @@ use nana_ui_platform::WindowId;
 use crate::app::{App, EditorCommand};
 use crate::msg::{HostMsg, Msg};
 use crate::ui::input;
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 const COMPLETION_RETRIES: u8 = 3;
 
@@ -69,7 +69,7 @@ impl EditorBridge {
 
     pub fn clear_menu(&mut self, docs: &mut HashMap<WindowId, RuntimeDocument>) {
         if let Some(menu) = self.editor_menu.take()
-            && let Some(doc) = docs.get_mut(&WindowKind::Input.id())
+            && let Some(doc) = docs.get_mut(&AppWindow::INPUT_ID)
         {
             let _ = doc.context_mut().remove_view(menu);
         }
@@ -92,7 +92,7 @@ impl EditorBridge {
             return;
         };
         let paste_available = self.clipboard.paste_text_available();
-        let Some(doc) = docs.get_mut(&WindowKind::Input.id()) else {
+        let Some(doc) = docs.get_mut(&AppWindow::INPUT_ID) else {
             return;
         };
         if let Some(menu) = self.editor_menu.take() {
@@ -118,7 +118,7 @@ impl EditorBridge {
         let Some(target) = self.editor.map(|e| e.stable_id()) else {
             return;
         };
-        let Some(doc) = docs.get_mut(&WindowKind::Input.id()) else {
+        let Some(doc) = docs.get_mut(&AppWindow::INPUT_ID) else {
             return;
         };
         let document = doc.document();
@@ -134,19 +134,20 @@ impl EditorBridge {
     /// Apply pending editor commands and refresh per-glyph presentation chains.
     pub fn drive(&mut self, app: &mut App, docs: &mut HashMap<WindowId, RuntimeDocument>) {
         let (commands, focus) = app.draft.take_bridge_state();
-        let (Some(editor), Some(doc)) = (self.editor, docs.get_mut(&WindowKind::Input.id())) else {
+        let (Some(editor), Some(doc)) = (self.editor, docs.get_mut(&AppWindow::INPUT_ID)) else {
             return;
         };
         sync_editor(doc, app.ui, editor, commands, focus);
         let cx = doc.context_mut();
-        let reduced = app.ui.reduced_motion.get_untracked();
+        let reduced = app.ui.chrome.reduced_motion.get_untracked();
+        let skin = app.skin();
         let key = (
-            Arc::as_ptr(&app.appearance.skin) as usize,
+            Arc::as_ptr(skin) as usize,
             reduced,
             crate::ui::rich::attr_version(),
         );
         if self.editor_fx != Some(key) {
-            let effects = crate::ui::rich::effect_table(&app.appearance.skin.effects, reduced);
+            let effects = crate::ui::rich::effect_table(&skin.effects, reduced);
             if cx
                 .set_rich_presentation_chains(editor.stable_id(), effects, None)
                 .is_ok()
@@ -183,7 +184,7 @@ impl EditorBridge {
                 }
                 Some((items_ptr, selected)) => {
                     if let Some(scroll_id) = ui.input.completion_scroll.get_untracked()
-                        && let Some(doc) = docs.get_mut(&WindowKind::Input.id())
+                        && let Some(doc) = docs.get_mut(&AppWindow::INPUT_ID)
                     {
                         self.last_completion_row = selection_key;
                         let scroll =
@@ -217,7 +218,7 @@ impl EditorBridge {
         app: &App,
         docs: &HashMap<WindowId, RuntimeDocument>,
     ) -> Option<input::completion::Anchor> {
-        let world = docs.get(&WindowKind::Input.id())?.context().world();
+        let world = docs.get(&AppWindow::INPUT_ID)?.context().world();
         input::completion::anchor(app.ui, world, self.editor?.stable_id())
     }
 }
@@ -310,7 +311,7 @@ fn insert_rich_fragment(
     let selection = cx.read(editor, |e| e.selection())?;
     let start = selection.0.min(selection.1);
     let end = start + fragment.text().len();
-    ui.editor_transaction.set(true);
+    ui.editor.transaction.set(true);
     let result = (|| {
         cx.rich_edit(
             editor,
@@ -318,7 +319,7 @@ fn insert_rich_fragment(
         )?;
         cx.rich_edit(editor, RichEditCommand::InsertText(fragment.text().into()))
     })();
-    ui.editor_transaction.set(false);
+    ui.editor.transaction.set(false);
     result?;
     cx.update_component(editor, |e, cx| {
         e.value.replace_with(start..end, fragment);
@@ -342,9 +343,9 @@ fn delete_rich_selection(
     if start == selection.0.max(selection.1) {
         return Ok(false);
     }
-    ui.editor_transaction.set(true);
+    ui.editor.transaction.set(true);
     let typed = cx.rich_edit(editor, RichEditCommand::InsertText(" ".into()));
-    ui.editor_transaction.set(false);
+    ui.editor.transaction.set(false);
     typed?;
     cx.rich_edit(editor, RichEditCommand::Select(start..start))?;
     cx.update_component(editor, |e, cx| {

@@ -31,8 +31,8 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup(markup.into()), 0);
     core.handle(Cmd::Skip, 1);
-    ui.display.set(Arc::new(core.display().clone()));
-    ui.now.set(100_000);
+    ui.display.display.set(Arc::new(core.display().clone()));
+    ui.display.now.set(100_000);
     let mut session = common::session().mount_at(100_000, 796, 236, move || {
         nanatype::ui::scene::display_window(ui)
     });
@@ -68,11 +68,12 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
             let skin = common::skin("nanatype.vanilla");
             let settings = Settings::default();
             let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-            ui.reduced_motion.set(reduced);
+            ui.chrome.reduced_motion.set(reduced);
             let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
             core.handle(Cmd::SendMarkup(markup.into()), 0);
-            ui.display.set(Arc::new(core.display().clone()));
+            ui.display.display.set(Arc::new(core.display().clone()));
             ui.history
+                .rows_raw
                 .set(Arc::new(core.history().iter().cloned().collect()));
             let mut session = common::session().mount_at(0, 796, 540, move || {
                 use nana_ui::runtime::view::IntoView;
@@ -115,7 +116,7 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup("静止台词，装饰仍在动".into()), 0);
     core.handle(Cmd::Skip, 1);
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     let mut session =
         common::session().mount_at(0, 796, 236, move || nanatype::ui::scene::display_window(ui));
     session.flush().unwrap();
@@ -124,7 +125,7 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
         let _ = session.screenshot_rgba().unwrap();
     });
     let _ = session.screenshot_rgba().unwrap();
-    ui.now.set(1000);
+    ui.display.now.set(1000);
     session
         .document_mut()
         .sync_presentation_clock(Duration::from_millis(1000));
@@ -149,18 +150,19 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
         layout,
         session.document().context().world().layout_generation()
     );
-    ui.reduced_motion.set(true);
+    ui.chrome.reduced_motion.set(true);
     session.flush().unwrap();
     assert!(
         !shader_effects::animating(*ui),
         "reduced motion removes ornament loops"
     );
-    ui.reduced_motion.set(false);
+    ui.chrome.reduced_motion.set(false);
     session.flush().unwrap();
     assert!(shader_effects::animating(*ui));
     ui.display
+        .display
         .set(Arc::new(DisplayView::empty(core.display().entrance)));
-    ui.now.set(10_000);
+    ui.display.now.set(10_000);
     nanatype::clock::capture_at(10_000, || session.flush().unwrap());
     assert!(
         !shader_effects::animating(*ui),
@@ -187,6 +189,7 @@ fn chat_materializes_the_viewport_and_keeps_scrolling_available() {
         core.handle(Cmd::Skip, 1);
     }
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
     let mut session = common::session().mount(400, 600, move || danmaku::chat_panel(ui));
     session.flush().unwrap();

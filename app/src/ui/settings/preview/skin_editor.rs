@@ -598,7 +598,8 @@ pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font:
         move || {
             (
                 draft(ui, &status_id),
-                ui.settings
+                ui.chrome
+                    .settings
                     .with(|s| s.skin.personalizations.get(&status_id).cloned()),
                 ui.media.user_fonts.get(),
             )
@@ -669,7 +670,7 @@ pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font:
                 }),
                 widget(action(ui, ti::ARROW_BACK_UP, "skin-edit-discard")).on(
                     move |_: &Activate| {
-                        ui.skin_drafts.update(|m| {
+                        ui.preview.skin_drafts.update(|m| {
                             m.remove(&discard_id);
                         });
                     },

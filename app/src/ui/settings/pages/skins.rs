@@ -46,17 +46,19 @@ pub(super) fn library(ui: Ui) -> AnyView {
         move || {
             (
                 ui.media.skins.get(),
-                ui.settings.with(|s| {
+                ui.chrome.settings.with(|s| {
                     (
                         s.skin.id.clone(),
                         crate::ui::scene::global_skin_compat_key(s),
                     )
                 }),
-                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
+                ui.scene
+                    .external_templates
+                    .with(|e| Arc::as_ptr(e) as usize),
                 filter.get(),
                 grid.get(),
-                ui.chrome_dark.get(),
-                ui.locale.get(),
+                ui.chrome.chrome_dark.get(),
+                ui.chrome.locale.get(),
             )
         },
         move |(_, (active, _), _, shown, grid, _, locale)| {
@@ -195,7 +197,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             |v| SettingsMsg::SetSkinOverrideOverflow(Overflow::from_key(v)),
                         ),
                     ),
-                    move || ui.settings.with(|s| !s.skin.single_line),
+                    move || ui.chrome.settings.with(|s| !s.skin.single_line),
                 ),
                 shown_if(
                     row_tip(
@@ -214,7 +216,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             },
                         ),
                     ),
-                    move || ui.settings.with(|s| !s.skin.single_line),
+                    move || ui.chrome.settings.with(|s| !s.skin.single_line),
                 ),
                 // The button says what it does; the row needs no label.
                 (
@@ -305,7 +307,7 @@ pub(super) fn previewed(
     move || {
         previewing.with(|p| match p {
             Some(p) => *p == id,
-            None => ui.settings.with(|s| s.skin.id == id),
+            None => ui.chrome.settings.with(|s| s.skin.id == id),
         })
     }
 }
@@ -331,7 +333,7 @@ pub(super) fn apply_button(
                         let (_, compat_err) = crate::ui::scene::check_global_skin_compat_for_ui(
                             *ui,
                             sk,
-                            ui.locale.get_untracked(),
+                            ui.chrome.locale.get_untracked(),
                         );
                         compat_err.is_none()
                     })
@@ -655,7 +657,7 @@ pub(super) fn skin_card(
     });
     let usable = skin.error.is_none() && compat_full.is_none();
     let previewed = previewed(ui, previewing, skin.id.clone());
-    let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome_dark.get_untracked());
+    let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome.chrome_dark.get_untracked());
     let (tags, tone) = match (&skin.error, &compat_short) {
         (Some(_), _) => (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger),
         (None, Some(reason)) => (reason.clone(), SemanticColorRole::Danger),
@@ -855,7 +857,7 @@ pub(super) fn skin_filters(ui: Ui, filter: Signal<Option<String>>, grid: Signal<
             (
                 filter.get(),
                 ui.media.skins.with(|s| Arc::as_ptr(s) as usize),
-                ui.locale.get(),
+                ui.chrome.locale.get(),
             )
         },
         move |(current, _, locale)| {

@@ -99,9 +99,9 @@ fn every_builtin_message_log_renders_its_rows() {
             settings.history.visible_items = 8;
             settings.history.chat.separate = false;
             let ui = Ui::new(Arc::new(settings), skin.clone(), Locale::ZhCn);
-            ui.asset_urls.set(urls.clone());
-            ui.history.set(Arc::new(rows()));
-            ui.now.set(1_700_000_100_000);
+            ui.display.asset_urls.set(urls.clone());
+            ui.history.rows_raw.set(Arc::new(rows()));
+            ui.history.now.set(1_700_000_100_000);
             let mut session = common::session().themed(false).mount(w, 720, move || {
                 nanatype::ui::scene::history_window(ui).into_any()
             });

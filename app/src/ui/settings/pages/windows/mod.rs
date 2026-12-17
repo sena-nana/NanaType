@@ -5,12 +5,15 @@ mod standard;
 
 pub(super) fn windows(ui: Ui) -> AnyView {
     let mut groups: Vec<AnyView> = standard::OVERLAYS
-        .into_iter()
+        .iter()
+        .cloned()
         .map(|kind| {
+            let is_danmaku =
+                kind == crate::windows::AppWindow::Overlay(crate::windows::OverlayId::Danmaku);
             let group = standard::window_group(ui, kind);
-            if kind == WindowKind::Danmaku {
+            if is_danmaku {
                 widget(Stack::column(0.0))
-                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                    .visible(move || ui.chrome.settings.with(|s| s.history.chat.separate))
                     .children(group)
                     .into_any()
             } else {
@@ -46,7 +49,8 @@ pub(super) fn overlay_window_select(
         .children(
             widget(
                 Select::new(Some(
-                    ui.settings
+                    ui.chrome
+                        .settings
                         .with_untracked(|s| target_init.window_config(s).map_or("", get))
                         .to_owned(),
                 ))
@@ -56,6 +60,7 @@ pub(super) fn overlay_window_select(
             )
             .bind(move |s: &mut Select| {
                 let v: Arc<str> = ui
+                    .chrome
                     .settings
                     .with(|x| target_bind.window_config(x).map_or("", get))
                     .into();
@@ -145,7 +150,7 @@ pub(super) fn background_rows_for(
                 ),
             ),
             move || {
-                ui.settings.with(|s| {
+                ui.chrome.settings.with(|s| {
                     target_vis
                         .window_config(s)
                         .is_some_and(|o| matches!(o.background, CaptureBackground::Chroma { .. }))
@@ -162,10 +167,10 @@ pub(super) fn size_control_inner(
     reset_msg: impl Fn() -> Msg + Send + Sync + 'static,
 ) -> AnyView {
     let text = move || {
-        let size = ui.settings.with(|s| read_size(s));
+        let size = ui.chrome.settings.with(|s| read_size(s));
         match size {
             Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-            None => I18N.t_in(ui.locale.get(), default_key),
+            None => I18N.t_in(ui.chrome.locale.get(), default_key),
         }
     };
     widget(
@@ -245,7 +250,7 @@ defineMeta({
         });
 
         let ui = Ui::new(Arc::new(settings), subtitle.clone(), Locale::EnUs);
-        ui.external_templates.set(Arc::new(ext));
+        ui.scene.external_templates.set(Arc::new(ext));
         ui.media
             .skins
             .set(Arc::new(crate::ui::skin_rows(&registry, Locale::EnUs)));

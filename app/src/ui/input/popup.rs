@@ -332,11 +332,11 @@ pub(super) fn anchored_popover(
             });
             (
                 panel,
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 more_layout,
                 ui.chrome(),
-                ui.skin.with(|s| Arc::as_ptr(s) as usize),
-                ui.settings.with(|s| s.hotkeys.input.clone()),
+                ui.display.skin.with(|s| Arc::as_ptr(s) as usize),
+                ui.chrome.settings.with(|s| s.hotkeys.input.clone()),
             )
         },
         move |(panel, _, _, _, _, _)| {

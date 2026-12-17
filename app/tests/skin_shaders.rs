@@ -41,7 +41,9 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
             skin.clone(),
             nanatype::i18n::Locale::ZhCn,
         );
-        ui.display.update(|v| Arc::make_mut(v).empty = false);
+        ui.display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         let surface = Surface {
             fill: Some([1.; 4]),
             radii: [22.; 4],
@@ -94,11 +96,12 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
             (after.programs, after.masks, after.bytes),
             "stable frames allocate GPU resources"
         );
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         let (_, rgba) = session.screenshot_rgba().unwrap();
         assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
-        ui.reduced_motion.set(false);
-        ui.settings
+        ui.chrome.reduced_motion.set(false);
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         let (_, rgba) = session.screenshot_rgba().unwrap();
         assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
@@ -107,7 +110,8 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
 
         // Complete artwork owns its silhouette. A rounded native surface
         // must not silently clip it, and no fallback image is a shader input.
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = true);
         let artwork = shader_effects::view(
             *ui,
@@ -153,7 +157,7 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
                 "resize grew more than the per-output parameter bindings"
             );
         }
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         let (_, rgba) = session.screenshot_rgba().unwrap();
         assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
         drop(session);
@@ -177,7 +181,10 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
             bad.clone(),
             nanatype::i18n::Locale::ZhCn,
         );
-        bad_ui.display.update(|v| Arc::make_mut(v).empty = false);
+        bad_ui
+            .display
+            .display
+            .update(|v| Arc::make_mut(v).empty = false);
         let effect = shader_effects::view(
             *bad_ui,
             Source::Display,

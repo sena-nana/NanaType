@@ -458,7 +458,7 @@ pub fn wrap(
     let mut hasher = blake3::Hasher::new();
     hasher.update(value.as_bytes());
     if !preview {
-        let display = ui.display.get_untracked();
+        let display = ui.display.display.get_untracked();
         hasher.update(
             &display
                 .line

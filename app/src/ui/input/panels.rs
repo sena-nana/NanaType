@@ -86,8 +86,8 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::Color.toggle(ui, cx);
         });
-    let editor = ui.editor_stage();
-    let chrome = ui.chrome_stage();
+    let editor = ui.editor;
+    let chrome = ui.chrome;
     let face = widget(Stack::row(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
         l.width = Some(LengthSpec::Px(TARGET));
@@ -199,7 +199,7 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
 
 fn typography_current(ui: Ui, value: &str) -> String {
     I18N.tr_in(
-        ui.locale.get_untracked(),
+        ui.chrome.locale.get_untracked(),
         "tb-current-value",
         &[("value", value.into())],
     )
@@ -221,9 +221,9 @@ fn panel_action(label: String, action: impl Fn() -> Option<Tool> + Send + 'stati
 }
 
 pub(super) fn size_panel(ui: Ui) -> AnyView {
-    let editor = ui.editor_stage();
-    let chrome = ui.chrome_stage();
-    let display = ui.display_stage();
+    let editor = ui.editor;
+    let chrome = ui.chrome;
+    let display = ui.display;
     dynamic(
         move || (ui.input.popup.get(), chrome.locale.get()),
         move |_| {
@@ -464,8 +464,8 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
 }
 
 pub(super) fn font_panel(ui: Ui) -> AnyView {
-    let editor = ui.editor_stage();
-    let chrome = ui.chrome_stage();
+    let editor = ui.editor;
+    let chrome = ui.chrome;
     dynamic(
         move || (ui.input.popup.get(), chrome.locale.get()),
         move |_| {
@@ -587,7 +587,7 @@ pub(super) fn alignment_panel(ui: Ui) -> AnyView {
         widget(Type::Caption.text(""))
             .key("alignment-current")
             .bind(move |t: &mut Text| {
-                let attrs = ui.editor_stage().sel_attrs.get();
+                let attrs = ui.editor.sel_attrs.get();
                 let key = if attrs.paragraph_alignment_mixed {
                     "tb-mixed"
                 } else {
@@ -672,6 +672,7 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
 /// shadow, each with a way to take it off.
 pub(super) fn stroke_panel(ui: Ui) -> AnyView {
     let accent = ui
+        .display
         .skin
         .get_untracked()
         .effective_design_system()

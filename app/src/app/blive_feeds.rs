@@ -163,7 +163,7 @@ impl BliveFeedManager {
         ui: Ui,
         integrations: &Integrations,
     ) -> String {
-        let locale = ui.locale.get_untracked();
+        let locale = ui.chrome.locale.get_untracked();
         let state = ui.chat.source.with_untracked(|cs| cs.get(kind).clone());
         let (text, link) = status_line_for(kind, locale, integrations, &state);
         ui.chat.source.edit(|cs| {

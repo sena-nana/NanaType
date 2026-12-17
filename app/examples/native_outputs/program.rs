@@ -4,7 +4,7 @@ use nana_ui::*;
 use nana_ui_platform::{
     ApplicationIdentity, ApplicationPaths, PathEnvironment, WindowEvent, WindowId,
 };
-use nanatype::{host::Host, msg::Msg, windows::WindowKind};
+use nanatype::{host::Host, msg::Msg, windows::AppWindow};
 use nanatype_core::Cmd;
 use serde_json::{Value, json};
 use std::{
@@ -182,7 +182,7 @@ pub fn run() {
         .load("nanatype.tidal")
         .unwrap();
     let primary = nanatype::windows::descriptor(
-        WindowKind::Input,
+        &AppWindow::Input,
         "NanaType Native Probe",
         &skin.skin,
         &Default::default(),

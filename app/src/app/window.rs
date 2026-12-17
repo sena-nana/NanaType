@@ -1,10 +1,9 @@
-use std::sync::Arc;
-
 use super::App;
+use super::shell::AppDirty;
 use crate::msg::{SettingsMsg, WindowMsg};
-use crate::windows::{OverlayId, WindowKind};
+use crate::windows::{AppWindow, OverlayId};
 use nana_ui_platform::host::WindowCommand;
-use nanatype_settings::InputPresence;
+use nanatype_settings::{InputPresence, Settings};
 
 impl App {
     /// Window visibility, settings navigation and displays.
@@ -16,11 +15,11 @@ impl App {
                 if crate::services::overlay_menu::Snapshot::new(id.clone(), self.ui)
                     .is_some_and(|menu| menu.enabled(&action))
                 {
-                    self.update(action.message(id));
+                    self.update(action.message(id, &self.settings));
                 }
             }
-            WindowMsg::Toggle(kind) => match kind {
-                WindowKind::Input => {
+            WindowMsg::Toggle(win) => match win {
+                AppWindow::Input => {
                     if !self.input_visible() {
                         self.shell.windows.dismiss_tray_hint();
                         self.show_input_window();
@@ -30,29 +29,49 @@ impl App {
                         self.set_input_visibility(false);
                     }
                 }
-                WindowKind::Script => self.shell.windows.toggle_script(),
-                WindowKind::Settings => self.open_settings(),
-                WindowKind::Danmaku => {
-                    self.settings_msg(SettingsMsg::ToggleOverlayVisible(WindowKind::Danmaku));
+                AppWindow::Script => {
+                    self.shell.windows.toggle_script();
+                    self.mark_dirty(AppDirty::WINDOWS);
                 }
-                kind => {
-                    self.settings_msg(SettingsMsg::ToggleOverlayVisible(kind));
+                AppWindow::Settings => self.open_settings(),
+                AppWindow::Quick | AppWindow::TrayHint => {}
+                AppWindow::Overlay(OverlayId::Danmaku) => {
+                    if !self.settings.history.chat.separate {
+                        self.settings_msg(SettingsMsg::SetDanmakuSeparateAndVisible(true));
+                    } else {
+                        let visible = !self.settings.overlays.danmaku.visible;
+                        self.settings_msg(SettingsMsg::SetOverlayVisible {
+                            target: OverlayId::Danmaku,
+                            visible,
+                        });
+                    }
+                }
+                AppWindow::Overlay(target) => {
+                    let cur = target
+                        .window_config(&self.settings)
+                        .is_some_and(|w| w.visible);
+                    self.settings_msg(SettingsMsg::SetOverlayVisible {
+                        target,
+                        visible: !cur,
+                    });
                 }
             },
-            WindowMsg::Show(kind) => match kind {
-                WindowKind::Input => {
+            WindowMsg::Show(win) => match win {
+                AppWindow::Input => {
                     self.shell.windows.dismiss_tray_hint();
                     self.show_input_window();
                 }
-                WindowKind::Script => self.shell.windows.open_script(),
-                WindowKind::Settings => self.open_settings(),
-                kind => {
-                    if let Some(target) = OverlayId::from_kind(kind) {
-                        self.settings_msg(SettingsMsg::SetOverlayVisible {
-                            target,
-                            visible: true,
-                        });
-                    }
+                AppWindow::Script => {
+                    self.shell.windows.open_script();
+                    self.mark_dirty(AppDirty::WINDOWS);
+                }
+                AppWindow::Settings => self.open_settings(),
+                AppWindow::Quick | AppWindow::TrayHint => {}
+                AppWindow::Overlay(target) => {
+                    self.settings_msg(SettingsMsg::SetOverlayVisible {
+                        target,
+                        visible: true,
+                    });
                 }
             },
             WindowMsg::HideInput => {
@@ -62,29 +81,19 @@ impl App {
                     self.set_input_visibility(false);
                 }
             }
-            WindowMsg::Reset(kind) => {
-                self.shell.windows.forget(kind);
-                if let Some(target) = OverlayId::from_kind(kind) {
+            WindowMsg::Reset(win) => {
+                self.shell.windows.forget(&win);
+                self.mark_dirty(AppDirty::WINDOWS);
+                if let Some(target) = win.overlay().cloned() {
                     self.settings_msg(SettingsMsg::SetOverlaySize { target, size: None });
                 }
             }
-            WindowMsg::ResetOverlay(id) => {
-                self.shell.windows.forget(&id);
-                self.settings_msg(SettingsMsg::SetOverlaySize {
-                    target: id,
-                    size: None,
-                });
-            }
             WindowMsg::ResetFloating => {
-                for kind in [
-                    WindowKind::Display,
-                    WindowKind::History,
-                    WindowKind::Danmaku,
-                    WindowKind::Lyrics,
-                    WindowKind::Script,
-                ] {
-                    self.shell.windows.forget(kind);
+                for overlay in OverlayId::all_in(&self.settings) {
+                    self.shell.windows.forget(AppWindow::Overlay(overlay));
                 }
+                self.shell.windows.forget(AppWindow::Script);
+                self.mark_dirty(AppDirty::WINDOWS);
                 self.settings_msg(SettingsMsg::ClearFloatingOverlaySizes);
             }
             WindowMsg::OpenSettings => self.open_settings(),
@@ -109,10 +118,12 @@ impl App {
             WindowMsg::Displays(monitors) => {
                 self.shell.windows.monitors = monitors;
                 self.shell.windows.waiting_for_displays = false;
+                self.mark_dirty(AppDirty::WINDOWS);
             }
             WindowMsg::DismissTrayHint(epoch) => {
                 if epoch.is_none_or(|e| e == self.shell.tray_hint_epoch) {
                     self.shell.windows.dismiss_tray_hint();
+                    self.mark_dirty(AppDirty::WINDOWS);
                 }
             }
             WindowMsg::ConfirmClose { quit, remember } => {
@@ -148,9 +159,10 @@ impl App {
                     && let Some(position) = self.shell.windows.try_snap_input(epoch)
                 {
                     self.shell.commands.push(WindowCommand::Move {
-                        id: WindowKind::Input.id(),
+                        id: AppWindow::INPUT_ID,
                         position,
                     });
+                    self.mark_dirty(AppDirty::WINDOWS);
                 }
             }
             WindowMsg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
@@ -181,11 +193,11 @@ impl App {
 
     fn dock(&mut self, folded_controls: u8) {
         self.ui.input.dock.set_if_changed(folded_controls);
-        if self.settings.input.folded_controls != folded_controls {
-            self.settings.input.folded_controls = folded_controls;
-            self.ui.settings.set(Arc::new(self.settings.clone()));
-            self.save_settings();
-        }
+        self.edit_settings(Settings::sanitize_input, |s| {
+            let changed = s.input.folded_controls != folded_controls;
+            s.input.folded_controls = folded_controls;
+            changed
+        });
     }
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
@@ -195,11 +207,11 @@ impl App {
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {
         self.ui.input.chat_open.set_if_changed(open);
-        if self.settings.input.chat_open != open {
-            self.settings.input.chat_open = open;
-            self.ui.settings.set(Arc::new(self.settings.clone()));
-            self.save_settings();
-        }
+        self.edit_settings(Settings::sanitize_input, |s| {
+            let changed = s.input.chat_open != open;
+            s.input.chat_open = open;
+            changed
+        });
         if open {
             self.show_input_window();
         }
@@ -215,7 +227,8 @@ impl App {
         self.set_input_visibility(true);
         self.shell
             .commands
-            .push(WindowCommand::Focus(WindowKind::Input.id()));
+            .push(WindowCommand::Focus(AppWindow::INPUT_ID));
+        self.mark_dirty(AppDirty::WINDOWS);
     }
 
     pub(super) fn open_settings_target(
@@ -241,7 +254,7 @@ impl App {
     }
 
     pub fn sync_input_edge_snap(&self) {
-        if let Some(handle) = self.shell.windows.handle(WindowKind::Input) {
+        if let Some(handle) = self.shell.windows.handle(&AppWindow::Input) {
             crate::shell::configure_edge_snap(handle, self.settings.general.input_edge_snap);
         }
     }

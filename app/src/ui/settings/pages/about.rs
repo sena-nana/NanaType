@@ -26,7 +26,7 @@ pub(super) fn about(ui: Ui) -> AnyView {
 
 /// The logo, name and version, the official links and custom skins.
 fn identity(ui: Ui) -> Vec<(Row, Shown)> {
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     let build = I18N.tr_in(
         locale,
         "about-build",
@@ -106,7 +106,7 @@ fn update_row(ui: Ui) -> Row {
 fn update_status(ui: Ui, state: &crate::app::update::State) -> Row {
     use crate::app::update::State;
     use nanatype_update::Kind;
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     let tr = |key: &str, args: &[(&str, crate::i18n::Arg<'_>)]| I18N.tr_in(locale, key, args);
     let check = || button(ui, "update-check", || Msg::Update(UpdateMsg::Check));
     let (title, detail, buttons) = match state {
@@ -223,7 +223,9 @@ fn local(ui: Ui) -> Vec<Row> {
             .key("about-setup-guide-btn")
             .on_cx(|_, _: &Activate, cx| {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(
+                    crate::windows::AppWindow::Input,
+                )));
             })
             .into_any(),
         ),
@@ -401,7 +403,7 @@ fn licence_panel(lines: Vec<AnyView>) -> Row {
 /// "Open-source fonts" row.
 pub fn font_licence_panel(ui: Ui) -> Row {
     let fonts = nanatype_skin::BuiltinFonts::shipped().fonts();
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     let entries: Vec<AnyView> = fonts
         .iter()
         .map(|font| {

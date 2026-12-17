@@ -16,7 +16,7 @@ use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::i18n::Locale;
 use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, input, kit, playbook};
-use nanatype::windows::{INPUT_SIZE, WindowKind};
+use nanatype::windows::{AppWindow, INPUT_SIZE};
 use nanatype_core::{Cmd, DisplayView};
 use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, ONBOARDING_STEPS, Settings};
@@ -41,7 +41,7 @@ impl Harness {
         let mut settings = Settings::default();
         settings.general.onboarding_done = onboarding_done;
         let ui = Ui::new(Arc::new(settings), skin, locale);
-        ui.chrome_dark.set(dark);
+        ui.chrome.chrome_dark.set(dark);
         ui.media
             .skins
             .set(Arc::new(nanatype::ui::skin_rows(&registry, locale)));
@@ -111,9 +111,15 @@ fn onboarding_coach_strip_collapses_when_done() {
     h.click_keyed("onboard-skip-button");
     h.apply_edits();
 
-    assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_done)
+    );
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_step),
         0
     );
     assert_eq!(
@@ -139,10 +145,12 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_node(&en_option);
     h.apply_edits();
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.locale.clone()),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.locale.clone()),
         Some("en-US".to_owned())
     );
-    assert_eq!(h.ui.locale.get_untracked(), Locale::EnUs);
+    assert_eq!(h.ui.chrome.locale.get_untracked(), Locale::EnUs);
 
     // Step 0 (Composer): editor + send highlighted; sample fill works; live display triggers completion badge.
     assert!(h.maybe_keyed("onboard-step-0").is_some());
@@ -162,7 +170,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     view.revision = 1;
     view.empty = false;
     view.doc = Arc::new(parsed.doc);
-    h.ui.display.set(Arc::new(view));
+    h.ui.display.display.set(Arc::new(view));
     settle(&mut h.session);
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
@@ -171,7 +179,9 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 1);
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_step),
         1
     );
     assert!(h.maybe_keyed("onboard-step-1").is_some());
@@ -205,7 +215,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     }
     h.apply_edits();
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.skin.id.clone()),
+        h.ui.chrome.settings.with_untracked(|s| s.skin.id.clone()),
         "nanatype.forest"
     );
 
@@ -216,7 +226,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.session.type_text("Miku").unwrap();
     h.apply_edits();
     assert_eq!(
-        h.ui.settings
+        h.ui.chrome
+            .settings
             .with_untracked(|s| s.general.active_character().name),
         "Miku"
     );
@@ -230,7 +241,9 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_step),
         2
     );
     assert!(h.maybe_keyed("onboard-step-2").is_some());
@@ -247,14 +260,31 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     // Output popover toggles real Spout output and Desktop Display overlay.
     h.click_keyed("input-output-spout-toggle");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| s.output.display.enabled));
-    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.output.display.enabled)
+    );
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.overlays.display.visible)
+    );
     h.click_keyed("input-output-display-toggle");
     h.apply_edits();
-    assert!(!h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    assert!(
+        !h.ui
+            .chrome
+            .settings
+            .with_untracked(|s| s.overlays.display.visible)
+    );
     h.click_keyed("input-output-display-toggle");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.overlays.display.visible)
+    );
 
     // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
     h.ui.input.popup.set(InputPopupPanel::None);
@@ -289,9 +319,15 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
 
     h.click_keyed("onboard-next-button");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_done)
+    );
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.onboarding_step),
         0
     );
     assert_eq!(
@@ -407,12 +443,14 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     scroll_and_click(&mut h, "playbook-action-script-window");
     let msgs = h.apply_edits();
     assert_eq!(
-        h.ui.settings.with_untracked(|s| s.general.input_mode),
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| s.general.input_mode),
         InputMode::Script
     );
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script))))
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
     );
 
     scroll_and_click(&mut h, "playbook-action-script-import");
@@ -630,9 +668,13 @@ fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
     );
     assert_eq!(h.ui.onboarding.step.get_untracked(), 0);
     assert_eq!(h.ui.onboarding.completed.get_untracked(), 0);
-    assert!(h.ui.settings.with_untracked(|s| !s.general.onboarding_done
-        && s.general.onboarding_step == 0
-        && s.overlays.display.visible));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| !s.general.onboarding_done
+                && s.general.onboarding_step == 0
+                && s.overlays.display.visible)
+    );
     assert!(h.maybe_keyed("input-onboarding").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }
@@ -663,7 +705,7 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
     scroll_output_until_visible(&mut h, "input-win-add-custom");
     h.click_keyed("input-win-add-custom");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| {
+    assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom.len() == 1
             && s.overlays.custom[0].id == "scene-1"
             && s.overlays.custom[0].overlay.visible
@@ -673,17 +715,26 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
     // "Lock all" locks and unlocks custom overlays too.
     h.click_keyed("input-win-lock-toggle");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| {
+    assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom[0].overlay.lock == nanatype_settings::Lock::Locked
     }));
     h.click_keyed("input-win-lock-toggle");
     h.apply_edits();
-    assert!(h.ui.settings.with_untracked(|s| !s.overlays.any_locked()));
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| !s.overlays.any_locked())
+    );
 
     // A shown custom overlay alone completes the step; hiding it undoes that.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
-    assert!(!h.ui.settings.with_untracked(|s| s.output.display.enabled));
+    assert!(
+        !h.ui
+            .chrome
+            .settings
+            .with_untracked(|s| s.output.display.enabled)
+    );
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
     h.click_keyed("onboard-open-target-btn");
@@ -692,7 +743,8 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
     h.click_keyed("input-win-toggle-custom-scene-1");
     h.apply_edits();
     assert!(
-        h.ui.settings
+        h.ui.chrome
+            .settings
             .with_untracked(|s| !s.overlays.custom[0].overlay.visible)
     );
     h.ui.input.popup.set(InputPopupPanel::None);

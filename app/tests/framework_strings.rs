@@ -69,7 +69,7 @@ fn nanaui_controls_speak_the_interface_language_and_follow_a_switch() {
     }
 
     // As the app switches: the copy's locale, then each window's document.
-    ui.locale.set(Locale::JaJp);
+    ui.chrome.locale.set(Locale::JaJp);
     nanatype::apply_locale(session.document_mut().context_mut(), Locale::JaJp);
     session.flush().unwrap();
     let ja = framework_strings(Locale::JaJp);

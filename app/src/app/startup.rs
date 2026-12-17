@@ -119,15 +119,18 @@ pub(super) fn ui(
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), locale);
     ui.input.dock.set(settings.input.folded_controls);
     ui.input.chat_open.set(settings.input.chat_open);
-    ui.chrome_dark.set(skin_theme::dark_mode(
+    ui.chrome.chrome_dark.set(skin_theme::dark_mode(
         settings.accessibility.chrome,
         system_dark,
     ));
-    ui.chrome_accent.set(settings.accessibility.accent);
-    ui.chrome_contrast
+    ui.chrome.chrome_accent.set(settings.accessibility.accent);
+    ui.chrome
+        .chrome_contrast
         .set(settings.accessibility.high_contrast(ctx.high_contrast()));
     ui.settings_ui.system_text_scale.set(ctx.text_scale());
-    ui.reduced_motion.set(settings.playback.reduced_motion);
+    ui.chrome
+        .reduced_motion
+        .set(settings.playback.reduced_motion);
     ui
 }
 

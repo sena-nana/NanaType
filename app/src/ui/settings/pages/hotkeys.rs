@@ -151,18 +151,24 @@ pub(super) fn keycap(
 
 pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     let recording = move || ui.settings_ui.recording.get() == Some(action);
-    let bound = move || ui.settings.with(|s| action.get(s).is_some());
+    let bound = move || ui.chrome.settings.with(|s| action.get(s).is_some());
     let default = action.default_binding();
     let changed = {
         let default = default.clone();
-        move || default.is_some() && ui.settings.with(|s| action.get(s) != default.as_ref())
+        move || {
+            default.is_some()
+                && ui
+                    .chrome
+                    .settings
+                    .with(|s| action.get(s) != default.as_ref())
+        }
     };
     let issue = move || {
         let states = ui.settings_ui.hotkeys.get();
-        ui.settings.with(|s| key_issue(s, &states, action))
+        ui.chrome.settings.with(|s| key_issue(s, &states, action))
     };
     let parts = move || {
-        ui.settings.with(|s| {
+        ui.chrome.settings.with(|s| {
             action.get(s).map_or_else(Vec::new, |h| {
                 h.label(META_LABEL).split('+').map(str::to_owned).collect()
             })
@@ -170,7 +176,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     };
     let danger = move || issue().is_some();
     let badge = move || {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         if !bound() {
             return None;
         }
@@ -243,8 +249,11 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
                 .accessible_name(ui.now_t("hotkeys-record")),
         )
         .bind(move |b: &mut Button| {
-            let locale = ui.locale.get();
-            let action_label = ui.settings.with(|s| super::action_name(locale, s, action));
+            let locale = ui.chrome.locale.get();
+            let action_label = ui
+                .chrome
+                .settings
+                .with(|s| super::action_name(locale, s, action));
             let name = format!("{} · {}", action_label, ui.now_t("hotkeys-record"));
             if b.accessible_name != name {
                 b.accessible_name = name;
@@ -296,7 +305,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
 pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
     let issue = move || {
         let states = ui.settings_ui.hotkeys.get();
-        ui.settings.with(|s| key_issue(s, &states, action))
+        ui.chrome.settings.with(|s| key_issue(s, &states, action))
     };
     widget(Stack::column(0.0).with_layout(move |l| {
         l.padding_left = Some(LengthSpec::Px(inset::CARD));
@@ -307,7 +316,10 @@ pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
     .children(
         widget(Text::new(String::new()).style(Type::Caption.style())).bind(move |t: &mut Text| {
             if let Some(i) = issue() {
-                let text = ui.settings.with(|s| i.message(ui.locale.get(), s, action));
+                let text = ui
+                    .chrome
+                    .settings
+                    .with(|s| i.message(ui.chrome.locale.get(), s, action));
                 if t.value != text {
                     t.value = text;
                 }
@@ -335,7 +347,7 @@ fn dynamic_shortcut_rows(
     actions_for: impl Fn(usize) -> Vec<GlobalAction> + Send + Sync + 'static,
 ) -> Row {
     Row::inset(dynamic(
-        move || ui.settings.with(|s| read_keys(s)),
+        move || ui.chrome.settings.with(|s| read_keys(s)),
         move |keys| {
             if keys.is_empty()
                 && let Some(empty_key) = empty_key
@@ -346,9 +358,9 @@ fn dynamic_shortcut_rows(
                 .into_iter()
                 .map(|action| {
                     let action = Shortcut::Global(action);
-                    let name = ui
-                        .settings
-                        .with_untracked(|s| action_name(ui.locale.get_untracked(), s, action));
+                    let name = ui.chrome.settings.with_untracked(|s| {
+                        action_name(ui.chrome.locale.get_untracked(), s, action)
+                    });
                     shortcut_row(ui, name, action)
                 })
                 .collect();

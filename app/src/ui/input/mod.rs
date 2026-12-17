@@ -81,7 +81,7 @@ pub fn editor_context_menu(
     y: f32,
     enabled: [bool; 6],
 ) -> nana_ui::runtime::ContextMenu {
-    let chrome = ui.chrome_stage();
+    let chrome = ui.chrome;
     use nana_ui::runtime::{ContextMenu, ContextMenuItem, TextEditAction};
     let labels = [
         "edit-undo",
@@ -116,7 +116,7 @@ pub fn sync_composing(
     cx: &nana_ui::runtime::AppContext,
     doc: nana_ui::runtime::DocumentId,
 ) {
-    let editor = ui.editor_stage();
+    let editor = ui.editor;
     let composing = cx.editor_composing(doc);
     if composing {
         ui.input

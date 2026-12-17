@@ -48,7 +48,9 @@ fn mount(skin: &Arc<PreparedSkin>) -> (Ui, RuntimeAgentSession) {
         skin.clone(),
         nanatype::i18n::Locale::ZhCn,
     );
-    ui.display.update(|v| Arc::make_mut(v).empty = false);
+    ui.display
+        .display
+        .update(|v| Arc::make_mut(v).empty = false);
     let effect = shader_effects::view(
         *ui,
         Source::Display,

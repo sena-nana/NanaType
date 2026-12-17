@@ -4,6 +4,7 @@
 pub mod compat;
 pub mod context;
 pub mod kit;
+pub mod meta;
 pub mod renderer;
 pub mod windows;
 
@@ -25,6 +26,7 @@ pub use kit::{
     KitProps, KitSlots, KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle,
     SKIN_KIT_VERSION, STANDARD_VARIANTS, apply_kit_layout_safety, render_kit_component,
 };
+pub use meta::{CachedTemplateMeta, OverlayRuntime, OverlayRuntimes, TemplateMetaCache};
 pub use renderer::{SceneInput, render_scene};
 pub use windows::{
     custom_overlay_window, danmaku_window, display_window, history_window, lyrics_window,

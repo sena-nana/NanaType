@@ -2,7 +2,6 @@
 //! geometry persistence.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use nana_ui::runtime::RuntimeDocument;
 use nana_ui_platform::{WindowGeometry, WindowId};
@@ -13,7 +12,7 @@ use crate::app::App;
 use crate::msg::Msg;
 use crate::ui::Stage;
 use crate::ui::overflow::{self, Measure, PageKey};
-use crate::windows::{ManagedWindow, OverlayId, WindowKind};
+use crate::windows::{AppWindow, OverlayId};
 
 #[derive(Default)]
 pub(super) struct ViewportSync {
@@ -35,7 +34,8 @@ impl ViewportSync {
             docs,
             now,
             stage,
-            WindowKind::Display,
+            &OverlayId::Display,
+            AppWindow::DISPLAY_ID,
             &mut self.follow,
             Some(&mut self.pager),
         );
@@ -53,7 +53,8 @@ impl ViewportSync {
             docs,
             now,
             stage,
-            WindowKind::Lyrics,
+            &OverlayId::Lyrics,
+            AppWindow::LYRICS_ID,
             &mut self.lyrics_follow,
             None,
         );
@@ -66,32 +67,29 @@ fn apply_follow(
     docs: &HashMap<WindowId, RuntimeDocument>,
     now: u64,
     ui: Stage,
-    kind: WindowKind,
+    overlay: &OverlayId,
+    window_id: WindowId,
     follower: &mut overflow::Follow,
     pager: Option<&mut overflow::Pager>,
 ) {
-    let skin = if kind == WindowKind::Lyrics {
-        app.appearance.lyrics_skin.clone()
-    } else {
-        app.appearance.skin.clone()
-    };
-    let view = ui.display.get_untracked();
+    let skin = app.effective_skin_for(overlay);
+    let display = ui.display;
+    let view = display.display.get_untracked();
     if view.exit.and_then(|e| e.presentation()).is_some() {
         return;
     }
     let mut mode = skin.dialogue.overflow;
-    let mirror = kind == WindowKind::Display
+    let mirror = *overlay == OverlayId::Display
         && app.settings.general.input_mode == nanatype_settings::InputMode::Mirror;
-    if mode == Overflow::Page && (mirror || view.line.is_none() || kind == WindowKind::Lyrics) {
+    if mode == Overflow::Page && (mirror || view.line.is_none() || *overlay == OverlayId::Lyrics) {
         mode = Overflow::Scroll;
     }
-    let canvas = kind.canvas().unwrap_or(crate::canvas::Canvas::Display);
     let key = (!view.empty && mode != Overflow::Clip).then(|| PageKey::of(&view));
-    let page = overflow::published_for(canvas).filter(|p| Some(p.key) == key);
+    let page = display.published_page().filter(|p| Some(p.key) == key);
     let measure = page.as_ref().and_then(|page| {
-        let world = docs.get(&kind.id())?.context().world();
-        let (_, layout) = world.text_layout(ui.text_node.get_untracked()?)?;
-        let vertical = canvas.vertical_text(&app.settings, &skin);
+        let world = docs.get(&window_id)?.context().world();
+        let (_, layout) = world.text_layout(display.text_node.get_untracked()?)?;
+        let vertical = display.vertical_text(ui.chrome);
         if layout.is_vertical() != vertical {
             return None;
         }
@@ -99,7 +97,7 @@ fn apply_follow(
         if end < page.text_trimmed || end > page.text_len {
             return None;
         }
-        let port = world.layout_box(ui.text_port.get_untracked()?)?;
+        let port = world.layout_box(display.text_port.get_untracked()?)?;
         let lines = overflow::line_spans(layout);
         let inline = (mode == Overflow::Ticker)
             .then(|| {
@@ -115,7 +113,7 @@ fn apply_follow(
             inline,
         })
     });
-    let reduced = ui.reduced_motion.get_untracked();
+    let reduced = ui.chrome.reduced_motion.get_untracked();
     let (page_key, break_key) = match mode {
         Overflow::Page => (None, key),
         _ => (key, None),
@@ -127,30 +125,25 @@ fn apply_follow(
     {
         app.post(Msg::Core(Cmd::PageBreaks { line, breaks }));
     }
-    if ui.text_scroll.get_untracked() != y {
-        ui.text_scroll.set(y);
+    if display.text_scroll.get_untracked() != y {
+        display.text_scroll.set(y);
     }
 }
 
 pub(super) fn record_overlay_move_or_resize(
     app: &mut App,
-    win: &ManagedWindow,
+    win: &AppWindow,
     geometry: WindowGeometry,
 ) -> bool {
-    app.shell.windows.record_geometry(win, geometry);
+    app.record_window_geometry(win, geometry);
     let (w, h) = geometry.logical_size;
     let Some(overlay) = win.overlay() else {
         return false;
     };
-    if let OverlayId::Custom(cid) = overlay {
-        app.ui.custom_overlay_sizes.update(|sizes| {
-            let map = Arc::make_mut(sizes);
-            map.insert(cid.clone(), [w, h]);
-        });
-    }
-    let unlocked = overlay
-        .window_config(&app.settings)
-        .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked);
+    app.record_custom_overlay_size(overlay, [w, h]);
+    let unlocked = app
+        .overlay_lock(overlay)
+        .is_some_and(|lock| lock != nanatype_settings::Lock::Locked);
     let current = app.window_size_for(win);
     if unlocked && ((current.0 - w).abs() > 1.0 || (current.1 - h).abs() > 1.0) {
         app.set_overlay_size_for(overlay, Some([w, h]));

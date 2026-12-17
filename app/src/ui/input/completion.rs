@@ -42,7 +42,7 @@ pub fn anchor(
     world: &nana_ui::runtime::UiWorld,
     editor: nana_ui::runtime::StableNodeId,
 ) -> Option<Anchor> {
-    let editor_stage = ui.editor_stage();
+    let editor_stage = ui.editor;
     let (start, rows) = ui
         .input
         .completion

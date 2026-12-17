@@ -7,9 +7,9 @@ fn sound_pack(ui: Ui) -> AnyView {
     let picker = live_select(
         ui,
         move || {
-            let locale = ui.locale.get();
+            let locale = ui.chrome.locale.get();
             let packs = ui.media.sound_packs.get();
-            let chosen = ui.settings.with(|s| s.sound.pack.clone());
+            let chosen = ui.chrome.settings.with(|s| s.sound.pack.clone());
             let mut options = vec![(String::new(), I18N.t_in(locale, "sound-pack-skin"))];
             options.extend(
                 packs
@@ -75,7 +75,8 @@ pub(super) fn playback(ui: Ui) -> AnyView {
         ],
     );
     let holds = move || {
-        ui.settings
+        ui.chrome
+            .settings
             .with(|s| matches!(s.playback.after, AfterLine::Hold))
     };
     crate::ui::kit::sections((
@@ -303,7 +304,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     live_select(
                         ui,
                         move || {
-                            let chosen = ui.settings.with(|s| s.sound.device.clone());
+                            let chosen = ui.chrome.settings.with(|s| s.sound.device.clone());
                             let mut devices =
                                 vec![("default".to_owned(), ui.now_t("playback-device-default"))];
                             let available = ui.status.audio.get().devices.clone();

@@ -65,7 +65,7 @@ impl RowSource {
     }
 
     fn history_at(ui: Ui, key: u64) -> Option<usize> {
-        ui.history_index.with(|index| index.get(&key).copied())
+        ui.history.index.with(|index| index.get(&key).copied())
     }
 
     fn snapshot(self, ui: Ui) -> Option<RowDoc> {
@@ -73,12 +73,13 @@ impl RowSource {
             Self::History(key) => {
                 let at = Self::history_at(ui, key)?;
                 ui.history
+                    .rows
                     .with(|rows| rows.get(at).cloned())
                     .map(RowDoc::History)
             }
             Self::Chat(seq) => {
                 let at = Self::chat_at(ui, seq)?;
-                let locale = ui.locale.get();
+                let locale = ui.chrome.locale.get();
                 ui.chat
                     .messages
                     .with(|rows| rows.get(at).cloned())
@@ -100,7 +101,7 @@ fn compact_meta(ui: Ui, source: RowSource) -> Option<CompactMeta> {
     match source {
         RowSource::History(key) => {
             let at = RowSource::history_at(ui, key)?;
-            ui.history.with_untracked(|rows| {
+            ui.history.rows_raw.with_untracked(|rows| {
                 rows.get(at).map(|row| CompactMeta {
                     author: row.item.author.clone(),
                     at: row.item.at,
@@ -166,7 +167,7 @@ pub(super) fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
         RowSource::History(_) => None,
     };
     let content = dynamic(
-        move || ui.settings.with(|s| s.integrations.chat.panel_style),
+        move || ui.chrome.settings.with(|s| s.integrations.chat.panel_style),
         move |style| {
             let actions = if let RowSource::Chat(seq) = source {
                 Some(row_actions(ui, seq, *style, hovered, focused))
@@ -270,7 +271,7 @@ pub(super) fn actions_width(ui: Ui) -> f32 {
 }
 
 fn action_widths(ui: Ui) -> [f32; 2] {
-    match ui.locale.get_untracked() {
+    match ui.chrome.locale.get_untracked() {
         crate::i18n::Locale::ZhCn | crate::i18n::Locale::ZhTw => [54.0, 54.0],
         crate::i18n::Locale::EnUs => [64.0, 80.0],
         crate::i18n::Locale::JaJp => [54.0, 90.0],
@@ -346,7 +347,7 @@ fn row_actions(
                 });
             })
             .on_cx(move |_, _: &Activate, cx| {
-                motion::press(cx, ui.reduced_motion.get_untracked());
+                motion::press(cx, ui.chrome.reduced_motion.get_untracked());
                 cx.dispatch_program_all(Msg::Chat(ChatMsg::Mention { seq, reply }));
             })
     };
@@ -488,12 +489,12 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
             return;
         };
         let look = Look {
-            sticker_scale: ui.settings.with(|s| s.assets.sticker_scale),
+            sticker_scale: ui.chrome.settings.with(|s| s.assets.sticker_scale),
             ..look.clone()
         };
         let rich = snapshot.with_doc(|doc| {
             let urls = if doc_has_media(doc) {
-                ui.asset_urls.get()
+                ui.display.asset_urls.get()
             } else {
                 Arc::default()
             };
@@ -503,7 +504,7 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
                     look: &look,
                     urls: &urls,
                     editor: false,
-                    locale: ui.locale.get(),
+                    locale: ui.chrome.locale.get(),
                 },
             )
         });

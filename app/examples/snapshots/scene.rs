@@ -122,12 +122,12 @@ impl Scene {
             accent,
             high_contrast,
         });
-        let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), locale);
-        ui.chrome_dark.set(dark);
-        ui.chrome_accent.set(accent);
-        ui.chrome_contrast.set(high_contrast);
+        let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
+        ui.chrome.chrome_dark.set(dark);
+        ui.chrome.chrome_accent.set(accent);
+        ui.chrome.chrome_contrast.set(high_contrast);
         if std::env::var_os("NANATYPE_SNAPSHOT_STATIC").is_some() {
-            ui.reduced_motion.set(true);
+            ui.chrome.reduced_motion.set(true);
         }
         ui.media
             .skins
@@ -137,12 +137,12 @@ impl Scene {
         let stickers = sample_stickers(out, &mut urls);
         assert_eq!(stickers.len(), 4, "every sample sticker resolves");
         ui.media.stickers.set(Arc::new(stickers));
-        ui.asset_urls.set(Arc::new(urls));
+        ui.display.asset_urls.set(Arc::new(urls));
         // The portrait the way `App::refresh_assets` finds it.
         if let (Some(root), Some(img)) = (loaded.files.root(), &skin.dialogue.portrait.image)
             && let Some(url) = nanatype::assets::skin_file_url(root, img)
         {
-            ui.portraits.set(Arc::new(
+            ui.display.portraits.set(Arc::new(
                 [("default".to_owned(), url)].into_iter().collect(),
             ));
         }
@@ -187,19 +187,19 @@ impl Scene {
 
         let draft = "[at=1002 name=路过的猫 avatar=blob:blive-face-1002] [b]粗体[/b]和[shake]抖动[/shake]，[wait=500]然后[pause]继续。[sticker=nana/heart][se=coin]";
         let parsed = parse(draft);
-        ui.draft.set(Arc::new(parsed.doc.clone()));
+        ui.editor.draft.set(Arc::new(parsed.doc.clone()));
         let look = dialogue::Base::editor(&skin).look();
-        ui.editor_value.set(nanatype::ui::rich::to_rich(
+        ui.editor.value.set(nanatype::ui::rich::to_rich(
             &parsed.doc,
             &nanatype::ui::rich::Env {
                 look: &look,
-                urls: &ui.asset_urls.get_untracked(),
+                urls: &ui.display.asset_urls.get_untracked(),
                 editor: true,
                 locale,
             },
         ));
-        ui.display.set(Arc::new(core.display().clone()));
-        ui.history.set(Arc::new(
+        ui.display.display.set(Arc::new(core.display().clone()));
+        ui.history.rows_raw.set(Arc::new(
             core.history()
                 .iter()
                 .cloned()
@@ -213,8 +213,8 @@ impl Scene {
                 })
                 .collect(),
         ));
-        ui.now.set(nanatype::clock::now_ms());
-        ui.history_now.set(nanatype::clock::now_ms());
+        ui.display.now.set(nanatype::clock::now_ms());
+        ui.history.now.set(nanatype::clock::now_ms());
 
         let d = &skin.dialogue;
         let (w, h) = (

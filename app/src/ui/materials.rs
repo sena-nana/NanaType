@@ -10,7 +10,7 @@ use std::{
 static INSTANCES: LazyLock<Mutex<HashMap<blake3::Hash, Weak<MaterialInstance>>>> =
     LazyLock::new(Default::default);
 pub fn enabled(ui: Stage) -> bool {
-    ui.settings.with(|s| s.skin.advanced_effects)
+    ui.chrome.settings.with(|s| s.skin.advanced_effects)
 }
 pub fn resolve(skin: &PreparedSkin, name: Option<&str>) -> Option<MaterialRef> {
     let name = name?;
@@ -62,9 +62,11 @@ mod tests {
         let a = resolve(&skin, Some("pencil")).unwrap();
         let b = resolve(&skin, Some("pencil")).unwrap();
         assert_eq!(a.key(), b.key());
-        ui.display.update(|d| Arc::make_mut(d).empty = false);
+        ui.display
+            .display
+            .update(|d| Arc::make_mut(d).empty = false);
         assert!(!super::super::shader_effects::animating(ui));
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         assert!(enabled(ui));
         assert!(
             super::super::surface::Surface::dialogue_box(&skin, None)
@@ -77,7 +79,8 @@ mod tests {
                 .material
                 .is_none()
         );
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         assert!(!enabled(ui));
         assert!(

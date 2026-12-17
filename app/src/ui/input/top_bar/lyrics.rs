@@ -187,13 +187,13 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
             switch_row(
                 ui.now_t("lyrics-enabled"),
                 "input-lyrics-enabled-toggle",
-                move || ui.settings.with(|s| s.lyrics.enabled),
+                move || ui.chrome.settings.with(|s| s.lyrics.enabled),
                 |_| Msg::Lyrics(LyricsMsg::ToggleEnabled),
             ),
             switch_row(
                 ui.now_t("window-lyrics"),
                 "input-lyrics-window-toggle",
-                move || ui.settings.with(|s| s.overlays.lyrics.visible),
+                move || ui.chrome.settings.with(|s| s.overlays.lyrics.visible),
                 |v| {
                     Msg::Settings(SettingsMsg::SetOverlayVisible {
                         target: crate::windows::OverlayId::Lyrics,
@@ -208,7 +208,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                     "output-spout"
                 }),
                 "input-lyrics-spout-toggle",
-                move || ui.settings.with(|s| s.output.lyrics.enabled),
+                move || ui.chrome.settings.with(|s| s.output.lyrics.enabled),
                 |v| {
                     Msg::Settings(SettingsMsg::SetOutputEnabled {
                         target: crate::windows::OverlayId::Lyrics,
@@ -219,7 +219,11 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
             switch_row(
                 ui.now_t("windows-lock"),
                 "input-lyrics-lock-toggle",
-                move || ui.settings.with(|s| s.overlays.lyrics.lock == Lock::Locked),
+                move || {
+                    ui.chrome
+                        .settings
+                        .with(|s| s.overlays.lyrics.lock == Lock::Locked)
+                },
                 |v| {
                     Msg::Settings(SettingsMsg::SetOverlayLock {
                         target: crate::windows::OverlayId::Lyrics,
@@ -265,7 +269,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                             .truncating(),
                     )
                     .bind(move |t: &mut Text| {
-                        let locale = ui.locale.get();
+                        let locale = ui.chrome.locale.get();
                         let label = ui.media.lyrics.with(|st| {
                             if st.track_label.is_empty() {
                                 I18N.t_in(locale, "lyrics-no-track")
@@ -279,7 +283,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                     }),
                     widget(StatusBadge::new(String::new(), StatusTone::Neutral).compact(true))
                         .bind(move |b: &mut StatusBadge| {
-                            let locale = ui.locale.get();
+                            let locale = ui.chrome.locale.get();
                             let (label, tone) =
                                 ui.media.lyrics.with(|st| status_badge_info(locale, st));
                             let label: Arc<str> = label.into();
@@ -303,7 +307,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                     })
                 })
                 .bind(move |t: &mut Text| {
-                    let locale = ui.locale.get();
+                    let locale = ui.chrome.locale.get();
                     let next = ui.media.lyrics.with(|st| {
                         if let FetchStatus::Error(err) = &st.fetch_status {
                             return err.clone();
@@ -344,8 +348,8 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     )
     .key("input-lyrics-player-select")
     .bind(move |s: &mut Select| {
-        let auto = I18N.t_in(ui.locale.get(), "lyrics-player-auto");
-        let pinned = ui.settings.with(|cfg| cfg.lyrics.pinned_app.clone());
+        let auto = I18N.t_in(ui.chrome.locale.get(), "lyrics-player-auto");
+        let pinned = ui.chrome.settings.with(|cfg| cfg.lyrics.pinned_app.clone());
         let opts = ui
             .media
             .lyrics
@@ -451,7 +455,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     )
     .key("input-lyrics-candidate-select")
     .bind(move |s: &mut Select| {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         let (opts, selected_val) = ui.media.lyrics.with(|st| {
             let opts: Vec<(String, String)> = st
                 .candidates

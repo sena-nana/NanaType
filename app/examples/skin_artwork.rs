@@ -127,7 +127,9 @@ fn bake(
         skin.clone(),
         nanatype::i18n::Locale::ZhCn,
     );
-    ui.display.update(|v| Arc::make_mut(v).empty = false);
+    ui.display
+        .display
+        .update(|v| Arc::make_mut(v).empty = false);
     // Every artwork layer the skin stacks, in order; built-ins
     // bake their one `artwork` program.
     let mut ids: Vec<String> = skin

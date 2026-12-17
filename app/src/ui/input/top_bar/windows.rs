@@ -158,7 +158,7 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
 
 fn pin_button(ui: Ui) -> AnyView {
     let label = ui.now_t("windows-on-top");
-    let initial = ui.settings.with_untracked(|s| s.input.always_on_top);
+    let initial = ui.chrome.settings.with_untracked(|s| s.input.always_on_top);
     let mut btn = IconButton::new(if initial { ti::PINNED } else { ti::PIN }, label.clone())
         .size(ControlSize::Small)
         .with_tooltip(label);
@@ -178,7 +178,7 @@ fn pin_button(ui: Ui) -> AnyView {
     widget(btn)
         .key("input-titlebar-pin")
         .bind(move |b: &mut IconButton| {
-            let on = ui.settings.with(|s| s.input.always_on_top);
+            let on = ui.chrome.settings.with(|s| s.input.always_on_top);
             let next_icon = if on { ti::PINNED } else { ti::PIN };
             if b.icon != next_icon {
                 b.icon = next_icon;
@@ -187,13 +187,14 @@ fn pin_button(ui: Ui) -> AnyView {
                 b.selected = on;
             }
         })
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Settings(SettingsMsg::ToggleInputAlwaysOnTop));
+        .on_cx(move |_, _: &Activate, cx| {
+            let next = !ui.chrome.settings.with_untracked(|s| s.input.always_on_top);
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputAlwaysOnTop(next)));
         })
         .into_any()
 }
 
-/// Custom 36px IM titlebar for `WindowKind::Input`, hosting danmaku connection
+/// Custom 36px IM titlebar for `AppWindow::Input`, hosting danmaku connection
 /// status + filter popover on the left and Pin / Live / Appearance / Settings
 /// controls + window chrome buttons on the right.
 pub(in crate::ui::input) fn title_bar(ui: Ui) -> AnyView {
@@ -219,7 +220,7 @@ fn titlebar_vrule() -> AnyView {
 
 pub(super) fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
     let leading_body = dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             widget(
                 Stack::row(0.0)
@@ -237,7 +238,8 @@ pub(super) fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> 
                 crate::ui::danmaku::chat_status_strip(ui),
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                     .visible(move || {
-                        ui.settings.with(|s| s.general.onboarding_done) && ui.input.chat_open.get()
+                        ui.chrome.settings.with(|s| s.general.onboarding_done)
+                            && ui.input.chat_open.get()
                     })
                     .children(crate::ui::danmaku::chat_filter_button(ui)),
             ))
@@ -257,7 +259,7 @@ pub(super) fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> 
     let trailing_body = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.input.width.get() < COMPACT_TITLEBAR_BELOW,
             )
         },

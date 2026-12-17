@@ -417,7 +417,7 @@ impl Manager {
         if self.running.remove(id).is_some() {
             self.host.unload_plugin(id);
         }
-        Self::clear_ui_outputs(id, ui.plugin_stage());
+        Self::clear_ui_outputs(id, ui.plugin);
         ui.plugins.errors.edit(|errors| match error {
             Some(message) => {
                 errors.insert(id.into(), message);
@@ -627,7 +627,7 @@ impl Manager {
                 if !logs.is_empty() || dropped_logs > 0 {
                     crate::diag::plugin_log(id, &logs, dropped_logs);
                 }
-                apply_plugin_update(id, update, ui.plugin_stage());
+                apply_plugin_update(id, update, ui.plugin);
                 if ui
                     .plugins
                     .errors

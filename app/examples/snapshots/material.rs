@@ -3,19 +3,19 @@
 use super::*;
 
 pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::CompiledTheme>) {
-    let original = ui.display.get_untracked();
-    let settings = ui.settings.get_untracked();
-    let reduced = ui.reduced_motion.get_untracked();
-    let now = ui.now.get_untracked();
+    let original = ui.display.display.get_untracked();
+    let settings = ui.chrome.settings.get_untracked();
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    let now = ui.display.now.get_untracked();
     let text=parse("深色彩铅 Colored pencil [color=#B94F49]红色笔触[/color]\n[ruby=ものがたり]故事[/ruby] 与中文、Latin、😀").doc;
-    ui.display.update(|d| {
+    ui.display.display.update(|d| {
         let d = Arc::make_mut(d);
         d.doc = Arc::new(text.clone());
         d.reveal = nanatype_core::Reveal::full(text.unit_count() as u32);
         d.revision += 1;
     });
-    ui.now.set(120_000);
-    ui.reduced_motion.set(false);
+    ui.display.now.set(120_000);
+    ui.chrome.reduced_motion.set(false);
     let id = DocumentId::new(1).unwrap();
     let mut doc = crate::document(id);
     doc.context_mut().set_theme_tokens(theme).unwrap();
@@ -34,13 +34,14 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
         !nanatype::ui::shader_effects::animating(*ui),
         "static material requested animation"
     );
-    ui.reduced_motion.set(true);
+    ui.chrome.reduced_motion.set(true);
     assert_eq!(
         first,
         capture(&mut session),
         "reduced motion removed static material"
     );
-    ui.settings
+    ui.chrome
+        .settings
         .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
     let _ = capture(&mut session);
     let fallback = capture(&mut session);
@@ -58,8 +59,8 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
         emoji_pixels(&fallback) > 40,
         "material fallback lost the color emoji"
     );
-    ui.settings.set(settings.clone());
-    ui.reduced_motion.set(false);
+    ui.chrome.settings.set(settings.clone());
+    ui.chrome.reduced_motion.set(false);
     assert_eq!(
         first,
         capture(&mut session),
@@ -72,8 +73,8 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
             .unwrap();
     }
     std::fs::write(out.join("material-check.json"),serde_json::to_vec_pretty(&serde_json::json!({"static_frames_identical":true,"reduced_motion_preserves_materials":true,"advanced_effects_toggle_roundtrips":true,"requests_animation":false})).unwrap()).unwrap();
-    ui.display.set(original);
-    ui.settings.set(settings);
-    ui.reduced_motion.set(reduced);
-    ui.now.set(now);
+    ui.display.display.set(original);
+    ui.chrome.settings.set(settings);
+    ui.chrome.reduced_motion.set(reduced);
+    ui.display.now.set(now);
 }

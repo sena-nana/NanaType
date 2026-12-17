@@ -255,7 +255,7 @@ fn quote_view_on(
                 nana_ui_core::LengthAtom::Percent(30.),
             ));
             l.max_width = (!v).then_some(LengthSpec::Percent(40.));
-            l.max_height = v.then_some(LengthSpec::Px((ui.display_size.get()[1] * 0.25).max(size)));
+            l.max_height = v.then_some(LengthSpec::Px((ui.display.size.get()[1] * 0.25).max(size)));
         }),
         widget(Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
             l.flex_shrink = Some(1.0);
@@ -327,13 +327,13 @@ mod tests {
             skin,
             crate::i18n::Locale::ZhCn,
         );
-        ui.display_size.set([300., 1200.]);
+        ui.display.size.set([300., 1200.]);
         let id = DocumentId::new(1).unwrap();
         let mut document = RuntimeDocument::new(id);
         document
             .context_mut()
             .mount_view_root(id, move || {
-                let skin = ui.skin.get_untracked();
+                let skin = ui.display.skin.get_untracked();
                 let quote = |label: &str| {
                     ChatRef::new(
                         nanatype_model::ChatUser {
@@ -393,8 +393,8 @@ mod tests {
             (true, [300., 1200.]),
             (false, [1200., 300.]),
         ] {
-            ui.display_size.set(size);
-            ui.settings.update(|s| {
+            ui.display.size.set(size);
+            ui.chrome.settings.update(|s| {
                 let o = &mut Arc::make_mut(s).overlays;
                 o.display.vertical_text = local_vertical;
             });

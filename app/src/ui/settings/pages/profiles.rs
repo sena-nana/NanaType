@@ -16,7 +16,7 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
                 .settings_ui
                 .backup
                 .with(|b| b.profiles.iter().map(|(id, _)| id.clone()).collect());
-            (ids, ui.settings.with(|s| s.general.profile.clone()))
+            (ids, ui.chrome.settings.with(|s| s.general.profile.clone()))
         },
         move |(ids, active)| {
             let rows: Vec<Row> = ids

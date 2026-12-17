@@ -161,7 +161,7 @@ impl super::App {
 
     pub(super) fn bridge_status(&mut self, status: nanatype_bridge::BridgeStatus) {
         use nanatype_bridge::BridgeStatus;
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         if let Some((sink, state)) = crate::ui::link_text::bridge(locale, &status) {
             self.ui.status.links.edit(|links| match sink {
                 nanatype_bridge::Sink::Vts => links.vts = state,

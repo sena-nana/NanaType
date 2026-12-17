@@ -41,8 +41,9 @@ fn scramble_renders_locks_and_retires_without_relayout() {
         settings.playback.reduced_motion = reduced;
         settings.general.characters[0].name = "奈奈 / ML".into();
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-        ui.reduced_motion.set(reduced);
-        ui.asset_urls
+        ui.chrome.reduced_motion.set(reduced);
+        ui.display
+            .asset_urls
             .set(Arc::new(std::collections::HashMap::from([(
                 "lib:ml/test".into(),
                 picture_url.clone(),
@@ -56,7 +57,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
             100_000,
         );
         let original = core.display().doc.clone();
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut session = common::session().mount_at(100_000, w, h, move || {
             nanatype::ui::scene::display_window(ui)
         });
@@ -135,7 +136,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
             .find(|w| w.reason == nanatype_playback::WakeReason::ExitDone)
             .copied();
         assert_eq!(wake.is_some(), enabled && !reduced);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut phases = Vec::new();
         for t in [0, 25, 80, 160, 240, 320, 399, 400] {
             phases.push(frame(
@@ -173,7 +174,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
             );
         }
         assert!(core.display().empty);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         frame(
             &mut session,
             ui,
@@ -198,7 +199,7 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
     ui.settings_ui
         .page
         .set(nanatype::ui::settings::Page::LookPlayback);
-    ui.shader_preview.set(true);
+    ui.chrome.shader_preview.set(true);
     let text = nanatype_markup::parse("机器学习 ML").doc;
     let mut session = common::session().mount_at(100_000, 892, 232, move || {
         dialogue::preview_box(
@@ -225,7 +226,7 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
     );
     assert!(!text_scramble::preview_animating(*ui, 106_000));
     assert!(!session.document().compositor_needs_tick());
-    let skin = ui.skin.get_untracked();
+    let skin = ui.display.skin.get_untracked();
     assert!(dialogue::Base::editor(&skin).scramble.is_none());
     let entrance = nanatype_model::Entrance {
         kind: nanatype_model::EntranceKind::None,
@@ -282,7 +283,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
             100_000,
         );
         core.handle(Cmd::Skip, 101_000);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut session = common::session().mount_at(100_000, w, h, move || {
             nanatype::ui::scene::display_window(ui)
         });
@@ -321,7 +322,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
             .document()
             .context()
             .world()
-            .layout_box(ui.text_port.get_untracked().unwrap())
+            .layout_box(ui.display.text_port.get_untracked().unwrap())
             .unwrap();
         assert!(label.bounds.width > 0. && label.bounds.height > 0.);
         if !vertical {
@@ -385,7 +386,7 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
         Cmd::DraftChanged(nanatype_model::Document::plain("11111")),
         100_000,
     );
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     let mut session = common::session().mount_at(100_000, 892, 232, move || {
         nanatype::ui::scene::display_window(ui)
     });
@@ -396,7 +397,7 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
         Cmd::DraftChanged(nanatype_model::Document::plain("11211")),
         100_500,
     );
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     let after = frame(&mut session, ui, 100_501, 501, "clip-middle-edit", CAPTURES);
     let region = |data: &[u8]| {
         (66..110)

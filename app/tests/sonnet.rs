@@ -56,13 +56,13 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
         settings.playback.reduced_motion = reduced;
         settings.playback.punctuation_pauses = false;
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-        ui.reduced_motion.set(reduced);
+        ui.chrome.reduced_motion.set(reduced);
         let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         core.handle(
             Cmd::SendMarkup("[speed=50ms]瞬息已是夜晚 A sonnet\n星光写成了诗 Light[/speed]".into()),
             base,
         );
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut session = common::session().mount_at(base, width, height, move || {
             nanatype::ui::scene::display_window(ui)
         });
@@ -126,7 +126,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
             .find(|w| w.reason == nanatype_playback::WakeReason::ExitDone)
             .copied();
         assert_eq!(wake.is_some(), enabled && !reduced);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut retirement = Vec::new();
         for t in (0..=720).step_by(40) {
             retirement.push(frame(
@@ -155,7 +155,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
             );
         }
         assert!(core.display().empty);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         frame(
             &mut session,
             ui,
@@ -180,7 +180,7 @@ fn sonnet_preview_plays_once_and_stops_its_clock() {
     ui.settings_ui
         .page
         .set(nanatype::ui::settings::Page::LookPlayback);
-    ui.shader_preview.set(true);
+    ui.chrome.shader_preview.set(true);
     let doc = nanatype_markup::parse("十四行诗 Sonnet").doc;
     let mut session = common::session().mount_at(100_000, 992, 222, move || {
         dialogue::preview_box(
@@ -207,7 +207,7 @@ fn sonnet_preview_plays_once_and_stops_its_clock() {
     );
     assert!(!text_light::preview_animating(*ui, 106_000));
     assert!(!session.document().compositor_needs_tick());
-    ui.shader_preview.set(false);
+    ui.chrome.shader_preview.set(false);
     assert!(!text_light::preview_animating(*ui, 100_120));
 }
 
@@ -222,7 +222,7 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
         100_000,
     );
     core.handle(Cmd::Skip, 100_001);
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     let mut session = common::session().mount_at(100_001, 992, 222, move || {
         nanatype::ui::scene::display_window(ui)
     });
@@ -233,14 +233,14 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
         "skip must not replay every glyph's flash"
     );
     core.handle(Cmd::ClearDisplay, 101_100);
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     frame(&mut session, ui, 101_200, 1199, "scroll-exit", CAPTURES);
     // Other Sonnet tests render concurrently through the shared GPU renderer.
     // Only this display's masks must remain unchanged by scrolling.
     let masks = text_light::cache_counts_for(*ui);
     assert!(masks.0 > 0, "retiring text must have cached glyph masks");
     let generation = session.document().context().world().layout_generation();
-    ui.text_scroll.set(nanatype::ui::overflow::Scroll {
+    ui.display.text_scroll.set(nanatype::ui::overflow::Scroll {
         block: 140.,
         inline: 0.,
     });

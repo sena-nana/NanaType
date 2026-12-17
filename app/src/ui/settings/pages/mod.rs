@@ -102,7 +102,6 @@ use crate::msg::SettingsMsg;
 use crate::msg::{ChatMsg, FileTarget, GlobalAction, Msg, Shortcut, WindowMsg};
 use crate::services::hotkeys::HotkeyState;
 use crate::ui::{I18N, LinkState, SkinRow, Ui};
-use crate::windows::WindowKind;
 
 fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
     use nana_ui::runtime::view::segmented_option;

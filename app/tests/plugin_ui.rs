@@ -71,14 +71,14 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
     let template = Arc::new(compiled.spec);
     let input = SceneInput {
         stage: *root,
-        skin: root.skin.get(),
+        skin: root.display.skin.get(),
         template,
         params: Arc::new(BTreeMap::new()),
-        urls: root.asset_urls.get(),
-        media: root.media_scene,
-        lyrics: root.lyrics_scene,
-        display: root.display,
-        history: root.history,
+        urls: root.display.asset_urls.get(),
+        media: root.scene.media_scene,
+        lyrics: root.scene.lyrics_scene,
+        display: root.display.display,
+        history: root.history.rows,
         size: signal([280.0, 140.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -222,14 +222,14 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
 
     let input = SceneInput {
         stage: *root,
-        skin: root.skin.get(),
+        skin: root.display.skin.get(),
         template,
         params: Arc::new(BTreeMap::new()),
-        urls: root.asset_urls.get(),
-        media: root.media_scene,
-        lyrics: root.lyrics_scene,
-        display: root.display,
-        history: root.history,
+        urls: root.display.asset_urls.get(),
+        media: root.scene.media_scene,
+        lyrics: root.scene.lyrics_scene,
+        display: root.display.display,
+        history: root.history.rows,
         size: signal([320.0, 180.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -426,14 +426,14 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
 
     let input = SceneInput {
         stage: *root,
-        skin: root.skin.get(),
+        skin: root.display.skin.get(),
         template: Arc::new(compiled.spec),
         params: Arc::new(BTreeMap::new()),
-        urls: root.asset_urls.get(),
-        media: root.media_scene,
-        lyrics: root.lyrics_scene,
-        display: root.display,
-        history: root.history,
+        urls: root.display.asset_urls.get(),
+        media: root.scene.media_scene,
+        lyrics: root.scene.lyrics_scene,
+        display: root.display.display,
+        history: root.history.rows,
         size: signal([280.0, 140.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -590,14 +590,14 @@ fn cross_package_dotted_plugin_bindings_and_v_for_update_reactively() {
 
     let input = SceneInput {
         stage: *root,
-        skin: root.skin.get(),
+        skin: root.display.skin.get(),
         template: Arc::new(compiled.spec),
         params: Arc::new(BTreeMap::new()),
-        urls: root.asset_urls.get(),
-        media: root.media_scene,
-        lyrics: root.lyrics_scene,
-        display: root.display,
-        history: root.history,
+        urls: root.display.asset_urls.get(),
+        media: root.scene.media_scene,
+        lyrics: root.scene.lyrics_scene,
+        display: root.display.display,
+        history: root.history.rows,
         size: signal([320.0, 180.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -690,7 +690,7 @@ const state = reactive({ badge: "HYBRID_OK" });
     let skin = registry.load("com.example.hybridskin").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin.clone(), Locale::EnUs);
     assert_eq!(
-        root.scene_stage()
+        root.scene
             .script_package_for(&skin, nanatype_template::TEMPLATE_DIALOGUE),
         Some("com.example.hybridskin".to_owned())
     );

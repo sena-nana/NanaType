@@ -43,7 +43,7 @@ impl MediaHub {
         skin: &LoadedSkin,
         ui: Ui,
     ) {
-        let urls = ui.asset_urls.get_untracked();
+        let urls = ui.display.asset_urls.get_untracked();
         let mut updates: Vec<(String, String)> = Vec::new();
         for asset in assets {
             let key = asset.to_string();
@@ -59,15 +59,15 @@ impl MediaHub {
         }
         let mut next = (*urls).clone();
         next.extend(updates);
-        ui.asset_urls.set(Arc::new(next));
+        ui.display.asset_urls.set(Arc::new(next));
     }
 
     /// Invalidate `asset` and resolve its fresh URL in a single copy-on-write
-    /// update to `ui.asset_urls`.
+    /// update to `ui.display.asset_urls`.
     pub fn invalidate_and_resolve_asset(&self, asset: AssetRef, skin: &LoadedSkin, ui: Ui) {
         let key = asset.to_string();
         let resolved = self.url(&asset, skin);
-        let urls = ui.asset_urls.get_untracked();
+        let urls = ui.display.asset_urls.get_untracked();
         let had = urls.contains_key(&key);
         if !had && resolved.is_none() {
             return;
@@ -84,7 +84,7 @@ impl MediaHub {
                 next.remove(&key);
             }
         }
-        ui.asset_urls.set(Arc::new(next));
+        ui.display.asset_urls.set(Arc::new(next));
     }
 }
 
@@ -123,13 +123,13 @@ impl super::App {
     }
 
     pub(super) fn refresh_assets(&mut self) {
-        let previous = self.ui.asset_urls.with_untracked(|urls| {
+        let previous = self.ui.display.asset_urls.with_untracked(|urls| {
             urls.iter()
                 .filter(|(key, _)| key.starts_with("skin:"))
                 .map(|(_, url)| url.clone())
                 .collect::<Vec<_>>()
         });
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let mut seen = std::collections::HashSet::new();
         let mut stickers = Vec::new();
         let mut rows = Vec::new();
@@ -228,11 +228,10 @@ impl super::App {
             }
         }
         self.appearance.overlay_skins.clear();
-        self.ui.asset_urls.set(Arc::new(urls));
+        self.ui.display.asset_urls.set(Arc::new(urls));
         self.ui.media.stickers.set(Arc::new(rows));
-        self.ui.portraits.set(Arc::new(portraits));
-        self.apply_lyrics_skin();
-        self.sync_custom_overlay_skins();
+        self.ui.display.portraits.set(Arc::new(portraits));
+        self.sync_overlay_skins();
         crate::ui::retire_skin_urls(self.ui, previous);
     }
 

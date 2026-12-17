@@ -6,6 +6,8 @@ use std::sync::Arc;
 use nana_ui::CompiledTheme;
 use nanatype_skin::{LoadedSkin, PreparedSkin, SkinRegistry};
 
+use crate::windows::{AppWindow, OverlayId};
+
 pub struct PreparedOverlaySkin {
     pub skin: Arc<PreparedSkin>,
     pub urls: Arc<HashMap<String, String>>,
@@ -78,11 +80,7 @@ impl AppearanceState {
 impl super::App {
     /// Tint ordinary windows' system title bars with the application chrome.
     pub fn tint_captions(&self) {
-        if let Some(handle) = self
-            .shell
-            .windows
-            .handle(crate::windows::WindowKind::Settings)
-        {
+        if let Some(handle) = self.shell.windows.handle(&AppWindow::Settings) {
             crate::shell::tint_caption(handle, &self.appearance.theme);
         }
     }
@@ -95,9 +93,10 @@ impl super::App {
                 .flat_map(|r| r.image_urls.values().cloned())
                 .collect::<Vec<_>>()
         });
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let off = &self.settings.disabled_packages;
         self.ui
+            .scene
             .external_templates
             .set_if_changed(Arc::new(self.appearance.registry.external_templates(off)));
         self.refresh_external_template_owners();
@@ -148,7 +147,9 @@ impl super::App {
             }
         };
         let active_override = |id: &String| {
-            self.settings.overlays.lyrics.skin.as_deref() == Some(id.as_str())
+            OverlayId::BUILTINS
+                .iter()
+                .any(|ov| ov.skin_override(&self.settings) == Some(id.as_str()))
                 || self
                     .settings
                     .overlays
@@ -164,18 +165,19 @@ impl super::App {
         register_skin_templates(&self.appearance.lyrics_skin);
         register_skin_templates(&self.appearance.skin);
         self.ui
+            .scene
             .external_template_owners
             .set_if_changed(Arc::new(owners));
     }
 
     pub(super) fn refresh_package_diagnostics(&self) {
-        let external = self.ui.external_templates.get_untracked();
+        let external = self.ui.scene.external_templates.get_untracked();
         let diags = crate::ui::scene::check_package_diagnostics(
             &self.appearance.registry,
             &self.appearance.skin,
             &self.settings,
             Some(&*external),
-            self.ui.locale.get_untracked(),
+            self.ui.chrome.locale.get_untracked(),
         );
         self.ui.plugins.validation_diagnostics.set(Arc::new(diags));
     }
@@ -314,7 +316,7 @@ impl super::App {
                 self.notice(
                     format!(
                         "{}: {w}",
-                        personalized.display_name(self.ui.locale.get_untracked().tag())
+                        personalized.display_name(self.ui.chrome.locale.get_untracked().tag())
                     ),
                     false,
                 );
@@ -334,7 +336,7 @@ impl super::App {
             &personalized,
             &Default::default(),
             &self.appearance.skin_families,
-            self.ui.locale.get_untracked().tag(),
+            self.ui.chrome.locale.get_untracked().tag(),
         ));
         // Recording the first per-skin window size may establish an otherwise
         // identical profile. Geometry alone must not replace the playing text.
@@ -345,16 +347,16 @@ impl super::App {
         self.appearance.overlay_skins.clear();
         self.audio_bus_limits();
 
-        self.ui.skin.set(skin.clone());
+        self.ui.display.skin.set(skin.clone());
         let fx = self.session.core.handle(
             nanatype_core::Cmd::SetSkin(Box::new(crate::core_bridge::skin_capabilities(&skin))),
             crate::clock::now_ms(),
         );
         self.apply_effects(fx);
-        self.apply_lyrics_skin();
-        self.sync_custom_overlay_skins();
+        self.sync_overlay_skins();
         self.refresh_external_template_owners();
         self.refresh_package_diagnostics();
+        self.mark_dirty(super::shell::AppDirty::WINDOWS);
     }
 
     pub(super) fn resolve_overlay_skin(
@@ -373,7 +375,7 @@ impl super::App {
         else {
             return (
                 self.appearance.skin.clone(),
-                self.ui.asset_urls.get_untracked(),
+                self.ui.display.asset_urls.get_untracked(),
                 self.appearance.loaded.skin.dialogue.overflow,
             );
         };
@@ -387,7 +389,7 @@ impl super::App {
         let Ok(loaded) = self.appearance.registry.load(override_id) else {
             return (
                 self.appearance.skin.clone(),
-                self.ui.asset_urls.get_untracked(),
+                self.ui.display.asset_urls.get_untracked(),
                 self.appearance.loaded.skin.dialogue.overflow,
             );
         };
@@ -410,9 +412,9 @@ impl super::App {
             &personalized,
             &Default::default(),
             &families,
-            self.ui.locale.get_untracked().tag(),
+            self.ui.chrome.locale.get_untracked().tag(),
         ));
-        let mut urls = (*self.ui.asset_urls.get_untracked()).clone();
+        let mut urls = (*self.ui.display.asset_urls.get_untracked()).clone();
         urls.retain(|k, _| !k.starts_with("skin:"));
         urls.extend(crate::assets::skin_preview_urls(
             &loaded.skin,
@@ -432,62 +434,73 @@ impl super::App {
         (skin, urls, default_overflow)
     }
 
-    pub(super) fn apply_lyrics_skin(&mut self) {
+    pub(super) fn sync_overlay_skins(&mut self) {
+        let all_overlays = OverlayId::all_in(&self.settings);
+        self.ui
+            .scene
+            .runtimes
+            .with_untracked(|r| r.retain_valid(&all_overlays));
+        let mut map = HashMap::new();
         let single_line = self
             .settings
             .lyrics
             .single_line
             .resolve(self.settings.skin.single_line);
-        let override_id = self.settings.overlays.lyrics.skin.clone();
-        let (base_skin, base_urls, default_overflow) =
-            self.resolve_overlay_skin(override_id.as_deref());
-        let skin = resolve_lyrics_overflow_skin(
-            base_skin,
-            self.settings.skin.single_line,
-            single_line,
-            self.settings.skin.overrides.overflow,
-            default_overflow,
-        );
-        if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
-            self.appearance.lyrics_skin = skin.clone();
-            self.ui.lyrics_skin.set(skin);
+        let global_single = self.settings.skin.single_line;
+        let overflow_override = self.settings.skin.overrides.overflow;
+
+        for overlay in all_overlays {
+            let override_id = overlay.skin_override(&self.settings).map(str::to_owned);
+            if overlay == OverlayId::Lyrics {
+                let (base_skin, base_urls, default_overflow) =
+                    self.resolve_overlay_skin(override_id.as_deref());
+                let skin = resolve_lyrics_overflow_skin(
+                    base_skin,
+                    global_single,
+                    single_line,
+                    overflow_override,
+                    default_overflow,
+                );
+                if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
+                    self.appearance.lyrics_skin = skin.clone();
+                    self.ui.lyrics.skin.set(skin.clone());
+                }
+                self.ui.lyrics.urls.set_if_changed(base_urls.clone());
+                if override_id.is_some() || skin.as_ref() != self.appearance.skin.as_ref() {
+                    map.insert(overlay, (skin, base_urls));
+                }
+            } else if let Some(id) = override_id {
+                let (skin, urls, _) = self.resolve_overlay_skin(Some(&id));
+                map.insert(overlay, (skin, urls));
+            }
         }
-        self.ui.lyrics_urls.set_if_changed(base_urls);
+        self.ui.scene.overlay_skins.set(Arc::new(map));
+        self.mark_dirty(super::shell::AppDirty::WINDOWS);
     }
 
-    pub(super) fn sync_custom_overlay_skins(&mut self) {
-        let custom = self.settings.overlays.custom.clone();
-        let mut map = HashMap::with_capacity(custom.len());
-        for cfg in custom {
-            let (skin, urls, _) = self.resolve_overlay_skin(cfg.overlay.skin.as_deref());
-            map.insert(cfg.id, (skin, urls));
-        }
-        self.ui.custom_overlay_skins.set(Arc::new(map));
-    }
-
-    /// How much `kind` zooms its content now ([`crate::windows::zoom`]).
-    pub fn zoom(&self, kind: crate::windows::WindowKind) -> f32 {
+    /// How much `win` zooms its content now ([`crate::windows::zoom`]).
+    pub fn zoom(&self, win: &AppWindow) -> f32 {
         crate::windows::zoom(
-            kind,
+            win,
             &self.settings,
             self.ui.settings_ui.system_text_scale.get_untracked(),
         )
     }
 
-    /// Zoom `kind`'s content to the UI scale, and give it the minimum size
+    /// Zoom `win`'s content to the UI scale, and give it the minimum size
     /// that zoom needs (a smaller window grows to it at once). Broadcast
     /// windows are left alone.
-    pub fn apply_zoom(&mut self, kind: crate::windows::WindowKind) {
-        let Some(minimum) = crate::windows::minimum_size(kind, self.zoom(kind)) else {
+    pub fn apply_zoom(&mut self, win: &AppWindow) {
+        let zoom = self.zoom(win);
+        let Some(minimum) = crate::windows::minimum_size(win, zoom) else {
             return;
         };
-        let id = kind.id();
+        let Some(id) = self.shell.windows.window_id(win) else {
+            return;
+        };
         self.shell
             .commands
-            .push(nana_ui_platform::host::WindowCommand::SetContentZoom {
-                id,
-                zoom: self.zoom(kind),
-            });
+            .push(nana_ui_platform::host::WindowCommand::SetContentZoom { id, zoom });
         self.shell
             .commands
             .push(nana_ui_platform::host::WindowCommand::SetSizeLimits {
@@ -495,31 +508,34 @@ impl super::App {
                 minimum: Some(minimum),
                 maximum: None,
             });
+        self.mark_dirty(super::shell::AppDirty::WINDOWS);
     }
 
     /// [`Self::apply_zoom`] for every window that is open.
     pub fn apply_zoom_all(&mut self) {
-        for kind in crate::windows::WindowKind::ALL {
-            if self.shell.windows.is_open(kind) {
-                self.apply_zoom(kind);
+        for win in AppWindow::FIXED {
+            if self.shell.windows.is_open(&win) {
+                self.apply_zoom(&win);
             }
         }
     }
 
     pub(super) fn apply_saved_sizes(&mut self) {
-        let cmds = self.ui.external_templates.with_untracked(|ext| {
-            self.ui.custom_overlay_skins.with_untracked(|custom_skins| {
+        let cmds = self.ui.scene.external_templates.with_untracked(|ext| {
+            self.ui.scene.overlay_skins.with_untracked(|overlay_skins| {
                 saved_overlay_size_commands(
                     &self.shell.windows,
                     &self.appearance.skin,
-                    &self.appearance.lyrics_skin,
                     ext,
-                    custom_skins,
+                    overlay_skins,
                     &self.settings,
                 )
             })
         });
-        self.shell.commands.extend(cmds);
+        if !cmds.is_empty() {
+            self.shell.commands.extend(cmds);
+            self.mark_dirty(super::shell::AppDirty::WINDOWS);
+        }
     }
 
     /// Refresh operator chrome without reloading assets or changing content boxes.
@@ -532,57 +548,44 @@ impl super::App {
         let (theme, output) = crate::ui::kit::theme::compile_both(chrome);
         self.appearance.theme = theme;
         self.appearance.output_theme = output;
-        self.ui.chrome_dark.set(chrome.dark);
-        self.ui.chrome_accent.set(chrome.accent);
-        self.ui.chrome_contrast.set(chrome.high_contrast);
+        self.ui.chrome.chrome_dark.set(chrome.dark);
+        self.ui.chrome.chrome_accent.set(chrome.accent);
+        self.ui.chrome.chrome_contrast.set(chrome.high_contrast);
         self.tint_captions();
+        self.mark_dirty(super::shell::AppDirty::DOC_ENV);
     }
 }
 
 pub(super) fn saved_overlay_size_commands(
     windows: &crate::windows::WindowManager,
     skin: &PreparedSkin,
-    lyrics_skin: &PreparedSkin,
     external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
-    custom_skins: &HashMap<String, (Arc<PreparedSkin>, Arc<HashMap<String, String>>)>,
+    overlay_skins: &crate::ui::stage::OverlaySkins,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
     saved_overlay_size_commands_with(
         |target| Some((windows.frame(target)?, windows.window_id(target)?)),
         skin,
-        lyrics_skin,
         external,
-        custom_skins,
+        overlay_skins,
         settings,
     )
 }
 
 pub(super) fn saved_overlay_size_commands_with(
     mut lookup: impl FnMut(
-        &crate::windows::ManagedWindow,
+        &AppWindow,
     ) -> Option<(nanatype_settings::Placement, nana_ui_platform::WindowId)>,
     skin: &PreparedSkin,
-    lyrics_skin: &PreparedSkin,
     external: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
-    custom_skins: &HashMap<String, (Arc<PreparedSkin>, Arc<HashMap<String, String>>)>,
+    overlay_skins: &crate::ui::stage::OverlaySkins,
     settings: &nanatype_settings::Settings,
 ) -> Vec<nana_ui_platform::host::WindowCommand> {
     let mut cmds = Vec::new();
-    let targets = crate::windows::WindowKind::OVERLAYS
-        .into_iter()
-        .filter_map(crate::windows::OverlayId::from_kind)
-        .chain(
-            settings
-                .overlays
-                .custom
-                .iter()
-                .map(|cfg| crate::windows::OverlayId::Custom(cfg.id.clone())),
-        );
-    for overlay in targets {
-        let target = crate::windows::ManagedWindow::Overlay(overlay.clone());
+    for overlay in OverlayId::all_in(settings) {
+        let target = AppWindow::Overlay(overlay.clone());
         if let Some((frame, id)) = lookup(&target) {
-            let size =
-                overlay.size_with_templates(skin, lyrics_skin, external, custom_skins, settings);
+            let size = overlay.size_with_templates(skin, overlay_skins, external, settings);
             cmds.push(nana_ui_platform::host::WindowCommand::SetBounds {
                 id,
                 position: (frame.x as f32, frame.y as f32),

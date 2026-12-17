@@ -176,11 +176,11 @@ pub(crate) use nanatype_core::archive::doc_assets;
 
 /// Synchronize an actual editor event before reactive views read the draft.
 pub fn sync_rich_draft(ui: Ui, rich: nana_ui_core::RichText) -> Document {
-    let look = crate::ui::dialogue::Base::editor(&ui.skin.get_untracked()).look();
+    let look = crate::ui::dialogue::Base::editor(&ui.display.skin.get_untracked()).look();
     let doc = crate::ui::rich::from_rich(&rich, &look);
-    ui.editor_value.set(rich);
+    ui.editor.value.set(rich);
     ui.status.diagnostics.set(Arc::new(Vec::new()));
-    ui.draft.set(Arc::new(doc.clone()));
+    ui.editor.draft.set(Arc::new(doc.clone()));
     doc
 }
 
@@ -205,7 +205,7 @@ impl super::App {
     /// Parse markup text and replace the rich draft document and line metadata.
     pub(super) fn set_markup_draft(&mut self, text: &str) {
         let parsed = parse(text);
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let diags: Vec<String> = parsed
             .diagnostics
             .iter()
@@ -232,8 +232,8 @@ impl super::App {
     }
 
     fn set_parsed_draft(&mut self, doc: Document, meta: nanatype_model::LineMeta) {
-        self.ui.editor_value.set(self.editor_rich(&doc));
-        self.ui.draft.set(Arc::new(doc.clone()));
+        self.ui.editor.value.set(self.editor_rich(&doc));
+        self.ui.editor.draft.set(Arc::new(doc.clone()));
         self.run(nanatype_core::Cmd::DraftMeta(meta));
         self.run(nanatype_core::Cmd::DraftChanged(doc));
         self.refresh_completion();
@@ -247,12 +247,12 @@ impl super::App {
 
     /// `doc` as the editor's rich text.
     pub(super) fn editor_rich(&self, doc: &Document) -> nana_ui_core::RichText {
-        let urls = self.ui.asset_urls.get_untracked();
+        let urls = self.ui.display.asset_urls.get_untracked();
         self.appearance.editor_rich(
             doc,
             self.settings.assets.sticker_scale,
             &urls,
-            self.ui.locale.get_untracked(),
+            self.ui.chrome.locale.get_untracked(),
         )
     }
 
@@ -283,7 +283,7 @@ impl super::App {
         use nana_ui::runtime::{RichAttrMask, RichEditCommand};
         use nana_ui_core::{PaintColor, RichSpanStyle, RichTextShadow, RichTextStroke};
 
-        let attrs = self.ui.sel_attrs.get_untracked();
+        let attrs = self.ui.editor.sel_attrs.get_untracked();
         let look = self.editor_look();
         let uniform = |mask: RichAttrMask| !attrs.mixed.contains(mask);
         let paint = |c: nanatype_model::Rgba8| PaintColor::srgb(crate::skin_theme::rgba(c));

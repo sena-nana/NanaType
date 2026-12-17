@@ -48,7 +48,7 @@ fn vote_status(ui: Ui, chat: &ChatSceneState) -> Vec<String> {
 
 fn vote_section(ui: Ui) -> AnyView {
     let status = Row::inset(dynamic(
-        move || ui.chat_scene.with(|c| vote_status(ui, c)),
+        move || ui.scene.chat_scene.with(|c| vote_status(ui, c)),
         |lines| {
             widget(Stack::column(0.0).gap_step(gap::step::HAIR).padding_step(
                 crate::ui::kit::inset::step::CARD,
@@ -118,8 +118,9 @@ fn vote_section(ui: Ui) -> AnyView {
 fn song_queue(ui: Ui) -> Row {
     Row::inset(dynamic(
         move || {
-            ui.chat_scene
-                .with(|c| (c.now_song.clone(), c.songs.clone(), ui.locale.get()))
+            ui.scene
+                .chat_scene
+                .with(|c| (c.now_song.clone(), c.songs.clone(), ui.chrome.locale.get()))
         },
         move |(now, songs, locale)| {
             let mut lines: Vec<AnyView> = Vec::new();
@@ -342,7 +343,7 @@ fn keyword_section(ui: Ui) -> AnyView {
                 ),
             ),
             live_line(move || {
-                ui.chat_scene.with(|c| {
+                ui.scene.chat_scene.with(|c| {
                     if c.keywords.is_empty() {
                         return ui.now_t("interact-keywords-none");
                     }
@@ -358,8 +359,8 @@ fn keyword_section(ui: Ui) -> AnyView {
 }
 
 fn countdown_status(ui: Ui) -> String {
-    let now = ui.clock_scene.with(|c| c.unix_ms);
-    ui.chat_scene.with(|c| {
+    let now = ui.scene.clock_scene.with(|c| c.unix_ms);
+    ui.scene.chat_scene.with(|c| {
         let cd = &c.stream.countdown;
         let left = cd.remaining_ms(now).div_ceil(1000);
         let clock = if left >= 3600 {
@@ -430,8 +431,9 @@ fn countdown_section(ui: Ui) -> AnyView {
 fn todo_list(ui: Ui) -> Row {
     Row::inset(dynamic(
         move || {
-            ui.settings
-                .with(|s| (s.interaction.todos.clone(), ui.locale.get()))
+            ui.chrome
+                .settings
+                .with(|s| (s.interaction.todos.clone(), ui.chrome.locale.get()))
         },
         move |(todos, locale)| {
             let mut lines: Vec<AnyView> = Vec::new();

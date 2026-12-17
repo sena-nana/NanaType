@@ -75,7 +75,7 @@ pub fn audit(
     theme: Arc<nana_ui::CompiledTheme>,
 ) {
     let display_shot = |name: &str, ui: Ui, w, h| {
-        nanatype::clock::capture_at(ui.now.get_untracked(), || {
+        nanatype::clock::capture_at(ui.display.now.get_untracked(), || {
             shot(name, out, w, h, theme.clone(), |doc, id| {
                 doc.context_mut()
                     .mount_view_root(id, move || {
@@ -92,7 +92,7 @@ pub fn audit(
                 .unwrap();
         });
     };
-    let skin = ui.skin.get_untracked();
+    let skin = ui.display.skin.get_untracked();
     let period_ms = match skin.meta.id.as_str() {
         "nanatype.night" => 6000,
         "nanatype.bubble" => 5000,
@@ -102,17 +102,17 @@ pub fn audit(
     if period_ms > 0 {
         let frames = if period_ms == 24000 { 16 } else { 8 };
         for i in 0..=frames {
-            ui.now.set(120_000 + i * period_ms / frames);
+            ui.display.now.set(120_000 + i * period_ms / frames);
             display_shot(&format!("motion-{i:02}"), ui, w, h);
         }
         for i in 0..2 {
-            ui.reduced_motion.set(true);
-            ui.now.set(120_000 + i * 1750);
+            ui.chrome.reduced_motion.set(true);
+            ui.display.now.set(120_000 + i * 1750);
             display_shot(&format!("reduced-{i}"), ui, w, h);
-            ui.reduced_motion.set(false);
+            ui.chrome.reduced_motion.set(false);
             input_shot(&format!("input-still-{i}"), w, ih);
         }
-        ui.reduced_motion.set(false);
+        ui.chrome.reduced_motion.set(false);
     }
     // Long names plus quote/@, ruby and line breaks use the real composer
     // and display builders, including the text viewport's clipping.
@@ -120,28 +120,28 @@ pub fn audit(
     // retains the configured region height rather than stretching with chrome.
     let mut stress_skin = (*skin).clone();
     stress_skin.dialogue.region[1] += 140.0;
-    ui.skin.set(Arc::new(stress_skin));
-    let mut settings = (*ui.settings.get_untracked()).clone();
+    ui.display.skin.set(Arc::new(stress_skin));
+    let mut settings = (*ui.chrome.settings.get_untracked()).clone();
     settings.general.characters[0].name = "奈奈与联机伙伴・A Very Long Speaker Name".into();
-    ui.settings.set(Arc::new(settings));
+    ui.chrome.settings.set(Arc::new(settings));
     let text = parse("[ruby=ものがたり]故事[/ruby]继续，今天也请多关照。\n第二行是长台词，用来检查装饰、换行与边界。\n第三行仍然清晰。[at=1001 name=星野ほたる]").doc;
-    ui.draft.set(Arc::new(text.clone()));
-    ui.editor_value.set(nanatype::ui::rich::to_rich(
+    ui.editor.draft.set(Arc::new(text.clone()));
+    ui.editor.value.set(nanatype::ui::rich::to_rich(
         &text,
         &nanatype::ui::rich::Env {
             look: &dialogue::Base::editor(&skin).look(),
-            urls: &ui.asset_urls.get_untracked(),
+            urls: &ui.display.asset_urls.get_untracked(),
             editor: true,
-            locale: ui.locale.get_untracked(),
+            locale: ui.chrome.locale.get_untracked(),
         },
     ));
-    let mut view = (*ui.display.get_untracked()).clone();
+    let mut view = (*ui.display.display.get_untracked()).clone();
     view.doc = Arc::new(text.clone());
     view.speaker.name = "奈奈与联机伙伴・A Very Long Speaker Name".into();
     view.reveal = nanatype_core::Reveal::full(text.unit_count() as u32);
     view.revision += 1;
-    ui.display.set(Arc::new(view));
-    ui.now.set(150_000);
+    ui.display.display.set(Arc::new(view));
+    ui.display.now.set(150_000);
     // Wide visual-novel skins retain their original columns and menu row;
     // review them at 960px, compact dialogue skins at 560px.
     let narrow_width = w.min(if skin.meta.id == "nanatype.crayon" {

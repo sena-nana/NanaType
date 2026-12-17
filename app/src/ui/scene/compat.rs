@@ -166,21 +166,20 @@ pub fn check_skin_against_active_overlays(
         }
     };
 
-    use crate::canvas::Canvas;
+    use crate::windows::OverlayId;
     // The lyrics window is checked only while it follows the main skin.
-    let follows = |canvas: Canvas| match canvas {
-        Canvas::Danmaku => settings.history.chat.separate,
-        Canvas::Lyrics => settings.overlays.lyrics.skin.is_none(),
-        Canvas::Display | Canvas::History => true,
+    let follows = |id: &OverlayId| match id {
+        OverlayId::Danmaku => settings.history.chat.separate,
+        OverlayId::Lyrics => settings.overlays.lyrics.skin.is_none(),
+        OverlayId::Display | OverlayId::History => true,
+        OverlayId::Custom(_) => false,
     };
-    for canvas in [
-        Canvas::Display,
-        Canvas::History,
-        Canvas::Danmaku,
-        Canvas::Lyrics,
-    ] {
-        if canvas.overlay(settings).visible && follows(canvas) {
-            push_resolved(canvas.template(settings, skin, external));
+    for id in OverlayId::BUILTINS {
+        if id.active_in(settings)
+            && follows(&id)
+            && let Some(resolved) = id.template(settings, skin, external)
+        {
+            push_resolved(resolved);
         }
     }
     for cfg in &settings.overlays.custom {
@@ -255,8 +254,9 @@ pub fn check_global_skin_compat_for_ui(
     skin: &PreparedSkin,
     locale: Locale,
 ) -> (Option<String>, Option<String>) {
-    let external = ui.external_templates.get_untracked();
+    let external = ui.scene.external_templates.get_untracked();
     let issues = ui
+        .chrome
         .settings
         .with_untracked(|s| check_skin_against_active_overlays(skin, s, Some(&*external)));
     if issues.is_empty() {

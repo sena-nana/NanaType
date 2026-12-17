@@ -49,9 +49,9 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
         settings.history.max_items = 1000;
         let settings = Arc::new(settings);
         let ui = Ui::new(settings.clone(), skin.clone(), Locale::ZhCn);
-        ui.asset_urls.set(Arc::new(urls));
-        ui.reduced_motion.set(name == "reduced");
-        ui.chat.width.set(960.0);
+        ui.display.asset_urls.set(Arc::new(urls));
+        ui.chrome.reduced_motion.set(name == "reduced");
+        ui.danmaku.width.set(960.0);
         let text = match name {
             "wave" | "multi_output" => "[wave]波浪动效 Retained wave[/wave]".into(),
             "combo" => "[wave][rainbow]波浪彩虹 Combined[/rainbow][/wave]".into(),
@@ -76,11 +76,11 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
                 core.handle(Cmd::Skip, 1);
             }
         }
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         // Compare the same frozen content/status in both static and GPU
         // variants; status-specific decorations must be measured while active.
         if name.starts_with("shader_") {
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 match skin.meta.id.as_str() {
                     "nanatype.livechat" => {
@@ -95,6 +95,7 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
             });
         }
         ui.history
+            .rows_raw
             .set(Arc::new(core.history().iter().cloned().collect()));
         let doc = common::mount_doc((track + 1) as u64, Some(false), move || {
             if name == "plugin_heavy" {
@@ -106,14 +107,14 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
                 .unwrap();
                 nanatype::ui::scene::render_scene(nanatype::ui::scene::SceneInput {
                     stage: *ui,
-                    skin: ui.skin.get(),
+                    skin: ui.display.skin.get(),
                     template: Arc::new(compiled.spec),
                     params: Arc::new(std::collections::BTreeMap::new()),
-                    urls: ui.asset_urls.get(),
-                    media: ui.media_scene,
-                    lyrics: ui.lyrics_scene,
-                    display: ui.display,
-                    history: ui.history,
+                    urls: ui.display.asset_urls.get(),
+                    media: ui.scene.media_scene,
+                    lyrics: ui.scene.lyrics_scene,
+                    display: ui.display.display,
+                    history: ui.history.rows,
                     size: nana_ui::runtime::view::signal([960.0, 540.0]),
                     single_line: nana_ui::runtime::view::signal(false),
                     is_vertical: nana_ui::runtime::view::signal(false),
@@ -363,7 +364,7 @@ fn main() {
                             || nanatype::ui::sweep::animating(*track_ui)
                             || nanatype::ui::shader_effects::animating(*track_ui);
                         if runtime_animation {
-                            track_ui.now.set(ms);
+                            track_ui.display.now.set(ms);
                         }
                         session
                             .document_mut()

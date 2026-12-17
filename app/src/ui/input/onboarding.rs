@@ -24,7 +24,7 @@ use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::theme::{Chrome, palette};
 use crate::ui::kit::{self, Type, gap, icon};
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 /// Accent highlight ring thickness drawn around the active coach-mark target.
 pub(super) const COACH_RING: f32 = 2.0;
@@ -56,7 +56,7 @@ pub(super) enum CoachTarget {
 
 /// Active target highlighted while onboarding is incomplete.
 pub(super) fn active_target(ui: Ui) -> Option<CoachTarget> {
-    if ui.settings.with(|s| s.general.onboarding_done) {
+    if ui.chrome.settings.with(|s| s.general.onboarding_done) {
         return None;
     }
     Some(match ui.onboarding.step.get() {
@@ -76,7 +76,11 @@ pub(super) fn is_target(ui: Ui, target: CoachTarget) -> bool {
 /// relative to `onboard_stage_node` so hand-drawn SVG arrows point accurately at
 /// any window width or platform chrome direction.
 pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
-    if ui.settings.with_untracked(|s| s.general.onboarding_done) {
+    if ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.general.onboarding_done)
+    {
         return;
     }
     let world = doc.context().world();
@@ -126,13 +130,13 @@ fn finish_onboarding() -> Msg {
 fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
     let popup = ui.input.popup.get();
     let live_done = match step {
-        0 => !ui.display.with(|d| d.empty),
-        1 => ui.settings.with(|s| {
+        0 => !ui.display.display.with(|d| d.empty),
+        1 => ui.chrome.settings.with(|s| {
             s.skin.id != nanatype_skin::DEFAULT_SKIN
                 || !s.general.active_character().name.trim().is_empty()
                 || s.general.profile.is_some()
         }),
-        2 => ui.settings.with(|s| {
+        2 => ui.chrome.settings.with(|s| {
             s.output.display.enabled || s.overlays.any_locked() || s.overlays.any_custom_visible()
         }),
         _ => matches!(
@@ -244,9 +248,9 @@ pub(super) fn inline_stage(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (
-                ui.settings.with(|s| s.general.onboarding_done),
+                ui.chrome.settings.with(|s| s.general.onboarding_done),
                 overlay_suppressed(ui),
-                ui.locale.get(),
+                ui.chrome.locale.get(),
             )
         },
         move |(done, suppressed, _)| {
@@ -429,9 +433,9 @@ fn arrow_view(ui: Ui, step: u8) -> AnyView {
             let url = arrow_data_url(
                 step,
                 Chrome {
-                    dark: ui.chrome_dark.get(),
-                    accent: ui.chrome_accent.get(),
-                    high_contrast: ui.chrome_contrast.get(),
+                    dark: ui.chrome.chrome_dark.get(),
+                    accent: ui.chrome.chrome_accent.get(),
+                    high_contrast: ui.chrome.chrome_contrast.get(),
                 },
             );
             let paint = &mut box_.layout_mut().paint;
@@ -606,6 +610,7 @@ fn language_picker(ui: Ui) -> AnyView {
         .map(|(v, l)| SelectOption::new(v, l))
         .collect();
     let current = ui
+        .chrome
         .settings
         .with_untracked(|s| s.general.locale.clone().unwrap_or_else(|| "system".into()));
     widget(
@@ -631,6 +636,7 @@ fn language_picker(ui: Ui) -> AnyView {
             .key("onboard-language-select")
             .bind(move |s: &mut Select| {
                 let v: Arc<str> = ui
+                    .chrome
                     .settings
                     .with(|x| x.general.locale.clone().unwrap_or_else(|| "system".into()))
                     .into();
@@ -681,7 +687,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
                 visible: true,
             }));
             cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(sample)));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
         })
         .into_any(),
         _ => {

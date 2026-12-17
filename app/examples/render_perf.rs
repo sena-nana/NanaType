@@ -74,7 +74,7 @@ fn main() {
         settings.playback.reduced_motion = reduced;
         let settings = Arc::new(settings);
         let ui = Ui::new(settings.clone(), skin.clone(), Locale::ZhCn);
-        ui.reduced_motion.set(reduced);
+        ui.chrome.reduced_motion.set(reduced);
         let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         for _ in 0..history_rows.max(1) {
             core.handle(Cmd::SendMarkup(text.into()), 0);
@@ -82,8 +82,9 @@ fn main() {
                 core.handle(Cmd::Skip, 1);
             }
         }
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         ui.history
+            .rows_raw
             .set(Arc::new(core.history().iter().cloned().collect()));
         let doc = common::mount_doc(1, Some(false), move || {
             use nana_ui::runtime::view::IntoView;
@@ -106,7 +107,7 @@ fn main() {
                 nanatype::clock::capture_at(ms, || {
                     let start = Instant::now();
                     if dialogue::display_animating(*ui, ms) {
-                        ui.now.set(ms);
+                        ui.display.now.set(ms);
                     }
                     session
                         .document_mut()

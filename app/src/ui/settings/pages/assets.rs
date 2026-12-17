@@ -49,7 +49,7 @@ fn list_or_empty(ui: Ui, rows: Vec<Row>, empty_key: &str) -> Row {
 
 pub(super) fn assets(ui: Ui) -> AnyView {
     let dirs = dynamic(
-        move || (ui.media.sticker_packs.get(), ui.locale.get()),
+        move || (ui.media.sticker_packs.get(), ui.chrome.locale.get()),
         move |(packs, _)| {
             use crate::stickers::Phase;
             // The collab presets live on the Packages page; this list is the
@@ -131,11 +131,14 @@ pub(super) fn assets(ui: Ui) -> AnyView {
         },
     );
     let phrases = dynamic(
-        move || ui.settings.with(|s| s.assets.phrases.len()),
+        move || ui.chrome.settings.with(|s| s.assets.phrases.len()),
         move |n| {
             let rows: Vec<Row> = (0..*n)
                 .map(|i| {
-                    let p = ui.settings.with_untracked(|s| s.assets.phrases[i].clone());
+                    let p = ui
+                        .chrome
+                        .settings
+                        .with_untracked(|s| s.assets.phrases[i].clone());
                     let action = Shortcut::Global(GlobalAction::Phrase(i));
                     // Two lines: name, hotkey, send and remove; then the
                     // content across the full width.
@@ -174,6 +177,7 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                         )
                         .bind(move |w: &mut Switch| {
                             w.checked = ui
+                                .chrome
                                 .settings
                                 .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
                         })

@@ -38,7 +38,7 @@ fn preview(ui: Ui) -> AnyView {
     let list = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.input
                     .script_form
                     .with(|f| f.as_ref().map(|f| (f.source.clone(), f.rules))),
@@ -263,7 +263,7 @@ pub(super) fn import_pane_for(ui: Ui, width: Option<Signal<f32>>) -> AnyView {
     .children(dynamic(
         move || {
             let w = width.map_or_else(|| ui.input.width.get(), |s| s.get());
-            (ui.locale.get(), w < IMPORT_STACK_BELOW)
+            (ui.chrome.locale.get(), w < IMPORT_STACK_BELOW)
         },
         move |(_, stacked)| import_body(ui, *stacked),
     ))

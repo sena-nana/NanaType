@@ -16,7 +16,7 @@ use super::{I18N, Ui};
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::kit::theme::{Chrome, palette};
 use crate::ui::kit::{self, Type, float_shadow, gap, inset};
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 const ILLUSTRATION_W: f32 = 112.0;
 const ILLUSTRATION_H: f32 = 80.0;
@@ -99,7 +99,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     }
     let title = widget(Text::new(ui.now_t("tray-hint-title")).style(title_style)).bind(
         move |t: &mut Text| {
-            let next = I18N.t_in(ui.locale.get(), "tray-hint-title");
+            let next = I18N.t_in(ui.chrome.locale.get(), "tray-hint-title");
             if t.value != next {
                 t.value = next;
             }
@@ -115,7 +115,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     )
     .key("tray-hint-close")
     .bind(move |button: &mut IconButton| {
-        let label: Arc<str> = I18N.t_in(ui.locale.get(), "tray-hint-close").into();
+        let label: Arc<str> = I18N.t_in(ui.chrome.locale.get(), "tray-hint-close").into();
         if button.label != label {
             button.label = Arc::clone(&label);
             if let Some(tooltip) = &mut button.tooltip {
@@ -147,7 +147,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             .color(SemanticColorRole::Muted),
     )
     .bind(move |t: &mut Text| {
-        let next = I18N.t_in(ui.locale.get(), "tray-hint-body");
+        let next = I18N.t_in(ui.chrome.locale.get(), "tray-hint-body");
         if t.value != next {
             t.value = next;
         }
@@ -160,13 +160,13 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     )
     .key("tray-hint-reopen")
     .bind(move |b: &mut Button| {
-        let next = I18N.t_in(ui.locale.get(), "tray-hint-reopen");
+        let next = I18N.t_in(ui.chrome.locale.get(), "tray-hint-reopen");
         if b.label != next {
             b.label = next;
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
     });
 
     let quit = widget(
@@ -176,7 +176,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     )
     .key("tray-hint-quit")
     .bind(move |b: &mut Button| {
-        let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
+        let next = I18N.t_in(ui.chrome.locale.get(), "tray-hint-quit");
         if b.label != next {
             b.label = next;
         }
@@ -203,9 +203,9 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     .key("tray-hint-svg")
     .bind(move |box_: &mut Stack| {
         let url = svg_data_url(Chrome {
-            dark: ui.chrome_dark.get(),
-            accent: ui.chrome_accent.get(),
-            high_contrast: ui.chrome_contrast.get(),
+            dark: ui.chrome.chrome_dark.get(),
+            accent: ui.chrome.chrome_accent.get(),
+            high_contrast: ui.chrome.chrome_contrast.get(),
         });
         let paint = &mut box_.layout_mut().paint;
         let changed = !matches!(
@@ -298,7 +298,7 @@ mod tests {
             for dark in [false, true] {
                 for scale in [1.0f32, 1.5, 2.0] {
                     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
-                    ui.chrome_dark.set(dark);
+                    ui.chrome.chrome_dark.set(dark);
                     let id = DocumentId::new(1).unwrap();
                     let mut doc = RuntimeDocument::new(id);
                     doc.context_mut()
@@ -429,7 +429,7 @@ mod tests {
                             msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(
                                 |msg| matches!(
                                     *msg,
-                                    Msg::Window(WindowMsg::Show(WindowKind::Input))
+                                    Msg::Window(WindowMsg::Show(AppWindow::Input))
                                 )
                             )),
                             "{locale:?}: reopen click must emit Show(Input)"

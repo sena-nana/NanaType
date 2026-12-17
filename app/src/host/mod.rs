@@ -21,12 +21,12 @@ use nana_ui::{
 use nana_ui_platform::host::WindowCommand;
 use nana_ui_platform::{WindowEvent, WindowId};
 
-use crate::app::App;
+use crate::app::{App, AppDirty};
 use crate::clock;
 use crate::msg::{HostMsg, Msg, StickerMsg, WindowMsg};
 use crate::ui::overflow;
 use crate::ui::{dialogue, history, input, quick, settings, tray_hint};
-use crate::windows::{ManagedWindow, OverlayId, WindowKind};
+use crate::windows::{AppWindow, OverlayId};
 
 use editor_bridge::EditorBridge;
 use theme_env::ThemeEnv;
@@ -156,62 +156,22 @@ impl FramePolicy {
     }
 }
 
-fn template_has_marquee(node: &nanatype_template::TemplateNode) -> bool {
-    use nanatype_template::TemplateNodeKind;
-    match &node.kind {
-        TemplateNodeKind::Marquee { .. } => true,
-        TemplateNodeKind::Box { children, .. }
-        | TemplateNodeKind::Row { children, .. }
-        | TemplateNodeKind::Column { children, .. } => children.iter().any(template_has_marquee),
-        TemplateNodeKind::List { item, .. } => template_has_marquee(item),
-        TemplateNodeKind::KitComponent { slots, .. }
-        | TemplateNodeKind::LegacyHostStage { slots, .. } => slots
-            .values()
-            .any(|children| children.iter().any(template_has_marquee)),
-        TemplateNodeKind::Text { .. }
-        | TemplateNodeKind::RichText { .. }
-        | TemplateNodeKind::Image { .. } => false,
-    }
-}
-
-fn resolve_custom_template(
-    ui: crate::ui::Ui,
-    id: &str,
-) -> Option<(bool, nanatype_template::TemplateSpec)> {
-    let (active, template_id, force_universal) = ui.settings.with_untracked(|s| {
-        let cfg = s.overlays.custom.iter().find(|c| c.id == id)?;
-        let out_enabled = s.output.custom.get(id).is_some_and(|o| o.enabled);
-        Some((
-            cfg.overlay.visible || out_enabled,
-            cfg.template.clone(),
-            cfg.overlay.force_universal_template,
-        ))
-    })?;
-    if !active {
-        return Some((false, nanatype_template::TemplateSpec::default()));
-    }
-    let custom_skin = ui
-        .custom_overlay_skins
-        .with_untracked(|map| map.get(id).map(|(sk, _)| sk.clone()));
-    let fallback_skin = ui.skin.get_untracked();
-    let eff_skin = custom_skin.as_deref().unwrap_or(fallback_skin.as_ref());
-    let spec = ui.external_templates.with_untracked(|ext| {
-        crate::canvas::resolve_overlay_template(&template_id, eff_skin, Some(ext), force_universal)
-            .map(|r| r.spec.clone())
-    })?;
-    Some((true, spec))
-}
-
 /// The skin frame rate setting, within the rates it offers.
 fn skin_fps(ui: crate::ui::Ui) -> u32 {
     let [slow, fast] = nanatype_settings::SKIN_FRAME_RATES;
-    let rate = ui.settings.with_untracked(|s| s.skin.frame_rate);
+    let rate = ui.chrome.settings.with_untracked(|s| s.skin.frame_rate);
     if rate > slow { fast } else { slow }
 }
 
-fn max_frame_rate(win: Option<&ManagedWindow>) -> Option<NonZeroU32> {
+fn max_frame_rate(
+    win: Option<&AppWindow>,
+    custom_scrollable: impl FnOnce(&OverlayId) -> bool,
+) -> Option<NonZeroU32> {
     match win {
-        Some(ManagedWindow::Overlay(OverlayId::History | OverlayId::Danmaku)) => {
+        Some(AppWindow::Overlay(OverlayId::History | OverlayId::Danmaku)) => {
+            Some(NonZeroU32::new(HISTORY_FPS).expect("non-zero"))
+        }
+        Some(AppWindow::Overlay(overlay @ OverlayId::Custom(_))) if custom_scrollable(overlay) => {
             Some(NonZeroU32::new(HISTORY_FPS).expect("non-zero"))
         }
         _ => None,
@@ -222,14 +182,14 @@ const HISTORY_FPS: u32 = 60;
 
 fn frame_policy(
     ui: crate::ui::Ui,
-    win: Option<&ManagedWindow>,
+    win: Option<&AppWindow>,
     now: u64,
     follow: &overflow::Follow,
     pager: &overflow::Pager,
 ) -> FramePolicy {
     let skin_fps = skin_fps(ui);
     match win {
-        Some(ManagedWindow::Overlay(overlay @ (OverlayId::Display | OverlayId::Lyrics))) => {
+        Some(AppWindow::Overlay(overlay @ (OverlayId::Display | OverlayId::Lyrics))) => {
             let lyrics = *overlay == OverlayId::Lyrics;
             let stage = if lyrics { ui.lyrics_display() } else { *ui };
             let scene = dialogue::frame_demand(stage, now);
@@ -239,8 +199,8 @@ fn frame_policy(
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
-            let marquee = crate::ui::scene::renderer::marquees_live()
-                && !stage.reduced_motion.get_untracked();
+            let marquee = stage.display.runtime().marquees_live()
+                && !stage.chrome.reduced_motion.get_untracked();
             let tick_clock = scene.tick_clock || marquee;
             let demand = if tick_clock || scene.render_only || follow_wants {
                 FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
@@ -249,11 +209,14 @@ fn frame_policy(
                     FrameDemand::At(clock::instant(at))
                 })
             };
-            FramePolicy::single(stage.now, tick_clock, demand)
+            FramePolicy::single(stage.display.now, tick_clock, demand)
         }
-        Some(ManagedWindow::Overlay(overlay @ (OverlayId::History | OverlayId::Danmaku))) => {
+        Some(AppWindow::Overlay(overlay @ (OverlayId::History | OverlayId::Danmaku))) => {
             if *overlay == OverlayId::Danmaku
-                && !ui.settings.with_untracked(|s| s.history.chat.separate)
+                && !ui
+                    .chrome
+                    .settings
+                    .with_untracked(|s| s.history.chat.separate)
             {
                 return FramePolicy::default();
             }
@@ -270,46 +233,45 @@ fn frame_policy(
                     FrameDemand::At(clock::instant(at))
                 })
             };
-            FramePolicy::single(stage.history_now, scene.tick_clock, demand)
+            FramePolicy::single(stage.history.now, scene.tick_clock, demand)
         }
-        Some(ManagedWindow::Overlay(OverlayId::Custom(custom_id))) => {
-            use nanatype_template::{BindingNamespace, LegacyHostStageKind};
-
-            let Some((true, spec)) = resolve_custom_template(ui, custom_id) else {
+        Some(AppWindow::Overlay(overlay @ OverlayId::Custom(custom_id))) => {
+            let meta = ui.chrome.settings.with_untracked(|s| {
+                let cfg = s.overlays.custom.iter().find(|c| c.id == *custom_id)?;
+                let out_enabled = s.output.custom.get(custom_id).is_some_and(|o| o.enabled);
+                if !(cfg.overlay.visible || out_enabled) {
+                    return None;
+                }
+                let fallback = ui.display.skin.get_untracked();
+                ui.scene.resolve_overlay_meta_for(overlay, s, &fallback)
+            });
+            let Some(meta) = meta else {
                 return FramePolicy::default();
             };
-            let uses_dialogue = spec.uses_legacy_host_stage(LegacyHostStageKind::Dialogue)
-                || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
-            let uses_lyrics = spec.used_namespaces.contains(&BindingNamespace::Lyrics);
-            let uses_log = spec.uses_legacy_host_stage(LegacyHostStageKind::Log);
-            let uses_history =
-                uses_log || spec.used_namespaces.contains(&BindingNamespace::History);
-            let uses_danmaku = uses_log || spec.used_namespaces.contains(&BindingNamespace::Chat);
-            let has_marquee = template_has_marquee(&spec.root);
 
-            let disp = if uses_dialogue {
+            let disp = if meta.uses_dialogue {
                 dialogue::frame_demand(*ui, now)
             } else {
                 Default::default()
             };
-            let lyr = if uses_lyrics {
+            let lyr = if meta.uses_lyrics {
                 dialogue::frame_demand(ui.lyrics_display(), now)
             } else {
                 Default::default()
             };
-            let hist = if uses_history {
+            let hist = if meta.uses_history {
                 history::frame_demand(*ui, now)
             } else {
                 Default::default()
             };
-            let danmaku = if uses_danmaku {
+            let danmaku = if meta.uses_danmaku {
                 history::frame_demand(ui.danmaku_log(), now)
             } else {
                 Default::default()
             };
-            let marquee = has_marquee
-                && crate::ui::scene::renderer::marquees_live()
-                && !ui.reduced_motion.get_untracked();
+            let marquee = meta.has_marquee
+                && ui.scene.runtime(overlay).marquees_live()
+                && !ui.chrome.reduced_motion.get_untracked();
             let tick_clock = disp.tick_clock
                 || lyr.tick_clock
                 || hist.tick_clock
@@ -345,20 +307,23 @@ fn frame_policy(
             FramePolicy {
                 clocks: [
                     (
-                        (uses_dialogue || marquee).then_some(ui.now),
+                        (meta.uses_dialogue || marquee).then_some(ui.display.now),
                         disp.tick_clock || marquee,
                     ),
                     (
-                        (uses_lyrics || marquee).then_some(ui.lyrics_now),
+                        (meta.uses_lyrics || marquee).then_some(ui.lyrics.now),
                         lyr.tick_clock || marquee,
                     ),
-                    (uses_history.then_some(ui.history_now), hist.tick_clock),
-                    (uses_danmaku.then_some(ui.danmaku_now), danmaku.tick_clock),
+                    (meta.uses_history.then_some(ui.history.now), hist.tick_clock),
+                    (
+                        meta.uses_danmaku.then_some(ui.danmaku.now),
+                        danmaku.tick_clock,
+                    ),
                 ],
                 demand,
             }
         }
-        Some(ManagedWindow::Settings) => {
+        Some(AppWindow::Settings) => {
             let preview = crate::ui::preview::animating(*ui, now);
             let tick_clock = settings::links_pulsing(ui);
             let fps = if preview { skin_fps } else { 30 };
@@ -372,7 +337,7 @@ fn frame_policy(
             };
             FramePolicy::single(ui.settings_ui.pulse_ms, tick_clock, demand)
         }
-        Some(ManagedWindow::Input) => {
+        Some(AppWindow::Input) => {
             use crate::ui::shader_effects::Wake;
             let wake = crate::ui::shader_effects::input_wake(*ui);
             FramePolicy {
@@ -413,19 +378,7 @@ fn post_native_handle(
 
 impl Host {
     fn prepare_outputs(&mut self, context: &RuntimeProgramContext<Msg>) {
-        self.app.note_gpu(context.gpu());
-        let locale = self.app.ui.locale.get_untracked();
-        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
-        self.app.shell.output.prepare(
-            &self.app.settings,
-            &sizes,
-            context.gpu(),
-            locale,
-            self.app.ui.status.output,
-        );
-        if let Some(at) = self.app.shell.output.take_cleanup_schedule() {
-            self.app.session.scheduler.output_cleanup(at);
-        }
+        self.app.prepare_outputs(context.gpu());
     }
 
     fn finish(&mut self) -> RuntimeProgramUpdate {
@@ -434,18 +387,19 @@ impl Host {
         }
         self.app
             .ui
+            .chrome
             .shader_epoch
             .set_if_changed(crate::ui::shader_effects::policy_epoch());
         self.editor.drive(&mut self.app, &mut self.docs);
-        if let Some(doc) = self.docs.get_mut(&WindowKind::Input.id()) {
+        if let Some(doc) = self.docs.get_mut(&AppWindow::INPUT_ID) {
             crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
             crate::ui::input::onboarding::sync_anchors(self.app.ui, doc);
         }
         self.focus_quick();
-        if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
+        if let Some(doc) = self.docs.get_mut(&AppWindow::HISTORY_ID) {
             history::focus_search(*self.app.ui, doc, &mut self.history_search_open);
         }
-        if let Some(doc) = self.docs.get_mut(&WindowKind::Danmaku.id()) {
+        if let Some(doc) = self.docs.get_mut(&AppWindow::DANMAKU_ID) {
             history::focus_search(
                 self.app.ui.danmaku_log(),
                 doc,
@@ -454,8 +408,14 @@ impl Host {
         }
         self.theme_env.sync_doc_env(&mut self.docs, &self.app);
         let input_visible = self.app.input_visible();
-        self.theme_env
-            .show_toasts(&mut self.docs, &mut self.app.shell.toasts, input_visible);
+        let mut toasts = self.app.take_toasts();
+        if !toasts.is_empty() {
+            self.theme_env
+                .show_toasts(&mut self.docs, &mut toasts, input_visible);
+            if !toasts.is_empty() {
+                self.app.restore_toasts(toasts);
+            }
+        }
         let mut result = self.app.update_result();
         result.redraw = pending_redraw(&self.docs);
         result
@@ -463,11 +423,10 @@ impl Host {
 
     /// Put the caret in the quick bar once it is summoned (and mounted).
     fn focus_quick(&mut self) {
-        if !self.app.shell.quick.take_focus() {
+        if !self.app.take_quick_focus() {
             return;
         }
-        let (Some(field), Some(doc)) =
-            (self.quick_field, self.docs.get_mut(&WindowKind::Quick.id()))
+        let (Some(field), Some(doc)) = (self.quick_field, self.docs.get_mut(&AppWindow::QUICK_ID))
         else {
             return;
         };
@@ -478,8 +437,7 @@ impl Host {
     }
 
     fn sticker_can_advance(&self, id: WindowId) -> bool {
-        let input_hidden =
-            WindowKind::from_id(id) == Some(WindowKind::Input) && !self.app.input_visible();
+        let input_hidden = id == AppWindow::INPUT_ID && !self.app.input_visible();
         let while_hidden_output = self
             .window_output(id)
             .is_some_and(|config| config.while_hidden && !config.suspended);
@@ -487,37 +445,37 @@ impl Host {
             .can_advance(id, input_hidden, while_hidden_output)
     }
 
-    fn mount(&mut self, id: WindowId, win: &ManagedWindow) -> Result<(), String> {
+    fn mount(&mut self, id: WindowId, win: &AppWindow) -> Result<(), String> {
         let doc_id = DocumentId::new(id.0 + 1).ok_or("document id")?;
         let mut doc = RuntimeDocument::new(doc_id);
         let ui = self.app.ui;
         self.theme_env
             .init_window_theme(id, win, &mut doc, &self.app);
         let context = doc.context_mut();
-        crate::apply_locale(context, ui.locale.get_untracked());
+        crate::apply_locale(context, ui.chrome.locale.get_untracked());
         let err = |e: FrameworkError| e.to_string();
         match win {
-            ManagedWindow::Overlay(OverlayId::Display) => {
+            AppWindow::Overlay(OverlayId::Display) => {
                 context
                     .mount_view_root(doc_id, move || crate::ui::scene::display_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Overlay(OverlayId::Lyrics) => {
+            AppWindow::Overlay(OverlayId::Lyrics) => {
                 context
                     .mount_view_root(doc_id, move || crate::ui::scene::lyrics_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Overlay(OverlayId::History) => {
+            AppWindow::Overlay(OverlayId::History) => {
                 context
                     .mount_view_root(doc_id, move || crate::ui::scene::history_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Overlay(OverlayId::Danmaku) => {
+            AppWindow::Overlay(OverlayId::Danmaku) => {
                 context
                     .mount_view_root(doc_id, move || crate::ui::scene::danmaku_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Overlay(OverlayId::Custom(custom_id)) => {
+            AppWindow::Overlay(OverlayId::Custom(custom_id)) => {
                 let cid = custom_id.clone();
                 context
                     .mount_view_root(doc_id, move || {
@@ -525,12 +483,12 @@ impl Host {
                     })
                     .map_err(err)?;
             }
-            ManagedWindow::Script => {
+            AppWindow::Script => {
                 context
                     .mount_view_root(doc_id, move || input::script_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Settings => {
+            AppWindow::Settings => {
                 let (_, stack) = context
                     .mount_view_root(doc_id, move || {
                         let stack = entity_ref::<ToastStack>();
@@ -541,7 +499,7 @@ impl Host {
                     .map_err(err)?;
                 self.theme_env.register_toasts(id, stack);
             }
-            ManagedWindow::Quick => {
+            AppWindow::Quick => {
                 let (_, field) = context
                     .mount_view_root(doc_id, move || quick::quick_window(ui))
                     .map_err(err)?;
@@ -560,12 +518,12 @@ impl Host {
                     .map_err(err)?;
                 self.quick_field = Some(field);
             }
-            ManagedWindow::TrayHint => {
+            AppWindow::TrayHint => {
                 context
                     .mount_view_root(doc_id, move || tray_hint::tray_hint_window(ui))
                     .map_err(err)?;
             }
-            ManagedWindow::Input => {
+            AppWindow::Input => {
                 let (_, (editor, stack)) = context
                     .mount_view_root(doc_id, move || input::input_window(ui))
                     .map_err(err)?;
@@ -614,11 +572,11 @@ impl RuntimeProgram for Host {
             last_keystroke: None,
         };
         host.stickers.ensure_window(
-            WindowKind::Input.id(),
+            AppWindow::INPUT_ID,
             context.gpu(),
-            host.app.ui.reduced_motion.get_untracked(),
+            host.app.ui.chrome.reduced_motion.get_untracked(),
         );
-        host.mount(WindowKind::Input.id(), &ManagedWindow::Input)?;
+        host.mount(AppWindow::INPUT_ID, &AppWindow::Input)?;
         Ok((host, Vec::new()))
     }
 
@@ -650,13 +608,13 @@ impl RuntimeProgram for Host {
                 return RuntimeProgramUpdate::default();
             }
             self.app.set_input_popup(*panel);
-            return RuntimeProgramUpdate::redraw(WindowKind::Input.id());
+            return RuntimeProgramUpdate::redraw(AppWindow::INPUT_ID);
         }
         if matches!(
             &message,
             Msg::Host(HostMsg::SaveGeometry) | Msg::Window(WindowMsg::SaveGeometry)
         ) {
-            self.app.shell.geometry_save_scheduled = false;
+            self.app.clear_geometry_save_scheduled();
             self.app.save_geometry();
             return RuntimeProgramUpdate::default();
         }
@@ -678,9 +636,11 @@ impl RuntimeProgram for Host {
             Msg::Host(HostMsg::SetInputPopup(_) | HostMsg::SaveGeometry) => {}
             other => self.app.update(other),
         }
-        self.prepare_outputs(context);
-        self.stickers
-            .sync_catalog(context.gpu(), self.app.ui.reduced_motion.get_untracked());
+        self.app.prepare_outputs_if_dirty(context.gpu());
+        self.stickers.sync_catalog(
+            context.gpu(),
+            self.app.ui.chrome.reduced_motion.get_untracked(),
+        );
         if self.stickers.take_rebuild() {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
@@ -692,13 +652,11 @@ impl RuntimeProgram for Host {
     }
 
     fn theme(&self) -> Arc<CompiledTheme> {
-        self.app.appearance.theme.clone()
+        self.app.theme().clone()
     }
 
     fn window_material_mode_for(&self, id: WindowId) -> MaterialEffect {
         self.app
-            .shell
-            .windows
             .window_for_id(id)
             .map_or(MaterialEffect::Solid, |win| {
                 win.material_for(&self.app.settings)
@@ -706,16 +664,16 @@ impl RuntimeProgram for Host {
     }
 
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
-        match WindowKind::from_id(id) {
-            Some(WindowKind::Input) if crate::windows::input_is_translucent(&self.app.settings) => {
+        match AppWindow::from_fixed_id(id) {
+            Some(AppWindow::Input) if crate::windows::input_is_translucent(&self.app.settings) => {
                 0.0
             }
             Some(
-                WindowKind::Input
-                | WindowKind::Settings
-                | WindowKind::Script
-                | WindowKind::Quick
-                | WindowKind::TrayHint,
+                AppWindow::Input
+                | AppWindow::Settings
+                | AppWindow::Script
+                | AppWindow::Quick
+                | AppWindow::TrayHint,
             ) => 1.0,
             _ => 0.0,
         }
@@ -731,14 +689,12 @@ impl RuntimeProgram for Host {
         }
         let win = self
             .app
-            .shell
-            .windows
             .window_for_id(id)
             .ok_or_else(|| format!("unknown window {id:?}"))?;
         self.stickers.ensure_window(
             id,
             context.gpu(),
-            self.app.ui.reduced_motion.get_untracked(),
+            self.app.ui.chrome.reduced_motion.get_untracked(),
         );
         self.mount(id, &win)
     }
@@ -760,66 +716,23 @@ impl RuntimeProgram for Host {
             WindowEvent::Ready { id, geometry } => {
                 self.sticker_gate
                     .update_minimized(id, geometry.physical_size);
-                if let Some(win) = self.app.shell.windows.window_for_id(id) {
-                    let handle = context.window();
-                    self.app.shell.windows.ready(&win, handle.clone());
-                    if let Some(kind) = win.kind() {
-                        if kind == WindowKind::Settings {
-                            self.app.tint_captions();
-                        }
-                        self.app.apply_zoom(kind);
-                    }
-                    if win.is_overlay()
-                        || matches!(win, ManagedWindow::Quick | ManagedWindow::TrayHint)
-                    {
-                        self.app.shell.commands.push(
-                            WindowCommand::SetNativeWindowControlsVisible {
-                                id,
-                                visible: false,
-                                duration: std::time::Duration::ZERO,
-                            },
-                        );
-                    }
-                    self.app.shell.windows.record_geometry(&win, geometry);
-                    match &win {
-                        ManagedWindow::Input => {
-                            nanatype_diag::event!(
-                                crate::diag::INPUT_READY,
-                                since_launch_ms = crate::clock::now_ms()
-                            );
-                            self.app.sync_input_edge_snap();
-                            post_native_handle(handle, &self.app.ctx, |h| {
-                                Msg::Window(WindowMsg::InputHwnd(h))
-                            });
-                        }
-                        ManagedWindow::Quick => {
-                            post_native_handle(handle, &self.app.ctx, |h| {
-                                Msg::Window(WindowMsg::QuickHwnd(h))
-                            });
-                        }
-                        ManagedWindow::Overlay(OverlayId::Custom(custom_id)) => {
-                            let cid = custom_id.clone();
-                            self.app.ui.custom_overlay_sizes.update(|sizes| {
-                                let map = Arc::make_mut(sizes);
-                                map.insert(cid, [geometry.logical_size.0, geometry.logical_size.1]);
-                            });
-                        }
-                        _ => {}
-                    }
+                let handle = context.window();
+                if let Some(handle_msg) = self.app.window_ready(id, handle.clone(), geometry) {
+                    post_native_handle(handle, &self.app.ctx, handle_msg);
                 }
             }
             WindowEvent::FocusChanged { id, focused } => {
-                if !focused && id == WindowKind::Quick.id() && self.app.shell.quick.is_visible() {
+                if !focused && id == AppWindow::QUICK_ID && self.app.quick_visible() {
                     self.app.hide_quick_preserving_draft();
                 }
             }
             WindowEvent::Moved { id, geometry } => {
-                let Some(win) = self.app.shell.windows.window_for_id(id) else {
+                let Some(win) = self.app.window_for_id(id) else {
                     return RuntimeProgramUpdate::default();
                 };
                 let size_changed =
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, &win, geometry);
-                if win == ManagedWindow::Input {
+                if win == AppWindow::Input {
                     self.app.on_input_moved(geometry);
                 }
                 if !size_changed {
@@ -830,39 +743,38 @@ impl RuntimeProgram for Host {
             WindowEvent::Resized { id, geometry } => {
                 self.sticker_gate
                     .update_minimized(id, geometry.physical_size);
-                if let Some(win) = self.app.shell.windows.window_for_id(id) {
+                if let Some(win) = self.app.window_for_id(id) {
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, &win, geometry);
                 }
             }
             WindowEvent::VisibilityChanged { id, hidden } => {
                 self.sticker_gate.set_visibility(id, hidden);
             }
-            WindowEvent::CloseRequested { id } => match self.app.shell.windows.window_for_id(id) {
-                Some(ManagedWindow::Settings) | None => {
-                    self.app.shell.windows.close_settings();
+            WindowEvent::CloseRequested { id } => match self.app.window_for_id(id) {
+                Some(AppWindow::Settings) | None => {
+                    self.app.close_settings_window();
                     return RuntimeProgramUpdate {
                         window_commands: vec![WindowCommand::Close(id)],
                         ..RuntimeProgramUpdate::default()
                     };
                 }
-                Some(ManagedWindow::TrayHint) => {
-                    self.app.shell.windows.dismiss_tray_hint();
+                Some(AppWindow::TrayHint) => {
+                    self.app.dismiss_tray_hint();
                     return RuntimeProgramUpdate {
                         window_commands: vec![WindowCommand::Close(id)],
                         ..RuntimeProgramUpdate::default()
                     };
                 }
-                Some(ManagedWindow::Quick) => {
+                Some(AppWindow::Quick) => {
                     self.app.update(Msg::QuickHide);
                 }
-                Some(ManagedWindow::Script) => {
-                    self.app.ui.input.script_form.set(None);
-                    self.app.shell.windows.close_script();
+                Some(AppWindow::Script) => {
+                    self.app.close_script_window();
                 }
-                Some(ManagedWindow::Input) => {
+                Some(AppWindow::Input) => {
                     self.app.request_input_close();
                 }
-                Some(ManagedWindow::Overlay(overlay)) => {
+                Some(AppWindow::Overlay(overlay)) => {
                     self.app
                         .settings_msg(crate::msg::SettingsMsg::SetOverlayVisible {
                             target: overlay,
@@ -872,22 +784,12 @@ impl RuntimeProgram for Host {
             },
             WindowEvent::Closed { id } => {
                 self.sticker_gate.clear_window(id);
-                if id == WindowKind::Settings.id() {
-                    self.app.ui.skin_drafts.set(HashMap::new());
-                    if self.app.ui.settings_ui.recording.get_untracked().is_some() {
-                        self.app.update(Msg::RecordHotkey(None));
-                    }
-                }
-                self.app.shell.windows.closed(id);
-                if id == WindowKind::Input.id() {
-                    self.app.shell.hotkeys.set_input_window(0);
-                }
-                if id == WindowKind::Quick.id() {
+                if id == AppWindow::QUICK_ID {
                     self.quick_field = None;
-                    self.app.quick_closed();
                 }
+                self.app.window_closed(id);
                 let pending = take_closed_document_messages(&mut self.docs, id);
-                if !self.app.shell.quitting {
+                if !self.app.is_quitting() {
                     for msg in pending {
                         context.dispatch(msg);
                     }
@@ -898,24 +800,18 @@ impl RuntimeProgram for Host {
                 self.app.file_chosen(result.id, result.paths);
             }
             WindowEvent::AppearanceChanged { appearance, .. } => {
-                self.app.appearance.system_dark =
-                    matches!(appearance, nana_ui_platform::SystemAppearance::Dark);
-                if self.app.settings.accessibility.chrome == nanatype_settings::ChromeMode::System {
-                    self.app.refresh_theme();
-                }
+                self.app.set_system_appearance(matches!(
+                    appearance,
+                    nana_ui_platform::SystemAppearance::Dark
+                ));
             }
-            WindowEvent::TextScaleChanged { scale, .. }
-                if self.app.ui.settings_ui.system_text_scale.get_untracked() != Some(scale) =>
-            {
-                self.app.ui.settings_ui.system_text_scale.set(Some(scale));
-                self.app.apply_zoom_all();
+            WindowEvent::TextScaleChanged { scale, .. } => {
+                self.app.set_system_text_scale(scale);
             }
             WindowEvent::HighContrastChanged { high_contrast, .. } => {
                 self.theme_env.clear_doc_env();
-                if self.app.appearance.system_high_contrast != high_contrast {
-                    self.app.appearance.system_high_contrast = high_contrast;
-                    self.app.refresh_theme();
-                }
+                self.app.mark_dirty(AppDirty::DOC_ENV);
+                self.app.set_system_high_contrast(high_contrast);
             }
             _ => {}
         }
@@ -928,18 +824,21 @@ impl RuntimeProgram for Host {
         input: RoutedInput<'_>,
         _: &RuntimeProgramContext<Msg>,
     ) -> Result<RuntimeProgramUpdate, FrameworkError> {
-        if let Some(win) = self.app.shell.windows.window_for_id(id)
-            && let ManagedWindow::Overlay(overlay) = &win
-            && let Some(cfg) = overlay.window_config(&self.app.settings)
+        if let Some(win) = self.app.window_for_id(id)
+            && let Some(overlay) = win.overlay()
+            && let Some(lock) = self.app.overlay_lock(overlay)
         {
-            let lock = cfg.lock;
+            let scrollable = self
+                .app
+                .overlay_meta(overlay)
+                .is_some_and(|meta| meta.is_scrollable);
             let doc = self.docs.get(&id);
-            let passive = overlay::passive_scroll_hit(doc, overlay, input.pointer_hit);
+            let passive = overlay::passive_scroll_hit(doc, scrollable, input.pointer_hit);
             if let Some(position) = overlay::menu_position(
                 lock,
                 &input.event.payload,
                 input.disposition.handled && !passive,
-            ) && let Some(handle) = self.app.shell.windows.handle(&win)
+            ) && let Some(handle) = self.app.window_handle(&win)
                 && let Some(menu) =
                     crate::services::overlay_menu::Snapshot::new(overlay.clone(), self.app.ui)
             {
@@ -948,31 +847,19 @@ impl RuntimeProgram for Host {
             }
             if let Some(command) = overlay::command(
                 id,
-                overlay,
+                scrollable,
                 lock,
                 &input.event.payload,
                 input.disposition.handled
                     && !passive
-                    && !overlay::wants_wheel_zoom(overlay, lock, &input.event.payload),
-                self.app.shell.windows.frame(&win),
+                    && !overlay::wants_wheel_zoom(scrollable, lock, &input.event.payload),
+                self.app.window_frame(&win),
             ) {
-                if let WindowCommand::SetBounds { position, size, .. } = &command {
-                    let (position, size) = (*position, *size);
-                    self.app.shell.windows.moved(&win, Some(position), size);
-                    if let OverlayId::Custom(cid) = overlay {
-                        self.app.ui.custom_overlay_sizes.update(|sizes| {
-                            let map = Arc::make_mut(sizes);
-                            map.insert(cid.clone(), [size.0, size.1]);
-                        });
-                    }
-                    self.app
-                        .set_overlay_size_for(overlay, Some([size.0, size.1]));
-                }
-                self.app.shell.commands.push(command);
+                self.app.handle_overlay_command(&win, overlay, command);
                 return Ok(self.finish());
             }
         }
-        if WindowKind::from_id(id) == Some(WindowKind::Input) {
+        if id == AppWindow::INPUT_ID {
             let draft_focused = self
                 .docs
                 .get(&id)
@@ -1015,18 +902,7 @@ impl RuntimeProgram for Host {
     }
 
     fn window_output(&self, id: WindowId) -> Option<nana_ui::WindowOutputConfig> {
-        let win = self.app.shell.windows.window_for_id(id)?;
-        let overlay = win.overlay()?;
-        self.app
-            .ui
-            .status
-            .runtime_output_sizes
-            .with_untracked(|sizes| {
-                self.app
-                    .shell
-                    .output
-                    .config(overlay, &self.app.settings, sizes)
-            })
+        self.app.window_output_config(id)
     }
 
     fn window_frame_presented(
@@ -1035,7 +911,7 @@ impl RuntimeProgram for Host {
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
         self.sticker_gate.mark_presented(id);
-        if WindowKind::from_id(id) == Some(WindowKind::Input)
+        if id == AppWindow::INPUT_ID
             && let Some(doc) = self.docs.get_mut(&id)
         {
             self.theme_env.rebase_frame_zero_animations(id, doc);
@@ -1045,7 +921,8 @@ impl RuntimeProgram for Host {
             perf.frame(id, false, self.docs.get(&id), context.presentation_work());
         }
         if crate::ui::shader_effects::has_notices()
-            || self.app.ui.shader_epoch.get_untracked() != crate::ui::shader_effects::policy_epoch()
+            || self.app.ui.chrome.shader_epoch.get_untracked()
+                != crate::ui::shader_effects::policy_epoch()
         {
             return self.finish();
         }
@@ -1059,25 +936,10 @@ impl RuntimeProgram for Host {
         context: &RuntimeProgramContext<Msg>,
     ) {
         self.sticker_gate.mark_output_frame(id);
-        let Some(win) = self.app.shell.windows.window_for_id(id) else {
-            return;
-        };
-        let Some(overlay) = win.overlay() else {
-            return;
-        };
-        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
-        let locale = self.app.ui.locale.get_untracked();
-        let report = self.app.shell.output.on_frame(
-            overlay,
-            &self.app.settings,
-            &sizes,
-            frame,
-            context.gpu(),
-            locale,
-            clock::now_ms(),
-            self.app.ui.status.output,
-        );
-        if !report.active {
+        let (active, perf_sample) =
+            self.app
+                .on_output_frame(id, frame, context.gpu(), clock::now_ms());
+        if !active {
             return;
         }
         if let Some(perf) = &mut self.perf {
@@ -1088,25 +950,10 @@ impl RuntimeProgram for Host {
                 nana_ui::PresentationWork::default(),
             );
         }
-        if let Some((user_msg, detail)) = report.outcome.error {
-            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = overlay.diag_code(); "{detail}");
-            if self.app.shell.last_spout_error.as_deref() != Some(user_msg) {
-                self.app.shell.last_spout_error = Some(user_msg.to_owned());
-                self.app.notice(user_msg.to_owned(), true);
-            }
-        } else {
-            self.app.shell.last_spout_error = None;
-        }
-        if let Some((sent, ms)) = report.outcome.perf
+        if let Some((sent, ms)) = perf_sample
             && let Some(perf) = &mut self.perf
         {
             perf.spout(id, sent, ms);
-        }
-        if let Some(at) = report.cleanup_schedule {
-            self.app.session.scheduler.output_cleanup(at);
-        }
-        if report.needs_cleanup_now {
-            context.dispatch(Msg::OutputCleanup);
         }
     }
 
@@ -1116,31 +963,15 @@ impl RuntimeProgram for Host {
         status: nana_ui::WindowOutputStatus,
         _context: &RuntimeProgramContext<Msg>,
     ) {
-        if let Some(win) = self.app.shell.windows.window_for_id(id)
-            && let Some(overlay) = win.overlay()
-        {
-            nanatype_diag::report!(crate::diag::WINDOW_OUTPUT, window = overlay.diag_code(); "{status:?}");
-            let locale = self.app.ui.locale.get_untracked();
-            if crate::output::resolve(overlay, &self.app.settings)
-                .output()
-                .is_some()
-            {
-                self.app.shell.output.status_changed(
-                    overlay,
-                    &status,
-                    locale,
-                    Some(self.app.ui.status.output),
-                );
-            }
-        }
+        self.app.report_window_output_status(id, status);
     }
 
     fn frame_demand(&self, id: WindowId) -> FrameDemand {
-        if WindowKind::from_id(id) == Some(WindowKind::Input) && self.editor.completion_unsettled {
+        if id == AppWindow::INPUT_ID && self.editor.completion_unsettled {
             return FrameDemand::At(Instant::now());
         }
         // Keep drawing Settings until a pending jump to a setting has landed.
-        if WindowKind::from_id(id) == Some(WindowKind::Settings)
+        if id == AppWindow::SETTINGS_ID
             && self
                 .app
                 .ui
@@ -1150,8 +981,8 @@ impl RuntimeProgram for Host {
         {
             return FrameDemand::At(Instant::now());
         }
-        let win = self.app.shell.windows.window_for_id(id);
-        let follow = if matches!(win, Some(ManagedWindow::Overlay(OverlayId::Lyrics))) {
+        let win = self.app.window_for_id(id);
+        let follow = if matches!(win, Some(AppWindow::Overlay(OverlayId::Lyrics))) {
             &self.viewport.lyrics_follow
         } else {
             &self.viewport.follow
@@ -1166,8 +997,7 @@ impl RuntimeProgram for Host {
         .demand;
         let demand = match demand {
             FrameDemand::Continuous(_) | FrameDemand::At(_)
-                if WindowKind::from_id(id) == Some(WindowKind::Input)
-                    && !self.app.input_visible() =>
+                if id == AppWindow::INPUT_ID && !self.app.input_visible() =>
             {
                 FrameDemand::OnDemand
             }
@@ -1178,7 +1008,7 @@ impl RuntimeProgram for Host {
                 self.stickers.next_at(
                     id,
                     clock::now_ms(),
-                    self.app.ui.reduced_motion.get_untracked(),
+                    self.app.ui.chrome.reduced_motion.get_untracked(),
                 )
             })
             .flatten();
@@ -1193,8 +1023,12 @@ impl RuntimeProgram for Host {
     }
 
     fn max_frame_rate(&self, id: WindowId) -> Option<NonZeroU32> {
-        let win = self.app.shell.windows.window_for_id(id);
-        max_frame_rate(win.as_ref())
+        let win = self.app.window_for_id(id);
+        max_frame_rate(win.as_ref(), |overlay| {
+            self.app
+                .overlay_meta(overlay)
+                .is_some_and(|m| m.is_scrollable)
+        })
     }
 
     fn sync_animation_clock(&mut self, epoch: Instant) {
@@ -1204,11 +1038,12 @@ impl RuntimeProgram for Host {
     fn prepare_window_frame(&mut self, id: WindowId, context: &RuntimeProgramContext<Msg>) {
         self.app
             .ui
+            .chrome
             .shader_epoch
             .set_if_changed(crate::ui::shader_effects::policy_epoch());
         if let Some(doc) = self.docs.get_mut(&id) {
             self.theme_env.wake_animation_clock(doc);
-            if WindowKind::from_id(id) == Some(WindowKind::Input) {
+            if id == AppWindow::INPUT_ID {
                 self.theme_env.capture_pre_flush_tracks(id, doc);
             }
         }
@@ -1220,7 +1055,7 @@ impl RuntimeProgram for Host {
         }
         let now = clock::now_ms();
         clock::begin_frame(now);
-        let reduced = self.app.ui.reduced_motion.get_untracked();
+        let reduced = self.app.ui.chrome.reduced_motion.get_untracked();
         if self.sticker_can_advance(id) {
             if self.stickers.prepare(id, context.gpu(), now, reduced) {
                 self.sticker_gate.mark_uploaded(id);
@@ -1231,13 +1066,15 @@ impl RuntimeProgram for Host {
         if self.stickers.take_rebuild() {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
-        match WindowKind::from_id(id) {
-            Some(WindowKind::Input) => self.editor.anchor_completion(&self.app, &mut self.docs),
-            Some(WindowKind::Display) => {
+        match AppWindow::from_fixed_id(id) {
+            Some(AppWindow::Input) => self.editor.anchor_completion(&self.app, &mut self.docs),
+            Some(AppWindow::Overlay(OverlayId::Display)) => {
                 self.viewport.follow_display(&mut self.app, &self.docs, now)
             }
-            Some(WindowKind::Lyrics) => self.viewport.follow_lyrics(&mut self.app, &self.docs, now),
-            Some(WindowKind::Settings) => {
+            Some(AppWindow::Overlay(OverlayId::Lyrics)) => {
+                self.viewport.follow_lyrics(&mut self.app, &self.docs, now)
+            }
+            Some(AppWindow::Settings) => {
                 let ui = *self.app.ui;
                 crate::ui::preview::tick_history_playback(ui, now);
                 crate::ui::preview::tick_sample_playback(ui, now);
@@ -1249,8 +1086,8 @@ impl RuntimeProgram for Host {
             }
             _ => {}
         }
-        let win = self.app.shell.windows.window_for_id(id);
-        let follow = if matches!(win, Some(ManagedWindow::Overlay(OverlayId::Lyrics))) {
+        let win = self.app.window_for_id(id);
+        let follow = if matches!(win, Some(AppWindow::Overlay(OverlayId::Lyrics))) {
             &self.viewport.lyrics_follow
         } else {
             &self.viewport.follow
@@ -1262,8 +1099,10 @@ impl RuntimeProgram for Host {
 
     fn rebuild_gpu(&mut self, context: &RuntimeProgramContext<Msg>) {
         self.sticker_gate.clear_pending();
-        self.stickers
-            .sync_catalog(context.gpu(), self.app.ui.reduced_motion.get_untracked());
+        self.stickers.sync_catalog(
+            context.gpu(),
+            self.app.ui.chrome.reduced_motion.get_untracked(),
+        );
         if self.stickers.take_rebuild() {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
@@ -1494,25 +1333,24 @@ mod tests {
             Arc::new(skin),
             crate::i18n::Locale::ZhCn,
         );
-        ui.display.update(|view| Arc::make_mut(view).empty = false);
-        ui.now.set(123);
+        ui.display
+            .display
+            .update(|view| Arc::make_mut(view).empty = false);
+        ui.display.now.set(123);
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
         let now = 1_000_000_000;
-        let policy = |kind| {
-            let win = ManagedWindow::from(kind);
-            frame_policy(ui, Some(&win), now, &follow, &pager)
-        };
-        let local = policy(WindowKind::Display);
+        let policy = |win: AppWindow| frame_policy(ui, Some(&win), now, &follow, &pager);
+        let local = policy(AppWindow::Overlay(OverlayId::Display));
         assert!(matches!(local.demand, FrameDemand::Continuous(_)));
         assert!(!local.any_clock_ticks());
         local.advance(now, false);
-        assert_eq!(ui.now.get_untracked(), 123);
+        assert_eq!(ui.display.now.get_untracked(), 123);
         local.advance(now, true);
-        assert_eq!(ui.now.get_untracked(), now);
-        ui.reduced_motion.set(true);
+        assert_eq!(ui.display.now.get_untracked(), now);
+        ui.chrome.reduced_motion.set(true);
         assert!(matches!(
-            policy(WindowKind::Display).demand,
+            policy(AppWindow::Overlay(OverlayId::Display)).demand,
             FrameDemand::OnDemand
         ));
     }
@@ -1528,14 +1366,16 @@ mod tests {
             skin,
             crate::i18n::Locale::ZhCn,
         );
-        ui.display.update(|view| Arc::make_mut(view).empty = false);
+        ui.display
+            .display
+            .update(|view| Arc::make_mut(view).empty = false);
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
         let now = 10_000;
         let policy = clock::capture_at(now, || {
             frame_policy(
                 ui,
-                Some(&ManagedWindow::Overlay(OverlayId::Display)),
+                Some(&AppWindow::Overlay(OverlayId::Display)),
                 now,
                 &follow,
                 &pager,
@@ -1553,7 +1393,7 @@ mod tests {
             Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
-        ui.display.update(|view| {
+        ui.display.display.update(|view| {
             let view = Arc::make_mut(view);
             view.empty = false;
             view.entrance = nanatype_model::Entrance {
@@ -1575,7 +1415,7 @@ mod tests {
         });
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
-        let disp = ManagedWindow::Overlay(OverlayId::Display);
+        let disp = AppWindow::Overlay(OverlayId::Display);
         let live = frame_policy(ui, Some(&disp), now + 299, &follow, &pager);
         assert!(live.any_clock_ticks());
         assert!(matches!(live.demand, FrameDemand::Continuous(_)));
@@ -1594,6 +1434,7 @@ mod tests {
         );
         let doc = nanatype_model::Document::plain("hi");
         ui.history
+            .rows_raw
             .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
                 key: 1,
                 item: nanatype_model::HistoryItem {
@@ -1622,7 +1463,7 @@ mod tests {
             })]));
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
-        let hist = ManagedWindow::Overlay(OverlayId::History);
+        let hist = AppWindow::Overlay(OverlayId::History);
         let live = frame_policy(ui, Some(&hist), now, &follow, &pager);
         assert!(live.any_clock_ticks());
         assert!(matches!(live.demand, FrameDemand::Continuous(_)));
@@ -1639,7 +1480,7 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         let now = 1_000_000_000;
-        ui.display.update(|d| {
+        ui.display.display.update(|d| {
             let d = Arc::make_mut(d);
             d.empty = false;
             d.exit = Some(nanatype_core::DisplayExit::Fade {
@@ -1649,7 +1490,7 @@ mod tests {
         });
         let mut follow = overflow::Follow::default();
         let mut pager = overflow::Pager::default();
-        let disp = ManagedWindow::Overlay(OverlayId::Display);
+        let disp = AppWindow::Overlay(OverlayId::Display);
         let policy = frame_policy(ui, Some(&disp), now, &follow, &pager);
         assert!(policy.any_clock_ticks() && matches!(policy.demand, FrameDemand::Continuous(_)));
         let now = now + 200;
@@ -1702,17 +1543,21 @@ mod tests {
 
     #[test]
     fn glyph_motion_keeps_to_each_windows_frame_rate() {
-        let rate = |kind: Option<WindowKind>| {
-            let win = kind.map(ManagedWindow::from);
-            max_frame_rate(win.as_ref()).map(NonZeroU32::get)
-        };
-        assert_eq!(rate(Some(WindowKind::Display)), None);
-        assert_eq!(rate(Some(WindowKind::Input)), None);
-        assert_eq!(rate(Some(WindowKind::History)), Some(HISTORY_FPS));
-        assert_eq!(rate(Some(WindowKind::Danmaku)), Some(HISTORY_FPS));
-        assert_eq!(rate(Some(WindowKind::Script)), None);
-        assert_eq!(rate(Some(WindowKind::Settings)), None);
-        assert_eq!(rate(Some(WindowKind::Quick)), None);
+        let rate =
+            |win: Option<AppWindow>| max_frame_rate(win.as_ref(), |_| false).map(NonZeroU32::get);
+        assert_eq!(rate(Some(AppWindow::Overlay(OverlayId::Display))), None);
+        assert_eq!(rate(Some(AppWindow::Input)), None);
+        assert_eq!(
+            rate(Some(AppWindow::Overlay(OverlayId::History))),
+            Some(HISTORY_FPS)
+        );
+        assert_eq!(
+            rate(Some(AppWindow::Overlay(OverlayId::Danmaku))),
+            Some(HISTORY_FPS)
+        );
+        assert_eq!(rate(Some(AppWindow::Script)), None);
+        assert_eq!(rate(Some(AppWindow::Settings)), None);
+        assert_eq!(rate(Some(AppWindow::Quick)), None);
         assert_eq!(rate(None), None);
     }
 
@@ -1728,17 +1573,18 @@ mod tests {
         );
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
-        let danmaku_win = ManagedWindow::Overlay(OverlayId::Danmaku);
+        let danmaku_win = AppWindow::Overlay(OverlayId::Danmaku);
         assert!(matches!(
             frame_policy(ui, Some(&danmaku_win), now, &follow, &pager).demand,
             FrameDemand::OnDemand
         ));
         settings.history.chat.separate = true;
         settings.history.fade_after_s = Some(5);
-        ui.settings.set(Arc::new(settings));
+        ui.chrome.settings.set(Arc::new(settings));
         let unix_now = crate::clock::unix_of(now);
         let doc = nanatype_model::Document::plain("danmaku");
         ui.danmaku
+            .rows_raw
             .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
                 key: 1,
                 item: nanatype_model::HistoryItem {
@@ -1760,15 +1606,16 @@ mod tests {
         let fading = frame_policy(ui, Some(&danmaku_win), now + 5_100, &follow, &pager);
         assert!(fading.any_clock_ticks());
         assert!(matches!(fading.demand, FrameDemand::Continuous(_)));
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).history.chat.separate = false);
         let disabled = frame_policy(ui, Some(&danmaku_win), now + 5_100, &follow, &pager);
         assert!(!disabled.any_clock_ticks());
         assert!(matches!(disabled.demand, FrameDemand::OnDemand));
 
-        // Active custom overlays bound to danmaku advance `ui.danmaku_now`.
+        // Active custom overlays bound to danmaku advance `ui.danmaku.now`.
         let mut custom_id = String::new();
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let s = Arc::make_mut(s);
             custom_id = s
                 .overlays
@@ -1776,10 +1623,10 @@ mod tests {
                 .unwrap();
             s.overlays.custom[0].overlay.visible = true;
         });
-        let custom_win = ManagedWindow::Overlay(OverlayId::Custom(custom_id));
+        let custom_win = AppWindow::Overlay(OverlayId::Custom(custom_id));
         let custom_hist = frame_policy(ui, Some(&custom_win), now + 5_100, &follow, &pager);
         assert!(custom_hist.any_clock_ticks());
-        assert_eq!(custom_hist.clocks[3], (Some(ui.danmaku_now), true));
+        assert_eq!(custom_hist.clocks[3], (Some(ui.danmaku.now), true));
         assert!(matches!(custom_hist.demand, FrameDemand::Continuous(_)));
     }
 
@@ -1838,8 +1685,8 @@ mod tests {
     #[test]
     fn sticker_gate_blocks_hidden_minimized_and_unsubmitted_windows() {
         let mut gate = StickerGate::default();
-        let display = WindowKind::Display.id();
-        let input = WindowKind::Input.id();
+        let display = AppWindow::DISPLAY_ID;
+        let input = AppWindow::INPUT_ID;
 
         assert!(gate.can_advance(display, false, false));
 
@@ -1886,8 +1733,8 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         let now: u64 = 10_000;
-        ui.now.set(100);
-        ui.display.update(|view| {
+        ui.display.now.set(100);
+        ui.display.display.update(|view| {
             let v = Arc::make_mut(view);
             v.empty = false;
             v.entrance = nanatype_model::Entrance {
@@ -1909,19 +1756,20 @@ mod tests {
         });
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
-        let policy = frame_policy(ui, Some(&ManagedWindow::Input), now + 100, &follow, &pager);
+        let policy = frame_policy(ui, Some(&AppWindow::Input), now + 100, &follow, &pager);
         assert!(!policy.any_clock_ticks());
         assert!(matches!(policy.demand, FrameDemand::OnDemand));
         policy.advance(now + 100, false);
-        assert_eq!(ui.now.get_untracked(), 100);
+        assert_eq!(ui.display.now.get_untracked(), 100);
 
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).general.onboarding_done = true);
-        ui.now.set(200);
-        let done_policy = frame_policy(ui, Some(&ManagedWindow::Input), now + 110, &follow, &pager);
+        ui.display.now.set(200);
+        let done_policy = frame_policy(ui, Some(&AppWindow::Input), now + 110, &follow, &pager);
         assert!(!done_policy.any_clock_ticks());
         done_policy.advance(now + 110, true);
-        assert_eq!(ui.now.get_untracked(), 200);
+        assert_eq!(ui.display.now.get_untracked(), 200);
     }
 
     #[test]
@@ -1945,10 +1793,12 @@ mod tests {
         let now: u64 = 10_000;
 
         // Even when media is playing, a hidden Now Playing overlay with no output stays OnDemand.
-        ui.media_scene.update(|m| Arc::make_mut(m).playing = true);
+        ui.scene
+            .media_scene
+            .update(|m| Arc::make_mut(m).playing = true);
         let hidden = frame_policy(
             ui,
-            Some(&ManagedWindow::Overlay(OverlayId::Custom(id_np.clone()))),
+            Some(&AppWindow::Overlay(OverlayId::Custom(id_np.clone()))),
             now,
             &follow,
             &pager,
@@ -1957,27 +1807,27 @@ mod tests {
         assert!(!hidden.any_clock_ticks());
 
         // Visible Now Playing without a marquee still stays OnDemand despite media_playing.
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             Arc::make_mut(s).overlays.custom[0].overlay.visible = true;
         });
         let np_visible = frame_policy(
             ui,
-            Some(&ManagedWindow::Overlay(OverlayId::Custom(id_np))),
+            Some(&AppWindow::Overlay(OverlayId::Custom(id_np))),
             now,
             &follow,
             &pager,
         );
         assert!(matches!(np_visible.demand, FrameDemand::OnDemand));
 
-        // Active chat-stream custom overlay advances ui.danmaku_now when danmaku log reveals/animates.
-        ui.settings.update(|s| {
+        // Active chat-stream custom overlay advances ui.danmaku.now when danmaku log reveals/animates.
+        ui.chrome.settings.update(|s| {
             Arc::make_mut(s).overlays.custom[1].overlay.visible = true;
         });
-        ui.danmaku_now.set(100);
-        let chat_win = ManagedWindow::Overlay(OverlayId::Custom(id_chat));
+        ui.danmaku.now.set(100);
+        let chat_win = AppWindow::Overlay(OverlayId::Custom(id_chat));
         let chat_policy = frame_policy(ui, Some(&chat_win), now, &follow, &pager);
         chat_policy.advance(now, true);
-        assert_eq!(ui.danmaku_now.get_untracked(), now);
+        assert_eq!(ui.danmaku.now.get_untracked(), now);
     }
 
     #[test]
@@ -2022,7 +1872,7 @@ mod tests {
                 .unwrap();
         }
 
-        let window_id = WindowKind::Settings.id();
+        let window_id = AppWindow::SETTINGS_ID;
         let mut docs = HashMap::new();
         docs.insert(window_id, doc);
         let rescued = take_closed_document_messages(&mut docs, window_id);

@@ -16,8 +16,8 @@ fn frames(markup: &str, offsets: &[u64]) -> Vec<Vec<u8>> {
     let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup(markup.into()), 0);
     core.handle(Cmd::Skip, 1);
-    ui.display.set(Arc::new(core.display().clone()));
-    ui.now.set(100_000);
+    ui.display.display.set(Arc::new(core.display().clone()));
+    ui.display.now.set(100_000);
     let mut session = common::session().mount_at(100_000, 796, 236, move || {
         nanatype::ui::scene::display_window(ui)
     });

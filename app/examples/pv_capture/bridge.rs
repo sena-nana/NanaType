@@ -336,7 +336,7 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
             }
         });
 
-        let mut settings = (*scene.ui.settings.get_untracked()).clone();
+        let mut settings = (*scene.ui.chrome.settings.get_untracked()).clone();
         let mut rebuilt = false;
         if let Some(pid) = &preset_id
             && let Some(p) = scene.skin.presets.get(pid)
@@ -371,16 +371,20 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
                 &settings,
                 &skin,
             ));
-            scene.ui.settings.set(Arc::new(settings.clone()));
-            scene.ui.skin.set(prepared.clone());
+            scene.ui.chrome.settings.set(Arc::new(settings.clone()));
+            scene.ui.display.skin.set(prepared.clone());
             core = nanatype::core_bridge::core_from_settings(&settings, &prepared);
-            scene.ui.display.set(Arc::new(core.display().clone()));
+            scene
+                .ui
+                .display
+                .display
+                .set(Arc::new(core.display().clone()));
             prepared
         } else {
-            scene.ui.skin.get_untracked()
+            scene.ui.display.skin.get_untracked()
         };
 
-        scene.ui.lyrics_skin.set(active_skin.clone());
+        scene.ui.lyrics.skin.set(active_skin.clone());
 
         if let Some(earlier) = setup
             .and_then(|s| s.get("earlier_lines"))
@@ -396,8 +400,13 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
             scene
                 .ui
                 .history
+                .rows_raw
                 .set(Arc::new(core.history().iter().cloned().collect()));
-            scene.ui.display.set(Arc::new(core.display().clone()));
+            scene
+                .ui
+                .display
+                .display
+                .set(Arc::new(core.display().clone()));
         }
 
         let mut script_state = None;
@@ -424,7 +433,11 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
                 let first_sent = &lines[cursor - 1];
                 core.handle(Cmd::SendMarkup(first_sent.as_str().into()), 0);
                 core.handle(Cmd::Skip, 1);
-                scene.ui.display.set(Arc::new(core.display().clone()));
+                scene
+                    .ui
+                    .display
+                    .display
+                    .set(Arc::new(core.display().clone()));
             }
             let st = ScriptState {
                 title,
@@ -515,9 +528,9 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
             .ok_or_else(|| AgentError("no active shot".into()))?;
         let eff_ms = t_ms.saturating_add(active.time_offset_ms);
         nanatype::clock::capture_at(eff_ms, || {
-            active.rig.ui.now.set(eff_ms);
-            active.rig.ui.history_now.set(eff_ms);
-            active.rig.ui.lyrics_now.set(eff_ms);
+            active.rig.ui.display.now.set(eff_ms);
+            active.rig.ui.history.now.set(eff_ms);
+            active.rig.ui.lyrics.now.set(eff_ms);
             active.rig.drain_wakes(eff_ms);
             active.rig.pump(eff_ms);
             active.rig.prepare_frame(eff_ms);

@@ -306,7 +306,7 @@ fn select_presentation_mode(
         && reveal.is_some()
         && entrance.kind != EntranceKind::None
         && entrance.ms > 0
-        && ui.settings.with_untracked(|s| s.playback.typing)
+        && ui.chrome.settings.with_untracked(|s| s.playback.typing)
         && let Some(material) = &base.layout_material
     {
         return TextPresentationMode::LayoutMaterial(material.clone());
@@ -336,7 +336,7 @@ fn select_presentation_mode(
 }
 
 /// [`document`] for the typewriter's page `follow`: the node is recorded in
-/// `ui.text_node` and its reveal times published for the host to follow.
+/// `ui.display.text_node` and its reveal times published for the host to follow.
 pub(super) fn document_on(
     ui: Stage,
     doc: &Document,
@@ -345,16 +345,16 @@ pub(super) fn document_on(
     follow: Option<overflow::PageKey>,
     source: Source,
 ) -> AnyView {
-    let urls = ui.asset_urls.get_untracked();
+    let urls = ui.display.asset_urls.get_untracked();
     let look = base.look();
     let env = Env {
         look: &look,
         urls: &urls,
         editor: false,
-        locale: ui.locale.get_untracked(),
+        locale: ui.chrome.locale.get_untracked(),
     };
     let (rich, palette) = to_rich_with_palette(doc, &env);
-    let setting = ui.settings.with_untracked(|s| s.playback.entrance);
+    let setting = ui.chrome.settings.with_untracked(|s| s.playback.entrance);
     let materials_enabled = super::super::materials::enabled(ui);
     let (mut entrance, overridden) = resolve_entrance(doc, setting, base.entrance);
     if base.scramble.is_some() && (base.reduced_motion || !materials_enabled) {
@@ -390,21 +390,21 @@ pub(super) fn document_on(
         rich.text(),
     );
     if let (Some(key), Some(plan)) = (follow, &reveal) {
-        overflow::publish_for(
-            ui.display_canvas,
-            overflow::PageText {
-                key,
-                text_len: rich.text().len(),
-                text_trimmed: rich.text().trim_end().len(),
-                glyphs: overflow::glyphs(rich.text(), &plan.at_ms),
-            },
-        );
+        ui.display.publish_page(overflow::PageText {
+            key,
+            text_len: rich.text().len(),
+            text_trimmed: rich.text().trim_end().len(),
+            glyphs: overflow::glyphs(rich.text(), &plan.at_ms),
+        });
     }
     let mut text_style = base.node_style();
     if !materials_enabled {
         Arc::make_mut(&mut text_style.layout).paint.text_material = None;
     }
-    let unwrapped = ui.skin.with_untracked(|s| s.dialogue.overflow.unwrapped());
+    let unwrapped = ui
+        .display
+        .skin
+        .with_untracked(|s| s.dialogue.overflow.unwrapped());
     if unwrapped {
         // A ticker's line runs on past the box; only explicit breaks start
         // another. The editor keeps wrapping, as one long line is no way to
@@ -478,7 +478,7 @@ pub(super) fn document_on(
                 nana_ui_core::WritingModeSpec::HorizontalTb
             });
             l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
-            l.height = vertical.then(|| LengthSpec::Px(ui.text_area_height.get().max(1.)));
+            l.height = vertical.then(|| LengthSpec::Px(ui.display.text_area_height.get().max(1.)));
             l.width = Some(if unwrapped && !vertical {
                 LengthSpec::Shrink
             } else {
@@ -486,18 +486,18 @@ pub(super) fn document_on(
             });
             l.flex_shrink = Some(0.0);
         }
-        let urls = ui.asset_urls.get();
+        let urls = ui.display.asset_urls.get();
         let (mut rich, _) = to_rich_with_palette(
             &doc,
             &Env {
                 look: &look,
                 urls: &urls,
                 editor: false,
-                locale: ui.locale.get(),
+                locale: ui.chrome.locale.get(),
             },
         );
         if responsive && vertical_text(ui) {
-            let h = ui.display_size.get()[1];
+            let h = ui.display.size.get()[1];
             super::super::rich::vertical_objects(&mut rich, &look, h * 0.5);
         }
         if v.value != rich {
@@ -509,8 +509,8 @@ pub(super) fn document_on(
                 super::super::rich::vertical_extent(
                     &v.value,
                     &v.style,
-                    ui.text_area_height.get().max(1.),
-                    ui.locale.get(),
+                    ui.display.text_area_height.get().max(1.),
+                    ui.chrome.locale.get(),
                 )
             });
             let l = Arc::make_mut(&mut v.style.layout);
@@ -535,9 +535,9 @@ pub(super) fn document_on(
         TextPresentationMode::LayoutMaterial(material) => super::super::pipeline::view(
             view,
             material,
-            ui.layout_epoch,
+            ui.chrome.layout_epoch,
             update_view,
-            follow.map(|_| ui.text_node),
+            follow.map(|_| ui.display.text_node),
         ),
         TextPresentationMode::TextScramble { spec, times, text } => {
             let update = Arc::new(update_view);
@@ -583,7 +583,7 @@ pub(super) fn document_on(
                 });
             let view = widget(view).bind(move |v: &mut RichTextView| update(v));
             let node = if follow.is_some() {
-                ui.text_node
+                ui.display.text_node
             } else {
                 nana_ui::runtime::view::node_ref()
             };
@@ -605,7 +605,7 @@ pub(super) fn document_on(
         TextPresentationMode::TextLight { spec, times, text } => {
             let view = widget(view).bind(update_view);
             let node = if follow.is_some() {
-                ui.text_node
+                ui.display.text_node
             } else {
                 nana_ui::runtime::view::node_ref()
             };
@@ -626,7 +626,7 @@ pub(super) fn document_on(
         TextPresentationMode::Plain => {
             let view = widget(view).bind(update_view);
             match follow {
-                Some(_) => view.node_ref(ui.text_node).into_any(),
+                Some(_) => view.node_ref(ui.display.text_node).into_any(),
                 None => view.into_any(),
             }
         }

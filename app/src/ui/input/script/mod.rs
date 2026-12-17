@@ -17,7 +17,8 @@ pub(super) use window::window;
 pub(super) const NUMBER_W: f32 = 28.0;
 
 pub(super) fn script_mode(ui: Ui) -> bool {
-    ui.settings
+    ui.chrome
+        .settings
         .with(|s| s.general.input_mode == InputMode::Script)
 }
 

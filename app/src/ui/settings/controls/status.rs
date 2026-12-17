@@ -14,7 +14,7 @@ const PULSE_MS: u64 = 1200;
 /// Whether any link badge on the visible page is breathing, so the settings
 /// window needs frames for it.
 pub fn links_pulsing(ui: Ui) -> bool {
-    !ui.reduced_motion.get_untracked()
+    !ui.chrome.reduced_motion.get_untracked()
         && matches!(
             ui.settings_ui.page.get_untracked(),
             crate::ui::settings::Page::DanmakuHistory | crate::ui::settings::Page::StreamExtend
@@ -62,7 +62,7 @@ pub fn state_badge(
     read: impl Fn() -> LinkState + Send + Sync + Clone + 'static,
 ) -> AnyView {
     let read_conn = read.clone();
-    let describe = move || describe_link_state(ui.locale.get(), read());
+    let describe = move || describe_link_state(ui.chrome.locale.get(), read());
     breathing_badge(ui, describe, move || read_conn() == LinkState::Connecting)
 }
 
@@ -70,7 +70,7 @@ pub fn state_badge(
 pub fn bilibili_badge(ui: Ui) -> AnyView {
     let get = move || {
         use nanatype_settings::{BilibiliLink, BilibiliSource};
-        let b = ui.settings.with(|s| s.integrations.bilibili.clone());
+        let b = ui.chrome.settings.with(|s| s.integrations.bilibili.clone());
         let no_link = b.enabled && b.source == BilibiliSource::Link;
         ui.chat.source.with(|cs| {
             let slot = match (&b.source, b.link) {
@@ -82,7 +82,7 @@ pub fn bilibili_badge(ui: Ui) -> AnyView {
         })
     };
     let describe = move || {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         let (line, link, enabled_link) = get();
         let unconfigured = enabled_link
             && link == crate::ui::danmaku::Link::Off
@@ -111,7 +111,11 @@ pub fn bilibili_badge(ui: Ui) -> AnyView {
 /// The other platforms' badge: the 彗星号 connection while they are read.
 pub fn comet_badge(ui: Ui) -> AnyView {
     chat_badge(ui, move || {
-        if ui.settings.with(|s| s.integrations.comet.other_platforms) {
+        if ui
+            .chrome
+            .settings
+            .with(|s| s.integrations.comet.other_platforms)
+        {
             ui.chat.source.with(|cs| {
                 let slot = cs.get(BliveFeedKind::Comet);
                 (slot.text.clone(), slot.link)
@@ -128,7 +132,7 @@ fn chat_badge(
 ) -> AnyView {
     use crate::ui::danmaku::Link;
     let describe = move || {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         let (line, link) = get();
         let text = if line.is_empty() {
             I18N.t_in(locale, "int-status-off")
@@ -160,7 +164,7 @@ fn breathing_badge(
         .visible(move || describe().1 != StatusTone::Neutral)
         .bind(move |s: &mut Stack| {
             let connecting = connecting();
-            let opacity = if connecting && !ui.reduced_motion.get() {
+            let opacity = if connecting && !ui.chrome.reduced_motion.get() {
                 let phase = (ui.settings_ui.pulse_ms.get() % PULSE_MS) as f32 / PULSE_MS as f32;
                 let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
                 0.55 + 0.45 * wave

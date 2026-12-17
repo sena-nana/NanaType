@@ -144,7 +144,12 @@ fn empty(ui: Ui) -> AnyView {
             .with_layout(|l| l.flex_grow = Some(1.0)),
     )
     .children(dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| chat_configured(s))),
+        move || {
+            (
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| chat_configured(s)),
+            )
+        },
         move |(_, configured)| {
             if *configured {
                 return crate::ui::kit::empty_card(
@@ -222,9 +227,12 @@ pub fn shown(rows: &[Arc<ChatMessage>], filter: &ChatFilter) -> Vec<u64> {
 pub fn chat_feed_body(ui: Ui) -> AnyView {
     let feed = Arc::new(Mutex::new(Feed::default()));
     let items = computed(move || {
-        let filter = ui.settings.with(|s| s.integrations.chat.panel.clone());
+        let filter = ui
+            .chrome
+            .settings
+            .with(|s| s.integrations.chat.panel.clone());
         let chat = ui.chat.messages.get();
-        let history = ui.history.get();
+        let history = ui.history.rows_raw.get();
         let out = feed.lock().unwrap().update(&chat, &history, &filter);
         let seqs: Vec<Option<u64>> = out
             .iter()
@@ -255,11 +263,11 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
         move || {
             (
                 ui.chat.width.get().round() as i32,
-                ui.chrome_dark.get(),
-                ui.chrome_accent.get(),
-                ui.chrome_contrast.get(),
-                ui.locale.get(),
-                ui.reduced_motion.get(),
+                ui.chrome.chrome_dark.get(),
+                ui.chrome.chrome_accent.get(),
+                ui.chrome.chrome_contrast.get(),
+                ui.chrome.locale.get(),
+                ui.chrome.reduced_motion.get(),
             )
         },
         move |(width, _, _, _, _, _)| {

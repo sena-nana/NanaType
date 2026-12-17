@@ -48,7 +48,7 @@ use std::sync::Arc;
 use nana_ui::NanaApplication;
 
 use crate::pipeline_cache::DiskPipelineCache;
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 
 /// The GitHub Releases update check.
 pub const UPDATES: bool = cfg!(feature = "updates");
@@ -91,7 +91,7 @@ pub fn run() -> ExitCode {
         .load(nanatype_skin::DEFAULT_SKIN)
         .expect("built-in skin")
         .skin;
-    let primary = windows::descriptor(WindowKind::Input, "NanaType", &skin, &defaults);
+    let primary = windows::descriptor(&AppWindow::Input, "NanaType", &skin, &defaults);
     // The session log starts with the runtime, before settings load.
     let pipeline_cache = DiskPipelineCache::new(paths.pipeline_cache());
     match NanaApplication::builder(identity)

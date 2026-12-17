@@ -614,7 +614,10 @@ impl App {
                 MediaSceneState::default()
             },
         );
-        self.ui.media_scene.set_if_changed(Arc::clone(&media_scene));
+        self.ui
+            .scene
+            .media_scene
+            .set_if_changed(Arc::clone(&media_scene));
 
         let lyrics_scene = Arc::new(if has_track {
             let cand = snap.active_candidate();
@@ -659,6 +662,7 @@ impl App {
             LyricsSceneState::default()
         });
         self.ui
+            .scene
             .lyrics_scene
             .set_if_changed(Arc::clone(&lyrics_scene));
 
@@ -884,7 +888,7 @@ impl App {
             self.session.lyrics.revision = self.session.lyrics.revision.wrapping_add(1);
             let mut final_view = next_view;
             final_view.revision = self.session.lyrics.revision;
-            self.ui.lyrics_display.set(Arc::new(final_view));
+            self.ui.lyrics.display.set(Arc::new(final_view));
         }
     }
 }

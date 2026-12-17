@@ -5,11 +5,15 @@ use super::*;
 pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let spout_label = ui.now_t("wb-spout-toggle");
     let spout_switch = widget(
-        kit::compact_switch(ui.settings.with_untracked(|s| s.output.display.enabled))
-            .accessible_name(spout_label.clone()),
+        kit::compact_switch(
+            ui.chrome
+                .settings
+                .with_untracked(|s| s.output.display.enabled),
+        )
+        .accessible_name(spout_label.clone()),
     )
     .key("input-output-spout-toggle")
-    .bind(move |s: &mut Switch| s.checked = ui.settings.with(|c| c.output.display.enabled))
+    .bind(move |s: &mut Switch| s.checked = ui.chrome.settings.with(|c| c.output.display.enabled))
     .on_cx(move |_, e: &ToggleChanged, cx| {
         let checked = e.checked;
         cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
@@ -53,7 +57,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             switch_row(
                 ui.now_t("window-display"),
                 "input-output-display-toggle",
-                move || ui.settings.with(|s| s.overlays.display.visible),
+                move || ui.chrome.settings.with(|s| s.overlays.display.visible),
                 |v| {
                     Msg::Settings(SettingsMsg::SetOverlayVisible {
                         target: crate::windows::OverlayId::Display,
@@ -98,8 +102,8 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let obs_steps = dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| {
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| {
                     (
                         s.output.display.enabled,
                         s.output.display.name.clone(),
@@ -218,7 +222,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         switch_row(
             ui.now_t("window-history"),
             "input-win-toggle-history",
-            move || ui.settings.with(|s| s.overlays.history.visible),
+            move || ui.chrome.settings.with(|s| s.overlays.history.visible),
             |v| {
                 Msg::Settings(SettingsMsg::SetOverlayVisible {
                     target: crate::windows::OverlayId::History,
@@ -230,7 +234,8 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             ui.now_t("window-danmaku"),
             "input-win-toggle-danmaku",
             move || {
-                ui.settings
+                ui.chrome
+                    .settings
                     .with(|s| s.history.chat.separate && s.overlays.danmaku.visible)
             },
             |v| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(v)),
@@ -238,7 +243,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         switch_row(
             ui.now_t("window-lyrics"),
             "input-win-toggle-lyrics",
-            move || ui.settings.with(|s| s.overlays.lyrics.visible),
+            move || ui.chrome.settings.with(|s| s.overlays.lyrics.visible),
             |v| {
                 Msg::Settings(SettingsMsg::SetOverlayVisible {
                     target: crate::windows::OverlayId::Lyrics,
@@ -250,7 +255,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             ui.now_t("window-script"),
             "input-win-toggle-script",
             move || ui.input.script_window_open.get(),
-            |_| Msg::Window(WindowMsg::Toggle(WindowKind::Script)),
+            |_| Msg::Window(WindowMsg::Toggle(AppWindow::Script)),
         ),
     ]);
 
@@ -265,9 +270,9 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     )
     .key("input-win-lock-toggle")
     .bind(move |b: &mut Button| {
-        let locked = ui.settings.with(|s| any_overlay_locked(s));
+        let locked = ui.chrome.settings.with(|s| any_overlay_locked(s));
         let label = I18N.t_in(
-            ui.locale.get(),
+            ui.chrome.locale.get(),
             if locked {
                 "wb-unlock-all"
             } else {
@@ -280,7 +285,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         b.icon = Some(if locked { ti::LOCK_OPEN } else { ti::LOCK });
     })
     .on_cx(move |_, _: &Activate, cx| {
-        let any_locked = ui.settings.with_untracked(|s| any_overlay_locked(s));
+        let any_locked = ui.chrome.settings.with_untracked(|s| any_overlay_locked(s));
         // Same rule as the label: lock or unlock every overlay, custom scenes included.
         cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaysLockAll(!any_locked)));
     });
@@ -356,7 +361,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
 fn custom_overlays_block(ui: Ui) -> AnyView {
     let rows = dynamic(
         move || {
-            ui.settings.with(|s| {
+            ui.chrome.settings.with(|s| {
                 s.overlays
                     .custom
                     .iter()
@@ -383,7 +388,7 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
                         label.clone(),
                         format!("input-win-toggle-custom-{id}"),
                         move || {
-                            ui.settings.with(|s| {
+                            ui.chrome.settings.with(|s| {
                                 s.overlays
                                     .custom
                                     .iter()
@@ -417,6 +422,7 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
     .key("input-win-add-custom")
     .bind(move |b: &mut Button| {
         b.disabled = ui
+            .chrome
             .settings
             .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
     })
@@ -455,7 +461,7 @@ fn overlay_status_badge(
     ui: Ui,
     read: impl Fn() -> LinkState + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    let describe = move || controls::describe_link_state(ui.locale.get(), read());
+    let describe = move || controls::describe_link_state(ui.chrome.locale.get(), read());
     let (label, tone) = describe();
     widget(StatusBadge::new(label, tone).compact(true))
         .bind(move |b: &mut StatusBadge| {

@@ -79,13 +79,13 @@ fn line_row(
     .into_any()
 }
 
-/// The standalone Script companion window (`WindowKind::Script`).
+/// The standalone Script companion window (`AppWindow::Script`).
 pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     let width = signal(crate::windows::SCRIPT_SIZE.0);
     let show_read = signal(false);
 
     let title_leading = dynamic(
-        move || (ui.locale.get(), ui.input.script.get()),
+        move || (ui.chrome.locale.get(), ui.input.script.get()),
         move |(_, view)| {
             let count = view.as_ref().map(|view| {
                 widget(
@@ -161,7 +161,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     );
 
     let controls_header = dynamic(
-        move || (ui.locale.get(), ui.input.script.get()),
+        move || (ui.chrome.locale.get(), ui.input.script.get()),
         move |(_, view)| {
             let Some(view) = view.as_ref() else {
                 return widget(Stack::row(0.0)).into_any();
@@ -202,7 +202,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     );
 
     let empty_center = dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             let import_btn = widget(
                 Button::new(ui.now_t("script-import"))
@@ -239,7 +239,13 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     .visible(move || ui.input.script.with(Option::is_none));
 
     let body = dynamic(
-        move || (ui.locale.get(), ui.input.script.get(), show_read.get()),
+        move || {
+            (
+                ui.chrome.locale.get(),
+                ui.input.script.get(),
+                show_read.get(),
+            )
+        },
         move |(_, view, show_read_now)| {
             let Some(view) = view else {
                 return widget(Stack::row(0.0)).into_any();
@@ -311,7 +317,12 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     );
 
     let actions = dynamic(
-        move || (ui.locale.get(), ui.input.script.with(Option::is_some)),
+        move || {
+            (
+                ui.chrome.locale.get(),
+                ui.input.script.with(Option::is_some),
+            )
+        },
         move |(_, has)| {
             if !*has {
                 return widget(Stack::row(0.0)).into_any();
@@ -361,7 +372,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     );
 
     let mode_banner = dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
                 l.flex_shrink = Some(0.0);

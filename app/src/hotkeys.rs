@@ -5,7 +5,7 @@ use crate::msg::{
     ChatMsg, EditorMsg, InteractMsg, LyricsMsg, Msg, ProfileMsg, ScriptMsg, SettingsMsg, Tool,
     WindowMsg,
 };
-use crate::windows::WindowKind;
+use crate::windows::{AppWindow, OverlayId};
 
 /// Global (system-wide) shortcut actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -167,7 +167,9 @@ impl GlobalAction {
         Some(match self {
             Self::ToggleLock => Msg::Settings(SettingsMsg::ToggleOverlaysLock),
             Self::Replay => Msg::Core(Cmd::Replay),
-            Self::ToggleHistory => Msg::Window(WindowMsg::Toggle(WindowKind::History)),
+            Self::ToggleHistory => {
+                Msg::Window(WindowMsg::Toggle(AppWindow::Overlay(OverlayId::History)))
+            }
             Self::ToggleLyrics => Msg::Lyrics(LyricsMsg::ToggleEnabled),
             Self::NextCharacter => Msg::Settings(SettingsMsg::CycleCharacter(1)),
             Self::PrevCharacter => Msg::Settings(SettingsMsg::CycleCharacter(-1)),
@@ -467,7 +469,9 @@ mod tests {
         ));
         assert!(matches!(
             GlobalAction::ToggleHistory.message(),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::History)))
+            Some(Msg::Window(WindowMsg::Toggle(AppWindow::Overlay(
+                OverlayId::History
+            ))))
         ));
         assert!(matches!(
             GlobalAction::ToggleLock.message(),

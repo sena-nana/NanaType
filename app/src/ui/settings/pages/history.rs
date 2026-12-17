@@ -164,7 +164,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
                             || Msg::Core(nanatype_core::Cmd::ClearDanmaku),
                         ),
                     ),
-                    move || ui.settings.with(|s| s.history.chat.separate),
+                    move || ui.chrome.settings.with(|s| s.history.chat.separate),
                 ),
                 (
                     toggle_row!(
@@ -296,7 +296,7 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
 /// The saved sessions, newest first; the open one shows its lines below it.
 fn saved_sessions(ui: Ui) -> AnyView {
     let body = dynamic(
-        move || (ui.settings_ui.archive.get(), ui.locale.get()),
+        move || (ui.settings_ui.archive.get(), ui.chrome.locale.get()),
         move |(view, _)| {
             if view.sessions.is_empty() {
                 return block(hint(ui.now_t("history-saved-empty")));
@@ -387,12 +387,15 @@ fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
             SemanticColorRole::Text,
         ));
     }
-    let initial_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
-    let initial = ui.asset_urls.with_untracked(|urls| {
+    let initial_scale = ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.assets.sticker_scale);
+    let initial = ui.display.asset_urls.with_untracked(|urls| {
         build(
             ui.chrome_untracked(),
             urls,
-            ui.locale.get_untracked(),
+            ui.chrome.locale.get_untracked(),
             initial_scale,
         )
     });
@@ -403,9 +406,9 @@ fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
     )
     .bind(move |v: &mut RichTextView| {
         let chrome = ui.chrome();
-        let sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
-        let urls = ui.asset_urls.get();
-        let next = build(chrome, &urls, ui.locale.get(), sticker_scale);
+        let sticker_scale = ui.chrome.settings.with(|s| s.assets.sticker_scale);
+        let urls = ui.display.asset_urls.get();
+        let next = build(chrome, &urls, ui.chrome.locale.get(), sticker_scale);
         if v.value != next {
             v.value = next;
         }

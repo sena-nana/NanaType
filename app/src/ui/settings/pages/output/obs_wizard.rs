@@ -113,7 +113,7 @@ fn obs_steps(ui: Ui) -> AnyView {
                         .kind(ButtonKind::Primary),
                 )
                 .bind(move |b: &mut Button| {
-                    let enabled = ui.settings.with(|s| s.output.display.enabled);
+                    let enabled = ui.chrome.settings.with(|s| s.output.display.enabled);
                     b.label = ui.now_t(if enabled { enabled_key } else { enable_key });
                     b.disabled = enabled;
                 })
@@ -130,8 +130,8 @@ fn obs_steps(ui: Ui) -> AnyView {
     let alpha_step = dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| s.output.display.straight_alpha),
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| s.output.display.straight_alpha),
             )
         },
         move |(_, straight)| {
@@ -312,7 +312,7 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
 fn add_scene_profile(ui: Ui) -> AnyView {
     let reason = dynamic(
         move || {
-            let _ = ui.locale.get();
+            let _ = ui.chrome.locale.get();
             let no_profiles = ui.settings_ui.backup.with(|b| b.profiles.is_empty());
             let no_scenes = ui.status.obs.with(|o| o.scenes.is_empty());
             match (no_profiles, no_scenes) {
@@ -357,6 +357,7 @@ fn add_scene_profile(ui: Ui) -> AnyView {
                 .backup
                 .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
             let profile = ui
+                .chrome
                 .settings
                 .with_untracked(|s| s.general.profile.clone())
                 .or(first);
@@ -376,14 +377,18 @@ fn add_scene_profile(ui: Ui) -> AnyView {
 /// OBS no longer lists, or a profile since deleted, still shows (marked) so
 /// the rule can be fixed rather than silently lost.
 fn scene_profiles(ui: Ui) -> Row {
-    let rules = move || ui.settings.with(|s| s.output.obs.scene_profiles.len());
+    let rules = move || {
+        ui.chrome
+            .settings
+            .with(|s| s.output.obs.scene_profiles.len())
+    };
     Row::inset(dynamic(
         move || {
             (
                 rules(),
                 ui.status.obs.with(|o| o.scenes.clone()),
                 ui.settings_ui.backup.with(|b| b.profiles.clone()),
-                ui.locale.get(),
+                ui.chrome.locale.get(),
             )
         },
         move |(count, scenes, profiles, locale)| {
@@ -406,6 +411,7 @@ fn scene_profile_line(
     locale: Locale,
 ) -> AnyView {
     let rule = ui
+        .chrome
         .settings
         .with_untracked(|s| s.output.obs.scene_profiles.get(i).cloned())
         .unwrap_or_default();
@@ -517,7 +523,8 @@ pub(super) fn obs_link(ui: Ui) -> AnyView {
     ];
     if let Some(profiles_row) = profiles_row {
         rows.push(shown_if(profiles_row, move || {
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| enabled(s) && !s.output.obs.scene_profiles.is_empty())
         }));
     }

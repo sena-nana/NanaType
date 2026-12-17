@@ -16,7 +16,6 @@ use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
 use nanatype_pkg::localized;
-use nanatype_settings::OverlayWindowConfig;
 use nanatype_skin::PreparedSkin;
 use nanatype_template::{ParamError, ParamSet, ParamSpec, ParamType, Resolved, TemplateSpec};
 
@@ -32,41 +31,6 @@ const SEGMENTED_MAX: usize = 3;
 /// Longest option label allowed in a segmented dense row before falling back to Select.
 const SEGMENTED_LABEL_MAX_CHARS: usize = 4;
 
-/// The overlay whose template params a panel edits.
-#[derive(Clone)]
-pub enum OverlayRef {
-    Lyrics,
-    Custom(Arc<str>),
-}
-
-impl OverlayRef {
-    fn get<'a>(&self, s: &'a nanatype_settings::Settings) -> Option<&'a OverlayWindowConfig> {
-        match self {
-            Self::Lyrics => Some(&s.overlays.lyrics.window),
-            Self::Custom(id) => s
-                .overlays
-                .custom
-                .iter()
-                .find(|c| *c.id == **id)
-                .map(|c| &c.overlay),
-        }
-    }
-
-    fn overlay_id(&self) -> OverlayId {
-        match self {
-            Self::Lyrics => OverlayId::Lyrics,
-            Self::Custom(id) => OverlayId::Custom(id.to_string()),
-        }
-    }
-
-    fn key(&self) -> &str {
-        match self {
-            Self::Lyrics => "lyrics",
-            Self::Custom(id) => id,
-        }
-    }
-}
-
 /// Where a panel's values live.
 #[derive(Clone)]
 enum Source {
@@ -78,7 +42,7 @@ enum Source {
     /// An overlay's saved template params. Typed text that does not parse
     /// yet stays on the page in `raw`.
     Overlay {
-        overlay: OverlayRef,
+        overlay: OverlayId,
         template: Arc<TemplateSpec>,
         raw: Signal<BTreeMap<String, String>>,
     },
@@ -97,9 +61,9 @@ impl Source {
         match self {
             Self::Skin { skin_id, .. } => super::preview::draft(ui, skin_id).params,
             Self::Overlay { overlay, raw, .. } => ParamDraft {
-                values: ui.settings.with(|s| {
+                values: ui.chrome.settings.with(|s| {
                     overlay
-                        .get(s)
+                        .window_config(s)
                         .map(|o| o.template_params.clone())
                         .unwrap_or_default()
                 }),
@@ -126,7 +90,7 @@ impl Source {
                 let mut values = d.values;
                 template.param_set().retain_valid(&mut values);
                 Some(Msg::Settings(SettingsMsg::SetOverlayTemplateParams {
-                    target: overlay.overlay_id(),
+                    target: overlay.clone(),
                     params: values,
                 }))
             }
@@ -186,7 +150,7 @@ macro_rules! send {
 }
 
 fn locale(ui: Stage) -> String {
-    ui.locale.get_untracked().tag().to_owned()
+    ui.chrome.locale.get_untracked().tag().to_owned()
 }
 
 /// Why typed text is refused, worded for the page.
@@ -575,11 +539,7 @@ pub fn view(ui: Stage, id: &str, skin: Arc<PreparedSkin>) -> Option<AnyView> {
 
 /// The params `overlay`'s template declares, written to the overlay's
 /// settings; nothing when the template declares none.
-pub fn overlay_view(
-    ui: Stage,
-    overlay: OverlayRef,
-    template: Arc<TemplateSpec>,
-) -> Option<AnyView> {
+pub fn overlay_view(ui: Stage, overlay: OverlayId, template: Arc<TemplateSpec>) -> Option<AnyView> {
     panel(
         ui,
         Source::Overlay {

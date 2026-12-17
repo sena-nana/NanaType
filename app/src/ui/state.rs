@@ -243,7 +243,7 @@ impl Ui {
         let input_dock = settings.input.folded_controls;
         let chat_open = settings.input.chat_open;
         let mut stage = Stage::new(settings, skin, locale);
-        stage.live_preview = computed(move || {
+        stage.chrome.live_preview = computed(move || {
             page.get() == settings::Page::LookPlayback
                 && settings_subtab.get() == 0
                 && !playbook_open.get()
@@ -256,7 +256,7 @@ impl Ui {
                     .with(|rows| rows.iter().enumerate().map(|(i, m)| (m.seq, i)).collect()),
             )
         });
-        let draft_alerts = draft_alerts(stage.settings, stage.draft);
+        let draft_alerts = draft_alerts(stage.chrome.settings, stage.editor.draft);
         Self {
             stage,
             input: InputUi {

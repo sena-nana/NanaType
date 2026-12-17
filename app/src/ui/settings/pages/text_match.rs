@@ -52,7 +52,11 @@ const SHOWN_WORDS: usize = 300;
 /// twice, as an imported list is not typed again in a hurry).
 fn words(ui: Ui) -> Row {
     block(dynamic(
-        move || ui.settings.with(|s| s.text_match.alert_words.clone()),
+        move || {
+            ui.chrome
+                .settings
+                .with(|s| s.text_match.alert_words.clone())
+        },
         move |list| {
             if list.is_empty() {
                 return hint(ui.now_t("text-match-empty"));
@@ -70,7 +74,7 @@ fn words(ui: Ui) -> Row {
                     )
                     .children((
                         hint(I18N.tr_in(
-                            ui.locale.get_untracked(),
+                            ui.chrome.locale.get_untracked(),
                             "text-match-count",
                             &[("count", list.len().into())],
                         )),

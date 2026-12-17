@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use nanatype_core::DisplayView;
 use nanatype_settings::CaptureBackground;
-use nanatype_template::{BindingNamespace, TemplateSpec};
 
-use crate::canvas::Canvas;
-use crate::ui::{ChromeStage, SceneStage, Stage, Ui};
+use super::CachedTemplateMeta;
+use crate::ui::{ChromeStage, DisplayStage, SceneStage, Stage, Ui};
+use crate::windows::OverlayId;
 
 /// Paint optional chroma key colour behind an overlay scene.
 fn chroma_paint(bg: CaptureBackground) -> Option<nana_ui_core::PaintColor> {
@@ -40,26 +40,23 @@ fn with_capture_background(
 
 /// Merge template defaults, the lyrics window's flags, and per-overlay overrides.
 fn scene_params(
-    spec: &nanatype_template::TemplateSpec,
+    meta: &CachedTemplateMeta,
     show_secondary: Option<bool>,
     single_line: Option<bool>,
     overrides: &std::collections::BTreeMap<String, nanatype_model::ParamValue>,
 ) -> std::sync::Arc<std::collections::BTreeMap<String, nanatype_model::ParamValue>> {
     use nanatype_model::ParamValue;
 
-    let mut params: std::collections::BTreeMap<String, ParamValue> = spec
-        .params
-        .iter()
-        .filter_map(|(k, p)| Some((k.clone(), p.default.clone()?)))
-        .collect();
-    if let Some(sec) = show_secondary
-        && spec.params.contains_key("show_secondary")
-    {
+    let need_secondary = show_secondary.filter(|_| meta.spec.params.contains_key("show_secondary"));
+    let need_single = single_line.filter(|_| meta.spec.params.contains_key("mode"));
+    if need_secondary.is_none() && need_single.is_none() && overrides.is_empty() {
+        return std::sync::Arc::clone(&meta.default_params);
+    }
+    let mut params = (*meta.default_params).clone();
+    if let Some(sec) = need_secondary {
         params.insert("show_secondary".to_owned(), ParamValue::Bool(sec));
     }
-    if let Some(single) = single_line
-        && spec.params.contains_key("mode")
-    {
+    if let Some(single) = need_single {
         params.insert(
             "mode".to_owned(),
             ParamValue::Text(if single { "single" } else { "scroll" }.to_owned()),
@@ -77,24 +74,30 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
     use nana_ui::runtime::Stack;
     use nana_ui::runtime::view::{IntoView, dynamic, signal, watch_effect, widget};
 
-    let display = ui.display_stage();
-    let chrome = ui.chrome_stage();
-    let scene_stage = ui.scene_stage();
-    let log = ui.log_stage();
+    let display = ui.display;
+    let chrome = ui.chrome;
+    let scene_stage = ui.scene;
+    let log = ui.history;
 
     let single_line_sig = signal(chrome.settings.with_untracked(|s| s.skin.single_line));
     let vertical_sig = signal(chrome.settings.with_untracked(|s| {
-        display
-            .skin
-            .with_untracked(|sk| Canvas::Display.vertical_text(s, sk))
+        let (sk, _) = scene_stage.effective_skin_and_urls_untracked(
+            &OverlayId::Display,
+            &display.skin.get_untracked(),
+            &display.asset_urls.get_untracked(),
+        );
+        OverlayId::Display.vertical_text(s, &sk)
     }));
     watch_effect(move || {
         let sl = chrome.settings.with(|s| s.skin.single_line);
-        let vert = display.skin.with(|sk| {
-            chrome
-                .settings
-                .with(|s| Canvas::Display.vertical_text(s, sk))
-        });
+        let (sk, _) = scene_stage.effective_skin_and_urls(
+            &OverlayId::Display,
+            &display.skin.get(),
+            &display.asset_urls.get(),
+        );
+        let vert = chrome
+            .settings
+            .with(|s| OverlayId::Display.vertical_text(s, &sk));
         single_line_sig.set_if_changed(sl);
         vertical_sig.set_if_changed(vert);
     });
@@ -109,7 +112,13 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                     s.overlays.display.background,
                 )
             });
-            let skin_ptr = display.skin.with(|sk| Arc::as_ptr(sk) as usize);
+            let (skin, urls) = scene_stage.effective_skin_and_urls(
+                &OverlayId::Display,
+                &display.skin.get(),
+                &display.asset_urls.get(),
+            );
+            let skin_ptr = Arc::as_ptr(&skin) as usize;
+            let urls_ptr = Arc::as_ptr(&urls) as usize;
             let ext_ptr = scene_stage
                 .external_templates
                 .with(|et| Arc::as_ptr(et) as usize);
@@ -122,16 +131,23 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 force_universal,
                 bg,
                 skin_ptr,
+                urls_ptr,
                 ext_ptr,
                 owners_ptr,
             )
         },
-        move |&(_, ref overlay_params, force_universal, bg, _, _, _)| {
-            let skin = display.skin.get_untracked();
-            let (_tmpl_id, tmpl, script_package) =
-                scene_stage.resolve_canvas_template_with_owner(chrome, Canvas::Display, &skin);
+        move |&(_, ref overlay_params, force_universal, bg, _, _, _, _)| {
+            let (skin, urls) = scene_stage.effective_skin_and_urls_untracked(
+                &OverlayId::Display,
+                &display.skin.get_untracked(),
+                &display.asset_urls.get_untracked(),
+            );
+            let Some(meta) = scene_stage.resolve_overlay_meta(chrome, &OverlayId::Display, &skin)
+            else {
+                return widget(Stack::column(0.0)).into_any();
+            };
             let params = scene_params(
-                &tmpl,
+                &meta,
                 None,
                 Some(single_line_sig.get_untracked()),
                 overlay_params,
@@ -139,18 +155,18 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             let scene = super::render_scene(super::SceneInput {
                 stage: *ui,
                 skin,
-                template: tmpl,
+                template: meta.spec.clone(),
                 params,
-                urls: display.asset_urls.get_untracked(),
+                urls,
                 media: scene_stage.media_scene,
                 lyrics: scene_stage.lyrics_scene,
                 display: display.display,
-                history: log.rows_raw,
+                history: log.rows,
                 size: display.size,
                 single_line: single_line_sig,
                 is_vertical: vertical_sig,
                 dialogue_source: crate::ui::dialogue::Source::Display,
-                script_package,
+                script_package: meta.script_package.clone(),
                 force_universal,
             });
             with_capture_background(bg, scene)
@@ -161,14 +177,14 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
 
 /// The independent lyrics window's dialogue box or declarative scene template.
 pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
-    use nana_ui::runtime::view::{dynamic, signal, watch_effect};
+    use nana_ui::runtime::Stack;
+    use nana_ui::runtime::view::{IntoView, dynamic, signal, watch_effect, widget};
     use nanatype_settings::LyricsSecondaryLine;
 
-    let lyrics = ui.lyrics_stage();
-    let lyrics_disp = lyrics.as_display_stage(ui.portraits);
-    let chrome = ui.chrome_stage();
-    let scene_stage = ui.scene_stage();
-    let log = ui.log_stage();
+    let lyrics = ui.lyrics;
+    let chrome = ui.chrome;
+    let scene_stage = ui.scene;
+    let log = ui.history;
 
     let single_line_sig = signal(
         chrome
@@ -176,26 +192,38 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             .with_untracked(|s| s.lyrics.single_line.resolve(s.skin.single_line)),
     );
     let vertical_sig = signal(chrome.settings.with_untracked(|s| {
-        lyrics
-            .skin
-            .with_untracked(|sk| lyrics_disp.canvas.vertical_text(s, sk))
+        let (sk, _) = scene_stage.effective_skin_and_urls_untracked(
+            &OverlayId::Lyrics,
+            &lyrics.skin.get_untracked(),
+            &lyrics.urls.get_untracked(),
+        );
+        OverlayId::Lyrics.vertical_text(s, &sk)
     }));
     watch_effect(move || {
         let sl = chrome
             .settings
             .with(|s| s.lyrics.single_line.resolve(s.skin.single_line));
-        let vert = lyrics.skin.with(|sk| {
-            chrome
-                .settings
-                .with(|s| lyrics_disp.canvas.vertical_text(s, sk))
-        });
+        let (sk, _) = scene_stage.effective_skin_and_urls(
+            &OverlayId::Lyrics,
+            &lyrics.skin.get(),
+            &lyrics.urls.get(),
+        );
+        let vert = chrome
+            .settings
+            .with(|s| OverlayId::Lyrics.vertical_text(s, &sk));
         single_line_sig.set_if_changed(sl);
         vertical_sig.set_if_changed(vert);
     });
 
     dynamic(
         move || {
-            let skin_ptr = lyrics.skin.with(|sk| Arc::as_ptr(sk) as usize);
+            let (skin, urls) = scene_stage.effective_skin_and_urls(
+                &OverlayId::Lyrics,
+                &lyrics.skin.get(),
+                &lyrics.urls.get(),
+            );
+            let skin_ptr = Arc::as_ptr(&skin) as usize;
+            let urls_ptr = Arc::as_ptr(&urls) as usize;
             let (show_secondary, overlay_template, overlay_params, force_universal, bg) =
                 chrome.settings.with(|s| {
                     (
@@ -212,7 +240,6 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             let owners_ptr = scene_stage
                 .external_template_owners
                 .with(|ow| Arc::as_ptr(ow) as usize);
-            let urls_ptr = lyrics.urls.with(|u| Arc::as_ptr(u) as usize);
             (
                 show_secondary,
                 overlay_template,
@@ -226,42 +253,36 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             )
         },
         move |&(show_secondary, _, ref overlay_params, force_universal, bg, _, _, _, _)| {
-            let skin = lyrics.skin.get_untracked();
-            let external = scene_stage.external_templates.get_untracked();
-            let owners = scene_stage.external_template_owners.get_untracked();
-            let resolved = chrome.settings.with_untracked(|s| {
-                lyrics_disp
-                    .canvas
-                    .template_with_owners(s, &skin, Some(&*external), Some(&*owners))
-            });
+            let (skin, urls) = scene_stage.effective_skin_and_urls_untracked(
+                &OverlayId::Lyrics,
+                &lyrics.skin.get_untracked(),
+                &lyrics.urls.get_untracked(),
+            );
+            let Some(meta) = scene_stage.resolve_overlay_meta(chrome, &OverlayId::Lyrics, &skin)
+            else {
+                return widget(Stack::column(0.0)).into_any();
+            };
 
             // Only the lyrics list reads the window's single-line switch as its mode.
-            let mode_opt = (resolved.id == nanatype_template::TEMPLATE_LYRICS)
+            let mode_opt = (meta.id == nanatype_template::TEMPLATE_LYRICS)
                 .then_some(single_line_sig.get_untracked());
-            let params = scene_params(
-                resolved.spec,
-                Some(show_secondary),
-                mode_opt,
-                overlay_params,
-            );
-            let script_package = SceneStage::script_package_for_resolved(&skin, &resolved, &owners);
-            let template = Arc::new(resolved.spec.clone());
+            let params = scene_params(&meta, Some(show_secondary), mode_opt, overlay_params);
 
             let scene = super::render_scene(super::SceneInput {
                 stage: ui.lyrics_display(),
                 skin,
-                template,
+                template: meta.spec.clone(),
                 params,
-                urls: lyrics.urls.get_untracked(),
+                urls,
                 media: scene_stage.media_scene,
                 lyrics: scene_stage.lyrics_scene,
                 display: lyrics.display,
-                history: log.rows_raw,
+                history: log.rows,
                 size: lyrics.size,
                 single_line: single_line_sig,
                 is_vertical: vertical_sig,
                 dialogue_source: crate::ui::dialogue::Source::Display,
-                script_package,
+                script_package: meta.script_package.clone(),
                 force_universal,
             });
             with_capture_background(bg, scene)
@@ -275,14 +296,18 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
     use nana_ui::runtime::{SizeChanged, Stack};
 
     let size_sig = signal([420.0_f32, 140.0]);
-    let mirror_stage = ui.mirror();
-    let display = ui.display_stage();
-    let chrome = ui.chrome_stage();
-    let scene_stage = ui.scene_stage();
-    let log = ui.log_stage();
+    let overlay_id = OverlayId::Custom(custom_id.clone());
+    let mirror_stage = ui.mirror_for(overlay_id.clone());
+    let display = ui.display;
+    let chrome = ui.chrome;
+    let scene_stage = ui.scene;
+    let log = ui.history;
     let cid_key = custom_id.clone();
     let cid_vert = custom_id.clone();
     let cid_build = custom_id;
+    let ov_vert = overlay_id.clone();
+    let ov_key = overlay_id.clone();
+    let ov_build = overlay_id;
 
     let vertical_sig = signal(false);
     watch_effect(move || {
@@ -293,13 +318,12 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                 .find(|c| c.id == cid_vert)
                 .is_some_and(|c| c.overlay.vertical_text)
         });
-        let supports_vertical = scene_stage
-            .custom_overlay_skins
-            .with(|m| {
-                m.get(&cid_vert)
-                    .map(|(sk, _)| sk.dialogue.responsive.is_some())
-            })
-            .unwrap_or_else(|| display.skin.with(|sk| sk.dialogue.responsive.is_some()));
+        let (skin, _) = scene_stage.effective_skin_and_urls(
+            &ov_vert,
+            &display.skin.get(),
+            &display.asset_urls.get(),
+        );
+        let supports_vertical = skin.dialogue.responsive.is_some();
         vertical_sig.set_if_changed(vertical_pref && supports_vertical);
     });
 
@@ -316,22 +340,16 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             let ext_ptr = scene_stage
                 .external_templates
                 .with(|et| Arc::as_ptr(et) as usize);
-            let skin_ptr = scene_stage.custom_overlay_skins.with(|m| {
-                m.get(&cid_key)
-                    .map(|(sk, urls)| (Arc::as_ptr(sk) as usize, Arc::as_ptr(urls) as usize))
-            });
-            let main_ptr = display.skin.with(|sk| Arc::as_ptr(sk) as usize);
-            let urls_ptr = display.asset_urls.with(|u| Arc::as_ptr(u) as usize);
-            (
-                cfg_template,
-                force_universal,
-                ext_ptr,
-                skin_ptr,
-                main_ptr,
-                urls_ptr,
-            )
+            let (skin, urls) = scene_stage.effective_skin_and_urls(
+                &ov_key,
+                &display.skin.get(),
+                &display.asset_urls.get(),
+            );
+            let skin_ptr = Arc::as_ptr(&skin) as usize;
+            let urls_ptr = Arc::as_ptr(&urls) as usize;
+            (cfg_template, force_universal, ext_ptr, skin_ptr, urls_ptr)
         },
-        move |&(ref cfg_template, force_universal, _, _, _, _)| {
+        move |&(ref cfg_template, force_universal, _, _, _)| {
             let Some(_) = cfg_template else {
                 return widget(Stack::column(0.0)).into_any();
             };
@@ -344,61 +362,49 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             }) else {
                 return widget(Stack::column(0.0)).into_any();
             };
-            let (skin, urls) = scene_stage
-                .custom_overlay_skins
-                .with_untracked(|m| m.get(&cid_build).cloned())
-                .unwrap_or_else(|| {
-                    (
-                        display.skin.get_untracked(),
-                        display.asset_urls.get_untracked(),
-                    )
-                });
-            let external = scene_stage.external_templates.get_untracked();
-            let owners = scene_stage.external_template_owners.get_untracked();
-            let Some(resolved) = crate::canvas::resolve_overlay_template_with_owners(
-                &cfg.template,
+            let (skin, urls) = scene_stage.effective_skin_and_urls_untracked(
+                &ov_build,
+                &display.skin.get_untracked(),
+                &display.asset_urls.get_untracked(),
+            );
+            let Some(meta) = scene_stage.resolve_template_meta(
                 &skin,
-                Some(&*external),
-                Some(&*owners),
+                Some(&cfg.template),
+                None,
                 force_universal,
             ) else {
                 return widget(Stack::column(0.0)).into_any();
             };
-            let initial_size = cfg.overlay.size.unwrap_or_else(|| {
-                let pad = resolved.spec.overscan * 2.0;
-                [
-                    resolved.spec.default_size[0] + pad,
-                    resolved.spec.default_size[1] + pad,
-                ]
-            });
+            let initial_size = cfg
+                .overlay
+                .size
+                .unwrap_or([meta.default_bounds.0, meta.default_bounds.1]);
             size_sig.set_if_changed(
                 scene_stage
                     .custom_overlay_sizes
                     .with_untracked(|s| s.get(&cid_build).copied())
                     .unwrap_or(initial_size),
             );
-            let params = scene_params(resolved.spec, None, None, &cfg.overlay.template_params);
-            let tmpl = Arc::new(resolved.spec.clone());
+            let params = scene_params(&meta, None, None, &cfg.overlay.template_params);
             let bg = chroma_paint(cfg.overlay.background);
-            let script_package = SceneStage::script_package_for_resolved(&skin, &resolved, &owners);
             let (scene_stage_ctx, scene_display) =
-                custom_overlay_scene_bindings(&ui, mirror_stage, &resolved.id, resolved.spec);
+                custom_overlay_scene_bindings(&ui, mirror_stage, meta.uses_lyrics_stream);
             let cid_bg = cid_build.clone();
             let scene = super::render_scene(super::SceneInput {
                 stage: scene_stage_ctx,
                 skin,
-                template: tmpl,
+                template: meta.spec.clone(),
                 params,
                 urls,
                 media: scene_stage.media_scene,
                 lyrics: scene_stage.lyrics_scene,
                 display: scene_display,
-                history: log.rows_raw,
+                history: log.rows,
                 size: size_sig,
                 single_line: signal(false),
                 is_vertical: vertical_sig,
                 dialogue_source: crate::ui::dialogue::Source::Display,
-                script_package,
+                script_package: meta.script_package.clone(),
                 force_universal,
             });
             widget(Stack::fill_column(0.0).with_layout(move |l| {
@@ -428,24 +434,18 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
 /// The history window's scene template (the skin's message log unless the
 /// overlay picks another).
 pub fn history_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
-    log_window(
-        ui.scene_stage(),
-        ui.chrome_stage(),
-        ui.display_stage(),
-        *ui,
-        Canvas::History,
-    )
+    log_window(ui.scene, ui.chrome, ui.display, *ui, OverlayId::History)
 }
 
 /// The viewer danmaku window's scene template (the skin's danmaku log unless
 /// the overlay picks another).
 pub fn danmaku_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
     log_window(
-        ui.scene_stage(),
-        ui.chrome_stage(),
-        ui.display_stage(),
+        ui.scene,
+        ui.chrome,
+        ui.display,
         ui.danmaku_log(),
-        Canvas::Danmaku,
+        OverlayId::Danmaku,
     )
 }
 
@@ -454,19 +454,31 @@ pub fn danmaku_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
 fn log_window(
     scene_stage: SceneStage,
     chrome: ChromeStage,
-    display: crate::ui::DisplayStage,
+    display: DisplayStage,
     stage: Stage,
-    canvas: Canvas,
+    overlay_id: OverlayId,
 ) -> impl nana_ui::runtime::view::IntoView {
     use nana_ui::runtime::Stack;
-    use nana_ui::runtime::view::{IntoView, dynamic, signal, watch_effect, widget};
+    use nana_ui::runtime::view::{IntoView, constant, dynamic, signal, watch_effect, widget};
 
-    let log = stage.log_stage();
+    let log = stage.history;
+    let scene_stage_for_build = scene_stage;
+    let ov_key = overlay_id.clone();
+    let ov_build = overlay_id.clone();
+    let stage = Stage {
+        display: DisplayStage {
+            overlay: constant(overlay_id.clone()),
+            ..stage.display
+        },
+        ..stage
+    };
 
     dynamic(
         move || {
             let (tmpl, params, force_universal, bg) = chrome.settings.with(|s| {
-                let o = canvas.overlay(s);
+                let Some(o) = ov_key.overlay_settings(s) else {
+                    return Default::default();
+                };
                 (
                     o.template.clone(),
                     o.template_params.clone(),
@@ -474,7 +486,13 @@ fn log_window(
                     o.background,
                 )
             });
-            let skin_ptr = display.skin.with(|sk| Arc::as_ptr(sk) as usize);
+            let (skin, urls) = scene_stage.effective_skin_and_urls(
+                &ov_key,
+                &display.skin.get(),
+                &display.asset_urls.get(),
+            );
+            let skin_ptr = Arc::as_ptr(&skin) as usize;
+            let urls_ptr = Arc::as_ptr(&urls) as usize;
             let ext_ptr = scene_stage
                 .external_templates
                 .with(|et| Arc::as_ptr(et) as usize);
@@ -487,19 +505,26 @@ fn log_window(
                 force_universal,
                 bg,
                 skin_ptr,
+                urls_ptr,
                 ext_ptr,
                 owners_ptr,
             )
         },
-        move |(_, overlay_params, force_universal, bg, _, _, _)| {
-            let skin = display.skin.get();
-            let (_tmpl_id, tmpl, script_package) =
-                scene_stage.resolve_canvas_template_with_owner(chrome, canvas, &skin);
-            let params = scene_params(&tmpl, None, None, overlay_params);
-            let external = scene_stage.external_templates.get();
+        move |(_, overlay_params, force_universal, bg, _, _, _, _)| {
+            let (skin, urls) = scene_stage_for_build.effective_skin_and_urls_untracked(
+                &ov_build,
+                &display.skin.get_untracked(),
+                &display.asset_urls.get_untracked(),
+            );
+            let Some(meta) = scene_stage_for_build.resolve_overlay_meta(chrome, &ov_build, &skin)
+            else {
+                return widget(Stack::column(0.0)).into_any();
+            };
+            let params = scene_params(&meta, None, None, overlay_params);
+            let external = scene_stage_for_build.external_templates.get();
             let size_sig = signal(chrome.settings.with_untracked(|s| {
                 let (w, h) =
-                    crate::canvas::size_of_with_templates(canvas, &skin, s, Some(&*external));
+                    crate::canvas::size_of_with_templates(&ov_build, &skin, s, Some(&*external));
                 [w, h]
             }));
             // The message log reports the window's laid-out size.
@@ -518,18 +543,18 @@ fn log_window(
             .children(super::render_scene(super::SceneInput {
                 stage,
                 skin,
-                template: tmpl,
+                template: meta.spec.clone(),
                 params,
-                urls: display.asset_urls.get(),
-                media: scene_stage.media_scene,
-                lyrics: scene_stage.lyrics_scene,
+                urls,
+                media: scene_stage_for_build.media_scene,
+                lyrics: scene_stage_for_build.lyrics_scene,
                 display: display.display,
-                history: log.rows_raw,
+                history: log.rows,
                 size: size_sig,
                 single_line: signal(false),
                 is_vertical: signal(false),
                 dialogue_source: crate::ui::dialogue::Source::Display,
-                script_package,
+                script_package: meta.script_package.clone(),
                 force_universal: *force_universal,
             }))
             .into_any()
@@ -537,33 +562,27 @@ fn log_window(
     )
 }
 
-fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
-    tmpl_id == nanatype_template::TEMPLATE_LYRICS
-        || tmpl_id == nanatype_template::TEMPLATE_NOW_PLAYING
-        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_LYRICS)
-        || spec.overrides.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
-        || spec.used_namespaces.contains(&BindingNamespace::Lyrics)
-}
-
 fn custom_overlay_scene_bindings(
     ui: &Stage,
     mirror_stage: Stage,
-    tmpl_id: &str,
-    spec: &TemplateSpec,
+    uses_lyrics_stream: bool,
 ) -> (Stage, nana_ui::runtime::view::Signal<Arc<DisplayView>>) {
-    if uses_lyrics_stream(tmpl_id, spec) {
-        let lyrics = ui.lyrics_stage();
+    if uses_lyrics_stream {
+        let lyrics = ui.lyrics;
         (
             Stage {
-                now: lyrics.now,
-                display: lyrics.display,
-                track: lyrics.track,
+                display: DisplayStage {
+                    now: lyrics.now,
+                    display: lyrics.display,
+                    track: lyrics.track,
+                    ..mirror_stage.display
+                },
                 ..mirror_stage
             },
             lyrics.display,
         )
     } else {
-        (mirror_stage, ui.display_stage().display)
+        (mirror_stage, ui.display.display)
     }
 }
 
@@ -586,31 +605,19 @@ mod tests {
             ms: 0,
         });
         lyrics_view.doc = Arc::new(Document::plain("lyrics-line"));
-        stage.lyrics_display.set(Arc::new(lyrics_view));
-        stage.lyrics_now.set(987_654);
-        stage.now.set(111_222);
+        stage.lyrics.display.set(Arc::new(lyrics_view));
+        stage.lyrics.now.set(987_654);
+        stage.display.now.set(111_222);
 
-        let builtin = nanatype_template::builtin_templates();
-        let lyrics_spec = builtin.get(nanatype_template::TEMPLATE_LYRICS).unwrap();
-        let (bound_stage, bound_display) = custom_overlay_scene_bindings(
-            &stage,
-            mirror,
-            nanatype_template::TEMPLATE_LYRICS,
-            lyrics_spec,
-        );
-        assert_eq!(bound_stage.now.get_untracked(), 987_654);
+        let (bound_stage, bound_display) = custom_overlay_scene_bindings(&stage, mirror, true);
+        assert_eq!(bound_stage.display.now.get_untracked(), 987_654);
         assert_eq!(
             bound_display.get_untracked().doc.plain_text(),
             "lyrics-line"
         );
 
-        let dialogue_spec = TemplateSpec {
-            id: "custom.dialogue".into(),
-            ..TemplateSpec::default()
-        };
-        let (diag_stage, diag_display) =
-            custom_overlay_scene_bindings(&stage, mirror, "custom.dialogue", &dialogue_spec);
-        assert_eq!(diag_stage.now.get_untracked(), 111_222);
+        let (diag_stage, diag_display) = custom_overlay_scene_bindings(&stage, mirror, false);
+        assert_eq!(diag_stage.display.now.get_untracked(), 111_222);
         assert!(diag_display.get_untracked().doc.plain_text().is_empty());
     }
 
@@ -643,23 +650,29 @@ mod tests {
         let mut session = RuntimeAgentSession::new(doc, 760, 220).unwrap();
         session.flush().unwrap();
 
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.revision = v.revision.wrapping_add(1);
             v.empty = false;
             v.doc = Arc::new(text);
             v.reveal = Reveal::full(600);
         });
-        ui.track.see(ui.display.get_untracked(), 1_000);
-        let moving_until_before = ui.track.moving_until();
+        ui.display
+            .track
+            .see(ui.display.display.get_untracked(), 1_000);
+        let moving_until_before = ui.display.track.moving_until();
         assert!(
             moving_until_before > 0,
             "transitioning from empty should seed moving_until"
         );
         session.flush().unwrap();
 
-        let original_display = ui.display.get_untracked();
-        let node = ui.text_node.get_untracked().expect("text_node mounted");
+        let original_display = ui.display.display.get_untracked();
+        let node = ui
+            .display
+            .text_node
+            .get_untracked()
+            .expect("text_node mounted");
         let presentation = session
             .document()
             .context()
@@ -673,7 +686,7 @@ mod tests {
             (760, 220, true, true),
             (760, 220, false, false),
         ] {
-            ui.settings.update(|s| {
+            ui.chrome.settings.update(|s| {
                 let s = Arc::make_mut(s);
                 s.overlays.display.vertical_text = vertical;
                 s.skin.single_line = single_line;
@@ -682,12 +695,12 @@ mod tests {
             session.flush().unwrap();
 
             assert_eq!(
-                ui.text_node.get_untracked(),
+                ui.display.text_node.get_untracked(),
                 Some(node),
                 "display_window must not tear down dialogue text node on toggle ({w}x{h}, vertical={vertical}, single_line={single_line})"
             );
             assert_eq!(
-                ui.track.moving_until(),
+                ui.display.track.moving_until(),
                 moving_until_before,
                 "display_window must not reset DisplayTrackState on toggle"
             );
@@ -702,7 +715,10 @@ mod tests {
                     nana_ui_core::WritingModeSpec::HorizontalTb
                 })
             );
-            assert!(Arc::ptr_eq(&ui.display.get_untracked(), &original_display));
+            assert!(Arc::ptr_eq(
+                &ui.display.display.get_untracked(),
+                &original_display
+            ));
         }
     }
 
@@ -718,7 +734,7 @@ mod tests {
 
         let mut skin = PreparedSkin::default();
         let tmpl_id = "test.custom_overlay".to_owned();
-        let spec = TemplateSpec {
+        let spec = nanatype_template::TemplateSpec {
             id: tmpl_id.clone(),
             root: TemplateNode {
                 id: Some("custom-label".into()),
@@ -734,7 +750,7 @@ mod tests {
                     ellipsis: false,
                 },
             },
-            ..TemplateSpec::default()
+            ..nanatype_template::TemplateSpec::default()
         };
         skin.templates.insert(tmpl_id.clone(), spec);
 
@@ -768,7 +784,7 @@ mod tests {
 
         // Mutate non-structural overlay settings (`size`, `lock`, `visible`, `always_on_top`,
         // `label`, `template_params`, `background`, `vertical_text`).
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let cfg = &mut Arc::make_mut(s).overlays.custom[0];
             cfg.label = "Updated Label".into();
             cfg.overlay.size = Some([640.0, 240.0]);

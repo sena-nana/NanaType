@@ -159,6 +159,7 @@ impl App {
             .is_some_and(|(e, _)| *e == id)
         {
             self.shell.tray_error = None;
+            self.mark_dirty(crate::app::AppDirty::TRAY);
         }
     }
 
@@ -166,7 +167,7 @@ impl App {
     /// [`Msg::DiagnosticsExported`].
     pub(super) fn export_diagnostics(&mut self) {
         let paths = self.shell.paths.clone();
-        let locale = self.ui.locale.get_untracked();
+        let locale = self.ui.chrome.locale.get_untracked();
         let summary = crate::services::diagnostics::summary(&self.settings, locale.tag());
         let spawned = crate::bg::try_background("nanatype-diagnostics", &self.ctx, move || {
             Msg::DiagnosticsExported(crate::services::diagnostics::export(&paths, &summary))

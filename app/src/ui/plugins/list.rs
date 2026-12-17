@@ -208,7 +208,11 @@ fn package_row(
     use nanatype_pkg::PackageCapability as Cap;
     let package = &row.manifest;
     let id = package.meta.id.clone();
-    let name = nanatype_pkg::localized(&package.meta.name, ui.locale.get_untracked().tag(), &id);
+    let name = nanatype_pkg::localized(
+        &package.meta.name,
+        ui.chrome.locale.get_untracked().tag(),
+        &id,
+    );
     let has_script = package.capabilities.contains(&Cap::Script);
     let has_non_script = package.capabilities.iter().any(|c| *c != Cap::Script);
     let builtin = row.origin == nanatype_pkg::SkinOrigin::Builtin;
@@ -271,12 +275,9 @@ fn package_row(
 
     let export = {
         let id = id.clone();
-        icon_action(
-            ui.chrome_stage(),
-            "skins-export",
-            ti::FILE_EXPORT,
-            move || Msg::Skin(SkinMsg::Export(id.clone())),
-        )
+        icon_action(ui.chrome, "skins-export", ti::FILE_EXPORT, move || {
+            Msg::Skin(SkinMsg::Export(id.clone()))
+        })
     };
     // Removing is asked first: the icon is one slip away from the others.
     // The built-in package cannot go, and its button says so by being off.
@@ -430,16 +431,16 @@ fn package_row(
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
-                provided(ui.chrome_stage(), &package.meta.author),
+                provided(ui.chrome, &package.meta.author),
                 ui.now_t("package-created-at"),
-                provided(ui.chrome_stage(), &package.created_at)
+                provided(ui.chrome, &package.created_at)
             ))),
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-license"),
-                provided(ui.chrome_stage(), &package.meta.license),
+                provided(ui.chrome, &package.meta.license),
                 ui.now_t("package-licensed-to"),
-                provided(ui.chrome_stage(), &package.licensed_to)
+                provided(ui.chrome, &package.licensed_to)
             ))),
             dependencies,
             third_party,
@@ -499,7 +500,7 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
     {
         let root = pack.root.clone();
         actions.push(icon_action(
-            ui.chrome_stage(),
+            ui.chrome,
             "stickers-repository",
             ti::EXTERNAL_LINK,
             move || Msg::Sticker(StickerMsg::Repository(root.clone())),
@@ -511,18 +512,15 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
         } else {
             ("stickers-retry", ti::REFRESH)
         };
-        actions.push(icon_action(ui.chrome_stage(), key, glyph, move || {
+        actions.push(icon_action(ui.chrome, key, glyph, move || {
             Msg::Sticker(StickerMsg::Download(preset))
         }));
     }
     if pack.phase.busy() {
         let root = pack.root.clone();
-        actions.push(icon_action(
-            ui.chrome_stage(),
-            "common-cancel",
-            ti::X,
-            move || Msg::Sticker(StickerMsg::Remove(root.clone())),
-        ));
+        actions.push(icon_action(ui.chrome, "common-cancel", ti::X, move || {
+            Msg::Sticker(StickerMsg::Remove(root.clone()))
+        }));
     } else if pack.phase != Phase::NotDownloaded {
         let root = pack.root.clone();
         actions.push(crate::ui::kit::confirm_icon(
@@ -571,9 +569,9 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
-                provided(ui.chrome_stage(), &pack.author),
+                provided(ui.chrome, &pack.author),
                 ui.now_t("package-license"),
-                provided(ui.chrome_stage(), &pack.license)
+                provided(ui.chrome, &pack.license)
             ))),
             location,
         ),
@@ -616,10 +614,10 @@ fn fold_button(
 }
 
 pub fn settings(ui: Ui) -> AnyView {
-    let chrome = ui.chrome_stage();
-    let plugins_stage = ui.plugin_stage();
-    let scene_stage = ui.scene_stage();
-    let display_stage = ui.display_stage();
+    let chrome = ui.chrome;
+    let plugins_stage = ui.plugin;
+    let scene_stage = ui.scene;
+    let display_stage = ui.display;
     // Which rows show their credits; kept here so a reload of the list (a
     // setting changed, a download moved on) leaves them as they were.
     let open: Signal<Vec<String>> = signal(Vec::new());
@@ -798,7 +796,7 @@ pub fn settings(ui: Ui) -> AnyView {
                     media: scene_stage.media_scene,
                     lyrics: scene_stage.lyrics_scene,
                     display: display_stage.display,
-                    history: ui.history,
+                    history: ui.history.rows,
                     size: signal(spec.default_size),
                     single_line: signal(false),
                     is_vertical: signal(false),

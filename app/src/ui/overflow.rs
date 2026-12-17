@@ -54,36 +54,20 @@ pub struct PageText {
     pub glyphs: Vec<Glyph>,
 }
 
-static PUBLISHED: Mutex<[Option<Arc<PageText>>; 2]> = Mutex::new([None, None]);
+/// Per-overlay published page text slot owned by `OverlayRuntime`.
+#[derive(Default)]
+pub struct PageSlot(Mutex<Option<Arc<PageText>>>);
 
-fn canvas_slot(canvas: crate::canvas::Canvas) -> usize {
-    match canvas {
-        crate::canvas::Canvas::Lyrics => 1,
-        _ => 0,
+impl PageSlot {
+    pub fn publish(&self, page: PageText) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(Arc::new(page));
+        }
     }
-}
 
-/// Record the page the typewriter just built for `canvas`.
-pub fn publish_for(canvas: crate::canvas::Canvas, page: PageText) {
-    if let Ok(mut slots) = PUBLISHED.lock() {
-        slots[canvas_slot(canvas)] = Some(Arc::new(page));
+    pub fn published(&self) -> Option<Arc<PageText>> {
+        self.0.lock().ok().and_then(|slot| slot.clone())
     }
-}
-
-pub fn published_for(canvas: crate::canvas::Canvas) -> Option<Arc<PageText>> {
-    PUBLISHED
-        .lock()
-        .ok()
-        .and_then(|slots| slots[canvas_slot(canvas)].clone())
-}
-
-/// Record the page the typewriter just built.
-pub fn publish(page: PageText) {
-    publish_for(crate::canvas::Canvas::Display, page);
-}
-
-pub fn published() -> Option<Arc<PageText>> {
-    published_for(crate::canvas::Canvas::Display)
 }
 
 /// Pair the graphemes of `text` with a reveal plan's times (one per

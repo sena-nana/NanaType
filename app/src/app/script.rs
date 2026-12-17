@@ -234,6 +234,7 @@ impl App {
     pub(super) fn script_mode_changed(&mut self, previous: InputMode) {
         if self.script_mode() {
             self.shell.windows.open_script();
+            self.mark_dirty(crate::app::AppDirty::WINDOWS);
             if self.session.script.script.is_none() {
                 self.open_script_form(false);
             } else if self.session.core.draft().is_blank() {
@@ -241,6 +242,7 @@ impl App {
             }
         } else if previous == InputMode::Script {
             self.shell.windows.close_script();
+            self.mark_dirty(crate::app::AppDirty::WINDOWS);
             // Leaving: an untouched line goes; anything typed stays.
             let unchanged = self.session.script.loaded
                 && self
@@ -362,6 +364,7 @@ impl App {
         match msg {
             ScriptMsg::OpenImport { edit } => {
                 self.shell.windows.open_script();
+                self.mark_dirty(crate::app::AppDirty::WINDOWS);
                 self.open_script_form(edit);
             }
             ScriptMsg::CancelImport => {

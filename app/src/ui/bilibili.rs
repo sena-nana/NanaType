@@ -17,7 +17,7 @@ use nanatype_settings::{BilibiliLink, BilibiliSource, BliveRoomKind, ChatSource,
 
 fn source_is(ui: Ui, source: BilibiliSource) -> impl Fn() -> bool + Send + 'static {
     move || {
-        ui.settings.with(|s| {
+        ui.chrome.settings.with(|s| {
             let b = &s.integrations.bilibili;
             b.enabled && b.source == source
         })
@@ -175,7 +175,7 @@ fn link_field(ui: Ui) -> AnyView {
         kit::tool(
             nana_ui::icons_tabler::BOOK,
             ui.now_t("int-laplace-guide"),
-            move || Msg::OpenUrl(laplace_guide(ui.locale.get_untracked())),
+            move || Msg::OpenUrl(laplace_guide(ui.chrome.locale.get_untracked())),
         ),
     ))
     .into_any()
@@ -195,7 +195,7 @@ fn saved_link(ui: Ui) -> AnyView {
                 )
             });
             let auth = ui.now_t("int-blive-auth-code");
-            let v = ui.settings.with(|s| {
+            let v = ui.chrome.settings.with(|s| {
                 saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved)
                     .unwrap_or_else(|| ui.now_t("int-bili-link-none"))
             });
@@ -218,7 +218,7 @@ fn saved_link(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .visible(move || {
-            let link_kind = ui.settings.with(|s| s.integrations.bilibili.link);
+            let link_kind = ui.chrome.settings.with(|s| s.integrations.bilibili.link);
             let feed = match link_kind {
                 BilibiliLink::Blivechat => crate::ui::BliveFeedKind::Blivechat,
                 BilibiliLink::Laplace => crate::ui::BliveFeedKind::Laplace,
@@ -248,7 +248,7 @@ fn saved_link(ui: Ui) -> AnyView {
                 )
             });
             let auth = ui.now_t("int-blive-auth-code");
-            ui.settings.with(|s| {
+            ui.chrome.settings.with(|s| {
                 saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved).is_some()
             })
         })

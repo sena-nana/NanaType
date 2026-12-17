@@ -50,7 +50,7 @@ pub(crate) fn status(ui: Ui) -> AnyView {
     let actions = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.media
                     .speech
                     .with(|s| (s.phase, s.error.is_some(), s.web_bridge_url.is_some())),

@@ -272,12 +272,12 @@ fn setup_lyrics_ui(
     }
 
     let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-    ui.asset_urls.set(Arc::new(urls.clone()));
-    ui.lyrics_skin.set(skin);
-    ui.lyrics_urls.set(Arc::new(urls));
-    ui.lyrics_size.set([w as f32, h as f32]);
-    ui.media_scene.set(Arc::new(media));
-    ui.lyrics_scene.set(Arc::new(lyrics));
+    ui.display.asset_urls.set(Arc::new(urls.clone()));
+    ui.lyrics.skin.set(skin);
+    ui.lyrics.urls.set(Arc::new(urls));
+    ui.lyrics.size.set([w as f32, h as f32]);
+    ui.scene.media_scene.set(Arc::new(media));
+    ui.scene.lyrics_scene.set(Arc::new(lyrics));
     (ui, w, h)
 }
 
@@ -462,9 +462,9 @@ fn render_all_scenes_for_visual_review() {
             night_loaded.skin.clone(),
             Locale::ZhCn,
         );
-        ui.asset_urls.set(Arc::new(night_urls.clone()));
-        ui.media_scene.set(Arc::new(media.clone()));
-        ui.display.update(|d| {
+        ui.display.asset_urls.set(Arc::new(night_urls.clone()));
+        ui.scene.media_scene.set(Arc::new(media.clone()));
+        ui.display.display.update(|d| {
             let d = Arc::make_mut(d);
             d.revision += 1;
             d.empty = false;
@@ -630,7 +630,7 @@ fn render_all_scenes_for_visual_review() {
             ..TemplateSpec::default()
         };
         let eq_root = eq_widget.root.clone();
-        ui.external_templates.set(Arc::new(BTreeMap::from([(
+        ui.scene.external_templates.set(Arc::new(BTreeMap::from([(
             "studio.eq/eq_widget".to_owned(),
             eq_widget,
         )])));
@@ -790,10 +790,10 @@ fn render_all_scenes_for_visual_review() {
                         template,
                         params: Arc::new(BTreeMap::new()),
                         urls: scene_urls,
-                        media: ui.media_scene,
-                        lyrics: ui.lyrics_scene,
-                        display: ui.display,
-                        history: ui.history,
+                        media: ui.scene.media_scene,
+                        lyrics: ui.scene.lyrics_scene,
+                        display: ui.display.display,
+                        history: ui.history.rows,
                         size: size_sig,
                         single_line: signal(false),
                         is_vertical: signal(false),
@@ -844,12 +844,12 @@ fn render_all_scenes_for_visual_review() {
         };
         s.overlays.custom.push(overlay_cfg);
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
-        ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-            "np-studio".to_owned(),
+        ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+            nanatype::windows::OverlayId::Custom("np-studio".to_owned()),
             (night_loaded.skin.clone(), Arc::new(night_urls.clone())),
         )])));
-        ui.media_scene.set(Arc::new(media));
-        ui.lyrics_scene.set(Arc::new(lyrics));
+        ui.scene.media_scene.set(Arc::new(media));
+        ui.scene.lyrics_scene.set(Arc::new(lyrics));
         let resolved = resolve_template(TEMPLATE_NOW_PLAYING, &night_loaded.skin, None).unwrap();
         let (w, h) = template_bounds(resolved.spec);
         let mut session =
@@ -896,8 +896,8 @@ fn render_all_scenes_for_visual_review() {
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-                "sc".to_owned(),
+            ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+                nanatype::windows::OverlayId::Custom("sc".to_owned()),
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
             let now = 1_796_907_909_000_u64;
@@ -935,14 +935,14 @@ fn render_all_scenes_for_visual_review() {
                 sc(1, "momo", 30, "第一次打 SC，主播晚上好", 15_000),
             ];
             let total = superchats.iter().map(|s| s.price).sum::<f64>();
-            ui.chat_scene.set(Arc::new(ChatSceneState {
+            ui.scene.chat_scene.set(Arc::new(ChatSceneState {
                 superchat_count: superchats.len() as u64,
                 superchat_total: total,
                 last_superchat: superchats.first().cloned(),
                 superchats: Arc::new(superchats),
                 ..ChatSceneState::default()
             }));
-            ui.clock_scene.set(ClockSceneState {
+            ui.scene.clock_scene.set(ClockSceneState {
                 unix_ms: now,
                 session_ms: 0,
                 offset_secs: 8 * 3600,
@@ -1025,8 +1025,8 @@ fn render_all_scenes_for_visual_review() {
             }
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-                "live".to_owned(),
+            ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+                nanatype::windows::OverlayId::Custom("live".to_owned()),
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
             let now = 1_796_907_909_000_u64;
@@ -1048,7 +1048,7 @@ fn render_all_scenes_for_visual_review() {
                 expires_ms: None,
                 ..ChatSceneItem::default()
             };
-            ui.chat_scene.set(Arc::new(ChatSceneState {
+            ui.scene.chat_scene.set(Arc::new(ChatSceneState {
                 last_member: Some(member.clone()),
                 last_supporter: Some(member),
                 superchat_total: 1180.0,
@@ -1058,7 +1058,7 @@ fn render_all_scenes_for_visual_review() {
                 message_count: 3421,
                 ..ChatSceneState::default()
             }));
-            ui.clock_scene.set(ClockSceneState {
+            ui.scene.clock_scene.set(ClockSceneState {
                 unix_ms: now,
                 session_ms: 0,
                 offset_secs: 8 * 3600,
@@ -1163,12 +1163,12 @@ fn render_all_scenes_for_visual_review() {
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-                "live".to_owned(),
+            ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+                nanatype::windows::OverlayId::Custom("live".to_owned()),
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
-            ui.chat_scene.set(Arc::new(interaction_state(open)));
-            ui.clock_scene.set(ClockSceneState {
+            ui.scene.chat_scene.set(Arc::new(interaction_state(open)));
+            ui.scene.clock_scene.set(ClockSceneState {
                 unix_ms: 1_796_907_909_000,
                 session_ms: 0,
                 offset_secs: 8 * 3600,
@@ -1322,12 +1322,12 @@ fn render_all_scenes_for_visual_review() {
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-                "live".to_owned(),
+            ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+                nanatype::windows::OverlayId::Custom("live".to_owned()),
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
-            ui.chat_scene.set(Arc::new(stream_state()));
-            ui.clock_scene.set(ClockSceneState {
+            ui.scene.chat_scene.set(Arc::new(stream_state()));
+            ui.scene.clock_scene.set(ClockSceneState {
                 unix_ms: 1_796_907_909_000,
                 session_ms: 3_600_000,
                 offset_secs: 8 * 3600,
@@ -1402,8 +1402,8 @@ fn render_all_scenes_for_visual_review() {
             }
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
-            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
-                "live".to_owned(),
+            ui.scene.overlay_skins.set(Arc::new(HashMap::from([(
+                nanatype::windows::OverlayId::Custom("live".to_owned()),
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
             let mut state = stream_state();
@@ -1429,8 +1429,8 @@ fn render_all_scenes_for_visual_review() {
                     })
                     .collect(),
             );
-            ui.chat_scene.set(Arc::new(state));
-            ui.clock_scene.set(ClockSceneState {
+            ui.scene.chat_scene.set(Arc::new(state));
+            ui.scene.clock_scene.set(ClockSceneState {
                 unix_ms: 1_796_907_909_000,
                 session_ms: 0,
                 offset_secs: 8 * 3600,
@@ -1476,12 +1476,14 @@ fn render_all_scenes_for_visual_review() {
             },
         ];
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
-        ui.chat_scene.set(Arc::new(stream_state()));
-        ui.clock_scene.set(nanatype::domain::live::ClockSceneState {
-            unix_ms: 1_796_907_909_000,
-            session_ms: 0,
-            offset_secs: 8 * 3600,
-        });
+        ui.scene.chat_scene.set(Arc::new(stream_state()));
+        ui.scene
+            .clock_scene
+            .set(nanatype::domain::live::ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
         ui.settings_ui.page.set(settings::Page::DanmakuHistory);
         ui.settings_ui.subtab.set(3);
         let mut session =
@@ -1560,12 +1562,12 @@ fn render_all_scenes_for_visual_review() {
                     .find(|n| {
                         n.agent_path
                             .as_deref()
-                            .is_some_and(|p| p.contains("overlay-params-ticker"))
+                            .is_some_and(|p| p.contains("overlay-params-custom.ticker"))
                     })
                     .cloned()
             })
             .expect("a switch in the overlay's params");
-        let panel_before = common::maybe_keyed(&session, "overlay-params-ticker")
+        let panel_before = common::maybe_keyed(&session, "overlay-params-custom.ticker")
             .expect("params panel")
             .id;
         let b = switch.bounds;
@@ -1577,6 +1579,7 @@ fn render_all_scenes_for_visual_review() {
         common::apply_ui_msgs(ui, msgs);
         session.flush().unwrap();
         let params = ui
+            .chrome
             .settings
             .with_untracked(|s| s.overlays.custom[0].overlay.template_params.clone());
         assert_eq!(
@@ -1586,7 +1589,7 @@ fn render_all_scenes_for_visual_review() {
         assert_eq!(params.len(), 2, "one switch flipped: {params:?}");
         // The panel stays mounted while its values change.
         assert_eq!(
-            common::maybe_keyed(&session, "overlay-params-ticker").map(|n| n.id),
+            common::maybe_keyed(&session, "overlay-params-custom.ticker").map(|n| n.id),
             Some(panel_before)
         );
     });
@@ -1665,8 +1668,8 @@ fn render_all_scenes_for_visual_review() {
         );
         let skin = Arc::new(skin);
         let ui = Ui::new(Arc::new(common::compact_settings()), skin, Locale::ZhCn);
-        ui.asset_urls.set(Arc::new(night_urls));
-        ui.display_size.set([540.0, 152.0]);
+        ui.display.asset_urls.set(Arc::new(night_urls));
+        ui.display.size.set([540.0, 152.0]);
 
         let text = "这里是 Schema 4 声明式对话模板，支持逐字揭示与主题系统设计令牌！";
         let doc = Arc::new(Document::plain(text));
@@ -1697,7 +1700,7 @@ fn render_all_scenes_for_visual_review() {
             hidden_from: units,
         };
         view.empty = false;
-        ui.display.set(Arc::new(view));
+        ui.display.display.set(Arc::new(view));
 
         let mut session =
             common::session()
@@ -2072,16 +2075,16 @@ fn render_skin_template_scaled(
         skin.clone(),
         Locale::ZhCn,
     );
-    ui.asset_urls.set(urls.clone());
-    ui.media_scene.set(Arc::new(media.clone()));
-    ui.lyrics_scene.set(Arc::new(lyrics.clone()));
-    ui.chat_scene.set(Arc::new(chat.clone()));
-    ui.clock_scene.set(ClockSceneState {
+    ui.display.asset_urls.set(urls.clone());
+    ui.scene.media_scene.set(Arc::new(media.clone()));
+    ui.scene.lyrics_scene.set(Arc::new(lyrics.clone()));
+    ui.scene.chat_scene.set(Arc::new(chat.clone()));
+    ui.scene.clock_scene.set(ClockSceneState {
         unix_ms: now,
         session_ms: 125_000,
         offset_secs: 8 * 3600,
     });
-    ui.display.update(|d| {
+    ui.display.display.update(|d| {
         let d = Arc::make_mut(d);
         d.revision += 1;
         d.empty = false;
@@ -2094,10 +2097,8 @@ fn render_skin_template_scaled(
             portrait: None,
         };
     });
-    ui.history.set(Arc::new(vec![hist_row.clone()]));
-    ui.danmaku_log()
-        .history
-        .set(Arc::new(vec![hist_row.clone()]));
+    ui.history.rows_raw.set(Arc::new(vec![hist_row.clone()]));
+    ui.danmaku.rows_raw.set(Arc::new(vec![hist_row.clone()]));
     ui.set_plugin_canvas(
         "kit.audit",
         CanvasBuffer {
@@ -2156,10 +2157,10 @@ fn render_skin_template_scaled(
         template: Arc::new(spec.clone()),
         params: Arc::new(params),
         urls: urls.clone(),
-        media: ui.media_scene,
-        lyrics: ui.lyrics_scene,
-        display: ui.display,
-        history: ui.history,
+        media: ui.scene.media_scene,
+        lyrics: ui.scene.lyrics_scene,
+        display: ui.display.display,
+        history: ui.history.rows,
         size: signal([w as f32, h as f32]),
         single_line: signal(false),
         is_vertical: signal(false),

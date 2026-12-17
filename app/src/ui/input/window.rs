@@ -4,7 +4,7 @@ use nana_ui_core::RadiusTier;
 use crate::msg::{HostMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{Tone, Type, gap, inset};
-use crate::windows::WindowKind;
+use crate::windows::{AppWindow, OverlayId};
 
 use super::toolbar::toolbar;
 use super::*;
@@ -27,7 +27,7 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
     // Notices show as toasts above this line; queued count shows on the floating playback pill.
     let key = move || {
         let diag = ui.status.diagnostics.with(|d| d.first().cloned());
-        (diag, ui.input.draft_alerts.get(), ui.locale.get())
+        (diag, ui.input.draft_alerts.get(), ui.chrome.locale.get())
     };
     let line = dynamic(key, move |k| {
         let (diag, alerts, locale) = k.clone();
@@ -72,13 +72,18 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
 /// Banner shown when Twitch live chat outgoing sync is active.
 fn twitch_outgoing_banner(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.locale.get(), ui.chat.twitch.get().connection.clone()),
+        move || {
+            (
+                ui.chrome.locale.get(),
+                ui.chat.twitch.get().connection.clone(),
+            )
+        },
         move |(_, connection)| {
             let channel = match connection {
                 nanatype_chat::twitch::ConnectionState::Connected(room) => {
                     format!("#{}", room.login)
                 }
-                _ => ui.settings.with(|s| {
+                _ => ui.chrome.settings.with(|s| {
                     let ch = s.integrations.twitch.channel.trim();
                     if ch.is_empty() {
                         "Twitch".to_owned()
@@ -175,7 +180,7 @@ fn reply_bar(ui: Ui) -> AnyView {
             .children((
                 widget(
                     Text::new(I18N.tr_in(
-                        ui.locale.get_untracked(),
+                        ui.chrome.locale.get_untracked(),
                         "chat-replying",
                         &[("name", reply.user.name.as_str().into())],
                     ))
@@ -216,7 +221,7 @@ fn reply_bar(ui: Ui) -> AnyView {
 /// Gentle no-output banner surfaced when `Cmd::Send` runs while both display overlay & display output are off.
 fn no_output_banner(ui: Ui) -> AnyView {
     dynamic(
-        move || ui.locale.get(),
+        move || ui.chrome.locale.get(),
         move |_| {
             widget(
                 Stack::column(0.0)
@@ -256,7 +261,9 @@ fn no_output_banner(ui: Ui) -> AnyView {
                     )
                     .key("input-no-output-open-display")
                     .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Display)));
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Overlay(
+                            OverlayId::Display,
+                        ))));
                         cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
                     }),
                     widget(
@@ -298,7 +305,7 @@ fn playback_pill(ui: Ui) -> AnyView {
     let pill_body = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.status.playback.get(),
                 ui.status.queued.get(),
             )
@@ -426,7 +433,7 @@ fn playback_pill(ui: Ui) -> AnyView {
 }
 
 fn chat_expanded(ui: Ui) -> bool {
-    !ui.settings.with(|s| s.general.onboarding_done) || ui.input.chat_open.get()
+    !ui.chrome.settings.with(|s| s.general.onboarding_done) || ui.input.chat_open.get()
 }
 
 /// The draft inside the composer card, its events sent to the session.
@@ -474,7 +481,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.overflow_y = OverflowSpec::Hidden;
     }))
     .key("input-onboarding-stage")
-    .visible(move || !ui.settings.with(|s| s.general.onboarding_done))
+    .visible(move || !ui.chrome.settings.with(|s| s.general.onboarding_done))
     .children(super::onboarding::inline_stage(ui));
 
     let chat_pane = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
@@ -487,7 +494,9 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.overflow_y = OverflowSpec::Hidden;
     }))
     .key("input-chat-pane")
-    .visible(move || ui.settings.with(|s| s.general.onboarding_done) && ui.input.chat_open.get())
+    .visible(move || {
+        ui.chrome.settings.with(|s| s.general.onboarding_done) && ui.input.chat_open.get()
+    })
     .children(super::super::danmaku::chat_feed_body(ui));
 
     let reply_row = widget(
@@ -627,7 +636,11 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     .key("input-window")
     .bind(move |root: &mut Stack| {
         let (lo, hi) = nanatype_settings::INPUT_OPACITY;
-        let op = ui.settings.with(|s| s.general.input_opacity).clamp(lo, hi);
+        let op = ui
+            .chrome
+            .settings
+            .with(|s| s.general.input_opacity)
+            .clamp(lo, hi);
         let translucent = !crate::windows::debug_opaque() && op < 1.0 - 1e-4;
         let base = Stack::fill_column(0.0).surface(SemanticColorRole::Background);
         let mut next = if translucent {

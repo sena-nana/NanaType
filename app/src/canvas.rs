@@ -1,85 +1,14 @@
-//! The broadcast canvases a skin draws on and their logical sizes, apart from
-//! the native windows that show them.
+//! Broadcast overlay template resolution and logical sizing.
 
 use std::collections::BTreeMap;
 
-use nanatype_settings::{NameSide, OverlaySettings, Settings};
-use nanatype_skin::{PreparedSkin, Skin, resolve_template_with_owners};
+use nanatype_settings::Settings;
+use nanatype_skin::{PreparedSkin, resolve_template_with_owners};
 use nanatype_template::{
     ResolvedTemplate, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
 };
 
-/// A surface the skin renderer lays out: the dialogue box, the history panel,
-/// or the separate viewer danmaku panel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Canvas {
-    Display,
-    Lyrics,
-    History,
-    Danmaku,
-}
-
-impl Canvas {
-    /// The overlay settings of the window that shows this canvas.
-    pub fn overlay(self, s: &Settings) -> &OverlaySettings {
-        match self {
-            Self::Display => &s.overlays.display,
-            Self::Lyrics => &s.overlays.lyrics,
-            Self::History => &s.overlays.history,
-            Self::Danmaku => &s.overlays.danmaku,
-        }
-    }
-
-    /// The template this canvas shows when its overlay chooses none: the
-    /// skin's dialogue box, or its message log.
-    pub fn standard_template(self) -> &'static str {
-        match self {
-            Self::Display | Self::Lyrics => TEMPLATE_DIALOGUE,
-            Self::History => TEMPLATE_HISTORY,
-            Self::Danmaku => TEMPLATE_DANMAKU,
-        }
-    }
-
-    /// The template this canvas renders: its overlay's choice, or the
-    /// standard one when none is chosen or the chosen one is not installed.
-    pub fn template<'a>(
-        self,
-        s: &Settings,
-        skin: &'a PreparedSkin,
-        external: Option<&'a BTreeMap<String, TemplateSpec>>,
-    ) -> ResolvedTemplate<'a> {
-        self.template_with_owners(s, skin, external, None)
-    }
-
-    pub fn template_with_owners<'a>(
-        self,
-        s: &Settings,
-        skin: &'a PreparedSkin,
-        external: Option<&'a BTreeMap<String, TemplateSpec>>,
-        external_owners: Option<&'a BTreeMap<String, String>>,
-    ) -> ResolvedTemplate<'a> {
-        let overlay = self.overlay(s);
-        resolve_window_template_with_owners(
-            overlay.template.as_deref(),
-            self.standard_template(),
-            skin,
-            external,
-            external_owners,
-            overlay.force_universal_template,
-        )
-    }
-
-    /// Vertical writing is the window's own switch; the skin only has to support it.
-    pub fn vertical_text(self, s: &Settings, skin: &Skin) -> bool {
-        skin.dialogue.responsive.is_some() && self.overlay(s).vertical_text
-    }
-
-    /// Whether the name plate closes vertical text on the left instead of
-    /// heading it on the right.
-    pub fn name_on_left(self, s: &Settings, skin: &Skin) -> bool {
-        self.vertical_text(s, skin) && self.overlay(s).vertical_name_side == NameSide::Left
-    }
-}
+use crate::windows::OverlayId;
 
 /// Resolve `template_id` for an overlay against `skin`, `external`, and
 /// built-in templates. When `force_universal` is `true`, skin `overrides`
@@ -182,17 +111,17 @@ pub fn resolve_window_template_with_owners<'a>(
         .expect("standard templates are built in")
 }
 
-/// Logical size of `canvas` for the current skin, settings, and external
-/// template registry.
+/// Logical size of `overlay` for the given effective `skin`, settings, and
+/// external template registry.
 pub fn size_of_with_templates(
-    canvas: Canvas,
+    overlay: &OverlayId,
     skin: &PreparedSkin,
     s: &Settings,
     external: Option<&BTreeMap<String, TemplateSpec>>,
 ) -> (f32, f32) {
-    let d = &skin.dialogue;
-    let region = d.region;
-    let pad = d.overscan * 2.0;
+    if let Some([w, h]) = overlay.saved_size(s) {
+        return (w, h);
+    }
     let template_size = |id: &str, force_universal: bool| {
         resolve_overlay_template(id, skin, external, force_universal).map(|resolved| {
             let tpad = resolved.spec.overscan * 2.0;
@@ -202,41 +131,51 @@ pub fn size_of_with_templates(
             )
         })
     };
-    // A window takes its template's size once it has one of its own: chosen
-    // for the overlay, forced universal, or supplied by the skin.
+    if let OverlayId::Custom(cid) = overlay {
+        let Some(cfg) = s.overlays.custom.iter().find(|c| c.id == *cid) else {
+            return (420.0, 140.0);
+        };
+        return template_size(&cfg.template, cfg.overlay.force_universal_template)
+            .unwrap_or((420.0, 140.0));
+    }
+    let ov = overlay.overlay_settings(s).expect("built-in overlay");
+    let force_universal = ov.force_universal_template;
+    let standard = overlay.standard_template().expect("built-in standard");
     let own_template_size = |skin_supplies: bool| {
-        let overlay = canvas.overlay(s);
-        let force_universal = overlay.force_universal_template;
-        overlay
-            .template
+        ov.template
             .as_deref()
             .filter(|id| !id.is_empty())
-            .or_else(|| (!force_universal && skin_supplies).then_some(canvas.standard_template()))
+            .or_else(|| (!force_universal && skin_supplies).then_some(standard))
             .and_then(|id| template_size(id, force_universal))
     };
     let supplied = |id: &str| skin.template_override(id).is_some();
-    let sized = |size: Option<[f32; 2]>| size.map(|[w, h]| (w, h));
-    match canvas {
-        Canvas::Display => sized(s.overlays.display.size)
-            .or_else(|| own_template_size(supplied(TEMPLATE_DIALOGUE)))
+    let d = &skin.dialogue;
+    let region = d.region;
+    let pad = d.overscan * 2.0;
+    match overlay {
+        OverlayId::Display => own_template_size(supplied(TEMPLATE_DIALOGUE))
             .unwrap_or((region[0] + pad, region[1] + pad)),
-        Canvas::Lyrics => sized(s.overlays.lyrics.size).unwrap_or_else(|| {
-            let spec = canvas.template(s, skin, external).spec;
-            let tpad = spec.overscan * 2.0;
-            (spec.default_size[0] + tpad, spec.default_size[1] + tpad)
-        }),
-        Canvas::History => sized(s.overlays.history.size)
-            .or_else(|| own_template_size(supplied(TEMPLATE_HISTORY)))
+        OverlayId::Lyrics => {
+            let resolved = overlay
+                .template(s, skin, external)
+                .expect("built-in overlay template");
+            let tpad = resolved.spec.overscan * 2.0;
+            (
+                resolved.spec.default_size[0] + tpad,
+                resolved.spec.default_size[1] + tpad,
+            )
+        }
+        OverlayId::History => own_template_size(supplied(TEMPLATE_HISTORY))
             .unwrap_or((skin.history.width, skin.history.height)),
-        Canvas::Danmaku => sized(s.overlays.danmaku.size)
-            .or_else(|| own_template_size(supplied(TEMPLATE_DANMAKU)))
+        OverlayId::Danmaku => own_template_size(supplied(TEMPLATE_DANMAKU))
             .unwrap_or((skin.history.width, skin.history.height)),
+        OverlayId::Custom(_) => unreachable!(),
     }
 }
 
-/// Logical size of `canvas` for the current skin and settings.
-pub fn size_of(canvas: Canvas, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
-    size_of_with_templates(canvas, skin, s, None)
+/// Logical size of `overlay` for the current skin and settings.
+pub fn size_of(overlay: &OverlayId, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
+    size_of_with_templates(overlay, skin, s, None)
 }
 
 #[cfg(test)]
@@ -267,11 +206,11 @@ mod tests {
         // Lyrics overlay resolution honors `overlays.lyrics.force_universal_template`.
         let mut settings = Settings::default();
         settings.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
-        let default_lyrics = Canvas::Lyrics.template(&settings, &night, None);
+        let default_lyrics = OverlayId::Lyrics.template(&settings, &night, None).unwrap();
         assert!(default_lyrics.from_skin_override);
 
         settings.overlays.lyrics.force_universal_template = true;
-        let forced_lyrics = Canvas::Lyrics.template(&settings, &night, None);
+        let forced_lyrics = OverlayId::Lyrics.template(&settings, &night, None).unwrap();
         assert!(!forced_lyrics.from_skin_override);
         assert_eq!(forced_lyrics.spec, builtin_np);
     }
@@ -324,7 +263,9 @@ mod tests {
         let mut settings = Settings::default();
         settings.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
         settings.overlays.lyrics.force_universal_template = true;
-        let lyrics_universal = Canvas::Lyrics.template_with_owners(&settings, &skin, None, None);
+        let lyrics_universal = OverlayId::Lyrics
+            .template_with_owners(&settings, &skin, None, None)
+            .unwrap();
         assert_eq!(lyrics_universal.owner_package, None);
 
         // Explicit external template chosen still carries its external owner.

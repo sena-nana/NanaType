@@ -15,7 +15,7 @@ use nana_ui_platform::WindowId;
 use crate::app::App;
 use crate::msg::{HostMsg, Msg};
 use crate::ui::feedback::ToastRequest;
-use crate::windows::{ManagedWindow, WindowKind};
+use crate::windows::AppWindow;
 
 /// Minimum clock lag before rebasing a newly-started compositor track so stale
 /// input clocks or slow Frame-0 layout/upload don't eat into popup motion.
@@ -60,17 +60,18 @@ impl ThemeEnv {
     pub fn init_window_theme(
         &mut self,
         id: WindowId,
-        win: &ManagedWindow,
+        win: &AppWindow,
         doc: &mut RuntimeDocument,
         app: &App,
     ) {
         let cx = doc.context_mut();
         cx.set_reduced_motion(app.settings.playback.reduced_motion);
+        let theme = app.theme();
         let _ = cx.set_theme_tokens(if win.is_overlay() {
-            self.output_held.insert(id, app.appearance.theme.clone());
-            app.appearance.output_theme.clone()
+            self.output_held.insert(id, theme.clone());
+            app.output_theme().clone()
         } else {
-            app.appearance.theme.clone()
+            theme.clone()
         });
     }
 
@@ -83,10 +84,10 @@ impl ThemeEnv {
         docs: &mut HashMap<WindowId, RuntimeDocument>,
         app: &App,
     ) {
-        if !WindowKind::from_id(id).is_none_or(|k| k.canvas().is_some()) {
+        if !AppWindow::from_fixed_id(id).is_none_or(|w| w.is_overlay()) {
             return;
         }
-        let theme = &app.appearance.theme;
+        let theme = app.theme();
         if self
             .output_held
             .get(&id)
@@ -97,13 +98,13 @@ impl ThemeEnv {
         if let Some(doc) = docs.get_mut(&id) {
             let _ = doc
                 .context_mut()
-                .set_theme_tokens(app.appearance.output_theme.clone());
+                .set_theme_tokens(app.output_theme().clone());
             self.output_held.insert(id, theme.clone());
         }
     }
 
     pub fn sync_doc_env(&mut self, docs: &mut HashMap<WindowId, RuntimeDocument>, app: &App) {
-        let locale = app.ui.locale.get_untracked();
+        let locale = app.ui.chrome.locale.get_untracked();
         // Reduced motion is controlled solely by the app's own setting,
         // never by the OS preference.
         let reduced = app.settings.playback.reduced_motion;
@@ -173,19 +174,21 @@ impl ThemeEnv {
         }
         for request in requests {
             let mut shown = false;
-            for kind in [WindowKind::Settings, WindowKind::Input] {
-                let wanted = match kind {
-                    WindowKind::Input => input_visible,
+            for win in [AppWindow::Settings, AppWindow::Input] {
+                let wanted = match win {
+                    AppWindow::Input => input_visible,
                     _ => request.settings,
                 };
-                let id = kind.id();
+                let Some(id) = win.fixed_id() else {
+                    continue;
+                };
                 let (true, Some(stack), Some(doc)) =
                     (wanted, self.toasts.get(&id).copied(), docs.get_mut(&id))
                 else {
                     continue;
                 };
                 shown |= request.push(doc, stack, move |toast| {
-                    Msg::Host(HostMsg::ToastDismissed(kind, toast))
+                    Msg::Host(HostMsg::ToastDismissed(win.clone(), toast))
                 });
             }
             request.retry_unless(shown, pending);
@@ -195,11 +198,12 @@ impl ThemeEnv {
     pub fn dismiss_toast(
         &self,
         docs: &mut HashMap<WindowId, RuntimeDocument>,
-        kind: WindowKind,
+        win: AppWindow,
         toast: Entity<Toast>,
     ) {
-        let id = kind.id();
-        if let (Some(stack), Some(doc)) = (self.toasts.get(&id).copied(), docs.get_mut(&id)) {
+        if let Some(id) = win.fixed_id()
+            && let (Some(stack), Some(doc)) = (self.toasts.get(&id).copied(), docs.get_mut(&id))
+        {
             let _ = doc.context_mut().remove_toast(stack, toast);
         }
     }

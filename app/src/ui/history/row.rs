@@ -169,7 +169,9 @@ pub(super) fn viewport_width(
     if measured > 0.0 {
         measured
     } else {
-        crate::canvas::size_of(log.canvas, skin, settings).0
+        log.overlay
+            .with_untracked(|id| crate::canvas::size_of(id, skin, settings))
+            .0
     }
 }
 
@@ -182,7 +184,9 @@ pub(super) fn viewport_height(
     if measured > 0.0 {
         measured
     } else {
-        crate::canvas::size_of(log.canvas, skin, settings).1
+        log.overlay
+            .with_untracked(|id| crate::canvas::size_of(id, skin, settings))
+            .1
     }
 }
 
@@ -459,9 +463,9 @@ impl RowScope {
         settings: Arc<nanatype_settings::Settings>,
         col_w: Computed<f32>,
     ) -> Self {
-        let log = ui.log_stage();
-        let chrome = ui.chrome_stage();
-        let display = ui.display_stage();
+        let log = ui.history;
+        let chrome = ui.chrome;
+        let display = ui.display;
         let materials_on = super::super::materials::enabled(ui);
         let h = skin.history.clone();
         let backdrop = h
@@ -575,7 +579,9 @@ impl RowScope {
             settings.history.show_time && !follows && (!inline || inline_time_fits(&h, cw));
         let shows_role = show_name
             && !inline
-            && log.canvas == crate::canvas::Canvas::History
+            && log
+                .overlay
+                .with_untracked(|id| *id == crate::windows::OverlayId::History)
             && (chat || !settings.history.chat.separate);
         // On a card the name and the time sit on the event's own colour.
         let card_styles = look.as_ref().map(|look| {
@@ -936,7 +942,11 @@ impl RowScope {
     fn role(&self) -> Option<AnyView> {
         let shows = self.metrics.show_name
             && !self.inline()
-            && self.data.log.canvas == crate::canvas::Canvas::History
+            && self
+                .data
+                .log
+                .overlay
+                .with_untracked(|id| *id == crate::windows::OverlayId::History)
             && (self.metrics.chat || !self.data.settings.history.chat.separate);
         shows.then(|| {
             let key = if self.metrics.chat {

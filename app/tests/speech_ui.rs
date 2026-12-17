@@ -24,7 +24,7 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                 let mut settings = Settings::default();
                 settings.general.input_mode = mode;
                 let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-                ui.draft.set(Arc::new(Document::plain("confirmed")));
+                ui.editor.draft.set(Arc::new(Document::plain("confirmed")));
                 ui.media.speech.set(Arc::new(State {
                     phase: Phase::Countdown,
                     remaining: 3,
@@ -58,7 +58,7 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                             || n.label.as_deref() == Some(&ui.now_t("wb-voice")))
                 });
                 assert!(mic.is_some());
-                assert_eq!(ui.draft.get_untracked().plain_text(), "confirmed");
+                assert_eq!(ui.editor.draft.get_untracked().plain_text(), "confirmed");
                 let send_id = send.id;
                 assert!(session.click_node(send_id).unwrap());
                 assert!(

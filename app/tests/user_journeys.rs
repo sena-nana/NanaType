@@ -44,7 +44,7 @@ impl Fixture {
             session,
             registry,
         };
-        let active = f.ui.settings.get_untracked().skin.id.clone();
+        let active = f.ui.chrome.settings.get_untracked().skin.id.clone();
         f.prepare(&active);
         f
     }
@@ -100,13 +100,13 @@ impl Fixture {
     }
 
     fn apply_edits(&mut self) {
-        let mut settings = (*self.ui.settings.get_untracked()).clone();
+        let mut settings = (*self.ui.chrome.settings.get_untracked()).clone();
         for message in self.messages() {
             if let Msg::Settings(smsg) = message {
-                let _ = nanatype::app::mutate_settings(&mut settings, smsg);
+                let _ = common::apply_test_settings_msg(&mut settings, smsg);
             }
         }
-        self.ui.settings.set(Arc::new(settings));
+        self.ui.chrome.settings.set(Arc::new(settings));
         self.session.flush().unwrap();
     }
 
@@ -178,7 +178,8 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
         .unwrap();
     f.apply_edits();
     assert_eq!(
-        f.ui.settings
+        f.ui.chrome
+            .settings
             .get_untracked()
             .general
             .active_character()
@@ -347,7 +348,7 @@ fn close_action_selector_updates_general_setting() {
         f.click(&option);
         f.apply_edits();
         assert_eq!(
-            f.ui.settings.get_untracked().general.close_action,
+            f.ui.chrome.settings.get_untracked().general.close_action,
             CloseAction::MinimizeToTray
         );
     }
@@ -356,10 +357,10 @@ fn close_action_selector_updates_general_setting() {
 #[test]
 fn about_reopen_onboarding_resets_state_and_shows_input_window() {
     let mut f = Fixture::new(Locale::EnUs, false, Page::About);
-    let mut seeded = (*f.ui.settings.get_untracked()).clone();
+    let mut seeded = (*f.ui.chrome.settings.get_untracked()).clone();
     seeded.general.onboarding_done = true;
     seeded.general.onboarding_step = 2;
-    f.ui.settings.set(Arc::new(seeded));
+    f.ui.chrome.settings.set(Arc::new(seeded));
     f.ui.onboarding.step.set(2);
     f.session.flush().unwrap();
 
@@ -380,9 +381,9 @@ fn about_reopen_onboarding_resets_state_and_shows_input_window() {
     let msgs = common::apply_ui_msgs(f.ui, f.messages());
     assert!(msgs.iter().any(|m| matches!(
         m,
-        Msg::Window(WindowMsg::Show(nanatype::windows::WindowKind::Input))
+        Msg::Window(WindowMsg::Show(nanatype::windows::AppWindow::Input))
     )));
-    let updated = f.ui.settings.get_untracked();
+    let updated = f.ui.chrome.settings.get_untracked();
     assert!(!updated.general.onboarding_done);
     assert_eq!(updated.general.onboarding_step, 0);
     assert_eq!(f.ui.onboarding.step.get_untracked(), 0);
@@ -393,7 +394,7 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
     for locale in Locale::ALL {
         let mut f = Fixture::new(locale, false, Page::General);
         let draft = Arc::new(nanatype_model::Document::plain("保留草稿"));
-        f.ui.draft.set(draft.clone());
+        f.ui.editor.draft.set(draft.clone());
         let about_y = f.find("list-item", "settings-about").bounds.y;
         assert!(about_y > 380.0 && about_y < 480.0);
         for page in Page::ALL.into_iter().filter(|page| page.listed()) {
@@ -419,7 +420,7 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
             f.scroll(650.0, -3000.0);
             assert_eq!(f.find("list-item", "settings-about").bounds.y, about_y);
         }
-        assert_eq!(f.ui.draft.get_untracked(), draft);
+        assert_eq!(f.ui.editor.draft.get_untracked(), draft);
     }
 }
 
@@ -450,7 +451,7 @@ fn settings_body_scroll_reaches_and_operates_bottom_controls() {
                 .unwrap();
             f.click(&toggle);
             f.apply_edits();
-            let s = f.ui.settings.get_untracked();
+            let s = f.ui.chrome.settings.get_untracked();
             // History's lowest switch is the (default-off) saving of viewer
             // chat.
             assert!(s.history.archive.chat);
@@ -633,7 +634,7 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
         assert!(enable.bounds.y + enable.bounds.height <= source.bounds.y);
         f.click(&enable);
         f.apply_edits();
-        let s = f.ui.settings.get_untracked();
+        let s = f.ui.chrome.settings.get_untracked();
         assert!(s.output.display.enabled && !s.output.history.enabled);
         assert!(f.find("button", enabled_key).disabled);
     }
@@ -645,7 +646,7 @@ fn skin_preview_fits_settings_through_resizes() {
         let mut f = Fixture::new(locale, false, Page::LookPlayback);
         f.ui.settings_ui.subtab.set(0);
         f.session.flush().unwrap();
-        let skin = f.ui.skin.get_untracked();
+        let skin = f.ui.display.skin.get_untracked();
         let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
             .into_iter()
             .map(|(w, h)| {
@@ -671,18 +672,18 @@ fn skin_preview_fits_settings_through_resizes() {
 #[test]
 fn live_preview_clock_runs_only_on_skins_subtab() {
     let f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
-    assert!(f.ui.live_preview.get());
+    assert!(f.ui.chrome.live_preview.get());
     f.ui.settings_ui.subtab.set(1);
-    assert!(!f.ui.live_preview.get());
+    assert!(!f.ui.chrome.live_preview.get());
     f.ui.settings_ui.subtab.set(0);
-    assert!(f.ui.live_preview.get());
+    assert!(f.ui.chrome.live_preview.get());
     f.ui.input.playbook_open.set(true);
-    assert!(!f.ui.live_preview.get());
+    assert!(!f.ui.chrome.live_preview.get());
     f.ui.input.playbook_open.set(false);
     f.ui.settings_ui.search.set("OBS".into());
-    assert!(!f.ui.live_preview.get());
+    assert!(!f.ui.chrome.live_preview.get());
     f.ui.settings_ui.search.set(String::new());
-    assert!(f.ui.live_preview.get());
+    assert!(f.ui.chrome.live_preview.get());
 }
 
 #[test]
@@ -696,7 +697,7 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
         f.session.flush().unwrap();
         for row in rows.iter() {
             let skin = row.skin.as_ref().expect("builtin skin must load");
-            if row.id == f.ui.settings.get_untracked().skin.id {
+            if row.id == f.ui.chrome.settings.get_untracked().skin.id {
                 continue;
             }
             let item = f.reach(650.0, 480.0, |f| {
@@ -722,10 +723,10 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
             let fits = nanatype::ui::scene::check_global_skin_compat_for_ui(*f.ui, skin, locale)
                 .1
                 .is_none();
-            let before = f.ui.settings.get_untracked().skin.id.clone();
+            let before = f.ui.chrome.settings.get_untracked().skin.id.clone();
             f.click(&apply);
             f.apply_edits();
-            let s = f.ui.settings.get_untracked();
+            let s = f.ui.chrome.settings.get_untracked();
             if !fits {
                 assert_eq!(
                     row.id, "nanatype.livechat",
@@ -735,12 +736,14 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
                 continue;
             }
             assert_eq!(s.skin.id, row.id);
-            f.ui.skin.set(Arc::new(nanatype::skin_theme::prepare(
-                skin,
-                &s.skin.overrides,
-                &Default::default(),
-                locale.tag(),
-            )));
+            f.ui.display
+                .skin
+                .set(Arc::new(nanatype::skin_theme::prepare(
+                    skin,
+                    &s.skin.overrides,
+                    &Default::default(),
+                    locale.tag(),
+                )));
             f.session.flush().unwrap();
             assert!(!f.session.accessibility_dump().iter().any(|n| {
                 n.agent_path
@@ -1012,7 +1015,7 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
     use nanatype_settings::BilibiliSource;
     let open = |edit: &dyn Fn(&mut Settings), tab: PlatformTab| {
         let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
-        f.ui.settings.update(|s| edit(Arc::make_mut(s)));
+        f.ui.chrome.settings.update(|s| edit(Arc::make_mut(s)));
         f.ui.settings_ui.platform_tab.set(tab);
         let anchor = settings::open_search_result(f.ui, "comet-port").unwrap();
         reveal(&mut f, anchor);
@@ -1079,7 +1082,8 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
     f.click(&now_playing);
     f.apply_edits();
     assert_eq!(
-        f.ui.settings
+        f.ui.chrome
+            .settings
             .get_untracked()
             .overlays
             .lyrics
@@ -1098,7 +1102,8 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
     f.click(&lyrics_card);
     f.apply_edits();
     assert_eq!(
-        f.ui.settings
+        f.ui.chrome
+            .settings
             .get_untracked()
             .overlays
             .lyrics

@@ -227,7 +227,9 @@ fn output_isolation(g: &GpuContext) {
         );
         let skin = Arc::new(skin);
         let ui = Ui::new(Arc::new(Default::default()), skin.clone(), Locale::ZhCn);
-        ui.display.update(|d| Arc::make_mut(d).empty = false);
+        ui.display
+            .display
+            .update(|d| Arc::make_mut(d).empty = false);
         let surface = nanatype::ui::surface::Surface {
             fill: Some([1.; 4]),
             ..Default::default()
@@ -333,8 +335,9 @@ fn main() {
         0,
     );
     core.handle(Cmd::Skip, 1);
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
     let g = gpu();
     output_isolation(&g);
@@ -352,12 +355,13 @@ fn main() {
         for id in &ids {
             let start = Instant::now();
             let skin = registry.load(id).unwrap();
-            ui.asset_urls
+            ui.display
+                .asset_urls
                 .set(Arc::new(nanatype::assets::skin_preview_urls(
                     &skin.skin,
                     &*skin.files,
                 )));
-            ui.skin.set(skin.skin);
+            ui.display.skin.set(skin.skin);
             let (cpu, _, _, stages) = frame(&g, &mut docs, &mut painters, &targets, ms);
             ms += 33;
             times.push(start.elapsed().as_secs_f64() * 1000.);
@@ -399,7 +403,9 @@ fn main() {
     // Separate devices must coexist. Alternate every frame after both warm.
     let other = gpu();
     let (mut other_painters, other_targets) = outputs(&other, 3);
-    ui.skin.set(registry.load("nanatype.tidal").unwrap().skin);
+    ui.display
+        .skin
+        .set(registry.load("nanatype.tidal").unwrap().skin);
     for _ in 0..8 {
         frame(&g, &mut docs, &mut painters, &targets, ms);
         ms += 33;
@@ -520,19 +526,20 @@ fn main() {
         );
         if let Ok((loaded, ms)) = rx.try_recv() {
             hot_times.push(ms);
-            let old = ui.skin.get_untracked();
+            let old = ui.display.skin.get_untracked();
             match loaded {
                 Ok(loaded) => {
-                    ui.asset_urls
+                    ui.display
+                        .asset_urls
                         .set(Arc::new(nanatype::assets::skin_preview_urls(
                             &loaded.skin,
                             &*loaded.files,
                         )));
-                    ui.skin.set(loaded.skin);
+                    ui.display.skin.set(loaded.skin);
                 }
                 Err(_) => {
                     rejected += 1;
-                    assert!(Arc::ptr_eq(&old, &ui.skin.get_untracked()));
+                    assert!(Arc::ptr_eq(&old, &ui.display.skin.get_untracked()));
                 }
             }
         }

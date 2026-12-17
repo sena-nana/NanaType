@@ -113,7 +113,7 @@ fn take_mentions(session: &mut RuntimeAgentSession) -> Vec<(u64, bool)> {
 }
 
 fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) {
-    if ui.settings.with(|s| s.integrations.chat.panel_style) == style {
+    if ui.chrome.settings.with(|s| s.integrations.chat.panel_style) == style {
         return;
     }
     let label = ui.now_t(match style {
@@ -138,7 +138,10 @@ fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) 
         .unwrap();
     assert!(session.click_node(option.id).unwrap());
     common::apply_ui_msgs(ui, common::take_msgs(session));
-    assert_eq!(ui.settings.with(|s| s.integrations.chat.panel_style), style);
+    assert_eq!(
+        ui.chrome.settings.with(|s| s.integrations.chat.panel_style),
+        style
+    );
     session.flush().unwrap();
 }
 
@@ -255,7 +258,7 @@ fn changing_style_retains_reading_anchor_reply_and_draft() {
         400,
         40,
     );
-    ui.draft.set(Arc::new(Document::plain("保留草稿")));
+    ui.editor.draft.set(Arc::new(Document::plain("保留草稿")));
     ui.chat.target.set(Some(30));
     let quote = message(30).quote(Locale::ZhCn);
     ui.chat.reply.set(Some(quote.clone()));
@@ -307,7 +310,7 @@ fn changing_style_retains_reading_anchor_reply_and_draft() {
         );
         assert_eq!(ui.chat.target.get_untracked(), Some(30));
         assert_eq!(ui.chat.reply.get_untracked(), Some(quote.clone()));
-        assert_eq!(ui.draft.get_untracked().plain_text(), "保留草稿");
+        assert_eq!(ui.editor.draft.get_untracked().plain_text(), "保留草稿");
         assert!(has_label(&session, &ui.now_t("chat-latest")));
     }
     let latest = button(&session, &ui.now_t("chat-latest"));
@@ -339,7 +342,7 @@ fn switching_skins_does_not_restyle_either_operator_layout() {
         ui.chat.messages.set(Arc::new(messages));
         ui.chat.target.set(Some(1));
         for dark in [false, true, false] {
-            ui.chrome_dark.set(dark);
+            ui.chrome.chrome_dark.set(dark);
             session
                 .document_mut()
                 .context_mut()
@@ -398,7 +401,7 @@ fn general_settings_keep_their_style_when_the_skin_changes() {
     session.flush().unwrap();
     assert!(has_label(&session, &ui.now_t("general-appearance")));
     for dark in [false, true] {
-        ui.chrome_dark.set(dark);
+        ui.chrome.chrome_dark.set(dark);
         session
             .document_mut()
             .context_mut()
@@ -421,13 +424,13 @@ fn assert_skin_independent(ui: Ui, session: &mut RuntimeAgentSession) {
         "nanatype.sakura",
         "nanatype.halo",
     ] {
-        ui.skin.set(registry.load(skin).unwrap().skin);
+        ui.display.skin.set(registry.load(skin).unwrap().skin);
         session.flush().unwrap();
         assert_eq!(
             styles(session),
             before,
             "{skin}, dark={}",
-            ui.chrome_dark.get_untracked()
+            ui.chrome.chrome_dark.get_untracked()
         );
     }
 }
@@ -441,7 +444,7 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                 common::skin("nanatype.halo"),
                 locale,
             );
-            ui.chrome_dark.set(dark);
+            ui.chrome.chrome_dark.set(dark);
             let mut session =
                 common::session()
                     .themed(dark)
@@ -480,7 +483,8 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
             );
 
             // Configured but empty shows waiting empty-state card without the connect CTA.
-            ui.settings
+            ui.chrome
+                .settings
                 .update(|s| Arc::make_mut(s).integrations.bilibili.enabled = true);
             session.flush().unwrap();
             assert!(

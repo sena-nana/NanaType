@@ -87,21 +87,21 @@ pub fn apply_edits_and_sync(
     session: &mut RuntimeAgentSession,
 ) -> Vec<Msg> {
     let remaining = apply_ui_msgs(ui, take_msgs(session));
-    let settings = ui.settings.get_untracked();
+    let settings = ui.chrome.settings.get_untracked();
     let next_locale = settings
         .general
         .locale
         .as_deref()
         .and_then(nanatype::i18n::Locale::from_tag)
         .unwrap_or(nanatype::i18n::Locale::ZhCn);
-    if ui.locale.get_untracked() != next_locale {
-        ui.locale.set(next_locale);
+    if ui.chrome.locale.get_untracked() != next_locale {
+        ui.chrome.locale.set(next_locale);
         ui.media
             .skins
             .set(Arc::new(nanatype::ui::skin_rows(registry, next_locale)));
     }
     if let Ok(loaded) = registry.load(&settings.skin.id) {
-        ui.skin.set(loaded.skin);
+        ui.display.skin.set(loaded.skin);
     }
     settle(session);
     remaining
@@ -217,7 +217,7 @@ pub fn frame(
     name: &str,
     capture_env: &str,
 ) -> Vec<u8> {
-    ui.now.set(now);
+    ui.display.now.set(now);
     session
         .document_mut()
         .sync_presentation_clock(Duration::from_millis(elapsed));
@@ -265,18 +265,176 @@ pub fn settle_shaders(mut render: impl FnMut()) {
     }
 }
 
+pub fn apply_test_settings_msg(
+    settings: &mut nanatype_settings::Settings,
+    msg: nanatype::msg::SettingsMsg,
+) -> bool {
+    use nanatype::msg::SettingsMsg;
+    let before = settings.clone();
+    match msg {
+        SettingsMsg::ToggleOverlaysLock => {
+            settings.overlays.toggle_lock();
+        }
+        SettingsMsg::SetOverlaysLockAll(locked) => {
+            let lock = if locked {
+                nanatype_settings::Lock::Locked
+            } else {
+                nanatype_settings::Lock::Interactive
+            };
+            for id in nanatype::windows::OverlayId::all_in(settings) {
+                if let Some(w) = id.window_config_mut(settings) {
+                    w.lock = lock;
+                }
+            }
+        }
+        SettingsMsg::SetSkin(id) => {
+            settings.skin.id = id;
+        }
+        SettingsMsg::SetSkinSingleLine(single) => {
+            settings.skin.single_line = single;
+        }
+        SettingsMsg::SetCharacterName { index, name } => {
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.name = name;
+            }
+        }
+        SettingsMsg::SetActiveCharacterName(name) => {
+            let idx = settings.general.character;
+            if let Some(c) = settings.general.characters.get_mut(idx) {
+                c.name = name;
+            }
+        }
+        SettingsMsg::SetInputAlwaysOnTop(on_top) => {
+            settings.input.always_on_top = on_top;
+        }
+        SettingsMsg::SetInputMode(mode) => {
+            settings.general.input_mode = mode;
+        }
+        SettingsMsg::SetInputPresence(p) => {
+            settings.general.input_presence = p;
+        }
+        SettingsMsg::SetInputVisible(v) => {
+            settings.input.visible = v;
+        }
+        SettingsMsg::SetLocale(locale) => {
+            settings.general.locale = locale;
+        }
+        SettingsMsg::SetCloseAction(action) => {
+            settings.general.close_action = action;
+        }
+        SettingsMsg::SetOnboardingStep(step) => {
+            settings.general.onboarding_step =
+                step.min(nanatype_settings::ONBOARDING_STEPS.saturating_sub(1));
+        }
+        SettingsMsg::CompleteOnboarding => {
+            settings.general.onboarding_done = true;
+            settings.general.onboarding_step = 0;
+        }
+        SettingsMsg::RestartOnboarding => {
+            settings.general.onboarding_done = false;
+            settings.general.onboarding_step = 0;
+            settings.overlays.display.visible = true;
+        }
+        SettingsMsg::SetOverlayVisible { target, visible } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.visible = visible;
+            }
+        }
+        SettingsMsg::SetOverlayOnTop { target, on_top } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.always_on_top = on_top;
+            }
+        }
+        SettingsMsg::SetOverlayVerticalText { target, vertical } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.vertical_text = vertical;
+            }
+        }
+        SettingsMsg::SetOverlayLock { target, lock } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.lock = lock;
+            }
+        }
+        SettingsMsg::SetOverlayForceUniversal { target, force } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.force_universal_template = force;
+            }
+        }
+        SettingsMsg::SetOverlaySkin { target, skin_id } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.skin = Some(skin_id);
+            }
+        }
+        SettingsMsg::SetOverlaySkinOverride { target, skin } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.skin = skin;
+            }
+        }
+        SettingsMsg::SetOverlayTemplate { target, template } => {
+            if let Some(o) = target.overlay_settings_mut(settings) {
+                o.template = template;
+            }
+            if let Some(w) = target.window_config_mut(settings) {
+                w.template_params.clear();
+            }
+        }
+        SettingsMsg::SetOverlayTemplateParams { target, params } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.template_params = params;
+            }
+        }
+        SettingsMsg::SetOverlaySize { target, size } => {
+            if let Some(o) = target.window_config_mut(settings) {
+                o.size = size;
+            }
+        }
+        SettingsMsg::ClearFloatingOverlaySizes => {
+            for id in nanatype::windows::OverlayId::all_in(settings) {
+                if let Some(w) = id.window_config_mut(settings) {
+                    w.size = None;
+                }
+            }
+        }
+        SettingsMsg::AddCustomOverlay { template } => {
+            let _ = settings.overlays.add_custom(&template);
+        }
+        SettingsMsg::RemoveCustomOverlay(cid) => {
+            settings.overlays.custom.retain(|c| c.id != cid);
+            settings.output.custom.remove(&cid);
+        }
+        SettingsMsg::SetOutputEnabled { target, enabled } => {
+            if let Some(o) = target.output_mut(settings) {
+                o.enabled = enabled;
+            }
+        }
+        SettingsMsg::SetChatPanelStyle(style) => {
+            settings.integrations.chat.panel_style = style;
+        }
+        SettingsMsg::SetHistoryArchiveChat(chat) => {
+            settings.history.archive.chat = chat;
+        }
+        SettingsMsg::SetDanmakuSeparateAndVisible(visible) => {
+            settings.history.chat.separate = visible;
+            settings.overlays.danmaku.visible = visible;
+        }
+        _ => {}
+    }
+    settings.sanitize();
+    *settings != before
+}
+
 /// Apply UI-state messages (`SetInputPopup`, `SettingsPage`, `SettingsTarget`,
 /// `SettingsPlatform`, `Dock`, and `Settings`) emitted by Views in headless tests,
 /// returning any non-`Settings` messages so callers can assert on them.
 pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
-    let mut settings = (*ui.settings.get_untracked()).clone();
+    let mut settings = (*ui.chrome.settings.get_untracked()).clone();
     let prev = settings.clone();
     let mut edited = false;
     let mut remaining = Vec::with_capacity(msgs.len());
     for msg in msgs {
         match msg {
             Msg::Settings(smsg) => {
-                if nanatype::app::mutate_settings(&mut settings, smsg).is_some() {
+                if apply_test_settings_msg(&mut settings, smsg) {
                     edited = true;
                 }
             }
@@ -348,7 +506,7 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                 .step
                 .set_if_changed(settings.general.onboarding_step);
         }
-        ui.settings.set(Arc::new(settings));
+        ui.chrome.settings.set(Arc::new(settings));
     }
     remaining
 }

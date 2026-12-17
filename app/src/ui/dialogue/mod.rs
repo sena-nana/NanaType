@@ -12,7 +12,7 @@ mod text_node;
 mod track;
 
 pub use chrome::{BoxCtx, Source, dialogue_box, preview_box};
-pub(crate) use chrome::{canvas_size, decor, empty_placeholder, vertical_text};
+pub(crate) use chrome::{decor, empty_placeholder, vertical_text};
 pub use text_node::{Base, Timing, document, has_effects, resolve_entrance};
 pub(crate) use track::fresh_preview_line;
 pub use track::{
@@ -166,7 +166,7 @@ mod decor_tests {
                 crate::i18n::Locale::ZhCn,
             );
             let text = nanatype_markup::parse("晚上好！今天也谢谢你来～").doc;
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.empty = false;
                 v.reveal = Reveal::full(text.unit_count() as u32);
@@ -174,7 +174,7 @@ mod decor_tests {
                 v.speaker.name = "奈奈".into();
             });
             if portrait {
-                ui.display_size.set([w as f32, h as f32]);
+                ui.display.size.set([w as f32, h as f32]);
             }
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
@@ -186,7 +186,7 @@ mod decor_tests {
             // side mirrors.
             let mut right_gap = None;
             for (vertical, left) in [(true, false), (false, false), (true, true), (true, false)] {
-                ui.settings.update(|s| {
+                ui.chrome.settings.update(|s| {
                     let o = &mut Arc::make_mut(s).overlays.display;
                     o.vertical_text = vertical;
                     o.vertical_name_side = if left {
@@ -212,7 +212,7 @@ mod decor_tests {
                     .document()
                     .context()
                     .world()
-                    .layout_box(ui.text_port.get_untracked().unwrap())
+                    .layout_box(ui.display.text_port.get_untracked().unwrap())
                     .unwrap();
                 let mut check = |ok: bool, what: &str| {
                     if !ok {
@@ -286,7 +286,7 @@ mod decor_tests {
                 .repeat(15)
         ))
         .doc;
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.doc = Arc::new(text);
@@ -300,7 +300,7 @@ mod decor_tests {
                 nanatype_model::SourceKind::Chat,
             ));
         });
-        let original = ui.display.get_untracked();
+        let original = ui.display.display.get_untracked();
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
@@ -308,7 +308,7 @@ mod decor_tests {
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 760, 220).unwrap();
         session.flush().unwrap();
-        let node = ui.text_node.get_untracked().unwrap();
+        let node = ui.display.text_node.get_untracked().unwrap();
         let quote_ids: Vec<_> = session
             .accessibility_dump()
             .into_iter()
@@ -335,11 +335,12 @@ mod decor_tests {
             (760, 220, true),
             (760, 220, false),
         ] {
-            ui.settings
+            ui.chrome
+                .settings
                 .update(|s| Arc::make_mut(s).overlays.display.vertical_text = vertical);
             session.set_viewport(w, h, 1.0).unwrap();
             session.flush().unwrap();
-            assert_eq!(ui.text_node.get_untracked(), Some(node));
+            assert_eq!(ui.display.text_node.get_untracked(), Some(node));
             let world = session.document().context().world();
             for &id in &quote_ids {
                 let quote_node = nana_ui::runtime::StableNodeId::new(id).unwrap();
@@ -352,7 +353,7 @@ mod decor_tests {
                 if vertical {
                     let q = world.layout_box(quote_node).unwrap();
                     let port = world
-                        .layout_box(ui.text_port.get_untracked().unwrap())
+                        .layout_box(ui.display.text_port.get_untracked().unwrap())
                         .unwrap();
                     assert!(
                         q.x >= port.x + port.width - 1.,
@@ -384,7 +385,7 @@ mod decor_tests {
                     layout.physical_size()
                 );
                 let port = world
-                    .layout_box(ui.text_port.get_untracked().unwrap())
+                    .layout_box(ui.display.text_port.get_untracked().unwrap())
                     .unwrap();
                 let body = world.layout_box(node).unwrap();
                 assert!(
@@ -411,11 +412,12 @@ mod decor_tests {
                 assert!(physical(0).0 > physical(1).0, "columns must advance left");
                 assert!(physical(0).3 > physical(0).2);
             }
-            assert!(Arc::ptr_eq(&ui.display.get_untracked(), &original));
-            ui.settings
+            assert!(Arc::ptr_eq(&ui.display.display.get_untracked(), &original));
+            ui.chrome
+                .settings
                 .update(|s| Arc::make_mut(s).overlays.display.size = Some([w as f32, h as f32]));
             session.flush().unwrap();
-            assert_eq!(ui.text_node.get_untracked(), Some(node));
+            assert_eq!(ui.display.text_node.get_untracked(), Some(node));
         }
     }
 
@@ -430,7 +432,7 @@ mod decor_tests {
             crate::i18n::Locale::ZhCn,
         );
         let text = nanatype_markup::parse("[at=1001 name=星野ほたる] 晚上好！今天也谢谢你来～").doc;
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.reveal = Reveal::full(text.unit_count() as u32);
@@ -453,10 +455,10 @@ mod decor_tests {
         session.flush().unwrap();
         let world = session.document().context().world();
         let (_, layout) = world
-            .text_layout(ui.text_node.get_untracked().unwrap())
+            .text_layout(ui.display.text_node.get_untracked().unwrap())
             .unwrap();
         let port = world
-            .layout_box(ui.text_port.get_untracked().unwrap())
+            .layout_box(ui.display.text_port.get_untracked().unwrap())
             .unwrap();
         let label = layout.objects.first().expect("the mention is laid out");
         let lines = overflow::line_spans(layout);
@@ -489,7 +491,7 @@ mod decor_tests {
                 crate::i18n::Locale::ZhCn,
             );
             let text = nanatype_markup::parse("你好，世界！").doc;
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.empty = false;
                 v.reveal = Reveal::full(text.unit_count() as u32);
@@ -534,9 +536,10 @@ mod decor_tests {
 
             let world = session.document().context().world();
             let port = world
-                .layout_box(ui.text_port.get_untracked().unwrap())
+                .layout_box(ui.display.text_port.get_untracked().unwrap())
                 .unwrap();
             let resolved = ui
+                .display
                 .skin
                 .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
             let line_h = resolved.dialogue.text.size * resolved.dialogue.text.line_height;
@@ -573,7 +576,7 @@ mod decor_tests {
         let set_line = |line: &str| {
             let parsed = nanatype_markup::parse(line).doc;
             let units = parsed.unit_count() as u32;
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.empty = false;
                 v.line = Some(nanatype_model::LineId(v.revision + 1));
@@ -587,7 +590,7 @@ mod decor_tests {
             session.flush().unwrap();
             let world = session.document().context().world();
             world
-                .layout_box(ui.text_port.get_untracked().unwrap())
+                .layout_box(ui.display.text_port.get_untracked().unwrap())
                 .unwrap()
         };
 
@@ -611,6 +614,7 @@ mod decor_tests {
         );
 
         let resolved = ui
+            .display
             .skin
             .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
         let pad_bias = (resolved.dialogue.padding.left - resolved.dialogue.padding.right) * 0.5;
@@ -630,7 +634,7 @@ mod decor_tests {
         );
 
         // Long overflowing text triggers overflow::inline_measure with target() > 0.0.
-        let view = ui.display.get_untracked();
+        let view = ui.display.display.get_untracked();
         let at_ms = vec![
             Some(0);
             unicode_segmentation::UnicodeSegmentation::graphemes(long_text, true)
@@ -644,7 +648,7 @@ mod decor_tests {
         };
         let world = session.document().context().world();
         let (_, layout) = world
-            .text_layout(ui.text_node.get_untracked().unwrap())
+            .text_layout(ui.display.text_node.get_untracked().unwrap())
             .unwrap();
         let lines = overflow::line_spans(layout);
         assert_eq!(lines.len(), 1, "ticker text stays on a single line");
@@ -665,7 +669,8 @@ mod decor_tests {
         );
 
         // Toggling vertical_text keeps a non-collapsed vertical layout.
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).overlays.display.vertical_text = true);
         let vertical_port = measure_port(&mut session);
         assert!(
@@ -690,7 +695,7 @@ mod decor_tests {
                 Arc::new(skin),
                 crate::i18n::Locale::ZhCn,
             );
-            ui.reduced_motion.set(false);
+            ui.chrome.reduced_motion.set(false);
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
@@ -701,7 +706,7 @@ mod decor_tests {
             let mut measure = |line: &str| {
                 let parsed = nanatype_markup::parse(line).doc;
                 let units = parsed.unit_count() as u32;
-                ui.display.update(|v| {
+                ui.display.display.update(|v| {
                     let v = Arc::make_mut(v);
                     v.empty = false;
                     v.line = Some(nanatype_model::LineId(v.revision + 1));
@@ -714,7 +719,7 @@ mod decor_tests {
                     .document()
                     .context()
                     .world()
-                    .layout_box(ui.text_port.get_untracked().unwrap())
+                    .layout_box(ui.display.text_port.get_untracked().unwrap())
                     .unwrap()
             };
 
@@ -726,6 +731,7 @@ mod decor_tests {
             );
 
             let resolved = ui
+                .display
                 .skin
                 .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
             let pad_bias = (resolved.dialogue.padding.left - resolved.dialogue.padding.right) * 0.5;
@@ -799,10 +805,10 @@ mod decor_tests {
             settings.skin.advanced_effects = true;
             settings.skin.motion = true;
             let ui = Stage::new(Arc::new(settings), skin.clone(), crate::i18n::Locale::ZhCn);
-            ui.asset_urls.set(urls.clone());
-            ui.reduced_motion.set(false);
+            ui.display.asset_urls.set(urls.clone());
+            ui.chrome.reduced_motion.set(false);
             let text = nanatype_markup::parse("测试文本").doc;
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.empty = false;
                 v.doc = Arc::new(text);
@@ -878,9 +884,9 @@ mod decor_tests {
         settings.skin.advanced_effects = true;
         settings.skin.motion = true;
         let ui = Stage::new(Arc::new(settings), sakura, crate::i18n::Locale::ZhCn);
-        ui.asset_urls.set(urls.clone());
-        ui.reduced_motion.set(false);
-        ui.display.update(|v| {
+        ui.display.asset_urls.set(urls.clone());
+        ui.chrome.reduced_motion.set(false);
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.doc = Arc::new(nanatype_markup::parse("樱花").doc);
@@ -905,7 +911,8 @@ mod decor_tests {
                 .map(|n| nana_ui::runtime::StableNodeId::new(n.id).unwrap())
                 .expect("dialogue-box mounted")
         };
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         session.flush().unwrap();
         let box_id = find_box(&session);
@@ -943,9 +950,9 @@ mod decor_tests {
             Arc::new(custom),
             crate::i18n::Locale::ZhCn,
         );
-        ui.asset_urls.set(urls);
-        ui.reduced_motion.set(false);
-        ui.display.update(|v| {
+        ui.display.asset_urls.set(urls);
+        ui.chrome.reduced_motion.set(false);
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.doc = Arc::new(nanatype_markup::parse("星象").doc);
@@ -968,7 +975,8 @@ mod decor_tests {
         );
 
         super::super::shader_effects::disable_for_test(test_hash, "forced test compile error");
-        ui.shader_epoch
+        ui.chrome
+            .shader_epoch
             .set_if_changed(super::super::shader_effects::policy_epoch());
         session.flush().unwrap();
         let box_id = find_box(&session);
@@ -1002,7 +1010,8 @@ mod decor_tests {
         );
 
         super::super::shader_effects::retry_disabled();
-        ui.shader_epoch
+        ui.chrome
+            .shader_epoch
             .set_if_changed(super::super::shader_effects::policy_epoch());
         session.flush().unwrap();
         assert!(
@@ -1031,14 +1040,14 @@ mod decor_tests {
                 let short = skin_id.strip_prefix("nanatype.").unwrap_or(skin_id);
                 let preview_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join(format!("../crates/skin/builtin/{short}/preview.png"));
-                ui.asset_urls.set(Arc::new(HashMap::from([(
+                ui.display.asset_urls.set(Arc::new(HashMap::from([(
                     String::from("skin:preview.png"),
                     crate::assets::file_url(&preview_path),
                 )])));
             }
-            ui.reduced_motion.set(false);
+            ui.chrome.reduced_motion.set(false);
             let text = nanatype_markup::parse("你好").doc;
-            ui.display.update(|v| {
+            ui.display.display.update(|v| {
                 let v = Arc::make_mut(v);
                 v.empty = false;
                 v.line = Some(nanatype_model::LineId(1));
@@ -1178,10 +1187,10 @@ mod sticker_reveal_tests {
             .into_iter()
             .collect(),
         );
-        ui.asset_urls.set(Arc::new(
+        ui.display.asset_urls.set(Arc::new(
             [(atom.asset.to_string(), url)].into_iter().collect(),
         ));
-        ui.display.update(|v| {
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(1));
@@ -1225,7 +1234,7 @@ mod sticker_reveal_tests {
             .map(|&ms| {
                 clock(session.document_mut(), ms);
                 crate::clock::capture_at(ms, || session.flush().unwrap());
-                let node = ui.text_node.get_untracked().unwrap();
+                let node = ui.display.text_node.get_untracked().unwrap();
                 let scene = session.document().scene();
                 let opacity = scene
                     .primitives()
@@ -1291,8 +1300,8 @@ mod reveal_end_tests {
             registry.load("nanatype.subtitle").unwrap().skin,
             crate::i18n::Locale::ZhCn,
         );
-        ui.reduced_motion.set(reduced);
-        ui.display.update(|v| {
+        ui.chrome.reduced_motion.set(reduced);
+        ui.display.display.update(|v| {
             let v = Arc::make_mut(v);
             v.empty = false;
             v.line = Some(nanatype_model::LineId(1));

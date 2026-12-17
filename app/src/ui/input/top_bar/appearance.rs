@@ -54,12 +54,15 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     let skins_list = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.media.skins.with(|rows| Arc::as_ptr(rows) as usize),
-                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
-                ui.settings
+                ui.scene
+                    .external_templates
+                    .with(|e| Arc::as_ptr(e) as usize),
+                ui.chrome
+                    .settings
                     .with(|s| crate::ui::scene::global_skin_compat_key(s)),
-                ui.chrome_dark.get(),
+                ui.chrome.chrome_dark.get(),
                 popup::popover_width(InputPopupPanel::Appearance, ui.input.width.get())
                     < SKIN_GRID_NARROW_W,
             )
@@ -76,7 +79,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                     let id = row.id.clone();
                     let id_for_check = id.clone();
                     let id_for_style = id.clone();
-                    let initial_active = ui.settings.with_untracked(|s| s.skin.id == id);
+                    let initial_active = ui.chrome.settings.with_untracked(|s| s.skin.id == id);
                     let well = crate::ui::settings::skin_grid::thumb_well(row, SKIN_THUMB_H, *dark);
                     let (compat_short, compat_full) =
                         row.skin.as_deref().map_or((None, None), |sk| {
@@ -112,7 +115,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                                 .role(SemanticColorRole::AccentOnSoft)
                                 .decorative(),
                         )
-                        .visible(move || ui.settings.with(|s| s.skin.id == id_for_check)),
+                        .visible(move || ui.chrome.settings.with(|s| s.skin.id == id_for_check)),
                     ));
 
                     let compat_note = compat_short.map(|reason| {
@@ -146,7 +149,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                         .key(format!("input-skin-choice-{}", row.id))
                         .bind(move |b: &mut Button| {
                             b.disabled = broken;
-                            let active = ui.settings.with(|s| s.skin.id == id_for_style);
+                            let active = ui.chrome.settings.with(|s| s.skin.id == id_for_style);
                             let next = skin_thumb_card_style(active);
                             if b.style != next {
                                 b.style = next;
@@ -207,7 +210,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(switch_row(
             ui.now_t("skins-single-line"),
             "input-single-line-toggle",
-            move || ui.settings.with(|s| s.skin.single_line),
+            move || ui.chrome.settings.with(|s| s.skin.single_line),
             |v| Msg::Settings(SettingsMsg::SetSkinSingleLine(v)),
         ));
 
@@ -228,9 +231,9 @@ fn profiles_section(ui: Ui) -> AnyView {
     let profiles_list = dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.settings_ui.backup.with(|b| b.profiles.clone()),
-                ui.settings.with(|s| s.general.profile.clone()),
+                ui.chrome.settings.with(|s| s.general.profile.clone()),
             )
         },
         move |(_, profiles, active)| {
@@ -321,7 +324,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     // stray click must not rename the speaker on air. The first-run guide,
     // or a character with no name yet, starts with the field open.
     let wants_rename = move || {
-        ui.settings.with_untracked(|s| {
+        ui.chrome.settings.with_untracked(|s| {
             !s.general.onboarding_done || s.general.active_character().name.trim().is_empty()
         })
     };
@@ -332,6 +335,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     )));
     let speaker_focused = signal(false);
     let initial_speaker = ui
+        .chrome
         .settings
         .with_untracked(|s| s.general.active_character().name);
     let mut name_style = Type::Strong.style();
@@ -351,7 +355,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     .visible(move || !renaming.get())
     .children((
         widget(Text::new("").style(name_style).truncating()).bind(move |t: &mut Text| {
-            let name = ui.settings.with(|s| s.general.active_character().name);
+            let name = ui
+                .chrome
+                .settings
+                .with(|s| s.general.active_character().name);
             if t.value != name {
                 t.value = name;
             }
@@ -385,7 +392,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
         })
         .bind(move |t: &mut nana_ui::runtime::TextInput| {
             if !speaker_focused.get() {
-                let next = ui.settings.with(|s| s.general.active_character().name);
+                let next = ui
+                    .chrome
+                    .settings
+                    .with(|s| s.general.active_character().name);
                 if t.state.value.as_ref() != next.as_str() {
                     t.state.replace_value(next);
                 }
@@ -432,8 +442,8 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     let characters_list = dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| {
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| {
                     let names: Vec<String> = s
                         .general
                         .characters
@@ -446,7 +456,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             )
         },
         move |(_, (names, _active))| {
-            let active = ui.settings.with(|s| s.general.character);
+            let active = ui.chrome.settings.with(|s| s.general.character);
             let buttons: Vec<AnyView> = names
                 .iter()
                 .enumerate()
@@ -511,7 +521,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.settings.with(|s| s.general.characters.len() >= 2));
+    .visible(move || ui.chrome.settings.with(|s| s.general.characters.len() >= 2));
 
     let footer = widget(
         Stack::row(0.0)
@@ -562,7 +572,12 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
 /// Overlay card ④: Input Mode switcher (Compose / Mirror / Script) with descriptions.
 pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
     let body = dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| s.general.input_mode)),
+        move || {
+            (
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| s.general.input_mode),
+            )
+        },
         move |(_, current)| {
             let cards: Vec<AnyView> = [
                 (
@@ -646,7 +661,7 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                     InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(mode)));
                     if mode == InputMode::Script {
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
                     }
                 })
                 .into_any()

@@ -150,7 +150,7 @@ fn the_bar_is_one_focused_field_without_toolbar_or_panels() {
 #[test]
 fn configured_opacity_is_applied_to_the_bar_offscreen() {
     let mut f = Fixture::new();
-    f.ui.settings.update(|settings| {
+    f.ui.chrome.settings.update(|settings| {
         Arc::make_mut(settings).general.quick_opacity = 0.42;
     });
     f.session.flush().unwrap();

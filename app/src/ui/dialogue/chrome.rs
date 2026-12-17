@@ -32,7 +32,7 @@ use super::super::surface::{self, Surface, affine, calc, len};
 use super::super::{I18N, Stage, c, restyle};
 use super::text_node::{Base, Timing, document_on, skin_mask};
 use super::track::{box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line};
-use crate::canvas::Canvas;
+use crate::windows::OverlayId;
 
 /// What a dialogue box shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -169,12 +169,11 @@ fn nameplate_label_view(
 /// Whether this display window writes its dialogue top to bottom; the
 /// skin's portrait layout follows the window's shape on its own.
 pub(crate) fn vertical_text(ui: Stage) -> bool {
-    ui.display_stage().vertical_text(ui.chrome_stage())
+    ui.display.vertical_text(ui.chrome)
 }
 
 pub(crate) fn canvas_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
-    ui.display_stage()
-        .canvas_size(ui.scene_stage(), ui.chrome_stage(), skin)
+    ui.display.canvas_size(ui.scene, ui.chrome, skin)
 }
 
 fn resolve_ctx_dialogue(
@@ -187,7 +186,7 @@ fn resolve_ctx_dialogue(
     let (mut resolved, left) = chrome.settings.with(|s| {
         (
             crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides),
-            display.canvas.name_on_left(s, &ctx.skin),
+            display.overlay.with(|id| id.name_on_left(s, &ctx.skin)),
         )
     });
     if left {
@@ -236,9 +235,9 @@ struct DialogueScope {
 
 impl DialogueScope {
     fn new(ui: Stage, ctx: BoxCtx) -> Self {
-        let display = ui.display_stage();
-        let chrome = ui.chrome_stage();
-        let scene = ui.scene_stage();
+        let display = ui.display;
+        let chrome = ui.chrome;
+        let scene = ui.scene;
         let resolved_ctx = ctx.clone();
         let resolved =
             computed(move || Arc::new(resolve_ctx_dialogue(display, scene, chrome, &resolved_ctx)));
@@ -310,9 +309,9 @@ fn dialogue_frame(
     source: Source,
     parts: impl Fn(&DialogueScope) -> Vec<AnyView> + Send + Sync + 'static,
 ) -> AnyView {
-    let display = ui.display_stage();
-    let chrome = ui.chrome_stage();
-    let preview = ui.preview_stage();
+    let display = ui.display;
+    let chrome = ui.chrome;
+    let preview = ui.preview;
     if source == Source::Display {
         display.track.reset(display.display.get_untracked());
         let mut mounted_initial = true;
@@ -333,7 +332,9 @@ fn dialogue_frame(
             (
                 settings.playback.entrance,
                 settings.skin.advanced_effects,
-                display.canvas.overlay(&settings).lock,
+                display
+                    .overlay
+                    .with_untracked(|id| id.window_config(&settings).map(|o| o.lock)),
             ),
             chrome.locale.get(),
             display.portraits.with(|p| Arc::as_ptr(p) as usize),
@@ -374,9 +375,9 @@ fn text_exit_ms(skin: &PreparedSkin, materials_enabled: bool) -> u16 {
 
 /// A still box showing `doc` in `ctx.skin`, for the skin picker.
 pub fn preview_box(ui: Stage, ctx: BoxCtx, doc: &Document) -> AnyView {
-    let display_stage = ui.display_stage();
-    let chrome = ui.chrome_stage();
-    let preview = ui.preview_stage();
+    let display_stage = ui.display;
+    let chrome = ui.chrome;
+    let preview = ui.preview;
     let skin = ctx.skin.clone();
     display_stage.skin.set(skin.clone());
     preview.name.set(ctx.preview_name.clone());
@@ -544,9 +545,12 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     outer = outer.bind(move |s: &mut Stack| restyle(s, outer_layout));
 
     let drag_window = source == Source::Display
-        && chrome
-            .settings
-            .with_untracked(|s| display.canvas.overlay(s).lock != nanatype_settings::Lock::Locked);
+        && chrome.settings.with_untracked(|s| {
+            display.overlay.with_untracked(|id| {
+                id.window_config(s)
+                    .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked)
+            })
+        });
     let frame_layout = {
         let frame_skin = ctx.skin.clone();
         Arc::new(move |l: &mut LayoutStyle| {
@@ -619,7 +623,10 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
 
     let frame = frame.children(parts);
     let placeholder = drag_window.then(|| {
-        let placeholder_key = if display.canvas == Canvas::Lyrics {
+        let placeholder_key = if display
+            .overlay
+            .with_untracked(|id| *id == OverlayId::Lyrics)
+        {
             "lyrics-placeholder"
         } else {
             "display-placeholder"
@@ -721,7 +728,7 @@ fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
         .bind(move |s: &mut Stack| {
             let vertical = chrome
                 .settings
-                .with(|s| display.canvas.vertical_text(s, &text_skin));
+                .with(|s| display.overlay.with(|id| id.vertical_text(s, &text_skin)));
             let horizontal_single = single_line && !vertical;
             let (padding, bounds) = resolved.with(|r| {
                 (
@@ -927,7 +934,7 @@ pub(crate) fn empty_placeholder(
     .key(key)
     .children(
         widget(Text::new(ui.now_t(hint)).style(st)).bind(move |t: &mut Text| {
-            let value = I18N.t_in(ui.locale.get(), hint);
+            let value = I18N.t_in(ui.chrome.locale.get(), hint);
             if t.value != value {
                 t.value = value;
             }
@@ -951,7 +958,7 @@ fn shader_error_overlay(
                 let r = resolved.get();
                 super::super::shader_effects::artwork_error(ui, &ctx.skin, &r)
             };
-            (err, ui.locale.get())
+            (err, ui.chrome.locale.get())
         },
         move |(err, locale)| {
             let Some(detail) = err.as_deref() else {
@@ -1053,7 +1060,7 @@ fn shader_layers(
             .visible(move || match source {
                 Source::Preview => true,
                 _ if dec.when != DecorWhen::Speaker => true,
-                Source::Display => !drawn(ui.display_stage()).speaker.name.trim().is_empty(),
+                Source::Display => !drawn(ui.display).speaker.name.trim().is_empty(),
             })
             .children(v)
             .into_any(),
@@ -1070,7 +1077,7 @@ fn responsive_shaders(
 ) -> AnyView {
     let ctx = ctx.clone();
     dynamic(
-        move || ui.display_size.get(),
+        move || ui.display.size.get(),
         move |_| shader_art(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get()), layer),
     )
     .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
@@ -1103,14 +1110,12 @@ fn input_skin_layer(
     let ctx = ctx.clone();
     let skin = ctx.skin.clone();
     let key = move || {
-        let sides = ui.settings.with(|s| {
-            let canvas = ui.display_canvas;
-            (
-                canvas.vertical_text(s, &skin),
-                canvas.name_on_left(s, &skin),
-            )
+        let sides = ui.chrome.settings.with(|s| {
+            ui.display
+                .overlay
+                .with(|id| (id.vertical_text(s, &skin), id.name_on_left(s, &skin)))
         });
-        (ui.display_size.get(), sides)
+        (ui.display.size.get(), sides)
     };
     dynamic(key, move |_| build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get())))
         .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
@@ -1125,10 +1130,10 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
         let spec = resolved.dialogue.sweep.clone();
         dynamic(
             move || {
-                !ui.reduced_motion.get()
-                    && ui.settings.with(|s| s.skin.motion)
+                !ui.chrome.reduced_motion.get()
+                    && ui.chrome.settings.with(|s| s.skin.motion)
                     && match source {
-                        Source::Display => !drawn(ui.display_stage()).empty,
+                        Source::Display => !drawn(ui.display).empty,
                         Source::Preview => false,
                     }
             },
@@ -1143,9 +1148,12 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
 /// A fixed quote above horizontal text or to the right of vertical text.
 /// It stays outside the body's scrollport when following long text.
 fn reply_quote(ui: Stage) -> AnyView {
-    let display = ui.display_stage();
-    let chrome = ui.chrome_stage();
-    if display.canvas == Canvas::Lyrics {
+    let display = ui.display;
+    let chrome = ui.chrome;
+    if display
+        .overlay
+        .with_untracked(|id| *id == OverlayId::Lyrics)
+    {
         return widget(Stack::column(0.0)).into_any();
     }
     let quote = dynamic(
@@ -1188,7 +1196,7 @@ fn reply_quote(ui: Stage) -> AnyView {
                     .with(|s| s.integrations.chat.quote_on_display);
             let vertical = chrome
                 .settings
-                .with(|s| display.canvas.vertical_text(s, &skin));
+                .with(|s| display.overlay.with(|id| id.vertical_text(s, &skin)));
             restyle(s, |l| {
                 l.display = Some(if shown {
                     nana_ui_core::DisplaySpec::Flex
@@ -1264,7 +1272,7 @@ fn text_port(
         }
     };
     let mut port = widget(port_stack()).on(move |e: &SizeChanged| {
-        ui.text_area_height.set_if_changed(e.height);
+        ui.display.text_area_height.set_if_changed(e.height);
     });
     if single_line {
         port = port.bind(move |s: &mut Stack| *s = port_stack());
@@ -1289,7 +1297,7 @@ fn text_port(
     };
     let scroller = widget(scroller_base)
         .bind(move |s: &mut Stack| {
-            let scroll = ui.text_scroll.get();
+            let scroll = ui.display.text_scroll.get();
             let vertical = vertical_text(ui);
             restyle(s, |l| {
                 if single_line {
@@ -1311,7 +1319,9 @@ fn text_port(
             });
         })
         .children(content);
-    port.node_ref(ui.text_port).children(scroller).into_any()
+    port.node_ref(ui.display.text_port)
+        .children(scroller)
+        .into_any()
 }
 
 /// The typewriter's text, rebuilt when the display view changes.
@@ -1319,14 +1329,17 @@ fn line_text(ui: Stage, source: Source) -> impl IntoView {
     dynamic(
         move || drawn_for(ui, source).revision,
         move |_| {
-            let skin = ui.skin.get_untracked();
-            let reduced = ui.reduced_motion.get_untracked();
+            let skin = ui.display.skin.get_untracked();
+            let reduced = ui.chrome.reduced_motion.get_untracked();
             let view = drawn_untracked_for(ui, source);
             if view.empty {
                 return widget(Stack::column(0.0)).into_any();
             }
             let mut base = Base::dialogue(&skin, view.entrance, reduced);
-            base.sticker_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
+            base.sticker_scale = ui
+                .chrome
+                .settings
+                .with_untracked(|s| s.assets.sticker_scale);
             base.light_preview = source == Source::Preview;
             if let Some((at_ms, ms)) = view.exit.and_then(|e| e.presentation()) {
                 base.light_exit = Some((at_ms, ms));
@@ -1365,7 +1378,7 @@ fn noise(i: u32, step: u64) -> f32 {
 
 /// The speaker's name for the box's source, tracked.
 fn speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> String + Send + 'static {
-    let display = ui.display_stage();
+    let display = ui.display;
     let source = ctx.source;
     let preview = ctx.preview_name.clone();
     move || match source {
@@ -1376,7 +1389,7 @@ fn speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> String + Send + 'static {
 
 /// The speaker's own name colour for the box's source, tracked.
 fn speaker_color(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> Option<Rgba8> + Send + 'static {
-    let display = ui.display_stage();
+    let display = ui.display;
     let source = ctx.source;
     move || match source {
         Source::Display => drawn(display).speaker.color,
@@ -1396,7 +1409,7 @@ fn tinted(st: &NodeStyle, color: Option<Rgba8>) -> NodeStyle {
 
 /// Whether a speaker is showing (the typewriter hides when empty), tracked.
 fn has_speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> bool + Send + 'static {
-    let display = ui.display_stage();
+    let display = ui.display;
     let source = ctx.source;
     let preview = !ctx.preview_name.trim().is_empty();
     move || match source {
@@ -1504,9 +1517,10 @@ fn column_nameplate(
     let name = speaker(ui, &ctx);
     let color = speaker_color(ui, &ctx);
     let spec = move |skin: &PreparedSkin| {
-        let (vertical, on_left) = ui.settings.with(|s| {
-            let canvas = ui.display_canvas;
-            (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
+        let (vertical, on_left) = ui.chrome.settings.with(|s| {
+            ui.display
+                .overlay
+                .with(|id| (id.vertical_text(s, skin), id.name_on_left(s, skin)))
         });
         let r = resolved.get();
         let p = &r.dialogue.nameplate;
@@ -1573,7 +1587,7 @@ fn column_nameplate(
                     l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
                     l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
                     l.max_height = Some(LengthSpec::Px(
-                        (ui.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
+                        (ui.display.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
                     ));
                     l.text_overflow_ellipsis = true;
                     (st, p)
@@ -1587,9 +1601,10 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
     let skin = &ctx.skin;
     let d = &resolved.dialogue;
     let p = &d.nameplate;
-    let (vertical, left) = ui.settings.with_untracked(|s| {
-        let canvas = ui.display_canvas;
-        (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
+    let (vertical, left) = ui.chrome.settings.with_untracked(|s| {
+        ui.display
+            .overlay
+            .with(|id| (id.vertical_text(s, skin), id.name_on_left(s, skin)))
     });
     if plate_in_column(p, vertical, left) {
         return None::<AnyView>.into_any();
@@ -1639,7 +1654,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
         l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
         l.max_height = Some(LengthSpec::Px(
-            (ui.display_size.get_untracked()[1] * 0.25).max(p.size),
+            (ui.display.size.get_untracked()[1] * 0.25).max(p.size),
         ));
         l.text_overflow_ellipsis = true;
     }
@@ -1704,15 +1719,16 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     .visible(move || {
         p_visible
             && source != Source::Preview
-            && ui.display_canvas != Canvas::Lyrics
+            && ui.display.overlay.with(|id| *id != OverlayId::Lyrics)
             && ui
+                .display
                 .skin
                 .with(|s| !s.dialogue.overflow.unwrapped() && s.dialogue.portrait.visible)
-            && !(source == Source::Display && drawn(ui.display_stage()).empty)
+            && !(source == Source::Display && drawn(ui.display).empty)
     })
     .bind(move |s: &mut Stack| {
-        let variant = ui.display.with(|v| v.portrait.clone());
-        let url = ui.portraits.with(|map| {
+        let variant = ui.display.display.with(|v| v.portrait.clone());
+        let url = ui.display.portraits.with(|map| {
             variant
                 .as_ref()
                 .and_then(|v| map.get(v))
@@ -1720,11 +1736,12 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
                 .cloned()
         });
         let avatar = match source {
-            Source::Display => drawn(ui.display_stage()).speaker.avatar.clone(),
+            Source::Display => drawn(ui.display).speaker.avatar.clone(),
             Source::Preview => None,
         };
-        let url =
-            url.or_else(|| avatar.and_then(|a| ui.asset_urls.with(|urls| urls.get(&a).cloned())));
+        let url = url.or_else(|| {
+            avatar.and_then(|a| ui.display.asset_urls.with(|urls| urls.get(&a).cloned()))
+        });
         restyle(s, |l| {
             l.paint.background_layers = url
                 .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Contain))
@@ -1742,15 +1759,15 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
     let motion_enabled = dec.opacity > 0.0 && dec.motion.is_some_and(|m| m.amplitude > 0.0);
     dynamic(
         move || {
-            let view = ui.display.get();
+            let view = ui.display.display.get();
             let live = match source {
                 Source::Display => !view.empty,
-                Source::Preview => ui.shader_preview.get(),
+                Source::Preview => ui.chrome.shader_preview.get(),
             };
             motion_enabled
                 && live
-                && ui.settings.with(|s| s.skin.advanced_effects)
-                && !ui.reduced_motion.get()
+                && ui.chrome.settings.with(|s| s.skin.advanced_effects)
+                && !ui.chrome.reduced_motion.get()
                 && (!speaker_only || !view.speaker.name.trim().is_empty())
         },
         move |animate| {
@@ -1963,12 +1980,12 @@ fn continue_indicator(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + 
     let shown = d.continue_.image.is_some() || !d.continue_.glyph.is_empty();
     dynamic(
         move || {
-            let view = ui.display.get();
+            let view = ui.display.display.get();
             shown
                 && source == Source::Display
                 && !view.empty
                 && view.continue_indicator
-                && !ui.reduced_motion.get()
+                && !ui.chrome.reduced_motion.get()
         },
         move |animate| continue_indicator_on(ui, &ctx, &d, *animate).into_any(),
     )
@@ -2002,7 +2019,7 @@ fn continue_indicator_on(
             if frames > 1 && animate {
                 let shown = AtomicU32::new(0);
                 el = el.bind(move |s: &mut Stack| {
-                    let f = sprite_frame(frames, fps, ui.now.get() as f32 / 1000.0);
+                    let f = sprite_frame(frames, fps, ui.display.now.get() as f32 / 1000.0);
                     if shown.swap(f, Ordering::Relaxed) != f {
                         let image = sheet[f as usize].clone();
                         restyle(s, |l| l.paint.background_layers = vec![image]);
@@ -2044,7 +2061,7 @@ fn continue_indicator_on(
             !hidden
                 && match source {
                     Source::Display => {
-                        let v = drawn(ui.display_stage());
+                        let v = drawn(ui.display);
                         v.continue_indicator && !v.empty
                     }
                     Source::Preview => true,

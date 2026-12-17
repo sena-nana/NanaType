@@ -29,7 +29,7 @@ pub(super) fn output(ui: Ui) -> AnyView {
     let custom_block = shown_if(
         Row::inset(dynamic(
             move || {
-                let ids: Vec<(String, String)> = ui.settings.with(|s| {
+                let ids: Vec<(String, String)> = ui.chrome.settings.with(|s| {
                     s.overlays
                         .custom
                         .iter()
@@ -43,7 +43,7 @@ pub(super) fn output(ui: Ui) -> AnyView {
                         })
                         .collect()
                 });
-                (ids, ui.locale.get())
+                (ids, ui.chrome.locale.get())
             },
             move |(ids, _)| {
                 let children: Vec<AnyView> = ids
@@ -62,7 +62,7 @@ pub(super) fn output(ui: Ui) -> AnyView {
                 widget(Stack::column(0.0)).children(children)
             },
         )),
-        move || ui.settings.with(|s| !s.overlays.custom.is_empty()),
+        move || ui.chrome.settings.with(|s| !s.overlays.custom.is_empty()),
     );
     senders.push(custom_block);
     crate::ui::kit::sections((

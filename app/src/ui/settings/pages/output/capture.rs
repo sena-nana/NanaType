@@ -7,8 +7,8 @@ use super::spout::size_text;
 /// The OBS source choices: none, then the program scene's inputs (capture
 /// sources first), then the saved source when this scene lacks it.
 fn source_options(ui: Ui, id: &OverlayId) -> Vec<(String, String)> {
-    let locale = ui.locale.get();
-    let saved = ui.settings.with(|s| {
+    let locale = ui.chrome.locale.get();
+    let saved = ui.chrome.settings.with(|s| {
         id.output(s)
             .map(|o| o.obs_source.clone())
             .unwrap_or_default()
@@ -35,9 +35,9 @@ fn source_options(ui: Ui, id: &OverlayId) -> Vec<(String, String)> {
 /// What sets the output's size now, as the source row's hint.
 pub(super) fn sizing_hint(ui: Ui, id: &OverlayId) -> Option<String> {
     use crate::app::obs::Sizing;
-    let locale = ui.locale.get();
+    let locale = ui.chrome.locale.get();
     let state = ui.status.obs.get();
-    let sizing = ui.settings.with(|s| {
+    let sizing = ui.chrome.settings.with(|s| {
         id.output(s)
             .map(|o| crate::app::obs::sizing(s, &state, o))
             .unwrap_or(Sizing::Manual)
@@ -110,7 +110,7 @@ pub(super) fn bounds_notice(ui: Ui, id: OverlayId) -> AnyView {
     let check_id = id.clone();
     let no_bounds = move || {
         let state = ui.status.obs.get();
-        ui.settings.with(|s| {
+        ui.chrome.settings.with(|s| {
             check_id.output(s).is_some_and(|o| {
                 matches!(
                     crate::app::obs::sizing(s, &state, o),

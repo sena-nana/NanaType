@@ -712,7 +712,7 @@ fn comet_port(ui: Ui, anchor: super::SettingsAnchor) -> super::SettingsAnchor {
         tab.set(PlatformTab::Bilibili);
     }
     let other = tab.get_untracked() == PlatformTab::Other;
-    let title_key = ui.settings.with_untracked(|s| {
+    let title_key = ui.chrome.settings.with_untracked(|s| {
         let b = &s.integrations.bilibili;
         match () {
             _ if other && s.integrations.comet.other_platforms => anchor.title_key,
@@ -746,7 +746,7 @@ fn effective_hint(entry: &Entry) -> Option<&'static str> {
 }
 
 fn matches(ui: Ui, entry: &Entry, tokens: &[&str]) -> bool {
-    let locale = ui.locale.get_untracked();
+    let locale = ui.chrome.locale.get_untracked();
     let title = I18N.t_in(locale, entry.title_key).to_lowercase();
     let hint = effective_hint(entry)
         .map(|k| I18N.t_in(locale, k).to_lowercase())

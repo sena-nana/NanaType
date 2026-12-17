@@ -4,7 +4,7 @@ use nana_ui_platform::{
 };
 use nanatype_settings::{Lock, Placement};
 
-use crate::windows::{OVERLAY_MIN, OverlayId};
+use crate::windows::OVERLAY_MIN;
 
 fn interactive(lock: Lock, handled: bool) -> bool {
     lock != Lock::Locked && !handled
@@ -32,29 +32,26 @@ pub(super) fn menu_position(
     }
 }
 
-fn wheel_zoom_allowed(overlay: &OverlayId, modifiers: InputModifiers) -> bool {
-    match overlay {
-        OverlayId::Display | OverlayId::Lyrics | OverlayId::Custom(_) => true,
-        OverlayId::History | OverlayId::Danmaku => modifiers.control || modifiers.meta,
-    }
+fn wheel_zoom_allowed(scrollable: bool, modifiers: InputModifiers) -> bool {
+    !scrollable || modifiers.control || modifiers.meta
 }
 
 /// Whether `payload` on an unlocked overlay is a wheel-zoom gesture that should
 /// bypass any inner scroll container's normal wheel handling.
-pub(super) fn wants_wheel_zoom(overlay: &OverlayId, lock: Lock, payload: &InputPayload) -> bool {
+pub(super) fn wants_wheel_zoom(scrollable: bool, lock: Lock, payload: &InputPayload) -> bool {
     lock != Lock::Locked
-        && matches!(payload, InputPayload::Wheel(w) if wheel_zoom_allowed(overlay, w.modifiers))
+        && matches!(payload, InputPayload::Wheel(w) if wheel_zoom_allowed(scrollable, w.modifiers))
 }
 
-/// Whether a pointer hit on `History` / `Danmaku` landed only on the passive
+/// Whether a pointer hit on a scrollable overlay landed only on the passive
 /// scroll container (not on an interactive control like search and not on an
 /// active scrollbar thumb drag), so overlay window drag / context menu still apply.
 pub(super) fn passive_scroll_hit(
     doc: Option<&nana_ui::runtime::RuntimeDocument>,
-    overlay: &OverlayId,
+    scrollable: bool,
     pointer_hit: Option<nana_ui::runtime::StableNodeId>,
 ) -> bool {
-    if !matches!(overlay, OverlayId::History | OverlayId::Danmaku) {
+    if !scrollable {
         return false;
     }
     let (Some(doc), Some(hit)) = (doc, pointer_hit) else {
@@ -75,7 +72,7 @@ pub(super) fn passive_scroll_hit(
 
 pub(super) fn command(
     id: WindowId,
-    overlay: &OverlayId,
+    scrollable: bool,
     lock: Lock,
     payload: &InputPayload,
     handled: bool,
@@ -84,7 +81,7 @@ pub(super) fn command(
     if !interactive(lock, handled) {
         return None;
     }
-    let unmodified_wheel = !matches!(overlay, OverlayId::History | OverlayId::Danmaku);
+    let unmodified_wheel = !scrollable;
     match payload {
         InputPayload::Pointer(p) if p.phase == PointerPhase::Down && p.button == 0 => {
             Some(WindowCommand::Drag(id))
@@ -137,7 +134,7 @@ pub(super) fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::windows::WindowKind;
+    use crate::windows::{AppWindow, OverlayId};
     use nana_ui_platform::{PointerId, PointerInput, WheelInput};
 
     const FRAME: Placement = Placement {
@@ -180,38 +177,35 @@ mod tests {
         all_overlays.push(OverlayId::Custom("scene-1".into()));
 
         for overlay in all_overlays {
-            let wid = overlay
-                .builtin_kind()
-                .map_or(WindowId(1000), WindowKind::id);
+            let wid = AppWindow::Overlay(overlay.clone())
+                .fixed_id()
+                .unwrap_or(WindowId(1000));
+            let scrollable = matches!(overlay, OverlayId::History | OverlayId::Danmaku);
             for lock in [Lock::Locked, Lock::Interactive] {
                 let unlocked = lock != Lock::Locked;
                 assert_eq!(
-                    command(wid, &overlay, lock, &press, false, Some(FRAME)).is_some(),
+                    command(wid, scrollable, lock, &press, false, Some(FRAME)).is_some(),
                     unlocked
                 );
-                assert!(command(wid, &overlay, lock, &press, true, Some(FRAME)).is_none());
+                assert!(command(wid, scrollable, lock, &press, true, Some(FRAME)).is_none());
 
                 assert_eq!(
-                    command(wid, &overlay, lock, &plain_wheel, false, Some(FRAME)).is_some(),
-                    unlocked
-                        && matches!(
-                            overlay,
-                            OverlayId::Display | OverlayId::Lyrics | OverlayId::Custom(_)
-                        )
+                    command(wid, scrollable, lock, &plain_wheel, false, Some(FRAME)).is_some(),
+                    unlocked && !scrollable
                 );
-                assert!(command(wid, &overlay, lock, &plain_wheel, true, Some(FRAME)).is_none());
+                assert!(command(wid, scrollable, lock, &plain_wheel, true, Some(FRAME)).is_none());
 
                 assert_eq!(
-                    command(wid, &overlay, lock, &mod_wheel, false, Some(FRAME)).is_some(),
+                    command(wid, scrollable, lock, &mod_wheel, false, Some(FRAME)).is_some(),
                     unlocked
                 );
-                assert_eq!(wants_wheel_zoom(&overlay, lock, &mod_wheel), unlocked);
+                assert_eq!(wants_wheel_zoom(scrollable, lock, &mod_wheel), unlocked);
             }
         }
         assert!(matches!(
             command(
-                WindowKind::Display.id(),
-                &OverlayId::Display,
+                AppWindow::DISPLAY_ID,
+                false,
                 Lock::Interactive,
                 &press,
                 false,
@@ -235,8 +229,8 @@ mod tests {
             assert_eq!(menu_position(lock, &payload, true), None);
             assert!(
                 command(
-                    WindowKind::Display.id(),
-                    &OverlayId::Display,
+                    AppWindow::DISPLAY_ID,
+                    false,
                     lock,
                     &payload,
                     false,
@@ -256,8 +250,8 @@ mod tests {
                 );
                 assert_eq!(
                     command(
-                        WindowKind::Display.id(),
-                        &OverlayId::Display,
+                        AppWindow::DISPLAY_ID,
+                        false,
                         Lock::Interactive,
                         &payload,
                         false,
@@ -274,8 +268,8 @@ mod tests {
 
     fn zoom(frame: Placement, delta: f32, unit: WheelUnit) -> ((f32, f32), (f32, f32)) {
         match command(
-            WindowKind::History.id(),
-            &OverlayId::History,
+            AppWindow::HISTORY_ID,
+            true,
             Lock::Interactive,
             &ctrl_wheel(delta, unit),
             false,
@@ -322,8 +316,8 @@ mod tests {
         for delta in [0.0, f32::NAN, f32::INFINITY] {
             assert!(
                 command(
-                    WindowKind::History.id(),
-                    &OverlayId::History,
+                    AppWindow::HISTORY_ID,
+                    true,
                     Lock::Interactive,
                     &ctrl_wheel(delta, WheelUnit::Lines),
                     false,
@@ -342,12 +336,8 @@ mod tests {
         use nana_ui_devtools::agent::RuntimeAgentSession;
         use std::sync::Arc;
 
-        for kind in [
-            WindowKind::Display,
-            WindowKind::History,
-            WindowKind::Danmaku,
-        ] {
-            let overlay = OverlayId::from_kind(kind).unwrap();
+        for overlay in [OverlayId::Display, OverlayId::History, OverlayId::Danmaku] {
+            let wid = AppWindow::Overlay(overlay.clone()).fixed_id().unwrap();
             let mut settings = nanatype_settings::Settings::default();
             let lock = overlay.window_config(&settings).unwrap().lock;
             assert_eq!(lock, Lock::Interactive);
@@ -365,21 +355,34 @@ mod tests {
                 core.handle(nanatype_core::Cmd::Skip, 1);
             }
             let ui = Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
-            ui.display.set(Arc::new(core.display().clone()));
+            ui.display.display.set(Arc::new(core.display().clone()));
             let rows: Arc<Vec<_>> = Arc::new(core.history().iter().cloned().collect());
-            ui.history.set(rows.clone());
-            ui.danmaku.set(rows);
+            ui.history.rows_raw.set(rows.clone());
+            ui.danmaku.rows_raw.set(rows);
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
+            let view_overlay = overlay.clone();
             doc.context_mut()
                 .mount_view_root(id, move || -> AnyView {
-                    match kind {
-                        WindowKind::Display => crate::ui::scene::display_window(ui).into_any(),
-                        WindowKind::Danmaku => crate::ui::scene::danmaku_window(ui).into_any(),
+                    match view_overlay {
+                        OverlayId::Display => crate::ui::scene::display_window(ui).into_any(),
+                        OverlayId::Danmaku => crate::ui::scene::danmaku_window(ui).into_any(),
                         _ => crate::ui::scene::history_window(ui).into_any(),
                     }
                 })
                 .unwrap();
+            let scrollable = ui
+                .chrome
+                .settings
+                .with_untracked(|s| {
+                    ui.scene
+                        .resolve_overlay_meta_for(&overlay, s, &ui.display.skin.get_untracked())
+                })
+                .is_some_and(|meta| meta.is_scrollable);
+            assert_eq!(
+                scrollable,
+                matches!(overlay, OverlayId::History | OverlayId::Danmaku)
+            );
             let mut session = RuntimeAgentSession::new(doc, 800, 400).unwrap();
             let mut input = HeadlessInput::bind(session.document_mut().context_mut(), id);
             // Drag stays available on empty/passive viewport for all three overlays.
@@ -389,10 +392,10 @@ mod tests {
                 .route(session.document_mut().context_mut(), press.clone())
                 .unwrap();
             let drag_handled = outcome.handled
-                && !passive_scroll_hit(Some(session.document()), &overlay, outcome.pointer_hit);
+                && !passive_scroll_hit(Some(session.document()), scrollable, outcome.pointer_hit);
             assert!(
-                command(kind.id(), &overlay, lock, &press, drag_handled, Some(FRAME)).is_some(),
-                "{kind:?} drag: {outcome:?}"
+                command(wid, scrollable, lock, &press, drag_handled, Some(FRAME)).is_some(),
+                "{overlay:?} drag: {outcome:?}"
             );
             // Right-click release on empty/passive viewport opens context menu.
             let mut release = PointerInput::mouse(PointerPhase::Up, 400.0, 200.0);
@@ -404,48 +407,41 @@ mod tests {
             let right_handled = right_outcome.handled
                 && !passive_scroll_hit(
                     Some(session.document()),
-                    &overlay,
+                    scrollable,
                     right_outcome.pointer_hit,
                 );
             assert!(
                 menu_position(lock, &right_up, right_handled).is_some(),
-                "{kind:?} right menu: {right_outcome:?}"
+                "{overlay:?} right menu: {right_outcome:?}"
             );
             // Plain wheel scrolls History/Danmaku instead of zooming, while zooming Display.
             let plain = wheel(-1.0, WheelUnit::Lines);
             let outcome = input
                 .route(session.document_mut().context_mut(), plain.clone())
                 .unwrap();
-            let zoomed_plain = command(
-                kind.id(),
-                &overlay,
-                lock,
-                &plain,
-                outcome.handled,
-                Some(FRAME),
-            )
-            .is_some();
-            if kind == WindowKind::Display {
+            let zoomed_plain =
+                command(wid, scrollable, lock, &plain, outcome.handled, Some(FRAME)).is_some();
+            if overlay == OverlayId::Display {
                 assert!(zoomed_plain, "Display plain wheel must zoom");
             } else {
-                assert!(outcome.handled, "{kind:?} plain wheel must scroll list");
-                assert!(!zoomed_plain, "{kind:?} plain wheel must not zoom");
+                assert!(outcome.handled, "{overlay:?} plain wheel must scroll list");
+                assert!(!zoomed_plain, "{overlay:?} plain wheel must not zoom");
             }
             // Ctrl/Cmd+Wheel zooms all three overlays when bypassing inner scroll.
             let zoom_wheel = ctrl_wheel(1.0, WheelUnit::Lines);
             let zoom_handled = false;
             assert!(
-                wants_wheel_zoom(&overlay, lock, &zoom_wheel)
+                wants_wheel_zoom(scrollable, lock, &zoom_wheel)
                     && command(
-                        kind.id(),
-                        &overlay,
+                        wid,
+                        scrollable,
                         lock,
                         &zoom_wheel,
                         zoom_handled,
                         Some(FRAME)
                     )
                     .is_some(),
-                "{kind:?} modifier wheel must zoom"
+                "{overlay:?} modifier wheel must zoom"
             );
         }
     }

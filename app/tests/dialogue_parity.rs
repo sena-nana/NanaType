@@ -64,7 +64,7 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 settings.overlays.display.size = Some([w, h]);
             }
             let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-            ui.asset_urls.set(urls.clone());
+            ui.display.asset_urls.set(urls.clone());
             let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
             let start = 100_000;
             core.handle(
@@ -82,7 +82,7 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 text: "晚上好呀".into(),
                 kind: SourceKind::Chat,
             });
-            ui.display.set(Arc::new(view));
+            ui.display.display.set(Arc::new(view));
             let mut session =
                 common::session().mount_at(start, w.round() as u32, h.round() as u32, move || {
                     nanatype::ui::scene::display_window(ui)

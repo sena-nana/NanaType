@@ -121,7 +121,7 @@ impl Drop for Recorder {
             let median=quantile(&w.samples,50);
             // Stutter is in the tail: a median hides the frame that stalled.
             let slow=w.samples.iter().filter(|ms|**ms>33.0).count();
-            serde_json::json!({"window":format!("{:?}",crate::windows::WindowKind::from_id(*id)),"presented_frames":w.presented,"output_frames":w.outputs,
+            serde_json::json!({"window":format!("{:?}",crate::windows::AppWindow::from_fixed_id(*id)),"presented_frames":w.presented,"output_frames":w.outputs,
                 "presented_after_6s":w.presented_after_6s,"output_after_6s":w.outputs_after_6s,
                 "prepare_to_callback_median_ms":median,"prepare_to_callback_p95_ms":quantile(&w.samples,95),
                 "prepare_to_callback_p99_ms":quantile(&w.samples,99),"prepare_to_callback_max_ms":w.samples.last(),"frames_over_33ms":slow,

@@ -51,7 +51,7 @@ pub struct SceneInput {
     pub media: Signal<Arc<MediaSceneState>>,
     pub lyrics: Signal<Arc<LyricsSceneState>>,
     pub display: Signal<Arc<DisplayView>>,
-    pub history: Signal<Arc<Vec<Arc<HistoryRow>>>>,
+    pub history: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     pub size: Signal<[f32; 2]>,
     pub single_line: Signal<bool>,
     pub is_vertical: Signal<bool>,
@@ -453,7 +453,7 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         l.overflow_y = OverflowSpec::Visible;
     }));
 
-    let chrome = input.stage.chrome_stage();
+    let chrome = input.stage.chrome;
     if !compat.compatible && !force_universal {
         let placeholder =
             render_compat_placeholder(&template_id, &compat, &ds, chrome.locale.get_untracked());
@@ -466,10 +466,10 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         input.template.default_size[1].max(1.0),
     ];
     let ctx = RenderCtx {
-        scene: input.stage.scene_stage(),
+        scene: input.stage.scene,
         chrome,
-        display: input.stage.display_stage(),
-        plugins: input.stage.plugin_stage(),
+        display: input.stage.display,
+        plugins: input.stage.plugin,
         input: input.clone(),
         design_system: ds,
         materials_enabled,
@@ -672,26 +672,20 @@ fn max_content(l: &mut LayoutStyle) {
     l.width = Some(LengthSpec::MaxContent);
 }
 
-/// Marquees mounted now; while any is, custom overlays draw every frame.
-static MARQUEES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// A marquee is on screen and may be moving.
-pub fn marquees_live() -> bool {
-    MARQUEES.load(std::sync::atomic::Ordering::Relaxed) > 0
+struct MarqueeGuard {
+    runtime: Arc<super::meta::OverlayRuntime>,
 }
 
-struct MarqueeGuard;
-
 impl MarqueeGuard {
-    fn new() -> Self {
-        MARQUEES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Self
+    fn new(runtime: Arc<super::meta::OverlayRuntime>) -> Self {
+        runtime.enter_marquee();
+        Self { runtime }
     }
 }
 
 impl Drop for MarqueeGuard {
     fn drop(&mut self) {
-        MARQUEES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        self.runtime.leave_marquee();
     }
 }
 
@@ -753,7 +747,7 @@ fn render_marquee(
     let second = widget(Stack::row(0.0).with_layout(max_content))
         .visible(moving)
         .children(copy(&twin_ctx));
-    let guard = Arc::new(MarqueeGuard::new());
+    let guard = Arc::new(MarqueeGuard::new(ctx.display.runtime()));
     let track = widget(
         Stack::row(gap)
             .align(nana_ui_core::AlignSpec::Center)
@@ -1601,6 +1595,7 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 let all_rows = ctx_src
                     .input
                     .stage
+                    .scene
                     .chat_scene
                     .with(|c| chat_list_rows(c, &path));
                 let mut slice: Vec<(String, ListItemOwned)> =
@@ -2032,7 +2027,7 @@ mod tests {
                 kind: EntranceKind::None,
                 ms: 0,
             })));
-            let history_sig = signal(Arc::new(Vec::new()));
+            let history_sig = computed(|| Arc::new(Vec::new()));
             let size_sig = signal([460.0, 128.0]);
             let single_sig = signal(false);
 
@@ -2283,10 +2278,10 @@ mod tests {
             template,
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([460.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2353,18 +2348,18 @@ mod tests {
             skin.clone(),
             crate::i18n::Locale::EnUs,
         );
-        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+        stage.scene.lyrics_scene.set(Arc::new(LyricsSceneState {
             current: "CoopStage".into(),
             ..Default::default()
         }));
-        stage.media_scene.set(Arc::new(MediaSceneState {
+        stage.scene.media_scene.set(Arc::new(MediaSceneState {
             has_track: true,
             title: "Encore".into(),
             artist: "Ready!".into(),
             cover_accent: Some(Rgba8::rgb(80, 190, 255)),
             ..Default::default()
         }));
-        stage.lyrics_display.update(|d| {
+        stage.lyrics.display.update(|d| {
             let mut next = (**d).clone();
             next.empty = false;
             next.doc = Arc::new(Document::plain("Revealed line"));
@@ -2448,10 +2443,10 @@ mod tests {
             template,
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([480.0, 180.0]),
             single_line: signal(false),
             is_vertical: vert_sig,
@@ -2531,7 +2526,7 @@ mod tests {
             skin.clone(),
             crate::i18n::Locale::EnUs,
         );
-        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+        stage.scene.lyrics_scene.set(Arc::new(LyricsSceneState {
             has_lyrics: true,
             lines: Arc::new(vec![
                 LyricLineItem {
@@ -2621,10 +2616,10 @@ mod tests {
             template,
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([400.0, 200.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2653,7 +2648,7 @@ mod tests {
         let line2_id_before = find_node_id(&session, "Line Two").expect("Line Two mounted");
 
         // Append Line Three and update Line One's active flag; Line Two should keep the exact same StableNodeId.
-        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+        stage.scene.lyrics_scene.set(Arc::new(LyricsSceneState {
             has_lyrics: true,
             lines: Arc::new(vec![
                 LyricLineItem {
@@ -2698,6 +2693,7 @@ mod tests {
 
         // Clear list to verify empty state mounts cleanly.
         stage
+            .scene
             .lyrics_scene
             .set(Arc::new(LyricsSceneState::default()));
         session.screenshot_rgba().unwrap();
@@ -2778,12 +2774,12 @@ mod tests {
             ..Default::default()
         });
 
-        stage.lyrics_display.update(|d| {
+        stage.lyrics.display.update(|d| {
             let mut next = (**d).clone();
             next.speaker.name = "Aria".into();
             *d = Arc::new(next);
         });
-        stage.media_scene.set(Arc::new(MediaSceneState {
+        stage.scene.media_scene.set(Arc::new(MediaSceneState {
             title: "Track A".into(),
             ..Default::default()
         }));
@@ -2794,10 +2790,10 @@ mod tests {
             template,
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([360.0, 120.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2807,10 +2803,10 @@ mod tests {
         };
 
         let ctx_probe = RenderCtx {
-            scene: input.stage.scene_stage(),
-            chrome: input.stage.chrome_stage(),
-            display: input.stage.display_stage(),
-            plugins: input.stage.plugin_stage(),
+            scene: input.stage.scene,
+            chrome: input.stage.chrome,
+            display: input.stage.display,
+            plugins: input.stage.plugin,
             input: input.clone(),
             design_system: Arc::new(input.skin.effective_design_system().clone()),
             materials_enabled: false,
@@ -2840,16 +2836,16 @@ mod tests {
 
         // Mutating unrelated signals (`clock_scene`, `media_scene`, `lyrics_scene`)
         // MUST NOT re-trigger the `dialogue.speaker.name` observer!
-        stage.clock_scene.set(ClockSceneState {
+        stage.scene.clock_scene.set(ClockSceneState {
             unix_ms: 9_999_000,
             session_ms: 1_000,
             offset_secs: 0,
         });
-        stage.media_scene.set(Arc::new(MediaSceneState {
+        stage.scene.media_scene.set(Arc::new(MediaSceneState {
             title: "Track B".into(),
             ..Default::default()
         }));
-        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+        stage.scene.lyrics_scene.set(Arc::new(LyricsSceneState {
             current: "New lyric".into(),
             ..Default::default()
         }));
@@ -2875,7 +2871,7 @@ mod tests {
         );
 
         // Mutating `lyrics_display` DOES re-trigger the `dialogue.speaker.name` observer.
-        stage.lyrics_display.update(|d| {
+        stage.lyrics.display.update(|d| {
             let mut next = (**d).clone();
             next.speaker.name = "Mio".into();
             *d = Arc::new(next);
@@ -2916,7 +2912,7 @@ defineMeta({
             skin.clone(),
             crate::i18n::Locale::EnUs,
         );
-        stage.media_scene.set(Arc::new(MediaSceneState {
+        stage.scene.media_scene.set(Arc::new(MediaSceneState {
             has_track: true,
             title: "Starlight".into(),
             artist: "Muse".into(),
@@ -2930,10 +2926,10 @@ defineMeta({
             template: Arc::new(compiled.spec),
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([420.0, 160.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2963,7 +2959,7 @@ defineMeta({
         }
 
         // Verify reactive media_scene mutation updates bound KitComponent props.
-        stage.media_scene.set(Arc::new(MediaSceneState {
+        stage.scene.media_scene.set(Arc::new(MediaSceneState {
             has_track: true,
             title: "Supermassive".into(),
             artist: "Muse".into(),
@@ -3042,10 +3038,10 @@ const state = reactive({ count: 0, label: "Ready" });
             template: Arc::new(compiled.spec),
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([320.0, 120.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -3113,10 +3109,10 @@ const state = reactive({ count: 0, label: "Ready" });
             template: template.clone(),
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([480.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -3157,10 +3153,10 @@ const state = reactive({ count: 0, label: "Ready" });
             template,
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: forced_stage.media_scene,
-            lyrics: forced_stage.lyrics_scene,
-            display: forced_stage.lyrics_display,
-            history: forced_stage.history,
+            media: forced_stage.scene.media_scene,
+            lyrics: forced_stage.scene.lyrics_scene,
+            display: forced_stage.lyrics.display,
+            history: forced_stage.history.rows,
             size: signal([480.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -3243,10 +3239,10 @@ const state = reactive({ count: 0, label: "Ready" });
             template: Arc::new(compiled.spec),
             params: Arc::new(BTreeMap::new()),
             urls: Arc::new(HashMap::new()),
-            media: stage.media_scene,
-            lyrics: stage.lyrics_scene,
-            display: stage.lyrics_display,
-            history: stage.history,
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
             size: signal([360.0, 240.0]),
             single_line: signal(false),
             is_vertical: signal(false),

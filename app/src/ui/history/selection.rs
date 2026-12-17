@@ -24,7 +24,11 @@ pub(super) fn selection(log: LogStage, chrome: ChromeStage, display: DisplayStag
         .settings
         .with(|s| (s.history.visible_items as usize, s.history.hide_latest));
     let hide = hide.resolve(display.skin.with(|s| s.history.hide_latest));
-    let hidden = if hide && log.canvas == crate::canvas::Canvas::History {
+    let hidden = if hide
+        && log
+            .overlay
+            .with_untracked(|id| *id == crate::windows::OverlayId::History)
+    {
         display.display.with(|d| d.line)
     } else {
         None
@@ -43,12 +47,15 @@ pub(super) fn selected_rows(
         .take(selection.visible)
 }
 
-/// Whether `canvas` offers its search: while it takes clicks, and not while it
-/// is sent to OBS over Spout/Syphon, whose picture is that same window's. So
+/// Whether `overlay` offers its search: while it takes clicks, and not while
+/// it is sent to OBS over Spout/Syphon, whose picture is that same window's. So
 /// the broadcast never shows a filtered log or the field.
-pub fn search_allowed_for(canvas: crate::canvas::Canvas, s: &nanatype_settings::Settings) -> bool {
-    match canvas {
-        crate::canvas::Canvas::Danmaku => {
+pub fn search_allowed_for(
+    overlay: &crate::windows::OverlayId,
+    s: &nanatype_settings::Settings,
+) -> bool {
+    match overlay {
+        crate::windows::OverlayId::Danmaku => {
             s.overlays.danmaku.lock != nanatype_settings::Lock::Locked && !s.output.danmaku.enabled
         }
         _ => {
@@ -61,7 +68,7 @@ pub fn search_allowed_for(canvas: crate::canvas::Canvas, s: &nanatype_settings::
 /// not while it is sent to OBS over Spout/Syphon, whose picture is this same
 /// window's. So the broadcast never shows a filtered log or the field.
 pub fn search_allowed(s: &nanatype_settings::Settings) -> bool {
-    search_allowed_for(crate::canvas::Canvas::History, s)
+    search_allowed_for(&crate::windows::OverlayId::History, s)
 }
 
 /// The search that filters the window now, lowercased; `None` shows all.
@@ -69,7 +76,11 @@ pub(super) fn query(log: LogStage, chrome: ChromeStage) -> Option<String> {
     let q = log
         .search
         .with(|q| q.as_deref().map(|q| q.trim().to_lowercase()))?;
-    (!q.is_empty() && chrome.settings.with(|s| search_allowed_for(log.canvas, s))).then_some(q)
+    (!q.is_empty()
+        && chrome
+            .settings
+            .with(|s| log.overlay.with_untracked(|id| search_allowed_for(id, s))))
+    .then_some(q)
 }
 
 /// A row whose text or speaker contains `q` (already lowercased).
@@ -137,7 +148,7 @@ pub(super) fn visible_rows(
 
 #[cfg(test)]
 pub(super) fn visible_keys(ui: Stage) -> Vec<u64> {
-    visible_rows(ui.log_stage(), ui.chrome_stage(), ui.display_stage())
+    visible_rows(ui.history, ui.chrome, ui.display)
         .iter()
         .map(|r| r.key)
         .collect()
@@ -152,7 +163,7 @@ pub struct FadeSchedule {
 /// Only mounted history rows can need the history clock. Read untracked from
 /// host callbacks, but share exactly the list's selection and fade interval.
 pub fn fade_schedule(ui: Stage, now: u64) -> FadeSchedule {
-    fade_schedule_in(ui.log_stage(), ui.chrome_stage(), ui.display_stage(), now)
+    fade_schedule_in(ui.history, ui.chrome, ui.display, now)
 }
 
 fn fade_schedule_in(
@@ -242,9 +253,9 @@ fn history_compositor_needs_tick_in(
 
 /// Frame scheduling demand for a history or danmaku stage at `now`.
 pub fn frame_demand(ui: Stage, now: u64) -> SceneFrameDemand {
-    let log = ui.log_stage();
-    let chrome = ui.chrome_stage();
-    let display = ui.display_stage();
+    let log = ui.history;
+    let chrome = ui.chrome;
+    let display = ui.display;
     let fade = fade_schedule_in(log, chrome, display, now);
     let compositor = history_compositor_needs_tick_in(log, chrome, display, now);
     SceneFrameDemand {

@@ -193,7 +193,7 @@ impl Draft {
     /// The saved personalization of skin `id`, as fields. A skin without one
     /// starts from the windows' own sizes.
     pub fn load(settings: &Settings, id: &str, ui: Stage) -> Self {
-        Self::load_with(settings, id, ui.chrome_stage())
+        Self::load_with(settings, id, ui.chrome)
     }
 
     pub(crate) fn load_with(settings: &Settings, id: &str, chrome: ChromeStage) -> Self {
@@ -273,7 +273,7 @@ pub fn default_size(skin: &PreparedSkin, history: bool) -> [f32; 2] {
 
 /// The unsaved fields of skin `id`, or its saved ones (see [`Draft::load`]).
 pub fn draft(ui: Stage, id: &str) -> Draft {
-    draft_in(ui.preview_stage(), ui.chrome_stage(), id)
+    draft_in(ui.preview, ui.chrome, id)
 }
 
 fn draft_in(preview: PreviewStage, chrome: ChromeStage, id: &str) -> Draft {
@@ -288,7 +288,7 @@ fn draft_in(preview: PreviewStage, chrome: ChromeStage, id: &str) -> Draft {
 }
 
 pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {
-    change_in(ui.preview_stage(), ui.chrome_stage(), id, f);
+    change_in(ui.preview, ui.chrome, id, f);
 }
 
 fn change_in(preview: PreviewStage, chrome: ChromeStage, id: &str, f: impl FnOnce(&mut Draft)) {
@@ -337,10 +337,10 @@ fn history_scene_view(ready: &SampleStage) -> AnyView {
         template,
         params: Arc::default(),
         urls: ready.urls.clone(),
-        media: ready.preview.media_scene,
-        lyrics: ready.preview.lyrics_scene,
-        display: ready.preview.display,
-        history: ready.preview.history,
+        media: ready.preview.scene.media_scene,
+        lyrics: ready.preview.scene.lyrics_scene,
+        display: ready.preview.display.display,
+        history: ready.preview.history.rows,
         size: signal(ready.history),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -357,7 +357,7 @@ pub fn sample_history(
     id: &str,
     draft: &Draft,
 ) -> Option<(AnyView, [f32; 2])> {
-    let (preview_stage, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let (preview_stage, chrome) = (ui.preview, ui.chrome);
     let mut ready = sample_stage(preview_stage, chrome, base, id, draft, Arc::default())?;
     let mut rows = designed_history(chrome);
     if let Some(row) = rows.first_mut() {
@@ -403,23 +403,23 @@ fn sample_stage(
         chrome.locale.get_untracked().tag(),
     ));
     let settings = Arc::new(settings);
-    let display = crate::canvas::size_of(crate::canvas::Canvas::Display, &skin, &settings);
-    let history = crate::canvas::size_of(crate::canvas::Canvas::History, &skin, &settings);
+    let display = crate::canvas::size_of(&crate::windows::OverlayId::Display, &skin, &settings);
+    let history = crate::canvas::size_of(&crate::windows::OverlayId::History, &skin, &settings);
     let mut preview = Stage::new(settings, skin.clone(), chrome.locale.get_untracked());
-    preview.asset_urls.set(urls.clone());
-    preview.reduced_motion = chrome.reduced_motion;
-    preview.now = signal(crate::clock::now_ms());
+    preview.display.asset_urls.set(urls.clone());
+    preview.chrome.reduced_motion = chrome.reduced_motion;
+    preview.display.now = signal(crate::clock::now_ms());
     // Background stroke maps announce themselves on the host's epoch; a
     // private one would leave the sample on the plain fade until it replays.
-    preview.layout_epoch = chrome.layout_epoch;
-    preview.shader_epoch = chrome.shader_epoch;
-    preview.preview_playback = preview_stage.playback;
+    preview.chrome.layout_epoch = chrome.layout_epoch;
+    preview.chrome.shader_epoch = chrome.shader_epoch;
+    preview.preview.playback = preview_stage.playback;
     // The sample line lives on this signal, so the settings window can
     // restart it. The private stage would otherwise keep a clock nobody ticks.
-    preview.preview_display = preview_stage.display;
-    preview.preview_text_exit_ms = preview_stage.text_exit_ms;
-    preview.shader_preview = chrome.shader_preview;
-    preview.live_preview = chrome.live_preview;
+    preview.preview.display = preview_stage.display;
+    preview.preview.text_exit_ms = preview_stage.text_exit_ms;
+    preview.chrome.shader_preview = chrome.shader_preview;
+    preview.chrome.live_preview = chrome.live_preview;
     Some(SampleStage {
         preview,
         skin,
@@ -604,7 +604,7 @@ fn history_looping(chrome: ChromeStage) -> bool {
 /// Reveal the next sample message when one is due. The first call only
 /// starts the clock. Returns when the following message is due.
 pub fn tick_history_playback(ui: Stage, now: u64) -> Option<u64> {
-    tick_history_playback_in(ui.preview_stage(), ui.chrome_stage(), now)
+    tick_history_playback_in(ui.preview, ui.chrome, now)
 }
 
 fn tick_history_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64) -> Option<u64> {
@@ -626,7 +626,7 @@ fn tick_history_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64
 /// When the next message is due, without advancing. `now` is the deadline
 /// until the clock has started.
 pub fn history_playback_deadline(ui: Stage, now: u64) -> Option<u64> {
-    history_playback_deadline_in(ui.preview_stage(), ui.chrome_stage(), now)
+    history_playback_deadline_in(ui.preview, ui.chrome, now)
 }
 
 fn history_playback_deadline_in(
@@ -690,7 +690,7 @@ fn revise(preview: PreviewStage, mut next: nanatype_core::DisplayView) {
 /// next typewriter does not keep glyphs that have already appeared.
 /// Returns when the next change is due.
 pub fn tick_sample_playback(ui: Stage, now: u64) -> Option<u64> {
-    tick_sample_playback_in(ui.preview_stage(), ui.chrome_stage(), now)
+    tick_sample_playback_in(ui.preview, ui.chrome, now)
 }
 
 fn tick_sample_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64) -> Option<u64> {
@@ -727,7 +727,7 @@ fn tick_sample_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64)
 
 /// When the sample line next changes phase, without advancing.
 pub fn sample_playback_deadline(ui: Stage, now: u64) -> Option<u64> {
-    sample_playback_deadline_in(ui.preview_stage(), ui.chrome_stage(), now)
+    sample_playback_deadline_in(ui.preview, ui.chrome, now)
 }
 
 fn sample_playback_deadline_in(
@@ -742,7 +742,7 @@ fn sample_playback_deadline_in(
 
 /// The earlier of the history step and the sample-line replay.
 pub fn playback_deadline(ui: Stage, now: u64) -> Option<u64> {
-    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let (preview, chrome) = (ui.preview, ui.chrome);
     match (
         history_playback_deadline_in(preview, chrome, now),
         sample_playback_deadline_in(preview, chrome, now),
@@ -802,8 +802,8 @@ fn play_history(
             script.clone()
         }
     });
-    ui.history_rows = rows;
-    ui.history_index = computed(move || {
+    ui.history.rows = rows;
+    ui.history.index = computed(move || {
         Arc::new(rows.with(|rows| rows.iter().enumerate().map(|(i, r)| (r.key, i)).collect()))
     });
 }
@@ -1017,7 +1017,7 @@ impl PreviewJob {
                 .media
                 .skins
                 .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned()),
-            language: ui.locale.get_untracked().tag().to_owned(),
+            language: ui.chrome.locale.get_untracked().tag().to_owned(),
         }
     }
 
@@ -1121,7 +1121,7 @@ pub fn apply_skin_preview(
             retire_skin_urls(ui, previous);
         }
     }
-    ui.shader_preview.set(prepared.animate);
+    ui.chrome.shader_preview.set(prepared.animate);
     if let Some(preview) = prepared.preview {
         // Keep the stage on screen when it already shows this skin.
         let current = ui.media.skin_preview.with_untracked(|p| {
@@ -1313,7 +1313,7 @@ pub fn stage_pair(
     urls: Arc<HashMap<String, String>>,
     width: Signal<f32>,
 ) -> AnyView {
-    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let (preview, chrome) = (ui.preview, ui.chrome);
     let sample_id = assets.base.meta.id.clone();
     dynamic(
         move || {
@@ -1381,7 +1381,7 @@ pub fn stage_pair(
 
 /// [`stage_pair`] at the size both windows will take, before the skin is prepared.
 pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>) -> AnyView {
-    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let (preview, chrome) = (ui.preview, ui.chrome);
     let display = pane_size(preview, chrome, skin, false);
     let history = pane_size(preview, chrome, skin, true);
     dynamic(
@@ -1486,16 +1486,16 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         let ready = sample_stage(
-            ui.preview_stage(),
-            ui.chrome_stage(),
+            ui.preview,
+            ui.chrome,
             &PreparedSkin::default(),
             "nanatype.love_letter",
             &Draft::default(),
             Default::default(),
         )
         .unwrap();
-        ui.layout_epoch.update(|e| *e += 1);
-        assert_eq!(ready.preview.layout_epoch.get_untracked(), 1);
+        ui.chrome.layout_epoch.update(|e| *e += 1);
+        assert_eq!(ready.preview.chrome.layout_epoch.get_untracked(), 1);
     }
 
     #[test]
@@ -1505,7 +1505,7 @@ mod tests {
             Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
-        let script = designed_history(ui.chrome_stage());
+        let script = designed_history(ui.chrome);
         let n = script.len() as u64;
         assert!(n > 4, "the sample covers more than a few lines");
         assert!(script.iter().any(|r| r.item.kind == SourceKind::Typewriter));
@@ -1528,8 +1528,8 @@ mod tests {
             Arc::new(PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
-        ui.live_preview = nana_ui::runtime::view::computed(|| true);
-        ui.shader_preview.set(true);
+        ui.chrome.live_preview = nana_ui::runtime::view::computed(|| true);
+        ui.chrome.shader_preview.set(true);
         let origin = 1_000u64;
         let mut view = nanatype_core::DisplayView::empty(nanatype_model::Entrance {
             kind: nanatype_model::EntranceKind::None,
@@ -1547,11 +1547,12 @@ mod tests {
             }),
             unit_times: None,
         };
-        ui.preview_display.set(Arc::new(view));
+        ui.preview.display.set(Arc::new(view));
         let end = origin + 130 + SAMPLE_HOLD_MS;
         assert_eq!(tick_sample_playback(ui, end - 1), Some(end));
         assert_eq!(
-            ui.preview_display
+            ui.preview
+                .display
                 .get_untracked()
                 .reveal
                 .segment
@@ -1563,25 +1564,25 @@ mod tests {
         // No disappearance on this skin: the line still clears before the
         // next pass, so the previous glyphs are not the ones that type again.
         assert_eq!(tick_sample_playback(ui, end), Some(end));
-        assert!(ui.preview_display.get_untracked().empty);
+        assert!(ui.preview.display.get_untracked().empty);
         assert_eq!(
             tick_sample_playback(ui, end),
             Some(end + 130 + SAMPLE_HOLD_MS)
         );
-        let next = ui.preview_display.get_untracked();
+        let next = ui.preview.display.get_untracked();
         assert!(!next.empty);
         assert!(next.exit.is_none());
         assert_eq!(next.reveal.segment.as_ref().unwrap().origin_ms, end);
         assert!(next.line.is_some());
 
-        ui.preview_text_exit_ms.set(700);
-        let mut again = (*ui.preview_display.get_untracked()).clone();
+        ui.preview.text_exit_ms.set(700);
+        let mut again = (*ui.preview.display.get_untracked()).clone();
         again.exit = None;
         again.empty = false;
         again.reveal.segment.as_mut().unwrap().origin_ms = origin;
-        ui.preview_display.set(Arc::new(again));
+        ui.preview.display.set(Arc::new(again));
         assert_eq!(tick_sample_playback(ui, end), Some(end + 700));
-        let leaving = ui.preview_display.get_untracked();
+        let leaving = ui.preview.display.get_untracked();
         assert!(!leaving.empty);
         assert_eq!(
             leaving.exit,
@@ -1592,10 +1593,10 @@ mod tests {
         );
         assert_eq!(leaving.reveal.segment.as_ref().unwrap().origin_ms, origin);
         assert_eq!(tick_sample_playback(ui, end + 700), Some(end + 700));
-        assert!(ui.preview_display.get_untracked().empty);
-        assert!(ui.preview_display.get_untracked().exit.is_none());
+        assert!(ui.preview.display.get_untracked().empty);
+        assert!(ui.preview.display.get_untracked().exit.is_none());
 
-        ui.shader_preview.set(false);
+        ui.chrome.shader_preview.set(false);
         assert!(tick_sample_playback(ui, end + 10_000).is_none());
     }
 
@@ -1695,7 +1696,9 @@ mod tests {
         }
 
         // Changing a structural setting (chrome_dark) must still trigger a rebuild.
-        ui.chrome_dark.set(!ui.chrome_dark.get_untracked());
+        ui.chrome
+            .chrome_dark
+            .set(!ui.chrome.chrome_dark.get_untracked());
         session.flush().unwrap();
         assert_eq!(SAMPLE_BOTH_BUILDS.with(|c| c.get()), 2);
     }

@@ -68,8 +68,8 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     let ui = ui::Ui::new(Arc::new(Default::default()), active.clone(), Locale::ZhCn);
     ui.media.skins.set(Arc::new(second));
     ui::prepare_skin_preview(ui, &registry, "nanatype.forest", true).unwrap();
-    assert!(ui.shader_preview.get_untracked());
-    assert!(Arc::ptr_eq(&ui.skin.get_untracked(), &active));
+    assert!(ui.chrome.shader_preview.get_untracked());
+    assert!(Arc::ptr_eq(&ui.display.skin.get_untracked(), &active));
     assert_eq!(
         ui.media.skins.with_untracked(|rows| rows
             .iter()
@@ -91,9 +91,9 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
             .shader_programs
             .is_empty()
     );
-    ui.reduced_motion.set(true);
+    ui.chrome.reduced_motion.set(true);
     ui::prepare_skin_preview(ui, &registry, "nanatype.tidal", true).unwrap();
-    assert!(!ui.shader_preview.get_untracked());
+    assert!(!ui.chrome.shader_preview.get_untracked());
     assert!(
         registry
             .entry("nanatype.tidal")
@@ -114,7 +114,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     );
     assert!(!ui::shader_effects::preview_animating(*ui));
     assert!(
-        !ui.shader_preview.get_untracked(),
+        !ui.chrome.shader_preview.get_untracked(),
         "static materials enabled the animation switch"
     );
     registry
@@ -163,7 +163,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str("\n[dialogue]\nregion = [900, 260]\n");
     std::fs::write(path, text).unwrap();
-    ui.reduced_motion.set(false);
+    ui.chrome.reduced_motion.set(false);
     ui::prepare_skin_preview(ui, &registry, "user.forest", true).unwrap();
     assert_eq!(
         ui.media.skins.with_untracked(|rows| rows
@@ -234,7 +234,7 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
     for id in ["nanatype.parchment", "nanatype.sakura", "nanatype.ink"] {
         ui::prepare_skin_preview(ui, &registry, id, false).unwrap();
         assert!(
-            !ui.shader_preview.get_untracked(),
+            !ui.chrome.shader_preview.get_untracked(),
             "{id}: selection started motion"
         );
         assert!(registry.entry(id).unwrap().prepared_skin().is_some());
@@ -249,10 +249,10 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
         let portrait = preview.resolve_dialogue((300., 1200.));
         let effect = &portrait.dialogue.shader_effects[0];
         assert!(preview.shader_programs.contains_key(&effect.shader));
-        assert!(Arc::ptr_eq(&ui.skin.get_untracked(), &active));
+        assert!(Arc::ptr_eq(&ui.display.skin.get_untracked(), &active));
     }
     ui::prepare_skin_preview(ui, &registry, "nanatype.sakura", true).unwrap();
-    assert!(ui.shader_preview.get_untracked());
+    assert!(ui.chrome.shader_preview.get_untracked());
     ui::prepare_skin_preview(ui, &registry, "nanatype.sakura", false).unwrap();
-    assert!(!ui.shader_preview.get_untracked());
+    assert!(!ui.chrome.shader_preview.get_untracked());
 }

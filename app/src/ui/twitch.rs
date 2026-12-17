@@ -55,7 +55,7 @@ pub fn diagnostic(ui: Ui, code: &str) -> String {
 /// can be done on the right; a sign-in code unfolds under it.
 fn account_card(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.chat.twitch.get().account.clone(), ui.locale.get()),
+        move || (ui.chat.twitch.get().account.clone(), ui.chrome.locale.get()),
         move |(account, _)| {
             let title = match account {
                 AccountState::Ready(p) => p.name.clone(),
@@ -159,7 +159,12 @@ fn send_toggle(ui: Ui) -> AnyView {
 }
 fn deliveries(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.chat.twitch.get().deliveries.clone(), ui.locale.get()),
+        move || {
+            (
+                ui.chat.twitch.get().deliveries.clone(),
+                ui.chrome.locale.get(),
+            )
+        },
         move |(deliveries, _)| {
             let rows: Vec<AnyView> = deliveries
                 .iter()
@@ -277,8 +282,10 @@ pub fn settings_page(ui: Ui) -> AnyView {
                                     .size(ControlSize::Small),
                             )
                             .bind(move |input: &mut nana_ui::runtime::TextInput| {
-                                let ch =
-                                    ui.settings.with(|s| s.integrations.twitch.channel.clone());
+                                let ch = ui
+                                    .chrome
+                                    .settings
+                                    .with(|s| s.integrations.twitch.channel.clone());
                                 if input.state.value.as_ref() != ch.as_str() {
                                     input.state.replace_value(ch);
                                 }

@@ -83,15 +83,18 @@ pub fn reactive_picture(ui: Stage, asset: Option<String>, radius: f32) -> AnyVie
     )
     .bind(move |s: &mut Stack| {
         let url = asset.as_ref().and_then(|a| {
-            ui.asset_urls.with(|u| u.get(a).cloned()).or_else(|| {
-                if a.starts_with("blob:") {
-                    None
-                } else if a.contains("://") || a.starts_with("data:") {
-                    Some(a.clone())
-                } else {
-                    crate::media::url(std::path::Path::new(a), None)
-                }
-            })
+            ui.display
+                .asset_urls
+                .with(|u| u.get(a).cloned())
+                .or_else(|| {
+                    if a.starts_with("blob:") {
+                        None
+                    } else if a.contains("://") || a.starts_with("data:") {
+                        Some(a.clone())
+                    } else {
+                        crate::media::url(std::path::Path::new(a), None)
+                    }
+                })
         });
         let image = url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
         s.layout_mut().paint.background_layers = image.into_iter().collect();

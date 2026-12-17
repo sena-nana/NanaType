@@ -307,11 +307,13 @@ struct LogSettings {
 }
 
 impl LogSettings {
-    fn of(canvas: crate::canvas::Canvas, s: &Arc<nanatype_settings::Settings>) -> Self {
-        let overlay = canvas.overlay(s);
+    fn of(overlay: &crate::windows::OverlayId, s: &Arc<nanatype_settings::Settings>) -> Self {
+        let lock = overlay
+            .overlay_settings(s)
+            .map_or(nanatype_settings::Lock::Interactive, |o| o.lock);
         Self {
             history: s.history.clone(),
-            lock: overlay.lock,
+            lock,
             entrance: s.playback.entrance,
             typing: s.playback.typing,
             advanced_effects: s.skin.advanced_effects,
@@ -381,9 +383,9 @@ fn log_frame(
     ui: Stage,
     parts: impl Fn(&LogScope) -> Vec<AnyView> + Send + Sync + 'static,
 ) -> AnyView {
-    let log = ui.log_stage();
-    let chrome = ui.chrome_stage();
-    let display = ui.display_stage();
+    let log = ui.history;
+    let chrome = ui.chrome;
+    let display = ui.display;
     let shown_rows = computed(move || visible_rows(log, chrome, display));
     let items =
         computed(move || shown_rows.with(|rows| rows.iter().map(|r| r.key).collect::<Vec<_>>()));
@@ -398,7 +400,9 @@ fn log_frame(
         let skin = display.skin.get();
         (
             Arc::as_ptr(&skin) as usize,
-            chrome.settings.with(|s| LogSettings::of(log.canvas, s)),
+            chrome
+                .settings
+                .with(|s| log.overlay.with_untracked(|id| LogSettings::of(id, s))),
             chrome.locale.get(),
             chrome.reduced_motion.get(),
         )
@@ -439,9 +443,12 @@ fn log_frame(
         };
         let h = &scope.skin.history;
         let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin).to_trbl();
-        let unlocked = chrome
-            .settings
-            .with_untracked(|x| log.canvas.overlay(x).lock != nanatype_settings::Lock::Locked);
+        let unlocked = chrome.settings.with_untracked(|x| {
+            log.overlay.with_untracked(|id| {
+                id.window_config(x)
+                    .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked)
+            })
+        });
         widget(Stack::fill_column(0.0))
             .bind(move |s: &mut Stack| {
                 let compact = is_compact.get();
@@ -459,7 +466,10 @@ fn log_frame(
                 // An empty log is invisible without a panel: outline the window
                 // while it can be dragged, as the display window does.
                 unlocked.then(|| {
-                    let (id, key) = if log.canvas == crate::canvas::Canvas::Danmaku {
+                    let (id, key) = if log
+                        .overlay
+                        .with_untracked(|id| *id == crate::windows::OverlayId::Danmaku)
+                    {
                         ("danmaku-empty-placeholder", "danmaku-placeholder")
                     } else {
                         ("history-empty-placeholder", "history-placeholder")
@@ -740,7 +750,11 @@ fn search_bar(log: LogStage, chrome: ChromeStage) -> AnyView {
             }),
     );
     layer
-        .visible(move || chrome.settings.with(|s| search_allowed_for(log.canvas, s)))
+        .visible(move || {
+            chrome
+                .settings
+                .with(|s| log.overlay.with_untracked(|id| search_allowed_for(id, s)))
+        })
         .children(
             cluster.children((
                 widget(Stack::row(0.0).width(LengthSpec::Px(160.0)))
@@ -790,7 +804,7 @@ fn search_bar(log: LogStage, chrome: ChromeStage) -> AnyView {
 /// Put the caret in the search field as it unfolds; `open` is whether the
 /// last look saw it open. Folding needs nothing: the field hides and clears.
 pub fn focus_search(ui: Stage, doc: &mut nana_ui::runtime::RuntimeDocument, open: &mut bool) {
-    let log = ui.log_stage();
+    let log = ui.history;
     if !log.search.with_untracked(Option::is_some) {
         *open = false;
         return;

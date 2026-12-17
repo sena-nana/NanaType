@@ -109,7 +109,10 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         })
         .collect();
     // The keys as bound in Settings › Hotkeys; unbound ones are left out.
-    let input = ui.settings.with_untracked(|s| s.hotkeys.input.clone());
+    let input = ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.hotkeys.input.clone());
     let bound = |k: InputKey| k.get(&input).map(|h| h.label(super::super::META_LABEL));
     let row = |k: InputKey, meaning: &str| {
         bound(k).map(|h| {
@@ -186,7 +189,7 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     .into_iter()
     .flatten()
     .collect();
-    let global_keys: Vec<AnyView> = ui.settings.with_untracked(|s| {
+    let global_keys: Vec<AnyView> = ui.chrome.settings.with_untracked(|s| {
         [
             crate::msg::GlobalAction::Summon,
             crate::msg::GlobalAction::QuickInput,

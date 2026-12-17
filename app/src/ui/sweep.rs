@@ -29,8 +29,11 @@ pub(super) fn effective(spec: &SweepSpec) -> bool {
 
 pub fn animating(ui: super::Stage) -> bool {
     super::shader_effects::motion(ui)
-        && !ui.display.with_untracked(|d| d.empty)
-        && ui.skin.with_untracked(|s| effective(&s.dialogue.sweep))
+        && !ui.display.display.with_untracked(|d| d.empty)
+        && ui
+            .display
+            .skin
+            .with_untracked(|s| effective(&s.dialogue.sweep))
 }
 
 const RENDERER: &str = "nanatype.dialogue-sweep";
@@ -374,7 +377,9 @@ mod tests {
             Arc::new(nanatype_skin::PreparedSkin::default()),
             crate::i18n::Locale::ZhCn,
         );
-        ui.display.update(|d| Arc::make_mut(d).empty = false);
+        ui.display
+            .display
+            .update(|d| Arc::make_mut(d).empty = false);
         let spec = SweepSpec {
             enabled: true,
             ..Default::default()
@@ -393,13 +398,16 @@ mod tests {
                 ..spec.clone()
             },
         ] {
-            ui.skin
+            ui.display
+                .skin
                 .update(|s| Arc::make_mut(s).dialogue.sweep = spec.clone());
             assert!(!animating(ui));
         }
-        ui.skin.update(|s| Arc::make_mut(s).dialogue.sweep = spec);
+        ui.display
+            .skin
+            .update(|s| Arc::make_mut(s).dialogue.sweep = spec);
         assert!(animating(ui));
-        ui.reduced_motion.set(true);
+        ui.chrome.reduced_motion.set(true);
         assert!(!animating(ui));
     }
 

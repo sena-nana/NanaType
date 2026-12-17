@@ -12,24 +12,24 @@ pub fn debug_opaque() -> bool {
     cfg!(debug_assertions) && std::env::var_os("NANATYPE_OPAQUE").is_some()
 }
 
-pub fn zoom(kind: WindowKind, s: &Settings, system_text: Option<f32>) -> f32 {
-    match kind.canvas() {
-        Some(_) => 1.0,
-        None => s.accessibility.zoom(system_text),
+pub fn zoom(win: &AppWindow, s: &Settings, system_text: Option<f32>) -> f32 {
+    match win {
+        AppWindow::Overlay(_) => 1.0,
+        _ => s.accessibility.zoom(system_text),
     }
 }
 
 /// The smallest the app's own windows may be at `zoom`: as designed, zoomed,
 /// so their content is never laid out smaller than it was made for.
 /// Broadcast windows have no minimum here.
-pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
-    let base = match kind {
-        WindowKind::Input => INPUT_MIN,
-        WindowKind::Script => SCRIPT_MIN,
-        WindowKind::Settings => SETTINGS_MIN,
-        WindowKind::Quick => (f64::from(QUICK_SIZE.0), f64::from(QUICK_SIZE.1)),
-        WindowKind::TrayHint => (f64::from(TRAY_HINT_SIZE.0), f64::from(TRAY_HINT_SIZE.1)),
-        _ => return None,
+pub fn minimum_size(win: &AppWindow, zoom: f32) -> Option<(f64, f64)> {
+    let base = match win {
+        AppWindow::Input => INPUT_MIN,
+        AppWindow::Script => SCRIPT_MIN,
+        AppWindow::Settings => SETTINGS_MIN,
+        AppWindow::Quick => (f64::from(QUICK_SIZE.0), f64::from(QUICK_SIZE.1)),
+        AppWindow::TrayHint => (f64::from(TRAY_HINT_SIZE.0), f64::from(TRAY_HINT_SIZE.1)),
+        AppWindow::Overlay(_) => return None,
     };
     let zoom = f64::from(zoom);
     Some(((base.0 * zoom).round(), (base.1 * zoom).round()))
@@ -37,23 +37,25 @@ pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
 
 /// The size an app's own window opens at, at `zoom`; `None` for broadcast
 /// windows.
-pub fn own_size(kind: WindowKind, zoom: f32) -> Option<(f32, f32)> {
-    let size = match kind {
-        WindowKind::Input => INPUT_SIZE,
-        WindowKind::Script => SCRIPT_SIZE,
-        WindowKind::Settings => SETTINGS_SIZE,
-        WindowKind::Quick => QUICK_SIZE,
-        WindowKind::TrayHint => TRAY_HINT_SIZE,
-        _ => return None,
+pub fn own_size(win: &AppWindow, zoom: f32) -> Option<(f32, f32)> {
+    let size = match win {
+        AppWindow::Input => INPUT_SIZE,
+        AppWindow::Script => SCRIPT_SIZE,
+        AppWindow::Settings => SETTINGS_SIZE,
+        AppWindow::Quick => QUICK_SIZE,
+        AppWindow::TrayHint => TRAY_HINT_SIZE,
+        AppWindow::Overlay(_) => return None,
     };
-    let (w, h) = minimum_size(kind, zoom)?;
+    let (w, h) = minimum_size(win, zoom)?;
     Some((size.0.max(w as f32), size.1.max(h as f32)))
 }
 
 /// Logical size of a window for the current skin and settings.
-pub fn size_of(kind: WindowKind, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
-    own_size(kind, zoom(kind, s, None))
-        .unwrap_or_else(|| canvas::size_of(kind.canvas().expect("broadcast window"), skin, s))
+pub fn size_of(win: &AppWindow, skin: &PreparedSkin, s: &Settings) -> (f32, f32) {
+    match win {
+        AppWindow::Overlay(overlay) => canvas::size_of(overlay, skin, s),
+        _ => own_size(win, zoom(win, s, None)).expect("non-overlay has own size"),
+    }
 }
 
 /// The app icon for window title bars and the taskbar.
@@ -72,19 +74,18 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
 }
 
 pub fn descriptor(
-    kind: WindowKind,
+    win: &AppWindow,
     title: &str,
     skin: &PreparedSkin,
     s: &Settings,
 ) -> WindowDescriptor {
-    let win = ManagedWindow::from(kind);
-    let size = size_of(kind, skin, s);
-    descriptor_for(&win, title, size, skin, s)
+    let size = size_of(win, skin, s);
+    descriptor_for(win, title, size, skin, s)
 }
 
-/// Native window descriptor for any [`ManagedWindow`] (built-in or custom overlay).
+/// Native window descriptor for any [`AppWindow`] (built-in or custom overlay).
 pub fn descriptor_for(
-    win: &ManagedWindow,
+    win: &AppWindow,
     title: &str,
     size: (f32, f32),
     _skin: &PreparedSkin,
@@ -95,8 +96,8 @@ pub fn descriptor_for(
     d.tag = Some(win.tag().into_owned().into());
     d.icon = icon();
     match win {
-        ManagedWindow::Input => {
-            d.minimum_size = minimum_size(WindowKind::Input, zoom(WindowKind::Input, s, None))
+        AppWindow::Input => {
+            d.minimum_size = minimum_size(&AppWindow::Input, zoom(&AppWindow::Input, s, None))
                 .unwrap_or(INPUT_MIN);
             d.system_caption = false;
             d.resizable = true;
@@ -110,8 +111,8 @@ pub fn descriptor_for(
             // Restore the frame before showing it, like the chat panel.
             d.visible = false;
         }
-        ManagedWindow::Script => {
-            d.minimum_size = minimum_size(WindowKind::Script, zoom(WindowKind::Script, s, None))
+        AppWindow::Script => {
+            d.minimum_size = minimum_size(&AppWindow::Script, zoom(&AppWindow::Script, s, None))
                 .unwrap_or(SCRIPT_MIN);
             d.constrain_to_work_area = true;
             d.system_caption = false;
@@ -120,9 +121,9 @@ pub fn descriptor_for(
             d.focus_on_show = true;
             d.role = WindowRole::Main;
         }
-        ManagedWindow::Settings => {
+        AppWindow::Settings => {
             d.minimum_size =
-                minimum_size(WindowKind::Settings, zoom(WindowKind::Settings, s, None))
+                minimum_size(&AppWindow::Settings, zoom(&AppWindow::Settings, s, None))
                     .unwrap_or(SETTINGS_MIN);
             // A large UI scale can ask for more than a small screen has.
             d.constrain_to_work_area = true;
@@ -132,7 +133,7 @@ pub fn descriptor_for(
             d.focus_on_show = true;
             d.role = WindowRole::Main;
         }
-        ManagedWindow::Quick => {
+        AppWindow::Quick => {
             d.system_caption = false;
             d.resizable = false;
             d.minimum_size = (f64::from(w), f64::from(h));
@@ -146,7 +147,7 @@ pub fn descriptor_for(
             // Transparent windows otherwise get a dark companion shadow.
             d.shadow = nana_ui::WindowShadow::None;
         }
-        ManagedWindow::TrayHint => {
+        AppWindow::TrayHint => {
             d.system_caption = false;
             d.resizable = false;
             d.minimum_size = (f64::from(w), f64::from(h));
@@ -158,7 +159,7 @@ pub fn descriptor_for(
             d.transparent = !debug_opaque();
             d.shadow = nana_ui::WindowShadow::None;
         }
-        ManagedWindow::Overlay(overlay) => {
+        AppWindow::Overlay(overlay) => {
             let cfg = overlay.window_config(s);
             d.transparent = !debug_opaque();
             d.shadow = nana_ui::WindowShadow::None;

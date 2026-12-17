@@ -10,7 +10,7 @@ use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentS
 use nanatype::i18n::Locale;
 use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, input, settings::Page};
-use nanatype::windows::{INPUT_MIN, INPUT_SIZE, TOOLBAR_H, WindowKind};
+use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
 use nanatype_core::Cmd;
 use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, Lock};
@@ -108,7 +108,7 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                     registry.load("nanatype.halo").unwrap().skin,
                     locale,
                 );
-                ui.chrome_dark.set(dark);
+                ui.chrome.chrome_dark.set(dark);
                 let (mut session, (_, (editor, _))) = common::session()
                     .themed(dark)
                     .locale(locale)
@@ -248,10 +248,10 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
 
     click_keyed(&mut session, "input-status-unlock");
     let msgs = take_msgs(&mut session);
-    let mut edited = (*ui.settings.get_untracked()).clone();
+    let mut edited = (*ui.chrome.settings.get_untracked()).clone();
     for m in msgs {
         if let Msg::Settings(smsg) = m {
-            let _ = nanatype::app::mutate_settings(&mut edited, smsg);
+            let _ = common::apply_test_settings_msg(&mut edited, smsg);
         }
     }
     assert_eq!(edited.overlays.history.lock, Lock::Interactive);
@@ -415,7 +415,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(
         take_msgs(&mut session)
             .into_iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(WindowKind::Script))))
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(AppWindow::Script))))
     );
     // Reset is asked twice: the first click only arms it.
     click_keyed(&mut session, "input-win-reset-positions");
@@ -472,7 +472,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     }
     for m in take_msgs(&mut session) {
         if let Msg::Settings(smsg) = m {
-            let _ = nanatype::app::mutate_settings(&mut s, smsg);
+            let _ = common::apply_test_settings_msg(&mut s, smsg);
         }
     }
     assert_eq!(s.skin.id, "nanatype.night");
@@ -488,11 +488,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     session.type_text("Miku").unwrap();
     for m in take_msgs(&mut session) {
         if let Msg::Settings(smsg) = m {
-            let _ = nanatype::app::mutate_settings(&mut s, smsg);
+            let _ = common::apply_test_settings_msg(&mut s, smsg);
         }
     }
     assert_eq!(s.general.active_character().name, "Miku");
-    ui.settings.set(Arc::new(s.clone()));
+    ui.chrome.settings.set(Arc::new(s.clone()));
     settle(&mut session);
     assert!(shown(&session, "input-profiles-hint"));
     let char_box = keyed(&session, "input-overlay-character").bounds;
@@ -534,7 +534,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     click_keyed(&mut session, "input-mode-choice-mirror");
     common::apply_ui_msgs(ui, take_msgs(&mut session));
     assert_eq!(
-        ui.settings.get_untracked().general.input_mode,
+        ui.chrome.settings.get_untracked().general.input_mode,
         InputMode::Mirror
     );
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
@@ -683,10 +683,10 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     assert!(shown(&session, "input-no-output-banner"));
     click_keyed(&mut session, "input-no-output-open-display");
     let msgs = take_msgs(&mut session);
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Display))))
-    );
+    assert!(msgs.iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::Show(AppWindow::Overlay(OverlayId::Display)))
+    )));
     assert!(
         msgs.iter()
             .any(|m| matches!(m, Msg::Window(WindowMsg::DismissNoOutputHint)))
@@ -711,7 +711,7 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     });
     active_view.empty = false;
     active_view.continue_indicator = true;
-    ui.display.set(Arc::new(active_view));
+    ui.display.display.set(Arc::new(active_view));
     ui.status
         .playback
         .set(nanatype_core::PlaybackStatus::Paused);
@@ -737,7 +737,8 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     );
 
     // Script mode surfaces 1-line compact bar (without embedded 200px upcoming list).
-    ui.settings
+    ui.chrome
+        .settings
         .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Script);
     settle(&mut session);
     assert!(shown(&session, "input-script-bar"));
@@ -746,7 +747,7 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     assert!(
         take_msgs(&mut session)
             .into_iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script))))
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
     );
 }
 
@@ -1007,7 +1008,7 @@ fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
                 common::skin("nanatype.halo"),
                 Locale::ZhCn,
             );
-            ui.chrome_dark.set(dark);
+            ui.chrome.chrome_dark.set(dark);
             ui.input.popup.set(InputPopupPanel::QuickSettings);
             let mut session = common::session()
                 .themed(dark)

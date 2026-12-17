@@ -18,14 +18,15 @@ pub(super) fn sender_tag_for(ui: Ui, id: OverlayId) -> AnyView {
         .children((
             widget(
                 Text::new(
-                    ui.settings
+                    ui.chrome
+                        .settings
                         .with_untracked(|s| id_init.output(s).map(|o| o.name.clone()))
                         .unwrap_or_default(),
                 )
                 .style(Type::Small.mono()),
             )
             .bind(move |t: &mut Text| {
-                let name = ui.settings.with(|s| {
+                let name = ui.chrome.settings.with(|s| {
                     id_bind
                         .output(s)
                         .map(|o| o.name.clone())
@@ -42,6 +43,7 @@ pub(super) fn sender_tag_for(ui: Ui, id: OverlayId) -> AnyView {
             )
             .on_cx(move |_, _: &Activate, cx| {
                 let current = ui
+                    .chrome
                     .settings
                     .with_untracked(|s| id.output(s).map(|o| o.name.clone()).unwrap_or_default());
                 cx.dispatch_program_all(Msg::CopyText(current))
@@ -114,7 +116,7 @@ fn preset_choice(saved: Option<[u32; 2]>) -> String {
 fn size_options(ui: Ui) -> Vec<(String, String)> {
     let mut options = vec![(
         FOLLOW_WINDOW.to_owned(),
-        I18N.t_in(ui.locale.get(), "output-spout-size-window"),
+        I18N.t_in(ui.chrome.locale.get(), "output-spout-size-window"),
     )];
     options.extend(
         SIZE_PRESETS
@@ -128,7 +130,8 @@ fn size_options(ui: Ui) -> Vec<(String, String)> {
 /// being typed stays.
 fn side_field(ui: Ui, axis: usize, label_key: &'static str, id: OverlayId) -> AnyView {
     let initial = shown_size(
-        ui.settings
+        ui.chrome
+            .settings
             .with_untracked(|s| id.output(s).and_then(|o| o.size)),
     )[axis];
     let focused = signal(false);
@@ -154,8 +157,11 @@ fn side_field(ui: Ui, axis: usize, label_key: &'static str, id: OverlayId) -> An
             focused.set_if_changed(e.focused);
         })
         .bind(move |input: &mut NumberInput| {
-            let value =
-                shown_size(ui.settings.with(|s| id_bind.output(s).and_then(|o| o.size)))[axis];
+            let value = shown_size(
+                ui.chrome
+                    .settings
+                    .with(|s| id_bind.output(s).and_then(|o| o.size)),
+            )[axis];
             if !focused.get() {
                 input.assign(f64::from(value));
             }
@@ -192,7 +198,8 @@ fn size_editor(ui: Ui, id: OverlayId) -> AnyView {
             move |s| preset_choice(id_get.output(s).and_then(|o| o.size)),
             move |value| {
                 let size = chosen_size(value).unwrap_or_else(|| {
-                    ui.settings
+                    ui.chrome
+                        .settings
                         .with_untracked(|s| id_set.output(s).and_then(|o| o.size))
                 });
                 SettingsMsg::SetOutputSize {
@@ -210,7 +217,7 @@ fn size_editor(ui: Ui, id: OverlayId) -> AnyView {
 pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
     use crate::services::spout_plugin::State;
     let label = move |state: &State| -> String {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         match state {
             State::Idle => I18N.t_in(locale, "output-obs-plugin-download"),
             State::Downloading { done, total } => I18N.tr_in(
@@ -223,7 +230,7 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
         }
     };
     let note = move |state: &State| -> String {
-        let locale = ui.locale.get();
+        let locale = ui.chrome.locale.get();
         match state {
             State::Launched => I18N.t_in(locale, "output-obs-plugin-launched"),
             State::Failed(detail) if detail == "uac-cancelled" => {
@@ -246,7 +253,7 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
         .key("output-spout-plugin-btn")
         .bind(move |b: &mut Button| {
             let state = ui.status.spout_plugin.get();
-            let enabled = ui.settings.with(|s| s.output.display.enabled);
+            let enabled = ui.chrome.settings.with(|s| s.output.display.enabled);
             let text = label(&state);
             if b.label != text {
                 b.label = text;
@@ -289,7 +296,7 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
         .children(dynamic(
             move || {
                 (
-                    ui.locale.get(),
+                    ui.chrome.locale.get(),
                     ui.status.performance.with(|p| p.gpu_running.clone()),
                 )
             },
@@ -330,7 +337,7 @@ pub(super) fn spout_rows(
     );
     // Only while OBS is linked; collapses cleanly when hidden.
     let source = widget(Stack::column(0.0))
-        .visible(move || ui.settings.with(|s| s.output.obs.enabled))
+        .visible(move || ui.chrome.settings.with(|s| s.output.obs.enabled))
         .children(obs_source_row(ui, id.clone()))
         .into_any();
     let id_hint = id.clone();
@@ -338,12 +345,13 @@ pub(super) fn spout_rows(
         ui,
         "output-spout-size",
         move || {
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| {
                     s.output.obs.enabled
                         && id_hint.output(s).is_some_and(|o| !o.obs_source.is_empty())
                 })
-                .then(|| I18N.t_in(ui.locale.get(), "output-spout-size-fallback"))
+                .then(|| I18N.t_in(ui.chrome.locale.get(), "output-spout-size-fallback"))
         },
         size_editor(ui, id.clone()),
     );
@@ -381,13 +389,13 @@ pub(super) fn spout_rows(
     );
     [
         match when {
-            Some(pred) => shown_if(header, move || ui.settings.with(|s| pred(s))),
+            Some(pred) => shown_if(header, move || ui.chrome.settings.with(|s| pred(s))),
             None => (header, None),
         },
         shown_if(
             Row::inset(widget(Stack::column(0.0)).children((name, source, size, straight))),
             move || {
-                ui.settings.with(|s| {
+                ui.chrome.settings.with(|s| {
                     when.is_none_or(|pred| pred(s)) && id.output(s).is_some_and(|o| o.enabled)
                 })
             },

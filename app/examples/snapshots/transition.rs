@@ -8,21 +8,21 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
     use nana_ui::runtime::view::{AnyView, IntoView};
     use std::time::Duration;
     let base = 100_000;
-    let skin = ui.skin.get_untracked();
+    let skin = ui.display.skin.get_untracked();
     let requested_width = std::env::var("NANATYPE_TRANSITION_WIDTH")
         .ok()
         .map(|v| v.parse().unwrap());
     let width = requested_width.unwrap_or(w);
     let history_width = requested_width.unwrap_or(skin.history.width as u32);
     let history_height = skin.history.height as u32;
-    let mut settings = (*ui.settings.get_untracked()).clone();
+    let mut settings = (*ui.chrome.settings.get_untracked()).clone();
     settings.playback.punctuation_pauses = false;
     settings.history.hide_latest = nanatype_settings::HideLatest::Never;
     settings.overlays.history.size = Some([history_width as f32, history_height as f32]);
-    ui.settings.set(Arc::new(settings.clone()));
+    ui.chrome.settings.set(Arc::new(settings.clone()));
     let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(
-        Cmd::SetReducedMotion(ui.reduced_motion.get_untracked()),
+        Cmd::SetReducedMotion(ui.chrome.reduced_motion.get_untracked()),
         base,
     );
     core.handle(
@@ -31,10 +31,11 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
         ),
         base,
     );
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
-    ui.now.set(base);
+    ui.display.now.set(base);
     let scale = std::env::var("NANATYPE_SNAPSHOT_SCALE")
         .ok()
         .map(|v| v.parse().unwrap())
@@ -60,7 +61,7 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
     });
     let mut ink = Vec::new();
     let capture = |session: &mut RuntimeAgentSession, t: u64, name: &str| {
-        ui.now.set(base + t);
+        ui.display.now.set(base + t);
         session
             .document_mut()
             .sync_presentation_clock(Duration::from_millis(t));
@@ -85,8 +86,9 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
         .iter()
         .find(|w| w.reason == nanatype_playback::WakeReason::ExitDone)
         .copied();
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
     for t in [0, 40, 80, 120, 160, 200, 240, 280, 320] {
         let image = capture(&mut session, 2400 + t, &format!("exit-{t:03}"));
@@ -128,12 +130,13 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
         );
         assert!(core.display().empty);
     }
-    ui.display.set(Arc::new(core.display().clone()));
+    ui.display.display.set(Arc::new(core.display().clone()));
     ui.history
+        .rows_raw
         .set(Arc::new(core.history().iter().cloned().collect()));
     assert!(
         capture(&mut history_session, 3000, "history-after-clear") == history_pixels,
         "clearing the display changed completed history"
     );
-    std::fs::write(out.join("transition-check.json"),serde_json::to_vec_pretty(&serde_json::json!({"entry_ms":180,"exit_ms":320,"scale":scale,"width":width,"history_width":history_width,"history_survives_clear":true,"exit_ink":ink,"finite_deadline":wake.is_some(),"advanced_effects":ui.settings.with_untracked(|s|s.skin.advanced_effects),"reduced_motion":ui.reduced_motion.get_untracked()})).unwrap()).unwrap();
+    std::fs::write(out.join("transition-check.json"),serde_json::to_vec_pretty(&serde_json::json!({"entry_ms":180,"exit_ms":320,"scale":scale,"width":width,"history_width":history_width,"history_survives_clear":true,"exit_ink":ink,"finite_deadline":wake.is_some(),"advanced_effects":ui.chrome.settings.with_untracked(|s|s.skin.advanced_effects),"reduced_motion":ui.chrome.reduced_motion.get_untracked()})).unwrap()).unwrap();
 }

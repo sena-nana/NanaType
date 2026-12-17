@@ -33,11 +33,13 @@ fn speaker_name_from(s: &nanatype_settings::Settings, ui: Ui) -> String {
 }
 
 fn speaker_name(ui: Ui) -> String {
-    ui.settings.with(|s| speaker_name_from(s, ui))
+    ui.chrome.settings.with(|s| speaker_name_from(s, ui))
 }
 
 fn speaker_name_untracked(ui: Ui) -> String {
-    ui.settings.with_untracked(|s| speaker_name_from(s, ui))
+    ui.chrome
+        .settings
+        .with_untracked(|s| speaker_name_from(s, ui))
 }
 
 fn speaker_text(ui: Ui) -> AnyView {
@@ -62,8 +64,8 @@ fn speaker_text(ui: Ui) -> AnyView {
 pub type QuickRef = EntityRef<TextInput>;
 
 fn placeholder_for(ui: Ui) -> String {
-    let locale = ui.locale.get();
-    match ui.settings.with(|s| s.hotkeys.input.send.clone()) {
+    let locale = ui.chrome.locale.get();
+    match ui.chrome.settings.with(|s| s.hotkeys.input.send.clone()) {
         Some(h) if h == Hotkey::bare("Enter") => crate::ui::I18N.t_in(locale, "quick-placeholder"),
         Some(h) => crate::ui::I18N.tr_in(
             locale,
@@ -77,16 +79,17 @@ fn placeholder_for(ui: Ui) -> String {
 /// The bar. Returns its field, for the host's Esc key and focus.
 pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     let field = entity_ref::<TextInput>();
-    let initial_placeholder = ui
-        .settings
-        .with_untracked(|s| match s.hotkeys.input.send.clone() {
-            Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
-            Some(h) => ui.tr(
-                "quick-placeholder-key",
-                &[("key", h.label(super::META_LABEL).into())],
-            ),
-            None => ui.now_t("quick-placeholder-unbound"),
-        });
+    let initial_placeholder =
+        ui.chrome
+            .settings
+            .with_untracked(|s| match s.hotkeys.input.send.clone() {
+                Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
+                Some(h) => ui.tr(
+                    "quick-placeholder-key",
+                    &[("key", h.label(super::META_LABEL).into())],
+                ),
+                None => ui.now_t("quick-placeholder-unbound"),
+            });
     let input = kit::text_input("")
         .placeholder(initial_placeholder.clone())
         .accessible_name(initial_placeholder)
@@ -107,7 +110,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     let input = input.style(st);
     let quick_alerts = computed(move || {
         use nanatype_speech::textmatch::{Matcher, Options};
-        let list = ui.settings.with(|s| {
+        let list = ui.chrome.settings.with(|s| {
             let t = &s.text_match;
             t.alert
                 .then(|| (t.alert_words.clone(), t.skip_symbols))
@@ -148,7 +151,8 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         // fading the complete bar for a predictable visual result.
         let (op0, op1) = nanatype_settings::INPUT_OPACITY;
         bar.layout_mut().opacity = Some(
-            ui.settings
+            ui.chrome
+                .settings
                 .with(|s| s.general.quick_opacity)
                 .clamp(op0, op1),
         );
@@ -179,7 +183,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         )
         .key("quick-character-tag")
         .visible(move || {
-            ui.settings.with(|s| {
+            ui.chrome.settings.with(|s| {
                 s.general.characters.len() > 1
                     || !s.general.active_character().name.trim().is_empty()
             })
@@ -207,7 +211,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                         .size(ControlSize::Small)
                         .style(st),
                 )
-                .visible(move || ui.settings.with(|s| s.general.characters.len() > 1))
+                .visible(move || ui.chrome.settings.with(|s| s.general.characters.len() > 1))
                 .bind(move |b: &mut Button| {
                     let next = speaker_name(ui);
                     if b.label != next {
@@ -215,7 +219,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     }
                 })
                 .on_cx(move |_, _: &Activate, cx| {
-                    let next = ui.settings.with_untracked(|s| {
+                    let next = ui.chrome.settings.with_untracked(|s| {
                         let len = s.general.characters.len();
                         (len > 1).then_some((s.general.character + 1) % len)
                     });
@@ -233,7 +237,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .visible(move || {
-                ui.settings.with(|s| {
+                ui.chrome.settings.with(|s| {
                     s.general.characters.len() <= 1
                         && !s.general.active_character().name.trim().is_empty()
                 })
@@ -257,7 +261,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     .color(SemanticColorRole::AccentOnSoft),
             )
             .bind(move |t: &mut Text| {
-                let next = crate::ui::I18N.t_in(ui.locale.get(), "wb-quick-twitch-badge");
+                let next = crate::ui::I18N.t_in(ui.chrome.locale.get(), "wb-quick-twitch-badge");
                 if t.value != next {
                     t.value = next;
                 }
@@ -278,7 +282,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             })
             .on(move |e: &TextChanged| ui.input.quick_text.set(e.value.to_string()))
             .on_cx(move |_, _: &TextSubmitted, cx| {
-                let sends_on_enter = ui.settings.with_untracked(|s| {
+                let sends_on_enter = ui.chrome.settings.with_untracked(|s| {
                     s.hotkeys.input.send.as_ref() == Some(&Hotkey::bare("Enter"))
                 });
                 if sends_on_enter {
@@ -294,7 +298,9 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         .key("quick-send")
         .bind(move |b: &mut IconButton| {
             b.disabled = ui.input.quick_text.with(|t| t.trim().is_empty());
-            let label: Arc<str> = crate::ui::I18N.t_in(ui.locale.get(), "tb-send").into();
+            let label: Arc<str> = crate::ui::I18N
+                .t_in(ui.chrome.locale.get(), "tb-send")
+                .into();
             if b.label != label {
                 b.label = Arc::clone(&label);
             }

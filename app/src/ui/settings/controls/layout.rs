@@ -41,7 +41,7 @@ pub fn when_on<V: IntoView>(
 ) -> (Row, Shown) {
     kit::shown_if(
         Row::inset(widget(Stack::column(0.0)).children(kit::rows(rows))),
-        move || ui.settings.with(|s| enabled(s)),
+        move || ui.chrome.settings.with(|s| enabled(s)),
     )
 }
 
@@ -77,7 +77,7 @@ pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> Any
         } else {
             "settings-advanced-expand"
         };
-        let next = I18N.t_in(ui.locale.get(), k);
+        let next = I18N.t_in(ui.chrome.locale.get(), k);
         if t.value != next {
             t.value = next;
         }

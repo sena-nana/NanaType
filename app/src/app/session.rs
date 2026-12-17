@@ -144,8 +144,8 @@ impl super::App {
     /// Motion is reduced only when the app's own setting asks for it.
     pub fn sync_reduced_motion(&mut self) {
         let reduced = self.settings.playback.reduced_motion;
-        if self.ui.reduced_motion.get_untracked() != reduced {
-            self.ui.reduced_motion.set(reduced);
+        if self.ui.chrome.reduced_motion.get_untracked() != reduced {
+            self.ui.chrome.reduced_motion.set(reduced);
         }
         let fx = self.session.core.handle(
             nanatype_core::Cmd::SetReducedMotion(reduced),
@@ -303,12 +303,14 @@ impl super::App {
         }
         if fx.hide_input {
             self.shell.input_visible = false;
+            self.mark_dirty(crate::app::AppDirty::WINDOWS | crate::app::AppDirty::TRAY);
         }
         if fx.display_changed {
             self.ui
                 .display
+                .display
                 .set(Arc::new(self.session.core.display().clone()));
-            self.ui.now.set(crate::clock::now_ms());
+            self.ui.display.now.set(crate::clock::now_ms());
         }
         self.ui
             .status
@@ -318,12 +320,12 @@ impl super::App {
             self.archive_rows();
         }
         if fx.history_changed {
-            self.ui.history.set(Arc::new(
+            self.ui.history.rows_raw.set(Arc::new(
                 self.session.core.history().iter().cloned().collect(),
             ));
         }
         if fx.danmaku_changed {
-            self.ui.danmaku.set(Arc::new(
+            self.ui.danmaku.rows_raw.set(Arc::new(
                 self.session.core.danmaku().iter().cloned().collect(),
             ));
         }

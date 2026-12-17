@@ -2,7 +2,7 @@ use super::super::toolbar::menu;
 use super::super::*;
 use super::{grow_shrink, label, msg, progress, script_mode, step_tool};
 use crate::msg::{ScriptMsg, WindowMsg};
-use crate::windows::WindowKind;
+use crate::windows::AppWindow;
 use nana_ui::runtime::IconGlyph;
 
 /// Compact 1-line script bar above the editor in `InputMode::Script`.
@@ -18,12 +18,12 @@ pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
         )
         .key("input-script-open-window")
         .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
         })
     };
 
     let content = dynamic(
-        move || (ui.locale.get(), ui.input.script.get(), closing.get()),
+        move || (ui.chrome.locale.get(), ui.input.script.get(), closing.get()),
         move |(_, view, confirming)| {
             let Some(view) = view else {
                 closing.set_if_changed(false);

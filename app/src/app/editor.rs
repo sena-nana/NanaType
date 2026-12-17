@@ -50,7 +50,7 @@ impl App {
             }
             EditorMsg::InsertPhrase(i) => {
                 if let Some(p) = self.settings.assets.phrases.get(i).cloned() {
-                    let speaker = self.ui.speaker.get_untracked().name.clone();
+                    let speaker = self.ui.chrome.speaker.get_untracked().name.clone();
                     let expanded = nanatype_markup::expand_template(&p.markup, |k| match k {
                         "speaker" | "name" => Some(speaker.clone()),
                         "time" => Some(crate::ui::history::local_hm(nanatype_model::unix_millis())),
@@ -120,7 +120,8 @@ impl App {
         let caret = self.draft.completer.caret;
         let token = self
             .ui
-            .editor_value
+            .editor
+            .value
             .with_untracked(|v| caret.and_then(|c| completion::token(v.text(), c)));
         let start = token.as_ref().map(|t| t.range.start);
         if self.draft.completer.dismissed.is_some() && self.draft.completer.dismissed != start {
@@ -129,7 +130,7 @@ impl App {
         let open = token
             .filter(|_| self.draft.completer.dismissed.is_none())
             .and_then(|token| {
-                let locale = self.ui.locale.get_untracked();
+                let locale = self.ui.chrome.locale.get_untracked();
                 let items: std::sync::Arc<[completion::Item]> = match token.trigger {
                     completion::Trigger::Mention => completion::users(
                         self.session

@@ -14,7 +14,7 @@ fn filter_toggle(
             .with_tooltip(ui.now_t(key)),
     )
     .bind(move |b: &mut IconButton| {
-        let on = ui.settings.with(|s| get(&s.integrations.chat.panel));
+        let on = ui.chrome.settings.with(|s| get(&s.integrations.chat.panel));
         if b.selected != on {
             b.selected = on;
         }
@@ -48,14 +48,14 @@ pub fn chat_status_strip(ui: Ui) -> AnyView {
     )
     .bind(move |t: &mut Text| {
         let mut parts = Vec::new();
-        if ui.settings.with(|s| s.integrations.twitch.enabled) {
+        if ui.chrome.settings.with(|s| s.integrations.twitch.enabled) {
             parts.push(format!(
                 "{}: {}",
                 ui.now_t("settings-twitch"),
                 twitch::connection(ui)
             ));
         }
-        let (blive, laplace, comet) = ui.settings.with(|s| {
+        let (blive, laplace, comet) = ui.chrome.settings.with(|s| {
             let i = &s.integrations;
             let rooms = i.comet_rooms();
             (
@@ -195,7 +195,7 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
     widget(btn)
         .key("input-chat-toggle")
         .bind(move |b: &mut IconButton| {
-            let onboarding_done = ui.settings.with(|s| s.general.onboarding_done);
+            let onboarding_done = ui.chrome.settings.with(|s| s.general.onboarding_done);
             b.disabled = !onboarding_done;
             let open = ui.input.chat_open.get();
             let next_icon = if open {
@@ -211,7 +211,7 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
             } else {
                 "wb-chat-expand"
             };
-            let label: Arc<str> = I18N.t_in(ui.locale.get(), key).into();
+            let label: Arc<str> = I18N.t_in(ui.chrome.locale.get(), key).into();
             if b.label != label {
                 b.label = Arc::clone(&label);
             }
@@ -224,7 +224,11 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
             }
         })
         .on_cx(move |_, _: &Activate, cx| {
-            if ui.settings.with_untracked(|s| s.general.onboarding_done) {
+            if ui
+                .chrome
+                .settings
+                .with_untracked(|s| s.general.onboarding_done)
+            {
                 cx.dispatch_program_all(Msg::Chat(ChatMsg::Toggle));
             }
         })

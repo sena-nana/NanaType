@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::msg::{EditorMsg, Msg, Shortcut, SpeechMsg, WindowMsg, input_message};
 use crate::services::sounds::Keystroke;
 use crate::ui::{InputPopupPanel, Ui};
-use crate::windows::WindowKind;
+use crate::windows::{AppWindow, OverlayId};
 
 enum DismissedLayer {
     ClosePrompt,
@@ -66,7 +66,10 @@ pub fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
     if chord == Hotkey::bare("Enter") {
         return None;
     }
-    let send = ui.settings.with_untracked(|s| s.hotkeys.input.send.clone());
+    let send = ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.hotkeys.input.send.clone());
     (send.as_ref() == Some(&chord)).then(|| Msg::QuickSend(ui.input.quick_text.get_untracked()))
 }
 
@@ -332,26 +335,28 @@ pub(super) fn handle_window_key(
         return Some(false);
     }
     if chord_of(key) == Hotkey::bare("Escape") {
-        match WindowKind::from_id(id) {
-            Some(WindowKind::History) if app.ui.history_search.with_untracked(Option::is_some) => {
-                app.ui.history_search.set(None);
-                return Some(true);
-            }
-            Some(WindowKind::Danmaku) if app.ui.danmaku_search.with_untracked(Option::is_some) => {
-                app.ui.danmaku_search.set(None);
-                return Some(true);
-            }
-            Some(WindowKind::TrayHint) => {
-                app.shell.windows.dismiss_tray_hint();
-                return Some(true);
-            }
-            Some(WindowKind::Script)
-                if app.ui.input.script_form.with_untracked(Option::is_some) =>
+        match AppWindow::from_fixed_id(id) {
+            Some(AppWindow::Overlay(OverlayId::History))
+                if app.ui.history.search.with_untracked(Option::is_some) =>
             {
+                app.ui.history.search.set(None);
+                return Some(true);
+            }
+            Some(AppWindow::Overlay(OverlayId::Danmaku))
+                if app.ui.danmaku.search.with_untracked(Option::is_some) =>
+            {
+                app.ui.danmaku.search.set(None);
+                return Some(true);
+            }
+            Some(AppWindow::TrayHint) => {
+                app.dismiss_tray_hint();
+                return Some(true);
+            }
+            Some(AppWindow::Script) if app.ui.input.script_form.with_untracked(Option::is_some) => {
                 app.update(Msg::Script(crate::msg::ScriptMsg::CancelImport));
                 return Some(true);
             }
-            Some(WindowKind::Input) if !handled => {
+            Some(AppWindow::Input) if !handled => {
                 if let Some(layer) = dismiss_input_layer(app.ui) {
                     match layer {
                         DismissedLayer::ClosePrompt => {
@@ -401,7 +406,7 @@ pub(super) fn handle_window_key(
             return Some(true);
         }
     }
-    if WindowKind::from_id(id) == Some(WindowKind::Input)
+    if id == AppWindow::INPUT_ID
         && !handled
         && app.settings.hotkeys.input.hide.as_ref() == Some(&chord_of(key))
     {
@@ -413,12 +418,12 @@ pub(super) fn handle_window_key(
 
 /// Only the Settings window captures key chords for hotkey binding.
 fn recording_allows_window(id: WindowId) -> bool {
-    id == WindowKind::Settings.id()
+    id == AppWindow::SETTINGS_ID
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DismissedLayer, dismiss_input_layer};
+    use super::{AppWindow, DismissedLayer, dismiss_input_layer};
     use crate::i18n::Locale;
     use crate::ui::{InputPopupPanel, Ui};
     use nanatype_settings::Settings;
@@ -454,17 +459,9 @@ mod tests {
 
     #[test]
     fn hotkey_recorder_ignores_non_settings_windows() {
-        assert!(super::recording_allows_window(
-            crate::windows::WindowKind::Settings.id()
-        ));
-        assert!(!super::recording_allows_window(
-            crate::windows::WindowKind::Input.id()
-        ));
-        assert!(!super::recording_allows_window(
-            crate::windows::WindowKind::Display.id()
-        ));
-        assert!(!super::recording_allows_window(
-            crate::windows::WindowKind::Script.id()
-        ));
+        assert!(super::recording_allows_window(AppWindow::SETTINGS_ID));
+        assert!(!super::recording_allows_window(AppWindow::INPUT_ID));
+        assert!(!super::recording_allows_window(AppWindow::DISPLAY_ID));
+        assert!(!super::recording_allows_window(AppWindow::SCRIPT_ID));
     }
 }

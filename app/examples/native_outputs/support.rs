@@ -101,17 +101,17 @@ impl State {
 }
 pub fn install(state: Arc<Mutex<State>>) {
     let events = state.clone();
-    nanatype::output::probe::install_lifecycle(Box::new(move |event, kind, cpu_ms| {
+    nanatype::output::probe::install_lifecycle(Box::new(move |event, overlay, cpu_ms| {
         let mut s = events.lock().unwrap();
         let ms = s.start.elapsed().as_millis();
         s.lifecycle
-            .push(json!({"event":event,"window":kind.map(|k| k.id().0),"ms":ms,"cpu_ms":cpu_ms}));
+            .push(json!({"event":event,"window":overlay.and_then(|o| o.fixed_id().map(|id| id.0)),"ms":ms,"cpu_ms":cpu_ms}));
     }));
     let observation = state.clone();
     nanatype::output::probe::install(Box::new(
-        move |kind, gpu, frame, sender, result, suspended| {
+        move |overlay, gpu, frame, sender, result, suspended| {
             let mut s = observation.lock().unwrap();
-            let id = kind.id().0;
+            let id = overlay.fixed_id().map_or(0, |w| w.0);
             let now = s.start.elapsed().as_millis();
             if s.pools
                 .get(&id)

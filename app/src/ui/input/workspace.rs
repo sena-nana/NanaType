@@ -152,17 +152,17 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| s.assets.phrases.is_empty()),
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| s.assets.phrases.is_empty()),
             )
         },
         move |&(_, empty)| {
             let list = dynamic(
                 move || {
                     (
-                        ui.locale.get(),
+                        ui.chrome.locale.get(),
                         query.get(),
-                        ui.settings.with(|s| s.assets.phrases.clone()),
+                        ui.chrome.settings.with(|s| s.assets.phrases.clone()),
                     )
                 },
                 move |(_, q, phrases)| {
@@ -233,7 +233,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                         .align(AlignSpec::Center)
                         .width(LengthSpec::Fill),
                 )
-                .visible(move || !ui.settings.with(|s| s.assets.phrases.is_empty()))
+                .visible(move || !ui.chrome.settings.with(|s| s.assets.phrases.is_empty()))
                 .children(
                     widget(Stack::row(0.0).with_layout(|l| {
                         l.flex_grow = Some(1.0);
@@ -270,7 +270,10 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
 /// Active speaker / character popover trigger in the bottom-right action group.
 fn character_button(ui: Ui, compact: bool) -> AnyView {
     let tip_text = move || {
-        let name = ui.settings.with(|s| s.general.active_character().name);
+        let name = ui
+            .chrome
+            .settings
+            .with(|s| s.general.active_character().name);
         if name.trim().is_empty() {
             ui.now_t("wb-character-tooltip")
         } else {
@@ -282,7 +285,7 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
         super::popup::is_panel_active(ui, InputPopupPanel::Character)
     });
     let show_dot = move || {
-        ui.settings.with(|s| {
+        ui.chrome.settings.with(|s| {
             s.general.characters.len() > 1 || s.general.active_character().color.is_some()
         })
     };
@@ -291,6 +294,7 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
             .visible(show_dot)
             .bind(move |s: &mut Stack| {
                 s.layout_mut().paint_colors.background = ui
+                    .chrome
                     .settings
                     .with(|st| st.general.active_character().color)
                     .map(|c| nana_ui_core::PaintColor::srgb(crate::ui::c(c)));
@@ -310,7 +314,10 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
                 .truncating(),
         )
         .bind(move |t: &mut Text| {
-            let name = ui.settings.with(|s| s.general.active_character().name);
+            let name = ui
+                .chrome
+                .settings
+                .with(|s| s.general.active_character().name);
             let trimmed = name.trim();
             let (display, role) = if trimmed.is_empty() {
                 (
@@ -369,7 +376,7 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let active = nana_ui::runtime::view::computed(move || {
         super::popup::is_panel_active(ui, InputPopupPanel::Mode)
     });
-    let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
+    let initial_mode = ui.chrome.settings.with_untracked(|s| s.general.input_mode);
     let (_, initial_short, initial_full) = mode_capsule_parts(initial_mode);
     let initial_accessible = format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(initial_full));
     let text = Some(
@@ -379,7 +386,7 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
                 .style(Type::Micro.style()),
         )
         .bind(move |t: &mut Text| {
-            let mode = ui.settings.with(|s| s.general.input_mode);
+            let mode = ui.chrome.settings.with(|s| s.general.input_mode);
             let (_, short_key, _) = mode_capsule_parts(mode);
             let next = ui.now_t(short_key);
             if t.value != next {
@@ -393,17 +400,17 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
         compact,
         None,
         move || {
-            let mode = ui.settings.with(|s| s.general.input_mode);
+            let mode = ui.chrome.settings.with(|s| s.general.input_mode);
             mode_capsule_parts(mode).0
         },
         move || {
-            let mode = ui.settings.with(|s| s.general.input_mode);
+            let mode = ui.chrome.settings.with(|s| s.general.input_mode);
             let (_, _, full_key) = mode_capsule_parts(mode);
             format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(full_key))
         },
         text,
         move || {
-            let mode = ui.settings.with(|s| s.general.input_mode);
+            let mode = ui.chrome.settings.with(|s| s.general.input_mode);
             if active.get() {
                 CapsuleTone::Active
             } else if mode == InputMode::Mirror {
@@ -427,8 +434,8 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
 /// Bottom action row inside the floating IM composer card: generous left/center
 /// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
-    let editor = ui.editor_stage();
-    let chrome = ui.chrome_stage();
+    let editor = ui.editor;
+    let chrome = ui.chrome;
     dynamic(
         move || {
             (
@@ -480,7 +487,7 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                     }
                 })
                 .on_cx(move |_, _: &Activate, cx| {
-                    super::super::motion::press(cx, ui.reduced_motion.get_untracked());
+                    super::super::motion::press(cx, ui.chrome.reduced_motion.get_untracked());
                     cx.dispatch_program_all(Msg::Core(Cmd::Send));
                 });
 

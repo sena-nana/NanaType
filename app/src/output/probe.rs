@@ -1,6 +1,6 @@
 //! Debug-only observation of the real sender. Installing an observer neither
 //! takes a native token nor changes its ready/release protocol.
-use crate::windows::WindowKind;
+use crate::windows::OverlayId;
 use nana_ui::GpuContext;
 use nanalive_spout::{
     GpuDx11PublishReport, GpuDx11SharedSender, SharedTextureFrame, SpoutOutputError,
@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 pub type Observer = Box<
     dyn FnMut(
-        WindowKind,
+        &OverlayId,
         &GpuContext,
         &SharedTextureFrame<'_>,
         &GpuDx11SharedSender,
@@ -30,7 +30,7 @@ pub fn clear() {
     OBSERVER.with(|slot| *slot.borrow_mut() = None);
 }
 pub(super) fn observe(
-    kind: WindowKind,
+    overlay: &OverlayId,
     gpu: &GpuContext,
     frame: &SharedTextureFrame<'_>,
     sender: &GpuDx11SharedSender,
@@ -39,20 +39,20 @@ pub(super) fn observe(
 ) {
     OBSERVER.with(|slot| {
         if let Some(observer) = slot.borrow_mut().as_mut() {
-            observer(kind, gpu, frame, sender, result, suspended);
+            observer(overlay, gpu, frame, sender, result, suspended);
         }
     });
 }
 
 /// Lifecycle timings, outside the steady-state publish callback.
-pub type LifecycleObserver = Box<dyn FnMut(&'static str, Option<WindowKind>, f64)>;
+pub type LifecycleObserver = Box<dyn FnMut(&'static str, Option<&OverlayId>, f64)>;
 pub fn install_lifecycle(observer: LifecycleObserver) {
     LIFECYCLE.with(|slot| *slot.borrow_mut() = Some(observer));
 }
-pub(super) fn lifecycle(event: &'static str, kind: Option<WindowKind>, cpu_ms: f64) {
+pub(super) fn lifecycle(event: &'static str, overlay: Option<&OverlayId>, cpu_ms: f64) {
     LIFECYCLE.with(|slot| {
         if let Some(observer) = slot.borrow_mut().as_mut() {
-            observer(event, kind, cpu_ms);
+            observer(event, overlay, cpu_ms);
         }
     });
 }

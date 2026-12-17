@@ -83,27 +83,27 @@ mod tests {
                 row(3, "nana", "bye"),
             ])
             .collect();
-        ui.history.set(Arc::new(rows));
+        ui.history.rows_raw.set(Arc::new(rows));
         let shown = settings.history.visible_items as usize;
         assert_eq!(visible_keys(ui).len(), shown);
         // Found rows come from the whole kept log, by text or name, in any case.
         // Default `TopToBottom` puts the newest match first.
-        ui.history_search.set(Some(" NANA ".into()));
+        ui.history.search.set(Some(" NANA ".into()));
         assert_eq!(visible_keys(ui), [3, 1]);
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let mut next = (**s).clone();
             next.history.direction = nanatype_settings::HistoryDirection::BottomToTop;
             *s = Arc::new(next);
         });
         assert_eq!(visible_keys(ui), [1, 3]);
-        ui.settings.set(Arc::new(settings.clone()));
-        ui.history_search.set(Some("NIGHT".into()));
+        ui.chrome.settings.set(Arc::new(settings.clone()));
+        ui.history.search.set(Some("NIGHT".into()));
         assert_eq!(visible_keys(ui), [2]);
-        ui.history_search.set(Some(String::new()));
+        ui.history.search.set(Some(String::new()));
         assert_eq!(visible_keys(ui).len(), shown);
         // The window is what Spout/Syphon sends: while it does, nothing is
         // filtered, and a locked window cannot be searched either.
-        ui.history_search.set(Some("night".into()));
+        ui.history.search.set(Some("night".into()));
         for edit in [
             (|s: &mut nanatype_settings::Settings| s.output.history.enabled = true)
                 as fn(&mut nanatype_settings::Settings),
@@ -112,10 +112,10 @@ mod tests {
             let mut s = settings.clone();
             edit(&mut s);
             assert!(!search_allowed(&s));
-            ui.settings.set(Arc::new(s));
+            ui.chrome.settings.set(Arc::new(s));
             assert_eq!(visible_keys(ui).len(), shown);
         }
-        ui.settings.set(Arc::new(settings));
+        ui.chrome.settings.set(Arc::new(settings));
         assert_eq!(visible_keys(ui), [2]);
     }
 
@@ -153,15 +153,15 @@ mod tests {
             let focused = session.document().context().world().focused(document);
             assert_eq!(
                 focused,
-                ui.history_search_field.get_untracked(),
+                ui.history.search_field.get_untracked(),
                 "round {round}"
             );
             session.type_text("nana").unwrap();
             session.flush().unwrap();
-            assert_eq!(ui.history_search.get_untracked().as_deref(), Some("nana"));
+            assert_eq!(ui.history.search.get_untracked().as_deref(), Some("nana"));
             // Folded (the button again, or Esc through the host): the next
             // unfolding focuses afresh.
-            ui.history_search.set(None);
+            ui.history.search.set(None);
             session.flush().unwrap();
             focus_search(ui, session.document_mut(), &mut open);
             assert!(!open);
@@ -286,6 +286,7 @@ mod tests {
         );
         let base = crate::clock::unix_of(0);
         ui.history
+            .rows_raw
             .set(Arc::new(vec![row(1, base), row(2, base + 3000)]));
         assert_eq!(visible_keys(ui), [2]);
         // Row 1 is fading, but it isn't mounted. Only row 2 schedules work.
@@ -298,24 +299,27 @@ mod tests {
         );
         assert!(fade_schedule(ui, 5000).animating);
         assert_eq!(fade_schedule(ui, 5701), FadeSchedule::default());
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).history.visible_items = 2);
         assert_eq!(visible_keys(ui), [2, 1]);
         assert!(fade_schedule(ui, 2000).animating);
-        ui.settings
+        ui.chrome
+            .settings
             .update(|s| Arc::make_mut(s).history.visible_items = 0);
         assert_eq!(fade_schedule(ui, 2000), FadeSchedule::default());
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let s = Arc::make_mut(s);
             s.history.visible_items = 30;
             s.history.hide_latest = HideLatest::Always;
         });
-        ui.history.update(|rows| {
+        ui.history.rows_raw.update(|rows| {
             let rows = Arc::make_mut(rows);
             Arc::make_mut(&mut rows[0]).item.line = Some(LineId(10));
             Arc::make_mut(&mut rows[1]).item.line = Some(LineId(11));
         });
         ui.display
+            .display
             .update(|d| Arc::make_mut(d).line = Some(LineId(10)));
         assert_eq!(visible_keys(ui), [2]);
         assert!(!fade_schedule(ui, 2000).animating);
@@ -334,7 +338,7 @@ mod tests {
             crate::i18n::Locale::EnUs,
         );
         let base = crate::clock::unix_of(0);
-        ui.history.set(Arc::new(vec![row(1, base)]));
+        ui.history.rows_raw.set(Arc::new(vec![row(1, base)]));
         assert_eq!(
             frame_demand(ui, 1000),
             SceneFrameDemand {
@@ -357,6 +361,7 @@ mod tests {
             }),
         });
         ui.history
+            .rows_raw
             .update(|rows| Arc::make_mut(rows).push(Arc::new(revealing)));
         assert!(frame_demand(ui, 1010).tick_clock);
     }
@@ -393,7 +398,7 @@ mod tests {
                 let ui = super::super::Stage::new(Arc::new(settings), skin, locale);
                 let mut row_item = item(name, SourceKind::Chat, 100);
                 row_item.doc = Document::plain("求个自我介绍～");
-                ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
+                ui.history.rows_raw.set(Arc::new(vec![Arc::new(HistoryRow {
                     key: 1,
                     item: row_item,
                     reveal: None,
@@ -481,7 +486,9 @@ mod tests {
             Arc::new(skin),
             crate::i18n::Locale::ZhCn,
         );
-        ui.history.set(Arc::new((1..=rows).map(text_row).collect()));
+        ui.history
+            .rows_raw
+            .set(Arc::new((1..=rows).map(text_row).collect()));
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         crate::clock::capture_at(0, || {
@@ -542,6 +549,7 @@ mod tests {
         let t = std::time::Duration::from_millis(at);
         session.document_mut().context_mut().advance_animations(t);
         ui.history
+            .rows_raw
             .update(|rows| Arc::make_mut(rows).push(text_row(key)));
         crate::clock::capture_at(at, || session.flush().unwrap());
     }
@@ -833,7 +841,7 @@ mod tests {
             let edit = |session: &mut nana_ui_devtools::agent::RuntimeAgentSession,
                         at: u64,
                         change: fn(&mut nanatype_settings::Settings)| {
-                ui.settings.update(|s| {
+                ui.chrome.settings.update(|s| {
                     let mut next = (**s).clone();
                     change(&mut next);
                     *s = Arc::new(next);
@@ -944,16 +952,16 @@ mod tests {
         settings.history.chat.separate = true;
         settings.output.danmaku.enabled = true;
         assert!(search_allowed_for(
-            crate::canvas::Canvas::History,
+            &crate::windows::OverlayId::History,
             &settings
         ));
         assert!(!search_allowed_for(
-            crate::canvas::Canvas::Danmaku,
+            &crate::windows::OverlayId::Danmaku,
             &settings
         ));
         settings.output.danmaku.enabled = false;
         assert!(search_allowed_for(
-            crate::canvas::Canvas::Danmaku,
+            &crate::windows::OverlayId::Danmaku,
             &settings
         ));
 
@@ -985,26 +993,26 @@ mod tests {
         );
 
         // Populated danmaku log shows viewer messages without role badges, even when host history has its own rows.
-        ui.settings.update(|s| {
+        ui.chrome.settings.update(|s| {
             let mut next = (**s).clone();
             next.history.fade_after_s = None;
             *s = Arc::new(next);
         });
         let mut host_item = item("HostPerson", SourceKind::Typewriter, 10);
         host_item.doc = Document::plain("host line");
-        ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
+        ui.history.rows_raw.set(Arc::new(vec![Arc::new(HistoryRow {
             key: 1,
             item: host_item,
             reveal: None,
         })]));
         let mut viewer_item = item("ViewerPerson", SourceKind::Chat, 20);
         viewer_item.doc = Document::plain("viewer danmaku");
-        ui.danmaku.set(Arc::new(vec![Arc::new(HistoryRow {
+        ui.danmaku.rows_raw.set(Arc::new(vec![Arc::new(HistoryRow {
             key: 2,
             item: viewer_item,
             reveal: None,
         })]));
-        ui.danmaku_search.set(Some("viewer".into()));
+        ui.danmaku.search.set(Some("viewer".into()));
         assert_eq!(visible_keys(danmaku_ui), [2]);
         assert_eq!(visible_keys(ui), [1]);
         session.flush().unwrap();

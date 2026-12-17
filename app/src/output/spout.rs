@@ -354,7 +354,7 @@ impl SpoutTransport {
         #[cfg(debug_assertions)]
         super::probe::lifecycle(
             "sender-created",
-            id.builtin_kind(),
+            Some(id),
             start.elapsed().as_secs_f64() * 1000.,
         );
         Ok(self.senders.get_mut(id).expect("sender inserted"))
@@ -482,7 +482,7 @@ impl OutputTransport for SpoutTransport {
                     #[cfg(debug_assertions)]
                     super::probe::lifecycle(
                         "surface-prepared",
-                        id.builtin_kind(),
+                        Some(&id),
                         start.elapsed().as_secs_f64() * 1000.,
                     );
                     match prepared {
@@ -586,9 +586,7 @@ impl OutputTransport for SpoutTransport {
         };
         let paused = sender.lease.expires.is_some();
         #[cfg(all(windows, debug_assertions))]
-        if let Some(kind) = id.builtin_kind() {
-            super::probe::observe(kind, gpu, &shared, &sender.sender, &result, paused);
-        }
+        super::probe::observe(id, gpu, &shared, &sender.sender, &result, paused);
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut outcome = PublishOutcome::default();
         match &result {

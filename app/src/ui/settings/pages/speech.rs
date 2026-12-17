@@ -94,7 +94,9 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                     None,
                 ),
                 shown_if(web_notice_row(ui), move || {
-                    ui.settings.with(|s| s.speech.backend == SpeechBackend::Web)
+                    ui.chrome
+                        .settings
+                        .with(|s| s.speech.backend == SpeechBackend::Web)
                 }),
                 shown_if(
                     row(
@@ -130,13 +132,13 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         ),
                     ),
                     move || {
-                        ui.settings.with(|s| {
+                        ui.chrome.settings.with(|s| {
                             matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
                         })
                     },
                 ),
                 shown_if(preset_manage_row(ui), move || {
-                    ui.settings.with(|s| {
+                    ui.chrome.settings.with(|s| {
                         matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
                     })
                 }),
@@ -173,7 +175,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         ),
                     ),
                     move || {
-                        ui.settings.with(|s| {
+                        ui.chrome.settings.with(|s| {
                             matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
                         })
                     },
@@ -192,7 +194,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         ),
                     ),
                     move || {
-                        ui.settings.with(|s| {
+                        ui.chrome.settings.with(|s| {
                             matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
                         })
                     },
@@ -206,7 +208,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         live_select(
                             ui,
                             move || {
-                                let chosen = ui.settings.with(|s| s.speech.device.clone());
+                                let chosen = ui.chrome.settings.with(|s| s.speech.device.clone());
                                 let mut options =
                                     vec![(String::new(), ui.now_t("speech-device-default"))];
                                 let devices = ui.media.speech.with(|s| s.inventory.devices.clone());
@@ -223,7 +225,11 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                             |v| SettingsMsg::SetSpeechDevice((!v.is_empty()).then(|| v.into())),
                         ),
                     ),
-                    move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
+                    move || {
+                        ui.chrome
+                            .settings
+                            .with(|s| s.speech.backend != SpeechBackend::Web)
+                    },
                 ),
                 (
                     row(
@@ -233,8 +239,10 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         live_select(
                             ui,
                             move || {
-                                let (backend, preset) =
-                                    ui.settings.with(|s| (s.speech.backend, s.speech.preset));
+                                let (backend, preset) = ui
+                                    .chrome
+                                    .settings
+                                    .with(|s| (s.speech.backend, s.speech.preset));
                                 let mut options =
                                     vec![(String::new(), ui.now_t("speech-language-default"))];
                                 options.extend(
@@ -281,7 +289,7 @@ fn web_notice_row(ui: Ui) -> Row {
     block(dynamic(
         move || {
             (
-                ui.locale.get(),
+                ui.chrome.locale.get(),
                 ui.media.speech.with(|s| s.web_bridge_url.clone()),
             )
         },
@@ -316,8 +324,10 @@ fn footprint_row(ui: Ui) -> Row {
     block(dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| (s.speech.backend, s.speech.preset)),
+                ui.chrome.locale.get(),
+                ui.chrome
+                    .settings
+                    .with(|s| (s.speech.backend, s.speech.preset)),
             )
         },
         move |(_, (backend, preset))| {
@@ -352,8 +362,8 @@ fn preset_manage_row(ui: Ui) -> Row {
     block(dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| s.speech.preset),
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| s.speech.preset),
                 ui.media
                     .speech
                     .with(|s| (s.downloading.clone(), s.preset_ready)),
@@ -511,7 +521,8 @@ fn style_section(ui: Ui) -> AnyView {
                 ],
             ),
             shown_if(hotword_chips(ui), move || {
-                ui.settings
+                ui.chrome
+                    .settings
                     .with(|s| enabled(s) && !s.speech.style.custom_hotwords.is_empty())
             }),
             when_on(ui, enabled, vec![style_summary_row(ui)]),
@@ -531,7 +542,11 @@ fn hotword_add_field(ui: Ui) -> AnyView {
 
 fn hotword_chips(ui: Ui) -> Row {
     block(dynamic(
-        move || ui.settings.with(|s| s.speech.style.custom_hotwords.clone()),
+        move || {
+            ui.chrome
+                .settings
+                .with(|s| s.speech.style.custom_hotwords.clone())
+        },
         move |list| {
             if list.is_empty() {
                 return widget(Stack::row(0.0)).into_any();
@@ -559,8 +574,8 @@ fn style_summary_row(ui: Ui) -> Row {
     block(dynamic(
         move || {
             (
-                ui.locale.get(),
-                ui.settings.with(|s| s.speech.style.max_vocab_size),
+                ui.chrome.locale.get(),
+                ui.chrome.settings.with(|s| s.speech.style.max_vocab_size),
                 ui.media.speech.with(|s| (s.learned_count, s.vocab_count)),
             )
         },
@@ -604,7 +619,7 @@ fn style_summary_row(ui: Ui) -> Row {
 /// each character's), pace and loudness, and what else is read.
 fn tts(ui: Ui) -> AnyView {
     // Only the interface language's voices at first; fall back to all if none match.
-    let preferred = primary(ui.locale.get_untracked().tag()).to_owned();
+    let preferred = primary(ui.chrome.locale.get_untracked().tag()).to_owned();
     let initial = ui.media.tts_voices.with_untracked(|voices| {
         if voices.is_empty() || voices.iter().any(|v| primary(&v.language) == preferred) {
             preferred
@@ -632,7 +647,7 @@ fn tts(ui: Ui) -> AnyView {
     }
     let characters_row = Row::inset(dynamic(
         move || {
-            ui.settings.with(|s| {
+            ui.chrome.settings.with(|s| {
                 s.general
                     .characters
                     .iter()
@@ -684,7 +699,9 @@ fn tts(ui: Ui) -> AnyView {
             info_tip(ui, "tts-hint"),
             tool(ui, ti::REFRESH, "tts-refresh", || Msg::Tts(TtsMsg::Refresh)),
             widget(Stack::row(0.0))
-                .visible(move || nanatype_tts::Tts::available() && ui.settings.with(|s| enabled(s)))
+                .visible(move || {
+                    nanatype_tts::Tts::available() && ui.chrome.settings.with(|s| enabled(s))
+                })
                 .children(tool(ui, ti::PLAYER_PLAY, "tts-test", || {
                     Msg::Tts(TtsMsg::Test(None))
                 }))
@@ -697,7 +714,8 @@ fn tts(ui: Ui) -> AnyView {
             ),
             when_on(ui, enabled, top_rows),
             shown_if(characters_row, move || {
-                ui.settings
+                ui.chrome
+                    .settings
                     .with(|s| enabled(s) && !s.general.characters.is_empty())
             }),
             when_on(ui, enabled, bottom_rows),
@@ -760,7 +778,7 @@ fn voice_options(
     chosen: impl Fn(&Settings) -> Option<String>,
 ) -> Vec<(String, String)> {
     let filter = filter.get();
-    let chosen = ui.settings.with(|s| chosen(s));
+    let chosen = ui.chrome.settings.with(|s| chosen(s));
     let label = |v: &Voice| format!("{} · {}", v.name, v.language);
     let mut options = vec![(String::new(), ui.now_t(default_key))];
     ui.media.tts_voices.with(|voices| {
@@ -861,7 +879,7 @@ fn listen_buttons(ui: Ui) -> AnyView {
             } else {
                 "speech-start"
             };
-            let label = super::I18N.t_in(ui.locale.get(), key);
+            let label = super::I18N.t_in(ui.chrome.locale.get(), key);
             if b.label != label {
                 b.label = label;
             }

@@ -22,7 +22,7 @@ pub fn audit(
         ("wide-short", [1200.0, 120.0], [1200.0, 120.0], None),
         ("large-font", [300.0, 240.0], [300.0, 560.0], Some(48.0)),
     ] {
-        let mut settings = (*ui.settings.get_untracked()).clone();
+        let mut settings = (*ui.chrome.settings.get_untracked()).clone();
         settings.overlays.display.size = Some(display);
         settings.overlays.history.size = Some(history_size);
         let p = SkinPersonalization {
@@ -47,8 +47,8 @@ pub fn audit(
             &settings,
             &settings.skin.id,
         ));
-        ui.settings.set(Arc::new(settings));
-        ui.skin.set(skin);
+        ui.chrome.settings.set(Arc::new(settings));
+        ui.display.skin.set(skin);
         shot(
             &format!("display-{name}"),
             out,

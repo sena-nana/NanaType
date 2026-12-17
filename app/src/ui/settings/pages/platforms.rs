@@ -68,7 +68,7 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
                     let body = crate::ui::sources::platform_page(ui, *platform);
                     let plat = *platform;
                     let comet_on = move || {
-                        ui.settings.with(|s| match plat {
+                        ui.chrome.settings.with(|s| match plat {
                             PlatformTab::Bilibili => {
                                 s.integrations.bilibili.enabled
                                     && s.integrations.bilibili.source

@@ -19,7 +19,7 @@ const SOURCE_PREVIEW_H: f32 = 160.0;
 
 /// Modal [`Dialog`] presenting plugin activation consent inside `settings_window`'s `OverlayHost`.
 pub fn activation_dialog(ui: Ui) -> AnyView {
-    let chrome = ui.chrome_stage();
+    let chrome = ui.chrome;
     let reviewing = move || {
         ui.plugins.activation.with(Option::is_some)
             || ui.plugins.activation_busy.get()
@@ -129,7 +129,7 @@ fn script_exports(
 }
 
 pub fn activation(ui: Ui) -> AnyView {
-    let chrome = ui.chrome_stage();
+    let chrome = ui.chrome;
     let show_source = signal(false);
     dynamic(
         move || ui.plugins.activation.get(),

@@ -57,6 +57,7 @@ impl SettingsSections {
     pub const SOUND_DEVICE: Self = Self(1 << 9);
     pub const SOUND_PACK: Self = Self(1 << 10);
     pub const SOUND_LEVELS: Self = Self(1 << 11);
+    pub const OVERLAY_WINDOW: Self = Self(1 << 12);
     pub const PERFORMANCE: Self = Self(1 << 13);
     pub const HOTKEYS: Self = Self(1 << 14);
     pub const INTEGRATIONS: Self = Self(1 << 15);
@@ -64,12 +65,13 @@ impl SettingsSections {
     pub const OUTPUT: Self = Self(1 << 17);
     pub const PLUGINS: Self = Self(1 << 18);
     pub const SPEAKER: Self = Self(1 << 19);
+    pub const INPUT_WINDOW: Self = Self(1 << 20);
     pub const SPEECH: Self = Self(1 << 21);
     pub const TTS_OFF: Self = Self(1 << 22);
     pub const CORE_CONFIG: Self = Self(1 << 23);
     pub const LYRICS: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
-    pub const LYRICS_SKIN: Self = Self(1 << 26);
+    pub const OVERLAY_SKINS: Self = Self(1 << 26);
     pub const CUSTOM_OVERLAY_STRUCTURE: Self = Self(1 << 27);
     pub const INTERACTION: Self = Self(1 << 28);
     pub const SPEECH_STYLE_LIMITS: Self = Self(1 << 29);
@@ -105,10 +107,38 @@ impl SettingsSections {
             s.insert(Self::SKIN);
         }
         if prev.lyrics.single_line != next.lyrics.single_line
+            || prev.overlays.display.skin != next.overlays.display.skin
+            || prev.overlays.display.template != next.overlays.display.template
+            || prev.overlays.display.force_universal_template
+                != next.overlays.display.force_universal_template
+            || prev.overlays.display.template_params != next.overlays.display.template_params
+            || prev.overlays.history.skin != next.overlays.history.skin
+            || prev.overlays.history.template != next.overlays.history.template
+            || prev.overlays.history.force_universal_template
+                != next.overlays.history.force_universal_template
+            || prev.overlays.history.template_params != next.overlays.history.template_params
+            || prev.overlays.danmaku.skin != next.overlays.danmaku.skin
+            || prev.overlays.danmaku.template != next.overlays.danmaku.template
+            || prev.overlays.danmaku.force_universal_template
+                != next.overlays.danmaku.force_universal_template
+            || prev.overlays.danmaku.template_params != next.overlays.danmaku.template_params
             || prev.overlays.lyrics.skin != next.overlays.lyrics.skin
             || prev.overlays.lyrics.template != next.overlays.lyrics.template
+            || prev.overlays.lyrics.force_universal_template
+                != next.overlays.lyrics.force_universal_template
+            || prev.overlays.lyrics.template_params != next.overlays.lyrics.template_params
         {
-            s.insert(Self::LYRICS_SKIN);
+            s.insert(Self::OVERLAY_SKINS);
+        }
+        if prev.overlays.display != next.overlays.display
+            || prev.overlays.history != next.overlays.history
+            || prev.overlays.danmaku != next.overlays.danmaku
+            || prev.overlays.lyrics != next.overlays.lyrics
+        {
+            s.insert(Self::OVERLAY_WINDOW);
+        }
+        if prev.input != next.input {
+            s.insert(Self::INPUT_WINDOW);
         }
         let custom_structure_changed = prev.overlays.custom.len() != next.overlays.custom.len()
             || prev
@@ -301,6 +331,55 @@ impl std::ops::BitOr for SettingsSections {
     }
 }
 
+/// Host synchronization domains dirtied by `App` state changes and flushed on
+/// demand by `Host`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AppDirty(u8);
+
+impl AppDirty {
+    pub const NONE: Self = Self(0);
+    pub const WINDOWS: Self = Self(1 << 0);
+    pub const TRAY: Self = Self(1 << 1);
+    pub const OUTPUTS: Self = Self(1 << 2);
+    pub const DOC_ENV: Self = Self(1 << 3);
+    pub const ALL: Self = Self(Self::WINDOWS.0 | Self::TRAY.0 | Self::OUTPUTS.0 | Self::DOC_ENV.0);
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    pub const fn any(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    pub fn take(&mut self) -> Self {
+        let taken = *self;
+        self.0 = 0;
+        taken
+    }
+}
+
+impl std::ops::BitOr for AppDirty {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self::Output {
+        Self(self.0 | rhs.0)
+    }
+}
+
+impl std::ops::BitOrAssign for AppDirty {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::SettingsSections;
@@ -400,5 +479,50 @@ mod tests {
         next.tts.enabled = !prev.tts.enabled;
         next.skin.single_line = !prev.skin.single_line;
         assert!(!SettingsSections::diff(&prev, &next).contains(SettingsSections::CORE_CONFIG));
+    }
+
+    #[test]
+    fn diff_fills_overlay_window_input_window_and_overlay_skins_symmetrically() {
+        let prev = Settings::default();
+
+        // Bit 12: OVERLAY_WINDOW for any standard overlay window change.
+        let mut next = prev.clone();
+        next.overlays.history.always_on_top = !prev.overlays.history.always_on_top;
+        let diff = SettingsSections::diff(&prev, &next);
+        assert!(diff.contains(SettingsSections::OVERLAY_WINDOW));
+        assert!(!diff.contains(SettingsSections::OVERLAY_SKINS));
+
+        // Bit 20: INPUT_WINDOW for input window state changes.
+        let mut next = prev.clone();
+        next.input.always_on_top = !prev.input.always_on_top;
+        let diff = SettingsSections::diff(&prev, &next);
+        assert!(diff.contains(SettingsSections::INPUT_WINDOW));
+
+        // Bit 26: OVERLAY_SKINS across all 4 standard overlays' skin / template / params.
+        for mutate in [
+            (|s: &mut Settings| s.overlays.display.skin = Some("alt.skin".into()))
+                as fn(&mut Settings),
+            |s| s.overlays.history.skin = Some("alt.skin".into()),
+            |s| s.overlays.danmaku.template = Some("tpl.custom".into()),
+            |s| s.overlays.lyrics.force_universal_template = true,
+            |s| {
+                s.overlays
+                    .display
+                    .template_params
+                    .insert("k".into(), nanatype_model::ParamValue::Bool(true));
+            },
+        ] {
+            let mut next = prev.clone();
+            mutate(&mut next);
+            let diff = SettingsSections::diff(&prev, &next);
+            assert!(
+                diff.contains(SettingsSections::OVERLAY_SKINS),
+                "expected OVERLAY_SKINS bit for standard overlay edit"
+            );
+            assert!(
+                diff.contains(SettingsSections::OVERLAY_WINDOW),
+                "expected OVERLAY_WINDOW bit alongside OVERLAY_SKINS"
+            );
+        }
     }
 }

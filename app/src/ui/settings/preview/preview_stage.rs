@@ -19,7 +19,7 @@ pub(super) fn preview_stage(ui: Ui, row: SkinRow, width: Signal<f32>) -> AnyView
                 ui.media
                     .skin_preview
                     .with(|p| p.as_ref().map(|p| Arc::as_ptr(p) as usize)),
-                ui.locale.get(),
+                ui.chrome.locale.get(),
             )
         },
         move |(_, locale)| {

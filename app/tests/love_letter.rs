@@ -50,11 +50,11 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
         settings.playback.punctuation_pauses = false;
         settings.playback.typing = typing;
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-        ui.reduced_motion.set(reduced);
+        ui.chrome.reduced_motion.set(reduced);
         let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         let base = 100_000;
         core.handle(Cmd::SendMarkup("[speed=90ms]情书写给你，喜欢你的心，永远温柔。\n[b]想念[/b] Love ♡ [color=#A96077]喜欢[/color] 龘🙂[/speed]".into()),base);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut session = common::session().mount_at(base, width, height, move || {
             nanatype::ui::scene::display_window(ui)
         });
@@ -92,7 +92,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             assert_ne!(early, stable, "{case}: no reveal progression");
         }
         if enabled && !reduced && typing {
-            let node = ui.text_node.get_untracked().unwrap();
+            let node = ui.display.text_node.get_untracked().unwrap();
             let p = session
                 .document()
                 .context()
@@ -139,7 +139,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             .iter()
             .find(|w| w.reason == nanatype_playback::WakeReason::ExitDone)
             .copied();
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         let mut exit_start = Vec::new();
         for t in (0..=720).step_by(40) {
             let pixels = frame(
@@ -166,7 +166,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             );
         }
         assert!(core.display().empty);
-        ui.display.set(Arc::new(core.display().clone()));
+        ui.display.display.set(Arc::new(core.display().clone()));
         frame(
             &mut session,
             ui,
@@ -188,7 +188,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
                 ),
                 base + 6000,
             );
-            ui.display.set(Arc::new(core.display().clone()));
+            ui.display.display.set(Arc::new(core.display().clone()));
             frame(
                 &mut session,
                 ui,
@@ -206,7 +206,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
                 CAPTURES,
             );
             core.handle(Cmd::ClearDisplay, base + 6240);
-            ui.display.set(Arc::new(core.display().clone()));
+            ui.display.display.set(Arc::new(core.display().clone()));
             let frozen = frame(
                 &mut session,
                 ui,
@@ -221,7 +221,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             );
             let maps = pipeline::builds();
             let layout = session.document().context().world().layout_generation();
-            ui.text_scroll.set(nanatype::ui::overflow::Scroll {
+            ui.display.text_scroll.set(nanatype::ui::overflow::Scroll {
                 block: 60.,
                 inline: 0.,
             });
@@ -239,7 +239,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
                 layout
             );
             core.handle(Cmd::Skip, base + 6500);
-            ui.display.set(Arc::new(core.display().clone()));
+            ui.display.display.set(Arc::new(core.display().clone()));
             frame(
                 &mut session,
                 ui,
@@ -261,7 +261,7 @@ fn love_letter_preview_and_interrupted_writing_have_finite_clocks() {
     let mut settings = Settings::default();
     settings.skin.id = skin.meta.id.clone();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    ui.shader_preview.set(true);
+    ui.chrome.shader_preview.set(true);
     ui.settings_ui
         .page
         .set(nanatype::ui::settings::Page::LookPlayback);

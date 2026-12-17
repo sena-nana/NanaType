@@ -101,10 +101,10 @@ fn render(
     let (w, h) = (skin.history.width.max(420.0) as u32, 620);
     let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
     if let Some(urls) = urls {
-        ui.asset_urls.set(urls);
+        ui.display.asset_urls.set(urls);
     }
-    ui.history.set(Arc::new(rows()));
-    ui.now.set(1_700_001_200_000);
+    ui.history.rows_raw.set(Arc::new(rows()));
+    ui.history.now.set(1_700_001_200_000);
     let mut session = common::session().themed(false).mount(w, h, move || {
         nanatype::ui::scene::history_window(ui).into_any()
     });
@@ -190,8 +190,8 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
     let mut settings = Settings::default();
     settings.history.visible_items = 8;
     let ui = Ui::new(Arc::new(settings), plain.clone(), Locale::ZhCn);
-    ui.history.set(Arc::new(as_chat));
-    ui.now.set(1_700_001_200_000);
+    ui.history.rows_raw.set(Arc::new(as_chat));
+    ui.history.now.set(1_700_001_200_000);
     let mut session = common::session().themed(false).mount(
         plain.history.width.max(420.0) as u32,
         620,

@@ -1,24 +1,24 @@
 use super::{background_rows_for, size_control_inner};
 use crate::msg::WindowMsg;
 use crate::ui::settings::pages::*;
-use crate::windows::OverlayId;
+use crate::windows::{AppWindow, OverlayId};
 
 /// The overlay windows, one group each, in page order.
-pub(super) const OVERLAYS: [WindowKind; 5] = [
-    WindowKind::Display,
-    WindowKind::Lyrics,
-    WindowKind::History,
-    WindowKind::Danmaku,
-    WindowKind::Input,
+pub(super) const OVERLAYS: [AppWindow; 5] = [
+    AppWindow::Overlay(OverlayId::Display),
+    AppWindow::Overlay(OverlayId::Lyrics),
+    AppWindow::Overlay(OverlayId::History),
+    AppWindow::Overlay(OverlayId::Danmaku),
+    AppWindow::Input,
 ];
 
 /// The group title of `kind`'s window.
-fn title_key(kind: WindowKind) -> &'static str {
+fn title_key(kind: &AppWindow) -> &'static str {
     match kind {
-        WindowKind::Display => "windows-display",
-        WindowKind::Lyrics => "windows-lyrics",
-        WindowKind::History => "windows-history",
-        WindowKind::Danmaku => "windows-danmaku",
+        AppWindow::Overlay(OverlayId::Display) => "windows-display",
+        AppWindow::Overlay(OverlayId::Lyrics) => "windows-lyrics",
+        AppWindow::Overlay(OverlayId::History) => "windows-history",
+        AppWindow::Overlay(OverlayId::Danmaku) => "windows-danmaku",
         _ => "windows-input",
     }
 }
@@ -26,9 +26,9 @@ fn title_key(kind: WindowKind) -> &'static str {
 /// What assistive technology calls a control: its row's setting and its
 /// group's window ("Always on top: History"), as every group repeats the
 /// same row labels.
-fn cell_name(ui: Ui, line_key: &str, kind: WindowKind) -> String {
+fn cell_name(ui: Ui, line_key: &str, kind: &AppWindow) -> String {
     I18N.tr_in(
-        ui.locale.get_untracked(),
+        ui.chrome.locale.get_untracked(),
         "windows-cell-name",
         &[
             ("setting", ui.now_t(line_key).into()),
@@ -40,17 +40,31 @@ fn cell_name(ui: Ui, line_key: &str, kind: WindowKind) -> String {
 /// A switch bound to one field of `kind`'s overlay settings.
 fn overlay_switch(
     ui: Ui,
-    kind: WindowKind,
+    kind: &AppWindow,
     line_key: &str,
     get: fn(&nanatype_settings::OverlaySettings) -> bool,
     on_toggle: impl Fn(bool) -> SettingsMsg + Send + Sync + 'static,
 ) -> AnyView {
-    let read = move |s: &Settings| kind.overlay(s).is_some_and(get);
+    let kind_read = kind.clone();
+    let read = move |s: &Settings| {
+        kind_read
+            .overlay()
+            .and_then(|o| o.overlay_settings(s))
+            .is_some_and(get)
+    };
+    let kind_bind = kind.clone();
     widget(
-        crate::ui::kit::compact_switch(read(&ui.settings.get_untracked()))
+        crate::ui::kit::compact_switch(read(&ui.chrome.settings.get_untracked()))
             .accessible_name(cell_name(ui, line_key, kind)),
     )
-    .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| read(x)))
+    .bind(move |s: &mut Switch| {
+        s.checked = ui.chrome.settings.with(|x| {
+            kind_bind
+                .overlay()
+                .and_then(|o| o.overlay_settings(x))
+                .is_some_and(get)
+        });
+    })
     .on_cx(move |_, e: &ToggleChanged, cx| {
         cx.dispatch_program_all(Msg::Settings(on_toggle(e.checked)));
     })
@@ -61,13 +75,14 @@ fn overlay_switch(
 /// settings; options are `(value, message key)`.
 fn overlay_select(
     ui: Ui,
-    kind: WindowKind,
+    kind: &AppWindow,
     line_key: &str,
     options: &[(&'static str, &'static str)],
     get: fn(&nanatype_settings::OverlaySettings) -> &'static str,
     on_change: impl Fn(&str) -> SettingsMsg + Send + Sync + 'static,
 ) -> AnyView {
-    let read = move |s: &Settings| kind.overlay(s).map_or("", get);
+    let kind_init = kind.clone();
+    let kind_bind = kind.clone();
     let opts: Vec<SelectOption> = select_keys(ui, options)
         .into_iter()
         .map(|(v, l)| SelectOption::new(v, l))
@@ -75,13 +90,32 @@ fn overlay_select(
     widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
         .children(
             widget(
-                Select::new(Some(read(&ui.settings.get_untracked()).to_owned()))
-                    .options(opts)
-                    .accessible_name(cell_name(ui, line_key, kind))
-                    .size(ControlSize::Small),
+                Select::new(Some(
+                    ui.chrome
+                        .settings
+                        .with_untracked(|x| {
+                            kind_init
+                                .overlay()
+                                .and_then(|o| o.overlay_settings(x))
+                                .map_or("", get)
+                        })
+                        .to_owned(),
+                ))
+                .options(opts)
+                .accessible_name(cell_name(ui, line_key, kind))
+                .size(ControlSize::Small),
             )
             .bind(move |s: &mut Select| {
-                let v: Arc<str> = ui.settings.with(|x| read(x)).into();
+                let v: Arc<str> = ui
+                    .chrome
+                    .settings
+                    .with(|x| {
+                        kind_bind
+                            .overlay()
+                            .and_then(|o| o.overlay_settings(x))
+                            .map_or("", get)
+                    })
+                    .into();
                 if s.value.as_ref() != Some(&v) {
                     s.value = Some(v);
                 }
@@ -94,13 +128,12 @@ fn overlay_select(
 }
 
 /// One overlay window's basic settings: shown, interaction, on top and its size.
-pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let overlay = kind != WindowKind::Input;
-    let visible_control = if overlay {
-        let target = OverlayId::from_kind(kind).expect("overlay window");
+pub(super) fn window_group(ui: Ui, kind: AppWindow) -> AnyView {
+    let overlay = kind.is_overlay();
+    let visible_control = if let Some(target) = kind.overlay().cloned() {
         overlay_switch(
             ui,
-            kind,
+            &kind,
             "windows-visible",
             |o| o.visible,
             move |visible| SettingsMsg::SetOverlayVisible {
@@ -111,12 +144,12 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     } else {
         widget(
             crate::ui::kit::compact_switch(ui.input.shown.get_untracked())
-                .accessible_name(cell_name(ui, "windows-visible", kind)),
+                .accessible_name(cell_name(ui, "windows-visible", &kind)),
         )
         .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
         .on_cx(|_, e: &ToggleChanged, cx| {
             let msg = if e.checked {
-                Msg::Window(WindowMsg::Show(WindowKind::Input))
+                Msg::Window(WindowMsg::Show(AppWindow::Input))
             } else {
                 Msg::Window(WindowMsg::HideInput)
             };
@@ -125,15 +158,14 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
         .into_any()
     };
     let mut rows = vec![row(ui, "windows-visible", None, visible_control)];
-    if overlay {
-        let target = OverlayId::from_kind(kind).expect("overlay window");
+    if let Some(target) = kind.overlay().cloned() {
         rows.push(row(
             ui,
             "windows-lock",
             Some("windows-lock-tip"),
             overlay_select(
                 ui,
-                kind,
+                &kind,
                 "windows-lock",
                 &[
                     ("interactive", "windows-lock-interactive"),
@@ -154,11 +186,10 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
             ),
         ));
     }
-    let on_top_control = if overlay {
-        let target = OverlayId::from_kind(kind).expect("overlay window");
+    let on_top_control = if let Some(target) = kind.overlay().cloned() {
         overlay_switch(
             ui,
-            kind,
+            &kind,
             "windows-on-top",
             |o| o.always_on_top,
             move |on_top| SettingsMsg::SetOverlayOnTop {
@@ -168,10 +199,14 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
         )
     } else {
         widget(
-            crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| s.input.always_on_top))
-                .accessible_name(cell_name(ui, "windows-on-top", kind)),
+            crate::ui::kit::compact_switch(
+                ui.chrome.settings.with_untracked(|s| s.input.always_on_top),
+            )
+            .accessible_name(cell_name(ui, "windows-on-top", &kind)),
         )
-        .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| x.input.always_on_top))
+        .bind(move |s: &mut Switch| {
+            s.checked = ui.chrome.settings.with(|x| x.input.always_on_top);
+        })
         .on_cx(move |_, e: &ToggleChanged, cx| {
             cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputAlwaysOnTop(e.checked)));
         })
@@ -179,14 +214,17 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     };
     rows.push(row(ui, "windows-on-top", None, on_top_control));
     if overlay {
-        rows.push(row(ui, "windows-size", None, size_control(ui, kind)));
+        rows.push(row(ui, "windows-size", None, size_control(ui, &kind)));
     }
-    section(ui, title_key(kind), rows)
+    section(ui, title_key(&kind), rows)
 }
 
-fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
-    let target = OverlayId::from_kind(kind).expect("overlay window");
+fn window_advanced_group(ui: Ui, kind: &AppWindow) -> AnyView {
+    let display = matches!(
+        kind,
+        AppWindow::Overlay(OverlayId::Display | OverlayId::Lyrics)
+    );
+    let target = kind.overlay().cloned().expect("overlay window");
     let mut rows: Vec<(Row, Shown)> = background_rows_for(
         ui,
         target.clone(),
@@ -216,6 +254,7 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
             None,
         ));
         let target_side = target.clone();
+        let kind_vert = kind.clone();
         rows.push(shown_if(
             row(
                 ui,
@@ -244,12 +283,16 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
                 ),
             ),
             move || {
-                ui.settings
-                    .with(|s| kind.overlay(s).is_some_and(|o| o.vertical_text))
+                ui.chrome.settings.with(|s| {
+                    kind_vert
+                        .overlay()
+                        .and_then(|o| o.overlay_settings(s))
+                        .is_some_and(|o| o.vertical_text)
+                })
             },
         ));
     }
-    if kind != WindowKind::Lyrics {
+    if *kind != AppWindow::Overlay(OverlayId::Lyrics) {
         rows.push((
             row(
                 ui,
@@ -276,17 +319,18 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
 pub(super) fn windows_advanced(ui: Ui) -> AnyView {
     crate::ui::kit::sections(
         [
-            WindowKind::Display,
-            WindowKind::Lyrics,
-            WindowKind::History,
-            WindowKind::Danmaku,
+            AppWindow::Overlay(OverlayId::Display),
+            AppWindow::Overlay(OverlayId::Lyrics),
+            AppWindow::Overlay(OverlayId::History),
+            AppWindow::Overlay(OverlayId::Danmaku),
         ]
         .into_iter()
         .map(|kind| {
-            let group = window_advanced_group(ui, kind);
-            if kind == WindowKind::Danmaku {
+            let is_danmaku = kind == AppWindow::Overlay(OverlayId::Danmaku);
+            let group = window_advanced_group(ui, &kind);
+            if is_danmaku {
                 widget(Stack::column(0.0))
-                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                    .visible(move || ui.chrome.settings.with(|s| s.history.chat.separate))
                     .children(group)
                     .into_any()
             } else {
@@ -299,15 +343,18 @@ pub(super) fn windows_advanced(ui: Ui) -> AnyView {
 
 /// The size the window was dragged to ("Follow skin" until it is), and the
 /// reset that puts it back where and as big as the skin says.
-fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
+fn size_control(ui: Ui, kind: &AppWindow) -> AnyView {
+    let kind_read = kind.clone();
+    let kind_reset = kind.clone();
+    let is_input = *kind == AppWindow::Input;
     size_control_inner(
         ui,
-        move |s| OverlayId::from_kind(kind).and_then(|o| o.saved_size(s)),
-        if kind == WindowKind::Input {
+        move |s| kind_read.overlay().and_then(|o| o.saved_size(s)),
+        if is_input {
             "windows-size-default"
         } else {
             "windows-size-skin"
         },
-        move || Msg::Window(WindowMsg::Reset(kind)),
+        move || Msg::Window(WindowMsg::Reset(kind_reset.clone())),
     )
 }

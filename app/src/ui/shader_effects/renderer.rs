@@ -561,8 +561,8 @@ fn draws(m: &Material, animated: bool, opacity: f32) -> bool {
     if !(animated || m.spec.static_fallback) {
         return false;
     }
-    if m.source == Source::Display && m.ui.display.with_untracked(|v| v.empty) {
-        let moving_until = m.ui.track.moving_until();
+    if m.source == Source::Display && m.ui.display.display.with_untracked(|v| v.empty) {
+        let moving_until = m.ui.display.track.moving_until();
         return opacity > 0.0
             && moving_until > 0
             && crate::clock::frame_ms() <= moving_until.saturating_add(50);

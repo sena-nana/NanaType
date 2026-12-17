@@ -21,57 +21,45 @@ pub(crate) fn set_input_visibility(s: &mut Settings, input_visible: &mut bool, v
     }
 }
 
-pub fn desired(
-    kind: WindowKind,
-    skin: &PreparedSkin,
-    s: &Settings,
-    input_visible: bool,
-) -> Desired {
-    desired_window(
-        &ManagedWindow::from(kind),
-        s,
-        input_visible,
-        size_of(kind, skin, s),
-    )
+pub fn desired(win: &AppWindow, skin: &PreparedSkin, s: &Settings, input_visible: bool) -> Desired {
+    desired_window(win, s, input_visible, size_of(win, skin, s))
 }
 
 pub fn desired_window(
-    win: &ManagedWindow,
+    win: &AppWindow,
     s: &Settings,
     input_visible: bool,
     size: (f32, f32),
 ) -> Desired {
     let o = win.window_config(s);
     let visible = match win {
-        ManagedWindow::Input => input_visible,
-        ManagedWindow::Settings | ManagedWindow::Script => true,
+        AppWindow::Input => input_visible,
+        AppWindow::Settings | AppWindow::Script => true,
         // Shown by [`QuickBarState`] / [`WindowManager::tray_hint_wanted`].
-        ManagedWindow::Quick | ManagedWindow::TrayHint => false,
-        ManagedWindow::Overlay(_) => o.is_some_and(|o| o.visible),
+        AppWindow::Quick | AppWindow::TrayHint => false,
+        AppWindow::Overlay(_) => o.is_some_and(|o| o.visible),
     };
     let lock = o.map(|o| o.lock).unwrap_or(Lock::Interactive);
     let shadow = match win {
-        ManagedWindow::Input => {
+        AppWindow::Input => {
             if input_is_translucent(s) {
                 WindowShadow::None
             } else {
                 WindowShadow::Auto
             }
         }
-        ManagedWindow::Settings | ManagedWindow::Script => WindowShadow::Auto,
-        ManagedWindow::Quick | ManagedWindow::TrayHint | ManagedWindow::Overlay(_) => {
-            WindowShadow::None
-        }
+        AppWindow::Settings | AppWindow::Script => WindowShadow::Auto,
+        AppWindow::Quick | AppWindow::TrayHint | AppWindow::Overlay(_) => WindowShadow::None,
     };
     Desired {
         visible,
         passthrough: win.is_overlay() && lock == Lock::Locked,
-        on_top: matches!(win, ManagedWindow::Quick | ManagedWindow::TrayHint)
-            || (*win == ManagedWindow::Input && s.input.always_on_top)
+        on_top: matches!(win, AppWindow::Quick | AppWindow::TrayHint)
+            || (*win == AppWindow::Input && s.input.always_on_top)
             || o.is_some_and(|o| o.always_on_top),
         resizable: matches!(
             win,
-            ManagedWindow::Input | ManagedWindow::Settings | ManagedWindow::Script
+            AppWindow::Input | AppWindow::Settings | AppWindow::Script
         ) || (win.is_overlay() && lock != Lock::Locked),
         shadow,
         size,
@@ -80,11 +68,11 @@ pub fn desired_window(
 
 /// Whether an already-open window should be forced back to `desired`'s size.
 /// Ordinary windows and unlocked broadcast windows keep the user's size.
-pub fn pins_size(win: impl Into<ManagedWindow>, resizable: bool) -> bool {
+pub fn pins_size(win: impl Into<AppWindow>, resizable: bool) -> bool {
     let win = win.into();
     match win {
-        ManagedWindow::Input | ManagedWindow::Settings | ManagedWindow::Script => false,
-        ManagedWindow::Overlay(_) if resizable => false,
+        AppWindow::Input | AppWindow::Settings | AppWindow::Script => false,
+        AppWindow::Overlay(_) if resizable => false,
         _ => true,
     }
 }
@@ -104,8 +92,8 @@ pub(super) struct Slot {
 }
 
 pub struct WindowManager {
-    pub(super) slots: HashMap<ManagedWindow, Slot>,
-    pub(super) by_window: HashMap<WindowId, ManagedWindow>,
+    pub(super) slots: HashMap<AppWindow, Slot>,
+    pub(super) by_window: HashMap<WindowId, AppWindow>,
     next_custom_id: u64,
     pub monitors: Vec<MonitorInfo>,
     pub geometry: GeometryStore,
@@ -122,7 +110,7 @@ pub struct WindowManager {
     input_snap_epoch: u64,
     /// Last snapped `(x, y)` position to avoid re-triggering on echo `Moved` events.
     last_snapped_input: Option<(f64, f64)>,
-    focus_requests: Vec<ManagedWindow>,
+    focus_requests: Vec<AppWindow>,
 }
 
 impl Default for WindowManager {
@@ -163,25 +151,23 @@ pub(super) fn overlaps(a: Placement, b: Placement) -> bool {
 }
 
 impl WindowManager {
-    pub fn window_for_id(&self, id: WindowId) -> Option<ManagedWindow> {
-        WindowKind::from_id(id)
-            .map(ManagedWindow::from)
-            .or_else(|| self.by_window.get(&id).cloned())
+    pub fn window_for_id(&self, id: WindowId) -> Option<AppWindow> {
+        AppWindow::from_fixed_id(id).or_else(|| self.by_window.get(&id).cloned())
     }
 
-    pub fn window_id(&self, win: &ManagedWindow) -> Option<WindowId> {
-        win.fixed_window_id()
+    pub fn window_id(&self, win: &AppWindow) -> Option<WindowId> {
+        win.fixed_id()
             .or_else(|| self.slots.get(win).and_then(|s| s.window_id))
     }
 
-    pub fn is_open(&self, win: impl Into<ManagedWindow>) -> bool {
+    pub fn is_open(&self, win: impl Into<AppWindow>) -> bool {
         self.slots.get(&win.into()).is_some_and(|s| s.ready)
     }
 
     pub fn open_script(&mut self) {
         self.script_wanted = true;
-        if self.is_open(WindowKind::Script) {
-            self.request_focus(WindowKind::Script);
+        if self.is_open(AppWindow::Script) {
+            self.request_focus(AppWindow::Script);
         }
     }
 
@@ -203,8 +189,8 @@ impl WindowManager {
 
     pub fn request_settings(&mut self) {
         self.settings_wanted = true;
-        if self.is_open(WindowKind::Settings) {
-            self.request_focus(WindowKind::Settings);
+        if self.is_open(AppWindow::Settings) {
+            self.request_focus(AppWindow::Settings);
         }
     }
 
@@ -220,14 +206,14 @@ impl WindowManager {
         self.tray_hint_wanted = false;
     }
 
-    pub fn request_focus(&mut self, win: impl Into<ManagedWindow>) {
+    pub fn request_focus(&mut self, win: impl Into<AppWindow>) {
         let win = win.into();
         if !self.focus_requests.contains(&win) {
             self.focus_requests.push(win);
         }
     }
 
-    pub fn take_focus_requests(&mut self) -> Vec<ManagedWindow> {
+    pub fn take_focus_requests(&mut self) -> Vec<AppWindow> {
         std::mem::take(&mut self.focus_requests)
     }
 
@@ -247,7 +233,7 @@ impl WindowManager {
         if epoch != self.input_snap_epoch {
             return None;
         }
-        let frame = self.frame(WindowKind::Input)?;
+        let frame = self.frame(AppWindow::Input)?;
         let (sx, sy) = snap_input_frame(frame, &self.monitors)?;
         self.last_snapped_input = Some((sx, sy));
         Some((sx as f32, sy as f32))
@@ -255,9 +241,9 @@ impl WindowManager {
 
     /// Whether to ask for `win`'s window: it is neither open nor asked for.
     /// Asking once more before it is ready would open it twice.
-    pub fn should_open(&mut self, win: impl Into<ManagedWindow>) -> Option<WindowId> {
+    pub fn should_open(&mut self, win: impl Into<AppWindow>) -> Option<WindowId> {
         let win = win.into();
-        let fixed = win.fixed_window_id();
+        let fixed = win.fixed_id();
         let next_custom = &mut self.next_custom_id;
         let slot = self.slots.entry(win.clone()).or_insert_with(|| {
             let wid = fixed.unwrap_or_else(|| {
@@ -285,13 +271,13 @@ impl WindowManager {
         open.then_some(wid)
     }
 
-    pub fn handle(&self, win: impl Into<ManagedWindow>) -> Option<&WindowHandle> {
+    pub fn handle(&self, win: impl Into<AppWindow>) -> Option<&WindowHandle> {
         self.slots.get(&win.into()).and_then(|s| s.handle.as_ref())
     }
 
-    pub fn ready(&mut self, win: impl Into<ManagedWindow>, handle: WindowHandle) {
+    pub fn ready(&mut self, win: impl Into<AppWindow>, handle: WindowHandle) {
         let win = win.into();
-        let fixed = win.fixed_window_id();
+        let fixed = win.fixed_id();
         let slot = self.slots.entry(win.clone()).or_default();
         if slot.window_id.is_none() {
             slot.window_id = fixed;
@@ -308,9 +294,9 @@ impl WindowManager {
     }
 
     #[cfg(test)]
-    pub(super) fn ready_for_test(&mut self, win: impl Into<ManagedWindow>) {
+    pub(super) fn ready_for_test(&mut self, win: impl Into<AppWindow>) {
         let win = win.into();
-        let fixed = win.fixed_window_id();
+        let fixed = win.fixed_id();
         let slot = self.slots.entry(win.clone()).or_default();
         if slot.window_id.is_none() {
             slot.window_id = fixed;
@@ -326,7 +312,7 @@ impl WindowManager {
         slot.placed = false;
     }
 
-    pub fn closed(&mut self, id: WindowId) -> Option<ManagedWindow> {
+    pub fn closed(&mut self, id: WindowId) -> Option<AppWindow> {
         let win = self.window_for_id(id)?;
         self.by_window.remove(&id);
         if let Some(slot) = self.slots.remove(&win)
@@ -335,26 +321,26 @@ impl WindowManager {
             self.by_window.remove(&wid);
         }
         match win {
-            ManagedWindow::Settings => self.settings_wanted = false,
-            ManagedWindow::TrayHint => self.tray_hint_wanted = false,
-            ManagedWindow::Script => self.script_wanted = false,
+            AppWindow::Settings => self.settings_wanted = false,
+            AppWindow::TrayHint => self.tray_hint_wanted = false,
+            AppWindow::Script => self.script_wanted = false,
             _ => {}
         }
         Some(win)
     }
 
-    pub fn frame(&self, win: impl Into<ManagedWindow>) -> Option<Placement> {
+    pub fn frame(&self, win: impl Into<AppWindow>) -> Option<Placement> {
         self.slots.get(&win.into()).and_then(|s| s.frame)
     }
 
     /// Maximized and minimized input bounds must not replace its restored frame.
     pub(crate) fn record_geometry(
         &mut self,
-        win: impl Into<ManagedWindow>,
+        win: impl Into<AppWindow>,
         geometry: nana_ui_platform::WindowGeometry,
     ) {
         let win = win.into();
-        if win == ManagedWindow::Input
+        if win == AppWindow::Input
             && (geometry.maximized
                 || geometry.logical_size.0 <= 0.0
                 || geometry.logical_size.1 <= 0.0)
@@ -367,7 +353,7 @@ impl WindowManager {
     /// The window moved or resized (logical coordinates).
     pub fn moved(
         &mut self,
-        win: impl Into<ManagedWindow>,
+        win: impl Into<AppWindow>,
         position: Option<(f32, f32)>,
         size: (f32, f32),
     ) {
@@ -385,14 +371,14 @@ impl WindowManager {
         };
         let slot = self.slots.entry(win.clone()).or_default();
         if slot.window_id.is_none() {
-            slot.window_id = win.fixed_window_id();
+            slot.window_id = win.fixed_id();
         }
         slot.frame = Some(frame);
         if slot.placed
             && prev != Some(frame)
             && !matches!(
                 win,
-                ManagedWindow::Settings | ManagedWindow::Quick | ManagedWindow::TrayHint
+                AppWindow::Settings | AppWindow::Quick | AppWindow::TrayHint
             )
             && !self.monitors.is_empty()
         {
@@ -411,10 +397,10 @@ impl WindowManager {
         let [px, py, pw, ph] = primary.work_area;
         let margin = 24.0;
         let input_rect = self
-            .frame(WindowKind::Input)
+            .frame(AppWindow::Input)
             .or_else(|| {
                 self.geometry
-                    .restore(&self.monitors, WindowKind::Input.key())
+                    .restore(&self.monitors, AppWindow::Input.key().as_ref())
             })
             .unwrap_or_else(|| {
                 let iw = f64::from(INPUT_SIZE.0);
@@ -472,22 +458,22 @@ impl WindowManager {
     }
 
     #[cfg(test)]
-    pub(super) fn default_place(&self, kind: WindowKind, size: (f32, f32)) -> Option<(f32, f32)> {
-        self.default_place_for(&ManagedWindow::from(kind), None, size)
+    pub(super) fn default_place(&self, win: &AppWindow, size: (f32, f32)) -> Option<(f32, f32)> {
+        self.default_place_for(win, None, size)
     }
 
     /// Default spot: input bottom-centre of the primary work area, display
     /// above it, history at the right edge, Script beside Input.
     pub(super) fn default_place_for(
         &self,
-        win: &ManagedWindow,
+        win: &AppWindow,
         custom_index: Option<usize>,
         size: (f32, f32),
     ) -> Option<(f32, f32)> {
-        if *win == ManagedWindow::Script {
+        if *win == AppWindow::Script {
             return self.place_companion(size);
         }
-        if matches!(win, ManagedWindow::Overlay(OverlayId::Custom(_))) {
+        if matches!(win, AppWindow::Overlay(OverlayId::Custom(_))) {
             return self.custom_default_place(custom_index.unwrap_or(0));
         }
         let m = self
@@ -498,7 +484,7 @@ impl WindowManager {
         let [x, y, w, h] = m.work_area;
         let (sw, sh) = (f64::from(size.0), f64::from(size.1));
         let margin = 24.0;
-        let display_h = if *win == ManagedWindow::Overlay(OverlayId::Display) {
+        let display_h = if *win == AppWindow::Overlay(OverlayId::Display) {
             sh
         } else {
             200.0
@@ -507,7 +493,7 @@ impl WindowManager {
         let compact_margin = 16.0;
         let compact_edge = if w < 1320.0 { 0.0 } else { compact_margin };
         let (px, py) = match win {
-            ManagedWindow::Input => {
+            AppWindow::Input => {
                 if stack_display_top || f64::from(INPUT_SIZE.0) + compact_margin * 2.0 > w {
                     (x + (w - sw) / 2.0, y + h - sh - margin)
                 } else {
@@ -516,7 +502,7 @@ impl WindowManager {
                     (x + w - sw - compact_edge, y + h - sh - compact_margin)
                 }
             }
-            ManagedWindow::Overlay(OverlayId::Display) => {
+            AppWindow::Overlay(OverlayId::Display) => {
                 if stack_display_top {
                     (
                         x + (w - sw) / 2.0,
@@ -527,22 +513,20 @@ impl WindowManager {
                     (x + compact_edge, y + compact_margin)
                 }
             }
-            ManagedWindow::Overlay(OverlayId::Lyrics) => (x + (w - sw) / 2.0, y + margin),
-            ManagedWindow::Overlay(OverlayId::History) => (x + w - sw - margin, y + (h - sh) / 2.0),
-            ManagedWindow::Overlay(OverlayId::Danmaku) => (x + margin, y + (h - sh) / 2.0),
-            ManagedWindow::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
-            ManagedWindow::Quick => (x + (w - sw) / 2.0, y + h * 0.25),
-            ManagedWindow::TrayHint => {
-                (x + w - sw - TRAY_HINT_MARGIN, y + h - sh - TRAY_HINT_MARGIN)
-            }
-            ManagedWindow::Script | ManagedWindow::Overlay(OverlayId::Custom(_)) => {
+            AppWindow::Overlay(OverlayId::Lyrics) => (x + (w - sw) / 2.0, y + margin),
+            AppWindow::Overlay(OverlayId::History) => (x + w - sw - margin, y + (h - sh) / 2.0),
+            AppWindow::Overlay(OverlayId::Danmaku) => (x + margin, y + (h - sh) / 2.0),
+            AppWindow::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
+            AppWindow::Quick => (x + (w - sw) / 2.0, y + h * 0.25),
+            AppWindow::TrayHint => (x + w - sw - TRAY_HINT_MARGIN, y + h - sh - TRAY_HINT_MARGIN),
+            AppWindow::Script | AppWindow::Overlay(OverlayId::Custom(_)) => {
                 unreachable!("handled above")
             }
         };
         Some((px.max(x) as f32, py.max(y) as f32))
     }
 
-    pub fn forget(&mut self, win: impl Into<ManagedWindow>) {
+    pub fn forget(&mut self, win: impl Into<AppWindow>) {
         let win = win.into();
         let key = win.key();
         self.geometry.forget(key.as_ref());
@@ -577,7 +561,7 @@ impl WindowManager {
     }
 
     /// Declaratively reconcile every managed window: open missing windows whose
-    /// `spec.open` is true (once `WindowKind::Input` is open), apply bounds /
+    /// `spec.open` is true (once `AppWindow::Input` is open), apply bounds /
     /// passthrough / topmost / resizable / visibility / focus, and return the
     /// resulting platform commands.
     pub fn reconcile(
@@ -590,7 +574,6 @@ impl WindowManager {
         quick_visible: bool,
     ) -> Vec<WindowCommand> {
         self.reconcile_with_scenes(
-            skin,
             skin,
             &std::collections::BTreeMap::new(),
             &HashMap::new(),
@@ -606,9 +589,8 @@ impl WindowManager {
     pub fn reconcile_with_scenes(
         &mut self,
         skin: &PreparedSkin,
-        lyrics_skin: &PreparedSkin,
         external_templates: &std::collections::BTreeMap<String, nanatype_template::TemplateSpec>,
-        custom_skins: &crate::ui::stage::CustomOverlaySkins,
+        overlay_skins: &crate::ui::stage::OverlaySkins,
         settings: &Settings,
         locale: crate::i18n::Locale,
         system_text: Option<f32>,
@@ -617,17 +599,17 @@ impl WindowManager {
     ) -> Vec<WindowCommand> {
         let mut out = Vec::new();
         let monitors_known = !self.monitors.is_empty();
-        let input_open = self.is_open(WindowKind::Input);
+        let input_open = self.is_open(AppWindow::Input);
         let focus_requests = self.take_focus_requests();
 
         // Close or prune dynamic custom scene overlays no longer in `settings.overlays.custom`.
-        let stale_custom: Vec<ManagedWindow> = self
+        let stale_custom: Vec<AppWindow> = self
             .slots
             .keys()
             .filter(|win| {
                 matches!(
                     win,
-                    ManagedWindow::Overlay(OverlayId::Custom(cid))
+                    AppWindow::Overlay(OverlayId::Custom(cid))
                         if !settings.overlays.custom.iter().any(|c| &c.id == cid)
                 )
             })
@@ -656,9 +638,9 @@ impl WindowManager {
         }
 
         let lyrics_active = super::lyrics_active(settings);
-        let targets: Vec<(ManagedWindow, Option<usize>)> = WindowKind::ALL
+        let targets: Vec<(AppWindow, Option<usize>)> = AppWindow::FIXED
             .into_iter()
-            .map(|k| (ManagedWindow::from(k), None))
+            .map(|w| (w, None))
             .chain(
                 settings
                     .overlays
@@ -667,7 +649,7 @@ impl WindowManager {
                     .enumerate()
                     .map(|(idx, cfg)| {
                         (
-                            ManagedWindow::Overlay(OverlayId::Custom(cfg.id.clone())),
+                            AppWindow::Overlay(OverlayId::Custom(cfg.id.clone())),
                             Some(idx),
                         )
                     }),
@@ -675,71 +657,61 @@ impl WindowManager {
             .collect();
 
         for (target, custom_idx) in targets {
-            let eff_skin = if target == ManagedWindow::Overlay(OverlayId::Lyrics) {
-                lyrics_skin
-            } else {
-                skin
-            };
+            let eff_skin = target
+                .overlay()
+                .and_then(|ov| overlay_skins.get(ov).map(|(sk, _)| sk.as_ref()))
+                .unwrap_or(skin);
             let size = match &target {
-                ManagedWindow::Overlay(overlay) => overlay.size_with_templates(
-                    skin,
-                    lyrics_skin,
-                    external_templates,
-                    custom_skins,
-                    settings,
-                ),
-                _ => {
-                    let kind = target.kind().expect("non-overlay has WindowKind");
-                    own_size(kind, zoom(kind, settings, system_text))
-                        .unwrap_or_else(|| size_of(kind, eff_skin, settings))
+                AppWindow::Overlay(overlay) => {
+                    overlay.size_with_templates(skin, overlay_skins, external_templates, settings)
                 }
+                _ => own_size(&target, zoom(&target, settings, system_text))
+                    .unwrap_or_else(|| size_of(&target, eff_skin, settings)),
             };
             let mut d = desired_window(&target, settings, input_visible, size);
-            if target == ManagedWindow::Overlay(OverlayId::Danmaku)
-                && !settings.history.chat.separate
-            {
+            if target == AppWindow::Overlay(OverlayId::Danmaku) && !settings.history.chat.separate {
                 d.visible = false;
             }
-            if target == ManagedWindow::Quick {
+            if target == AppWindow::Quick {
                 d.visible = quick_visible;
             }
 
             let close_on_inactive = match &target {
-                ManagedWindow::TrayHint => !self.tray_hint_wanted,
-                ManagedWindow::Script => !self.script_wanted,
-                ManagedWindow::Overlay(OverlayId::Lyrics) => !lyrics_active,
+                AppWindow::TrayHint => !self.tray_hint_wanted,
+                AppWindow::Script => !self.script_wanted,
+                AppWindow::Overlay(OverlayId::Lyrics) => !lyrics_active,
                 _ => false,
             };
             if close_on_inactive {
                 if let Some(slot) = self.slots.get_mut(&target)
                     && slot.ready
                     && !slot.closing
-                    && let Some(id) = slot.window_id.or_else(|| target.fixed_window_id())
+                    && let Some(id) = slot.window_id.or_else(|| target.fixed_id())
                 {
                     slot.closing = true;
                     out.push(WindowCommand::Close(id));
                 }
                 continue;
             }
-            if target == ManagedWindow::TrayHint {
+            if target == AppWindow::TrayHint {
                 d.visible = true;
             }
 
             let wants_open = match &target {
-                ManagedWindow::Input => false, // Primary window opens at startup.
-                ManagedWindow::Script => input_open && self.script_wanted,
-                ManagedWindow::Settings => self.settings_wanted,
-                ManagedWindow::Quick => {
+                AppWindow::Input => false, // Primary window opens at startup.
+                AppWindow::Script => input_open && self.script_wanted,
+                AppWindow::Settings => self.settings_wanted,
+                AppWindow::Quick => {
                     input_open
                         && (settings.general.input_presence == InputPresence::Summon
                             || quick_visible)
                 }
-                ManagedWindow::TrayHint => input_open && monitors_known && self.tray_hint_wanted,
-                ManagedWindow::Overlay(OverlayId::Danmaku) => {
+                AppWindow::TrayHint => input_open && monitors_known && self.tray_hint_wanted,
+                AppWindow::Overlay(OverlayId::Danmaku) => {
                     input_open && settings.history.chat.separate
                 }
-                ManagedWindow::Overlay(OverlayId::Lyrics) => input_open && lyrics_active,
-                ManagedWindow::Overlay(_) => input_open,
+                AppWindow::Overlay(OverlayId::Lyrics) => input_open && lyrics_active,
+                AppWindow::Overlay(_) => input_open,
             };
 
             if wants_open && let Some(id) = self.should_open(&target) {
@@ -763,24 +735,20 @@ impl WindowManager {
                 continue;
             }
             let handle = slot.handle.clone();
-            let Some(id) = slot.window_id.or_else(|| target.fixed_window_id()) else {
+            let Some(id) = slot.window_id.or_else(|| target.fixed_id()) else {
                 continue;
             };
             let prev = slot.applied.clone();
             // The quick bar opens centred each time, wherever it was left.
-            if target == ManagedWindow::Quick
-                && d.visible
-                && !prev.as_ref().is_some_and(|p| p.visible)
+            if target == AppWindow::Quick && d.visible && !prev.as_ref().is_some_and(|p| p.visible)
             {
                 slot.placed = false;
             }
             if !slot.placed && monitors_known {
-                let min_size = target
-                    .kind()
-                    .and_then(|kind| minimum_size(kind, zoom(kind, settings, system_text)));
+                let min_size = minimum_size(&target, zoom(&target, settings, system_text));
                 let (pos, size) = match (&target, placement) {
                     // Ordinary resizable windows restore their saved width & height too.
-                    (ManagedWindow::Input, Some(p)) => {
+                    (AppWindow::Input, Some(p)) => {
                         let (mw, mh) = min_size.unwrap_or(INPUT_MIN);
                         if p.h < mh {
                             // Legacy compact strip geometry (< 380px tall): migrate to the new
@@ -807,7 +775,7 @@ impl WindowManager {
                             ((p.x as f32, p.y as f32), size)
                         }
                     }
-                    (ManagedWindow::Script, Some(p)) => {
+                    (AppWindow::Script, Some(p)) => {
                         let (mw, mh) = min_size.unwrap_or(SCRIPT_MIN);
                         let size = ((p.w as f32).max(mw as f32), (p.h as f32).max(mh as f32));
                         ((p.x as f32, p.y as f32), size)
@@ -845,22 +813,20 @@ impl WindowManager {
                 continue;
             };
             if prev.as_ref().map(|p| p.passthrough) != Some(d.passthrough)
-                && target != ManagedWindow::Settings
+                && target != AppWindow::Settings
             {
                 out.push(WindowCommand::SetMousePassthrough {
                     id,
                     enabled: d.passthrough,
                 });
             }
-            if prev.as_ref().map(|p| p.on_top) != Some(d.on_top)
-                && target != ManagedWindow::Settings
-            {
+            if prev.as_ref().map(|p| p.on_top) != Some(d.on_top) && target != AppWindow::Settings {
                 out.push(WindowCommand::SetAlwaysOnTop {
                     id,
                     always_on_top: d.on_top,
                 });
             }
-            if target == ManagedWindow::Input
+            if target == AppWindow::Input
                 && prev
                     .as_ref()
                     .map_or(d.shadow != WindowShadow::Auto, |p| p.shadow != d.shadow)
