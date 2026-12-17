@@ -56,7 +56,7 @@ impl Default for EditorBridge {
             completion_retries: COMPLETION_RETRIES,
             last_completion_row: None,
             editor_fx: None,
-            clipboard: EditorClipboard::default(),
+            clipboard: EditorClipboard,
         }
     }
 }

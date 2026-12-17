@@ -45,7 +45,7 @@ pub(super) fn stroke_time_job(
     let engine = nana_ui::NanaTextShaper::default().text_engine()?;
     let engine = engine.lock().unwrap_or_else(|e| e.into_inner());
     let mut cached_font = None;
-    walk_shaped_glyphs(&layout, |g| {
+    walk_shaped_glyphs(layout, |g| {
         if cached_font
             .as_ref()
             .is_none_or(|&(id, _, _)| id != g.run.font)

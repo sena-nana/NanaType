@@ -567,7 +567,7 @@ fn hotword_chips(ui: Ui) -> Row {
             )
             .children(dismissible_term_chips(
                 ui,
-                &list,
+                list,
                 None,
                 SettingsMsg::RemoveSpeechHotword,
             ))

@@ -69,7 +69,7 @@ fn words(ui: Ui) -> Row {
             }
             widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                 .children((
-                    dismissible_term_chips(ui, &list, Some(SHOWN_WORDS), |gone| {
+                    dismissible_term_chips(ui, list, Some(SHOWN_WORDS), |gone| {
                         SettingsMsg::RemoveAlertWord(gone)
                     }),
                     widget(

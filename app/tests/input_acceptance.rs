@@ -1022,7 +1022,7 @@ fn windows_system_clipboard_round_trip_and_image_fallback() {
         }
     }
     let _restore = ClipboardRestore(Some(snapshot));
-    let mut services = EditorClipboard::default();
+    let mut services = EditorClipboard;
     services.write_clipboard("NanaType 离屏验收 👩‍💻").unwrap();
     assert_eq!(
         services.read_clipboard().unwrap().as_deref(),

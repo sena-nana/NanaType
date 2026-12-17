@@ -729,6 +729,7 @@ fn color(c: nanatype_model::Rgba8) -> [f32; 4] {
     [linear(c.r), linear(c.g), linear(c.b), c.a as f32 / 255.]
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_shader_view(
     ui: Stage,
     source: Source,
