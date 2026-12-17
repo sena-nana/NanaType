@@ -111,7 +111,7 @@ fn shot(
             .unwrap_or(1.0);
         let mut session =
             RuntimeAgentSession::new_scaled(doc, w, h, scale * zoom).expect("session");
-        session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+        session.set_gpu_renderers(nanatype::ui::effects::renderers());
         if std::env::var_os("NANATYPE_SNAPSHOT_TRANSPARENT").is_some() {
             session.set_clear(Some([0.0; 4]));
         }

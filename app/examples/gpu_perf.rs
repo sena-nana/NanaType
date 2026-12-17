@@ -292,7 +292,7 @@ fn main() {
                 .unwrap()
             })
             .collect();
-        let renderers = nanatype::ui::sweep::renderers();
+        let renderers = nanatype::ui::effects::renderers();
         let mut trials = Vec::new();
         for trial in 0..3 {
             let mut cpu = Vec::new();
@@ -361,7 +361,7 @@ fn main() {
                         let track_ui = *ui;
                         let runtime_animation = dialogue::display_animating(*track_ui, ms);
                         let animate = runtime_animation
-                            || nanatype::ui::sweep::animating(*track_ui)
+                            || nanatype::ui::effects::sweep::animating(*track_ui)
                             || nanatype::ui::shader_effects::animating(*track_ui);
                         if runtime_animation {
                             track_ui.display.now.set(ms);

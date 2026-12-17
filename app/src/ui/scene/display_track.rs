@@ -1183,7 +1183,7 @@ fn input_skin_layer(
 fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView {
     let source = ctx.source;
     let materials_enabled = super::super::materials::enabled(ui);
-    let sweep = super::super::sweep::effective(&resolved.dialogue.sweep).then(|| {
+    let sweep = super::super::effects::sweep::effective(&resolved.dialogue.sweep).then(|| {
         let surface = ctx.box_surface_for(resolved, materials_enabled);
         let spec = resolved.dialogue.sweep.clone();
         dynamic(
@@ -1195,7 +1195,9 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
                         Source::Preview => false,
                     }
             },
-            move |animated| super::super::sweep::view(surface.clone(), spec.clone(), *animated),
+            move |animated| {
+                super::super::effects::sweep::view(surface.clone(), spec.clone(), *animated)
+            },
         )
         .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; })
         .into_any()

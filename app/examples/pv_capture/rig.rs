@@ -94,7 +94,7 @@ impl Rig {
         transparent: bool,
     ) -> usize {
         let mut session = RuntimeAgentSession::new_scaled(doc, w, h, scale).expect("session");
-        session.set_gpu_renderers(ui::sweep::renderers());
+        session.set_gpu_renderers(ui::effects::renderers());
         if transparent {
             session.set_clear(Some([0.0; 4]));
         }

@@ -1059,7 +1059,7 @@ mod decor_tests {
                 .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
-            session.set_gpu_renderers(super::super::sweep::renderers());
+            session.set_gpu_renderers(super::super::effects::renderers());
             session.set_clear(Some([0.0; 4]));
             session.flush().unwrap();
             let start = std::time::Instant::now();
@@ -1226,7 +1226,7 @@ mod sticker_reveal_tests {
         let mut session = RuntimeAgentSession::new(doc, SIZE.width, SIZE.height).unwrap();
         crate::clock::capture_at(1000, || session.flush().unwrap());
         let mut painter = OffscreenSnapshots::new().unwrap();
-        let renderers = super::super::sweep::renderers();
+        let renderers = super::super::effects::renderers();
         let textures = red_sticker(&painter, &slot);
         let seen = at
             .iter()
@@ -1340,7 +1340,7 @@ mod reveal_end_tests {
         });
         let mut session = RuntimeAgentSession::new(doc, SIZE.width, SIZE.height).unwrap();
         let mut painter = OffscreenSnapshots::new().unwrap();
-        let renderers = super::super::sweep::renderers();
+        let renderers = super::super::effects::renderers();
         let mut left = Vec::new();
         for ms in (1000..=1600).step_by(16) {
             session

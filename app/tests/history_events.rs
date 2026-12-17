@@ -108,7 +108,7 @@ fn render(
     let mut session = common::session().themed(false).mount(w, h, move || {
         nanatype::ui::scene::history_window(ui).into_any()
     });
-    session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.flush().unwrap();
     let (size, rgba) = session.screenshot_rgba().unwrap();
     if let Ok(dir) = std::env::var("NANATYPE_EVENT_CAPTURES") {
@@ -197,7 +197,7 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
         620,
         move || nanatype::ui::scene::history_window(ui).into_any(),
     );
-    session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.flush().unwrap();
     let (_, chat) = session.screenshot_rgba().unwrap();
     assert!(chat == fallback, "an undressed event must look like chat");

@@ -8,13 +8,13 @@
 
 内蔵スキンがシステムフォント名だけを指定していると、そのフォントが入っていないパソコンでは普通の UI フォントで代用され、ポケットピクセルや水墨のようなスキンは持ち味を失ってしまいます。ここでは、アプリに同梱しているオープンソースフォント、それをアプリに組み込む方法、今後フォントを追加するときの決まりを説明します。
 
-> **現状**：Fusion Pixel、霞鹜文楷（LXGW WenKai）、Tangerine Bold の 3 書体を同梱しています。前の 2 つは 2026-10-13 に公式 GitHub Release から、Tangerine は 2026-10-18 に Google Fonts から取得しました。ライセンス、入手元、SHA-256、サブセット化の記録は [crates/theme/fonts/README.md](../../crates/theme/fonts/README.md) にあります。
+> **現状**：Fusion Pixel、霞鹜文楷（LXGW WenKai）、Tangerine Bold の 3 書体を同梱しています。前の 2 つは 2026-10-13 に公式 GitHub Release から、Tangerine は 2026-10-18 に Google Fonts から取得しました。ライセンス、入手元、SHA-256、サブセット化の記録は [crates/skin/fonts/README.md](../../crates/skin/fonts/README.md) にあります。
 
 ## 仕組み
 
-- フォントは `crates/theme/fonts/<名前>.ttf`（または `.otf`）に置き、隣に同名のライセンス `<名前>.LICENSE.txt`（上流の `OFL.txt` を著作権表示行も含めてそのままコピーしたもの）が必須です。ライセンスのないフォントは使われず、テストが失敗します。
+- フォントは `crates/skin/fonts/<名前>.ttf`（または `.otf`）に置き、隣に同名のライセンス `<名前>.LICENSE.txt`（上流の `OFL.txt` を著作権表示行も含めてそのままコピーしたもの）が必須です。ライセンスのないフォントは使われず、テストが失敗します。
 - スキンでは `file = "builtin:fonts/<名前>.ttf"` と書きます。ユーザースキンからも参照できます。パスはフォントフォルダーの外に出られません。
-- フォントは実行ファイルに埋め込みません。パッケージスクリプトがフォントとライセンスをパッケージの `runtime/resources/fonts/`（macOS は `Contents/Resources/fonts/`）へコピーし、Cargo フィーチャー `builtin-fonts`（アプリではデフォルトで有効）が有効なとき、初回使用時に一度だけ読み込みます。開発ビルドは `crates/theme/fonts/` を直接読み、環境変数 `NANATYPE_BUILTIN_FONTS` で別のフォルダーを指定できます。フォルダーがない場合は「含まれていない」扱いです。
+- フォントは実行ファイルに埋め込みません。パッケージスクリプトがフォントとライセンスをパッケージの `runtime/resources/fonts/`（macOS は `Contents/Resources/fonts/`）へコピーし、Cargo フィーチャー `builtin-fonts`（アプリではデフォルトで有効）が有効なとき、初回使用時に一度だけ読み込みます。開発ビルドは `crates/skin/fonts/` を直接読み、環境変数 `NANATYPE_BUILTIN_FONTS` で別のフォルダーを指定できます。フォルダーがない場合は「含まれていない」扱いです。
 - NanaUI への登録は、そのフォントを使うスキンを選んだときだけ行います（`app/src/skin_fonts.rs`）。本文・名札・装飾の 3 つの役割や複数のスキンが同じフォントを共有していても登録は 1 回だけで、使わないスキンに切り替えると登録を解除します。登録にはフォントファイル自身のファミリー名（下表参照）を使い、`families` の先頭に置きます。
 - 今回のビルドに含まれていないフォントはエラーにならず、そのまま `families` にフォールバックします。`fonts/` にまったく存在しない名前には警告を出します（たいていは綴りの間違いです）。
 - スキン一覧で「代替フォント」の印が付くのは、`families` のどのフォントも使えず（インストール済み、または NanaUI 同梱の Noto Sans SC）、使える同梱フォントファイルもない場合だけです。
@@ -63,7 +63,7 @@ Fusion Pixel のグリフの一部は Ark Pixel（OFL-1.1、TakWolf）、Cubic 1
 
 ## サブセット化
 
-fontTools（`pip install fonttools`）の `pyftsubset` を使います。コマンドと文字表の作り方は [crates/theme/fonts/README.md](../../crates/theme/fonts/README.md) を参照してください。要点：
+fontTools（`pip install fonttools`）の `pyftsubset` を使います。コマンドと文字表の作り方は [crates/skin/fonts/README.md](../../crates/skin/fonts/README.md) を参照してください。要点：
 
 - name レコードはすべて残します。OFL は著作権表示とライセンス表示をフォントに残すよう求めており、ファミリー名もそのまま残さないとスキンと一致しません。
 - 文字表：GB2312（ピクセルフォントは第一・第二水準、文楷は《通用規範漢字表》の 3,500 字の代わりに第一水準の 3,755 字）+ `*.ftl`、内蔵スキン、`app/` のソースを走査して得たすべての非 ASCII 文字 + かな、CJK 約物、全角文字などいくつかの範囲。
@@ -79,14 +79,14 @@ fontTools（`pip install fonttools`）の `pyftsubset` を使います。コマ�
 
 OFL 1.1 第 2 条は、すべての複製に著作権表示とライセンス全文を添えるよう求めています。このリポジトリでは次のようにしています。
 
-- `crates/theme/fonts/<名前>.LICENSE.txt`：上流のライセンスをそのままコピーしたもの（ビルドで必須）。フォントと一緒にアプリに組み込まれます（`BuiltinFont::license`）。
+- `crates/skin/fonts/<名前>.LICENSE.txt`：上流のライセンスをそのままコピーしたもの（ビルドで必須）。フォントと一緒にアプリに組み込まれます（`BuiltinFont::license`）。
 - **情報ページ**：「オープンソースフォント」の行のトグルを開くとスクロールできるパネルが展開し、今回のビルドに埋め込まれたフォントを 1 つずつ一覧します。ファミリー名、作者、バージョン、ライセンス名とライセンス全文です（どれも埋め込んだフォントとライセンスから読み取ります。フォントなしのビルドではこの行は表示されません）。
-- **インストーラー**：`packaging/nanatype.iss` が `crates/theme/fonts/*.LICENSE.txt`、`packaging/licenses/`（NanaUI 同梱の Noto Sans SC 用の `NotoSansSC-OFL.txt`）、リポジトリ直下の `THIRD_PARTY_NOTICES.md`、パッケージ作成時に生成する `rust-crates.txt`（各 Rust 依存クレート自身のライセンスファイルと、パッケージに含まれないテキストを補う `packaging/crate-licenses/`）を `{app}\licenses\` にインストールします。`scripts/package.ps1 -Portable` の圧縮ファイルにも同じ `licenses/` フォルダーが入っています。
+- **インストーラー**：`packaging/nanatype.iss` が `crates/skin/fonts/*.LICENSE.txt`、`packaging/licenses/`（NanaUI 同梱の Noto Sans SC 用の `NotoSansSC-OFL.txt`）、リポジトリ直下の `THIRD_PARTY_NOTICES.md`、パッケージ作成時に生成する `rust-crates.txt`（各 Rust 依存クレート自身のライセンスファイルと、パッケージに含まれないテキストを補う `packaging/crate-licenses/`）を `{app}\licenses\` にインストールします。`scripts/package.ps1 -Portable` の圧縮ファイルにも同じ `licenses/` フォルダーが入っています。
 - リポジトリ直下の [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) にクレジットをまとめています。フォント、`dxcompiler.dll`、すべての Rust 依存クレートです（後者は `python3 scripts/third-party-notices.py` が `cargo metadata --offline` から生成し、CI は `--check` で内容が古くなっていないか、各依存にライセンス表記があるかを確認します）。
 
 ## フォントを追加する手順
 
 1. 公式 Release からダウンロードし、ライセンス（OFL-1.1、または同様にソフトウェアとの同梱配布を認めるライセンス）と予約フォント名を確認して、バージョンと SHA-256 を控えます。
-2. 上の方法でサブセット化して `crates/theme/fonts/` に置き、隣に `<名前>.LICENSE.txt` を置きます。`crates/theme/fonts/README.md` に入手元、バージョン、SHA-256、サブセット化コマンドと日付を記録し、`THIRD_PARTY_NOTICES.md` にクレジットを加えます。
+2. 上の方法でサブセット化して `crates/skin/fonts/` に置き、隣に `<名前>.LICENSE.txt` を置きます。`crates/skin/fonts/README.md` に入手元、バージョン、SHA-256、サブセット化コマンドと日付を記録し、`THIRD_PARTY_NOTICES.md` にクレジットを加えます。
 3. スキンに `file = "builtin:fonts/<名前>.ttf"` と書き、`families` はフォールバックとしてそのままにします。
-4. `cargo test -p nanatype-theme`：埋め込んだ各フォントが解析できること、ライセンスが付いていること、合計が予算内であること、各内蔵スキンの `builtin:` 参照が `fonts/` に存在することをテストが確認します。
+4. `cargo test -p nanatype-skin`：埋め込んだ各フォントが解析できること、ライセンスが付いていること、合計が予算内であること、各内蔵スキンの `builtin:` 参照が `fonts/` に存在することをテストが確認します。

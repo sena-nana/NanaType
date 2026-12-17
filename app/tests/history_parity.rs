@@ -105,7 +105,7 @@ fn every_builtin_message_log_renders_its_rows() {
             let mut session = common::session().themed(false).mount(w, 720, move || {
                 nanatype::ui::scene::history_window(ui).into_any()
             });
-            session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+            session.set_gpu_renderers(nanatype::ui::effects::renderers());
             session.flush().unwrap();
             let (size, rgba) = session.screenshot_rgba().unwrap();
             assert!(

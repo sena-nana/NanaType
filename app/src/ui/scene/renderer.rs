@@ -2202,7 +2202,7 @@ mod tests {
                 .mount_view_root(id, move || render_scene(input.clone()))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, 476, 144).unwrap();
-            session.set_gpu_renderers(crate::ui::sweep::renderers());
+            session.set_gpu_renderers(crate::ui::effects::renderers());
             session.screenshot_rgba().unwrap();
 
             let dump = session.accessibility_dump();

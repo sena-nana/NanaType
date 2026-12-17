@@ -13,7 +13,7 @@ use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
 use nanatype::{
     clock,
-    ui::{Ui, dialogue, effects, shader_effects, sweep},
+    ui::{Ui, dialogue, effects, effects::sweep, shader_effects},
 };
 use nanatype_core::Cmd;
 use nanatype_skin::SkinRegistry;

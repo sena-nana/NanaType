@@ -68,7 +68,7 @@
 ```powershell
 node scripts/assets/render-skin-ornaments.cjs parchment sakura
 cargo build -p nanatype --example skin_artwork
-& target/debug/examples/skin_artwork.exe crates/theme/builtin halo night parchment adv rpg vanilla bubble livechat comic terminal pixel sakura ink echo_vanilla echo_bubble
+& target/debug/examples/skin_artwork.exe crates/skin/builtin halo night parchment adv rpg vanilla bubble livechat comic terminal pixel sakura ink echo_vanilla echo_bubble
 cargo build -p nanatype --example snapshots --example gpu_perf --bin nanatype
 ```
 

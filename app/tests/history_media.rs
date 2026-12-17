@@ -85,7 +85,7 @@ fn history_renders_yen_emoji_and_inline_picture() {
         .mount_at(100_000, 796, 260, move || {
             nanatype::ui::scene::history_window(ui).into_any()
         });
-    session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.flush().unwrap();
     let (_, rgba0) = session.screenshot_rgba().unwrap();
     let has_comp = session

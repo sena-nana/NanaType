@@ -7,7 +7,7 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::AgentSession;
-use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
+use nanatype::ui::{Ui, dialogue::Source, effects::sweep, shader_effects, surface::Surface};
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::PreparedSkin;
 use nanatype_wgsl::{ShaderSpec, validate_shader};

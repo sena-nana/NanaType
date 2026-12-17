@@ -130,8 +130,8 @@ fn min_deadline(a: Option<u64>, b: Option<u64>) -> Option<u64> {
 /// showing them needs frames.
 pub fn animating(ui: Stage, now: u64) -> bool {
     super::shader_effects::preview_animating(ui)
-        || super::text_light::preview_animating(ui, now)
-        || super::text_scramble::preview_animating(ui, now)
+        || super::text_effects::light::preview_animating(ui, now)
+        || super::text_effects::scramble::preview_animating(ui, now)
 }
 
 /// One prepared skin and the private stage + [`PreviewChannel`] both windows draw from.

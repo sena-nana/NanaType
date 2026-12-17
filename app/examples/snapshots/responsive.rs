@@ -35,7 +35,7 @@ pub fn audit(
         .mount_view_root(id, move || nanatype::ui::scene::display_window(ui))
         .unwrap();
     let mut session = RuntimeAgentSession::new(doc, default[0], default[1]).unwrap();
-    session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.set_clear(Some([0.; 4]));
     // Paging rewrites the reveal; every size starts from the whole line.
     let page = ui.display.display.get_untracked();

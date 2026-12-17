@@ -52,7 +52,7 @@ pub fn capture(
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
-        session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+        session.set_gpu_renderers(nanatype::ui::effects::renderers());
         session.set_clear(Some([0.; 4]));
         let _ = session.screenshot_rgba().unwrap();
         let deadline = std::time::Instant::now();

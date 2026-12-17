@@ -9,13 +9,13 @@
 
 If a built-in skin only named system fonts, any computer without those fonts would fall back to the ordinary UI font, and skins like Pocket Pixel and Ink Wash would lose their character. This page covers which open-source fonts ship with the app, how they are compiled in, and the rules for adding more.
 
-> **Status**: Three fonts ship: Fusion Pixel, LXGW WenKai and Tangerine Bold. The first two were fetched from their official GitHub Releases on 2026-10-13, Tangerine from Google Fonts on 2026-10-18. Licences, sources, SHA-256 hashes and subsetting records are in [crates/theme/fonts/README.md](../../crates/theme/fonts/README.md).
+> **Status**: Three fonts ship: Fusion Pixel, LXGW WenKai and Tangerine Bold. The first two were fetched from their official GitHub Releases on 2026-10-13, Tangerine from Google Fonts on 2026-10-18. Licences, sources, SHA-256 hashes and subsetting records are in [crates/skin/fonts/README.md](../../crates/skin/fonts/README.md).
 
 ## How it works
 
-- Fonts live in `crates/theme/fonts/<name>.ttf` (or `.otf`), and each must sit next to a licence with the same name, `<name>.LICENSE.txt` (the upstream `OFL.txt` copied verbatim, copyright line included). A font without its licence is not used, and the tests fail.
+- Fonts live in `crates/skin/fonts/<name>.ttf` (or `.otf`), and each must sit next to a licence with the same name, `<name>.LICENSE.txt` (the upstream `OFL.txt` copied verbatim, copyright line included). A font without its licence is not used, and the tests fail.
 - A skin writes `file = "builtin:fonts/<name>.ttf"`. User skins can reference these too. The path may not leave the fonts folder.
-- Fonts are not compiled into the executable. The package scripts copy the fonts and licences into the package's `runtime/resources/fonts/` (`Contents/Resources/fonts/` on macOS); with the Cargo feature `builtin-fonts` enabled (on by default for the app) the program reads that folder once, on first use. A development build reads `crates/theme/fonts/` directly, and `NANATYPE_BUILTIN_FONTS` names another folder. A missing folder counts as fonts left out.
+- Fonts are not compiled into the executable. The package scripts copy the fonts and licences into the package's `runtime/resources/fonts/` (`Contents/Resources/fonts/` on macOS); with the Cargo feature `builtin-fonts` enabled (on by default for the app) the program reads that folder once, on first use. A development build reads `crates/skin/fonts/` directly, and `NANATYPE_BUILTIN_FONTS` names another folder. A missing folder counts as fonts left out.
 - Fonts are registered with NanaUI only when a skin that uses them is selected (`app/src/skin_fonts.rs`). If the body, name tag and decoration roles, or several skins, share one font, it is registered once, and it is unregistered when you switch to a skin that does not use it. Registration uses the font file's own family name (see the table below), placed first in `families`.
 - A font left out of the current build is not an error; the skin simply falls back to `families`. A name that does not exist in `fonts/` at all produces a warning (most likely a typo).
 - The skin library marks a skin with "Fallback font" only when none of the fonts in `families` is available (installed, or NanaUI's bundled Noto Sans SC) and no bundled font file is available either.
@@ -74,7 +74,7 @@ The body, name tag and history text (chat rows included) of `pixel` and `rpg` al
 
 ## Subsetting
 
-Use `pyftsubset` from fontTools (`pip install fonttools`). The command and how the character list is generated are in [crates/theme/fonts/README.md](../../crates/theme/fonts/README.md). Key points:
+Use `pyftsubset` from fontTools (`pip install fonttools`). The command and how the character list is generated are in [crates/skin/fonts/README.md](../../crates/skin/fonts/README.md). Key points:
 
 - Keep every name record: the OFL requires the copyright and licence notices to stay with the font, and the family name has to stay as is so skins still match it.
 - Character list: GB2312 (levels 1 and 2 for the pixel font; level 1's 3,755 characters for WenKai instead of the 3,500 of the Table of General Standard Chinese Characters) + every non-ASCII character found by scanning `*.ftl`, the built-in skins and the `app/` sources + a few ranges such as kana, CJK punctuation and full-width forms.
@@ -90,14 +90,14 @@ Use `pyftsubset` from fontTools (`pip install fonttools`). The command and how t
 
 OFL 1.1 clause 2 requires every copy to carry the copyright notice and the full licence text. This repository does it like this:
 
-- `crates/theme/fonts/<name>.LICENSE.txt`: the upstream licence copied verbatim (enforced by the build) and compiled into the app alongside the font (`BuiltinFont::license`).
+- `crates/skin/fonts/<name>.LICENSE.txt`: the upstream licence copied verbatim (enforced by the build) and compiled into the app alongside the font (`BuiltinFont::license`).
 - **About page**: an "Open-source fonts" row whose toggle expands a scrollable panel listing every font embedded in this build: family name, author, version, licence name and full licence text (all read from the embedded font and licence; builds without fonts do not show the row).
-- **Installer**: `packaging/nanatype.iss` installs `crates/theme/fonts/*.LICENSE.txt`, `packaging/licenses/` (`NotoSansSC-OFL.txt` for the Noto Sans SC bundled with NanaUI), `THIRD_PARTY_NOTICES.md` from the repo root and the `rust-crates.txt` generated at packaging time (each Rust dependency's own licence files, plus the texts a package leaves out, from `packaging/crate-licenses/`) into `{app}\licenses\`; the archive from `scripts/package.ps1 -Portable` contains the same `licenses/` folder.
+- **Installer**: `packaging/nanatype.iss` installs `crates/skin/fonts/*.LICENSE.txt`, `packaging/licenses/` (`NotoSansSC-OFL.txt` for the Noto Sans SC bundled with NanaUI), `THIRD_PARTY_NOTICES.md` from the repo root and the `rust-crates.txt` generated at packaging time (each Rust dependency's own licence files, plus the texts a package leaves out, from `packaging/crate-licenses/`) into `{app}\licenses\`; the archive from `scripts/package.ps1 -Portable` contains the same `licenses/` folder.
 - [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) at the repo root collects the attributions: fonts, `dxcompiler.dll` and every Rust dependency (the latter generated by `python3 scripts/third-party-notices.py` from `cargo metadata --offline`; CI runs it with `--check` to verify it is up to date and that every dependency has a licence expression).
 
 ## Adding a font
 
 1. Download it from the official Release and check the licence (OFL-1.1, or another licence that likewise allows redistribution with software) and any Reserved Font Name; note the version and SHA-256.
-2. Subset it as described above, put it in `crates/theme/fonts/` with a `<name>.LICENSE.txt` beside it; record the source, version, SHA-256, subset command and date in `crates/theme/fonts/README.md`, and add the attribution to `THIRD_PARTY_NOTICES.md`.
+2. Subset it as described above, put it in `crates/skin/fonts/` with a `<name>.LICENSE.txt` beside it; record the source, version, SHA-256, subset command and date in `crates/skin/fonts/README.md`, and add the attribution to `THIRD_PARTY_NOTICES.md`.
 3. In the skin, write `file = "builtin:fonts/<name>.ttf"` and leave `families` unchanged as the fallback.
-4. `cargo test -p nanatype-theme`: the tests check that every embedded font parses, carries a licence and stays within the budget in total, and that every `builtin:` reference in a built-in skin exists in `fonts/`.
+4. `cargo test -p nanatype-skin`: the tests check that every embedded font parses, carries a licence and stays within the budget in total, and that every `builtin:` reference in a built-in skin exists in `fonts/`.

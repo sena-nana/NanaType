@@ -12,7 +12,7 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
+use nanatype::ui::{Ui, dialogue::Source, effects::sweep, shader_effects, surface::Surface};
 use nanatype_pkg::{DirFiles, ShaderTarget, SkinOrigin};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 

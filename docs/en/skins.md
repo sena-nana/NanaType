@@ -54,9 +54,9 @@ The input window's toolbar, status bar and chat panel all use the general palett
 
 ## Built-in skins
 
-Each entry below is a separate skin package living in `crates/theme/builtin/<ID without the nanatype. prefix>/`; its manifest, styling and assets ship with the package.
+Each entry below is a separate skin package living in `crates/skin/builtin/<ID without the nanatype. prefix>/`; its manifest, styling and assets ship with the package.
 
-The built-in skins are not compiled into the executable. They ship as a folder of the package: `runtime/resources/skins/` on Windows and Linux, `NanaType.app/Contents/Resources/skins/` on macOS, so changing one skin updates only its own files; the fonts they name are in `fonts/` beside it (see [fonts.md](fonts.md)). The package scripts copy `crates/theme/builtin`, leaving out SVG masters and dotfiles. A development build (`cargo run`, tests) reads `crates/theme/builtin` in the source tree; `NANATYPE_BUILTIN_SKINS` names another folder. The folder is read-only: it is read once at startup, not watched, and nothing is installed into or removed from it; your own skins go in the user skin folder. The default skin, Halo, also has a copy in the executable and cannot be deleted: with its folder or the whole `skins/` gone the program still starts and Halo is still there. Any other built-in skin whose folder is deleted simply leaves the library; reinstalling brings it back.
+The built-in skins are not compiled into the executable. They ship as a folder of the package: `runtime/resources/skins/` on Windows and Linux, `NanaType.app/Contents/Resources/skins/` on macOS, so changing one skin updates only its own files; the fonts they name are in `fonts/` beside it (see [fonts.md](fonts.md)). The package scripts copy `crates/skin/builtin`, leaving out SVG masters and dotfiles. A development build (`cargo run`, tests) reads `crates/skin/builtin` in the source tree; `NANATYPE_BUILTIN_SKINS` names another folder. The folder is read-only: it is read once at startup, not watched, and nothing is installed into or removed from it; your own skins go in the user skin folder. The default skin, Halo, also has a copy in the executable and cannot be deleted: with its folder or the whole `skins/` gone the program still starts and Halo is still there. Any other built-in skin whose folder is deleted simply leaves the library; reinstalling brings it back.
 
 In **Settings › Skins › Preview**, switch between the display box and the history to adjust the body font (dropdown), font size (number box), line height (slider), text color (color picker) and window size, and edit the test text.
 
@@ -562,7 +562,7 @@ Turning **Advanced skin effects** off and on again clears these disabled and fro
 
 These measures limit damage after a fault; they can't prevent a single driver failure.
 
-`cargo run -p nanatype-theme --example check_package -- <package>` also lists each shader's expression nesting depth.
+`cargo run -p nanatype-skin --example check_package -- <package>` also lists each shader's expression nesting depth.
 
 **Settings › Skins › Advanced skin effects** is on by default; reduced motion turns off the dynamic WGSL in this section but keeps the static general materials in the next one.
 
@@ -576,7 +576,7 @@ A complete author example is [aurora/skin.toml](../examples/aurora/skin.toml), a
 
 Each of the six new built-in themes uses one WGSL, one transparent decoration texture, zero custom parameters and zero decoration nodes; composition and static fallbacks are in the [design notes](../skin-art-direction.md), and art references and vector sources are in the [source log](../skin-art-sources.md).
 
-`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in `shader_effects` order; when a single program exceeds the node limit, split it into a back layer and a front layer. Configure `dialogue.box.frame` as the complete static fallback; run `cargo run -p nanatype --example skin_artwork -- crates/theme/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-theme --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
+`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in `shader_effects` order; when a single program exceeds the node limit, split it into a back layer and a front layer. Configure `dialogue.box.frame` as the complete static fallback; run `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-skin --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
 
 ## Content color reference (design_system.palette)
 
@@ -670,8 +670,8 @@ Materials stay static and never request continuous frames on their own. Reduced 
 Crayon's static box is generated by the production material adapter and is reproducible:
 
 ```powershell
-cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/paper.wgsl crates/theme/builtin/crayon/still.png 860 230
-cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/paper.wgsl crates/theme/builtin/crayon/bubble.png 320 108 1
+cargo run -p nanatype --example material_artwork -- crates/skin/builtin/crayon/paper.wgsl crates/skin/builtin/crayon/still.png 860 230
+cargo run -p nanatype --example material_artwork -- crates/skin/builtin/crayon/paper.wgsl crates/skin/builtin/crayon/bubble.png 320 108 1
 ```
 
 ## Text effects and contrast
@@ -746,7 +746,7 @@ Overriding **Box color** in Settings turns off the box's gradient, and overridin
 
 NanaUI uses only one font name at a time, so NanaType picks the first installed font from `families` and puts it first; if none is installed, the system default font is used. A `file` font shipped with the skin always takes priority.
 
-`file = "builtin:fonts/X.ttf"` references a font shipped with the program (`crates/theme/fonts/`, see [fonts.md](fonts.md)); built-in skins bring their fonts this way, and user skins can reference them too. A font is only registered when its skin is selected, and registered just once when several roles or skins share it. If this build doesn't include the font, there's no error — it simply falls back to `families`. The skin library only marks a skin with **Fallback font** when none of its `families` is available (installed, or the Noto Sans SC bundled with NanaUI) and it ships no usable font file either.
+`file = "builtin:fonts/X.ttf"` references a font shipped with the program (`crates/skin/fonts/`, see [fonts.md](fonts.md)); built-in skins bring their fonts this way, and user skins can reference them too. A font is only registered when its skin is selected, and registered just once when several roles or skins share it. If this build doesn't include the font, there's no error — it simply falls back to `families`. The skin library only marks a skin with **Fallback font** when none of its `families` is available (installed, or the Noto Sans SC bundled with NanaUI) and it ships no usable font file either.
 
 Built-in fonts currently shipped (versions, sources and SHA-256 are in [fonts.md](fonts.md)):
 
@@ -988,7 +988,7 @@ Fully written-out parts in older manifests are still valid overrides, except tha
 
 Decorations should be layered with the native border, nine-slice and separate images; don't stretch one landscape image to stand in for a portrait composition.
 
-The built-in skins' `skin.toml` files are all generated by `cargo run -p nanatype-theme --example regenerate_builtin_skins`: defaults are omitted, layouts keep only their differences from the base, and short arrays go on one line; exported skins use the same format.
+The built-in skins' `skin.toml` files are all generated by `cargo run -p nanatype-skin --example regenerate_builtin_skins`: defaults are omitted, layouts keep only their differences from the base, and short arrays go on one line; exported skins use the same format.
 
 Afterwards, the `builtin_responsive_layouts_resolve_to_the_recorded_dialogues` test confirms each skin resolves the same at every breakpoint; after an intentional design change, re-record with `NANATYPE_BLESS=1`.
 

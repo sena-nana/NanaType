@@ -74,12 +74,22 @@ Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラ�
 | `crates/model` | セリフのドキュメントモデル：文字区間、ルビ、スタンプ、マーカー |
 | `crates/markup` | マークアップ言語の解析とシリアライズ、テンプレート |
 | `crates/playback` | 表示タイムライン、プレイヤーの状態機械、ミラーの差分、キュー |
-| `crates/theme` | スキンパッケージ：マニフェスト、継承、検証、インストールとエクスポート |
+| `crates/pkg` | パッケージマニフェスト、整合性チェック、`.ntpkg` アーカイブ |
+| `crates/wgsl` | WGSL シェーダー・マテリアルのサンドボックス検証とコスト解析 |
+| `crates/template` | 宣言的テンプレート IR、Skin Kit トークン、Vue SFC コンパイラ |
+| `crates/skin` | スキンパッケージ：マニフェスト、ローワリング、内蔵スキン／フォント、インストールとエクスポート |
 | `crates/settings` | 設定の構造、スキーマ判定、アトミックな書き込み、ウィンドウ位置 |
 | `crates/audio` | デコード、ミキシング、サンプル単位のスケジューリング |
+| `crates/net` | 共通 HTTP クライアント（`ureq`）とポーリング型 WebSocket ランナー |
+| `crates/platform` | プラットフォーム連携（Windows／macOS）と OS 資格情報ストレージ |
 | `crates/bridge` | VTube Studio、OSC、WebSocket |
 | `crates/chat` | 統合ライブチャット：blivechat・LAPLACE Event Bridge・彗星号・Twitch IRC の匿名受信、デバイスコードログインと Helix 送信、画像キャッシュ |
+| `crates/lyrics` | 歌詞の解析・同期と外部歌詞ソース |
 | `crates/stickers` | スタンプパック、フレームキャッシュと Telegram インポート |
+| `crates/speech` | 音声認識とテキストマッチ |
+| `crates/tts` | 音声合成とナレーション |
+| `crates/plugins` | インプロセス QuickJS-NG Wasmtime プラグインランタイム |
+| `crates/diag` | 構造化診断とログの秘匿化 |
 | `crates/core` | セッションロジック：下書き、送信、続行、キュー、履歴、巻き戻し |
 | `crates/update` | アップデートの確認：署名付き Release マニフェスト、ファイルプロキシ、検証付きダウンロード |
 | `app` | NanaType：NanaUI ホスト、ウィンドウ、ビュー、描画、i18n、ホットキー、トレイ、Spout |

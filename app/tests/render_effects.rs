@@ -4,7 +4,7 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::{signal, widget};
 use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
-use nanatype::ui::{surface::Surface, sweep};
+use nanatype::ui::{effects::sweep, surface::Surface};
 use nanatype_model::Rgba8;
 use nanatype_skin::SweepSpec;
 use nanatype_template::ContourPreset;

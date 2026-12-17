@@ -1301,7 +1301,7 @@ mod tests {
             .update(|s| Arc::make_mut(s).skin.motion = false);
         assert!(!motion(ui) && !enabled(ui) && !animating(ui));
         assert!(!owns_continue(ui, Source::Display, &skin));
-        assert!(!super::super::sweep::animating(ui));
+        assert!(!super::super::effects::sweep::animating(ui));
         assert!(super::super::materials::enabled(ui));
     }
 

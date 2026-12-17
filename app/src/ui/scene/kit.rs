@@ -1375,7 +1375,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         ]) || r.needs_accent()
     });
     let ring = avatar_ring(ctx, &resolved.surface);
-    let inner = if let Some(stage) = ctx.stage {
+    let inner: Option<AnyView> = if let Some(stage) = ctx.stage {
         if !dynamic_avatar
             && nl.width.is_none()
             && nl.height.is_none()
@@ -1403,46 +1403,40 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             }
             return attach_id_and_children(stack, props.id.as_deref(), children);
         }
-        if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
-            let reader = reader.clone();
-            let radius = resolved.surface.radius;
-            widget(
-                super::super::kit::corner(Stack::row(0.0), radius).with_layout(move |l| {
-                    l.position = PositionSpec::Absolute;
-                    l.offset_left = Some(LengthSpec::Px(0.0));
-                    l.offset_top = Some(LengthSpec::Px(0.0));
-                    l.offset_right = Some(LengthSpec::Px(0.0));
-                    l.offset_bottom = Some(LengthSpec::Px(0.0));
-                    l.pointer_events = Some(PointerEventsSpec::None);
-                }),
-            )
-            .bind(move |s: &mut Stack| {
-                let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
-                let url = raw
-                    .filter(|s| !s.is_empty())
-                    .and_then(|a| resolve_asset_url(stage, &a));
-                let next_layers: Vec<BackgroundImage> = url
-                    .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover))
-                    .into_iter()
-                    .collect();
-                if s.node_style().layout.paint.background_layers != next_layers {
-                    s.layout_mut().paint.background_layers = next_layers;
-                }
-            })
-            .into_any()
-        } else {
-            reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
-        }
+        Some(
+            if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
+                let reader = reader.clone();
+                let radius = resolved.surface.radius;
+                widget(
+                    super::super::kit::corner(Stack::row(0.0), radius).with_layout(move |l| {
+                        l.position = PositionSpec::Absolute;
+                        l.offset_left = Some(LengthSpec::Px(0.0));
+                        l.offset_top = Some(LengthSpec::Px(0.0));
+                        l.offset_right = Some(LengthSpec::Px(0.0));
+                        l.offset_bottom = Some(LengthSpec::Px(0.0));
+                        l.pointer_events = Some(PointerEventsSpec::None);
+                    }),
+                )
+                .bind(move |s: &mut Stack| {
+                    let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
+                    let url = raw
+                        .filter(|s| !s.is_empty())
+                        .and_then(|a| resolve_asset_url(stage, &a));
+                    let next_layers: Vec<BackgroundImage> = url
+                        .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover))
+                        .into_iter()
+                        .collect();
+                    if s.node_style().layout.paint.background_layers != next_layers {
+                        s.layout_mut().paint.background_layers = next_layers;
+                    }
+                })
+                .into_any()
+            } else {
+                reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
+            },
+        )
     } else {
-        widget(Stack::row(0.0).with_layout(|l| {
-            l.position = PositionSpec::Absolute;
-            l.offset_left = Some(LengthSpec::Px(0.0));
-            l.offset_top = Some(LengthSpec::Px(0.0));
-            l.offset_right = Some(LengthSpec::Px(0.0));
-            l.offset_bottom = Some(LengthSpec::Px(0.0));
-            l.pointer_events = Some(PointerEventsSpec::None);
-        }))
-        .into_any()
+        None
     };
 
     let initial: String = name.chars().next().map(String::from).unwrap_or_default();
@@ -1500,11 +1494,10 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             }
         });
     }
-    let pic_children: Vec<AnyView> = if ctx.stage.is_some() {
-        vec![initial_el.into_any(), inner]
-    } else {
-        vec![initial_el.into_any()]
-    };
+    let mut pic_children = vec![initial_el.into_any()];
+    if let Some(inner) = inner {
+        pic_children.push(inner);
+    }
     let pic_el = widget(picture_box).children(pic_children).into_any();
 
     let outer = Stack::row(0.0)

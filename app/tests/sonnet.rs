@@ -2,7 +2,7 @@ mod common;
 
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, dialogue, sweep, text_light};
+use nanatype::ui::{Ui, dialogue, effects::sweep, text_effects::light as text_light};
 use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use std::sync::Arc;

@@ -212,7 +212,7 @@ pub(crate) fn fresh_preview_line() -> LineId {
 /// Whether the display still needs frames for a glyph reveal's compositor
 /// transition. Pacing itself is owned by Core, whose last reveal wake is when
 /// the final glyph *starts* to enter; this keeps frames until it has entered.
-/// Scramble requests its own frames (`text_scramble::animating`).
+/// Scramble requests its own frames (`text_effects::scramble::animating`).
 pub fn display_compositor_needs_tick(ui: Stage, now: u64) -> bool {
     display_compositor_needs_tick_stage(
         ui.display,
@@ -295,9 +295,9 @@ pub fn frame_demand(ui: Stage, now: u64) -> SceneFrameDemand {
     let tick_clock = display_animating(ui, now) || display_compositor_needs_tick(ui, now);
     let shaders = super::super::shader_effects::wake(ui);
     let render_only = shaders == super::super::shader_effects::Wake::Continuous
-        || super::super::sweep::animating(ui)
-        || super::super::text_light::animating(ui, now)
-        || super::super::text_scramble::animating(ui, now);
+        || super::super::effects::sweep::animating(ui)
+        || super::super::text_effects::light::animating(ui, now)
+        || super::super::text_effects::scramble::animating(ui, now);
     let next_at = match shaders {
         super::super::shader_effects::Wake::At(at) => Some(at),
         _ => None,

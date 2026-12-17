@@ -36,7 +36,7 @@ textures = ["celestial/ornament.png"]
 主画面在 WGSL 中绘制框体、材质、光线和事件响应；主清单只增加一条纹理引用。烘焙并编译：
 
 ```powershell
-cargo run -p nanatype --example skin_artwork -- crates/theme/builtin
+cargo run -p nanatype --example skin_artwork -- crates/skin/builtin
 ```
 
 ## 验证与预算

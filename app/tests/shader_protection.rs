@@ -11,7 +11,7 @@ use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::{
     clock,
-    ui::{Ui, dialogue::Source, materials, shader_effects, surface::Surface, sweep},
+    ui::{Ui, dialogue::Source, effects::sweep, materials, shader_effects, surface::Surface},
 };
 use nanatype_pkg::{ShaderEffect, ShaderTarget};
 use nanatype_skin::PreparedSkin;

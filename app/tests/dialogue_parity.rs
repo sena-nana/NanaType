@@ -9,7 +9,7 @@ use nana_ui_devtools::agent::AgentSession;
 use nanatype::assets;
 use nanatype::i18n::Locale;
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
-use nanatype::ui::{Ui, sweep};
+use nanatype::ui::{Ui, effects::sweep};
 use nanatype_core::Cmd;
 use nanatype_model::{ChatRef, ChatUser, SourceKind};
 use nanatype_settings::Settings;

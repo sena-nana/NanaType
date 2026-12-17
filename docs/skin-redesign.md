@@ -28,7 +28,7 @@
 ```powershell
 cargo test --workspace --all-targets --locked
 cargo run -p nanatype --example snapshots -- target/skin-redesign zh-CN
-cargo run -p nanatype --example skin_artwork -- crates/theme/builtin
+cargo run -p nanatype --example skin_artwork -- crates/skin/builtin
 ```
 
 未完成事项仍单独追踪：OBS/Syphon 接收、签名与公证、各平台实机性能，以及安装器中的最终资源压缩。完成前不要把项目记录中的实验结果描述成稳定功能。

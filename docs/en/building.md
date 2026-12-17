@@ -75,12 +75,22 @@ For the render flow, frame scheduling and surface branches, see [Rendering pipel
 | `crates/model` | Line document model: text segments, ruby, stickers, markers |
 | `crates/markup` | Markup parsing and serialization, templates |
 | `crates/playback` | Reveal timeline, player state machine, live-mirror diffing, queue |
-| `crates/theme` | Skin packages: manifests, inheritance, validation, install and export |
+| `crates/pkg` | Package manifests, integrity checks, and `.ntpkg` archives |
+| `crates/wgsl` | WGSL shader & material sandbox validator, cost analyzer, and textures |
+| `crates/template` | Declarative template IR, Skin Kit tokens, and Vue SFC compiler |
+| `crates/skin` | Skin packages: manifests, lowering pipeline, built-in skins/fonts, install and export |
 | `crates/settings` | Settings structure, schema gate, atomic writes, window positions |
 | `crates/audio` | Decoding, mixing and sample-accurate scheduling |
+| `crates/net` | Shared HTTP client (`ureq`) and polled WebSocket runner |
+| `crates/platform` | Platform integration (Windows/macOS) and OS credential storage |
 | `crates/bridge` | VTube Studio, OSC, WebSocket |
 | `crates/chat` | Unified live chat: blivechat, LAPLACE Event Bridge, Comet (彗星号), anonymous Twitch IRC, device-code sign-in, Helix sending, and chat image cache |
+| `crates/lyrics` | Lyrics parsing, timing, and external lyrics sources |
 | `crates/stickers` | Sticker packs, frame cache and Telegram import |
+| `crates/speech` | Speech recognition and text matching |
+| `crates/tts` | Text-to-speech synthesis and narration |
+| `crates/plugins` | In-process QuickJS-NG Wasmtime plugin runtime |
+| `crates/diag` | Structured diagnostics and log redaction |
 | `crates/core` | Session logic: drafts, sending, continue, queue, history, rewind |
 | `crates/update` | Update checks: signed Release manifest, file proxies, verified downloads |
 | `app` | NanaType: NanaUI host, windows, views, rendering, i18n, hotkeys, tray, Spout |

@@ -432,7 +432,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
         let mut session = RuntimeAgentSession::new_scaled(doc, iw, ih, 1.0).unwrap();
-        session.set_gpu_renderers(nanatype::ui::sweep::renderers());
+        session.set_gpu_renderers(nanatype::ui::effects::renderers());
         session.flush().unwrap();
         for _ in 0..2 {
             let at = input::completion::anchor(

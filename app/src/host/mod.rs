@@ -554,7 +554,7 @@ impl RuntimeProgram for Host {
     fn initialize(context: &RuntimeProgramContext<Msg>) -> Result<(Self, Vec<Msg>), String> {
         // Windows keep presenting while a light plays, so its pipeline can
         // compile without holding the first frame that draws one.
-        crate::ui::text_light::compile_off_thread();
+        crate::ui::text_effects::light::compile_off_thread();
         let app = App::new(context);
         let mut host = Self {
             app,
@@ -894,7 +894,7 @@ impl RuntimeProgram for Host {
     }
 
     fn scene_gpu_renderers(&self, _: WindowId) -> Option<nana_ui::SceneGpuRendererRegistry> {
-        Some(crate::ui::sweep::renderers())
+        Some(crate::ui::effects::renderers())
     }
 
     fn host_textures(&self, id: WindowId) -> Option<nana_ui::HostTextureRegistry> {

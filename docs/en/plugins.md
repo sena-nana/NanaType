@@ -30,7 +30,7 @@ license = "MIT"
 constraints = { type = "object", required = ["phrases"], max_depth = 3 }
 ```
 
-Authors can write `<script setup lang="ts">` with `@nanatype/vue` (`packages/nanatype-vue/nanatype-vue.d.ts`). Export tooling strips TypeScript types with `oxc` (optional `ts-export` feature on `nanatype-theme`) so `.ntpkg` archives always contain human-readable pure JS `.vue`; the runtime loader rejects untranspiled `lang="ts"`.
+Authors can develop with `@nanatype/vue` (`packages/nanatype-vue/nanatype-vue.d.ts`) for editor type-checking and ship human-readable pure JS `<script setup>` `.vue` files inside `.ntpkg` archives; the runtime loader in `nanatype-template` rejects untranspiled `lang="ts"`.
 
 - Events: `init`, `line_start`, `line_end`, `speaking`, `expression`, `portrait`, `shake`, `vts`, `chat_message`, `danmaku`, `superchat`, `gift`, `media_update`, `lyric_line`, `param_change`, `command`, and `tick` (`onTick` / timers clamped to `>= 1000 ms`, no `requestAnimationFrame`). Unsubscribed events are dropped by an `EventMask` before reaching the JS queue.
 - Fine-grained reactive bindings: mutating top-level or nested properties of `reactive(...)` or `exportBinding(...)` coalesces dirty keys into a single `memory.read(ptr, len)` diff and updates per-field `state.<key>` NanaUI signals (list values are compared structurally so reordered or modified items always emit diffs). Other packages' templates can subscribe read-only to exported bindings via `plugin.<pkg>.<key>` (including dotted package IDs parsed with `rsplit_once('.')`, such as `plugin.example.counter.count` and `v-for="item in plugin.<pkg>.<list>"`).
@@ -55,4 +55,4 @@ See [Plugin performance, budgets and isolation](../plugin-performance.md) for cu
 ## Verification
 
 - `cargo test -p nanatype-plugins -- --nocapture`
-- `cargo test -p nanatype-theme` and `cargo test -p nanatype-theme --features ts-export`
+- `cargo test -p nanatype-template -p nanatype-skin`

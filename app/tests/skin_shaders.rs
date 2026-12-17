@@ -9,7 +9,7 @@ use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::{
     clock,
-    ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep},
+    ui::{Ui, dialogue::Source, effects::sweep, shader_effects, surface::Surface},
 };
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::PreparedSkin;

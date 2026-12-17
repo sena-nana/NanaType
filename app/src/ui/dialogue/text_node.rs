@@ -447,7 +447,7 @@ pub(crate) fn document_on(
         {
             p.transitions = match &mode {
                 TextPresentationMode::TextScramble { spec, .. } => {
-                    super::super::text_scramble::transitions(
+                    super::super::text_effects::scramble::transitions(
                         spec,
                         base.light_exit,
                         base.light_preview,
@@ -578,16 +578,17 @@ pub(crate) fn document_on(
                     }
                     if let Some(p) = &mut object_view.presentation {
                         p.transitions.entrance = None;
-                        p.transitions.exit = Some(super::super::text_scramble::object_exit(
-                            exit,
-                            base.light_preview,
-                        ));
+                        p.transitions.exit =
+                            Some(super::super::text_effects::scramble::object_exit(
+                                exit,
+                                base.light_preview,
+                            ));
                     }
                     let update = update.clone();
                     widget(object_view)
                         .bind(move |v: &mut RichTextView| {
                             update(v);
-                            super::super::text_scramble::objects_only(&mut v.value);
+                            super::super::text_effects::scramble::objects_only(&mut v.value);
                             let vertical = responsive && vertical_text(ui);
                             let l = Arc::make_mut(&mut v.style.layout);
                             l.position = PositionSpec::Absolute;
@@ -605,14 +606,14 @@ pub(crate) fn document_on(
             } else {
                 nana_ui::runtime::view::node_ref()
             };
-            super::super::text_scramble::wrap(
+            super::super::text_effects::scramble::wrap(
                 ui,
                 view.node_ref(node).into_any(),
                 objects,
                 node,
                 spec,
                 base.color,
-                super::super::text_light::TextSchedule {
+                super::super::text_effects::TextSchedule {
                     at_ms: &times,
                     value: &text,
                     exit: base.light_exit,
@@ -627,12 +628,12 @@ pub(crate) fn document_on(
             } else {
                 nana_ui::runtime::view::node_ref()
             };
-            super::super::text_light::wrap(
+            super::super::text_effects::light::wrap(
                 ui,
                 view.node_ref(node).into_any(),
                 node,
                 spec,
-                super::super::text_light::TextSchedule {
+                super::super::text_effects::TextSchedule {
                     at_ms: &times,
                     value: &text,
                     exit: base.light_exit,

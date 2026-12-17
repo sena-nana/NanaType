@@ -344,409 +344,421 @@ pub(crate) fn parse_raw_manifest(
 }
 
 // ---------------------------------------------------------------------------
-// Stage 1 Option-based RawSkinManifest (no `#[serde(flatten)]` so every
-// unknown key is intercepted via `deserialize_ignored_any`).
+// Stage 1 Option-based RawSkinManifest (flatten-free schema mirror so every
+// unknown key is intercepted via `deserialize_ignored_any` — serde's
+// `#[serde(flatten)]` buffers fields and bypasses `deserialize_ignored_any`).
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+pub use schema::RawSkinManifest;
+
 #[allow(dead_code)]
-pub struct RawSkinManifest {
-    pub meta: Option<Meta>,
-    pub fonts: Option<Fonts>,
-    pub dialogue: Option<RawDialogue>,
-    pub history: Option<RawHistory>,
-    pub sounds: Option<Sounds>,
-    pub effects: Option<EffectDefaults>,
-    pub mention: Option<MentionSpec>,
-    pub pipelines: Option<BTreeMap<String, PipelineSpec>>,
-    pub materials: Option<BTreeMap<String, MaterialSpec>>,
-    pub shaders: Option<BTreeMap<String, ShaderSpec>>,
-    pub params: Option<BTreeMap<String, ParamSpec>>,
-    pub param_groups: Option<BTreeMap<String, ParamGroup>>,
-    pub presets: Option<BTreeMap<String, PresetSpec>>,
-    pub param_checks: Option<Vec<ParamCheck>>,
-    pub design_system: Option<RawDesignSystem>,
-    pub skin: Option<RawSkinSection>,
-    pub components: Option<BTreeMap<String, RawKitComponent>>,
+mod schema {
+    use super::*;
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawSkinManifest {
+        pub meta: Option<Meta>,
+        pub fonts: Option<Fonts>,
+        pub dialogue: Option<RawDialogue>,
+        pub history: Option<RawHistory>,
+        pub sounds: Option<Sounds>,
+        pub effects: Option<EffectDefaults>,
+        pub mention: Option<MentionSpec>,
+        pub pipelines: Option<BTreeMap<String, PipelineSpec>>,
+        pub materials: Option<BTreeMap<String, MaterialSpec>>,
+        pub shaders: Option<BTreeMap<String, ShaderSpec>>,
+        pub params: Option<BTreeMap<String, ParamSpec>>,
+        pub param_groups: Option<BTreeMap<String, ParamGroup>>,
+        pub presets: Option<BTreeMap<String, PresetSpec>>,
+        pub param_checks: Option<Vec<ParamCheck>>,
+        pub design_system: Option<RawDesignSystem>,
+        pub skin: Option<RawSkinSection>,
+        pub components: Option<BTreeMap<String, RawKitComponent>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawBoxSpec {
+        pub surface: Option<SurfaceRole>,
+        pub color: Option<Rgba8>,
+        pub border_color: Option<Rgba8>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub frame: Option<NineSlice>,
+        pub width_fraction: Option<f32>,
+        pub margin: Option<Edges>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawNameplateSpec {
+        pub visible: Option<bool>,
+        pub color: Option<Rgba8>,
+        pub text_color: Option<Rgba8>,
+        pub size: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<[f32; 2]>,
+        pub offset: Option<[f32; 2]>,
+        pub frame: Option<NineSlice>,
+        pub stroke: Option<TextStrokeSpec>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub text_shadow: Option<TextShadowSpec>,
+        pub typography: Option<NameplateTypographySpec>,
+        pub anchor: Option<Anchor>,
+        pub rotate: Option<f32>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawDecorSpec {
+        pub aspect_ratio: Option<f32>,
+        pub max_fraction: Option<[f32; 2]>,
+        pub min_window: Option<[f32; 2]>,
+        pub shader: Option<String>,
+        pub image: Option<String>,
+        pub motif: Option<MotifPreset>,
+        pub layer: Option<DecorLayer>,
+        pub anchor: Option<Anchor>,
+        pub offset: Option<[f32; 2]>,
+        pub size: Option<[Len; 2]>,
+        pub inset: Option<Edges>,
+        pub color: Option<ThemeColor>,
+        pub radius: Option<f32>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub polygon: Option<Vec<[f32; 2]>>,
+        pub rotate: Option<f32>,
+        pub opacity: Option<f32>,
+        pub text: Option<String>,
+        pub text_color: Option<ThemeColor>,
+        pub text_size: Option<f32>,
+        pub font: Option<FontRole>,
+        pub when: Option<DecorWhen>,
+        pub motion: Option<DecorMotionSpec>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawDialogueLayout {
+        pub padding: Option<Edges>,
+        #[serde(rename = "box")]
+        pub box_: Option<RawBoxSpec>,
+        pub nameplate: Option<RawNameplateSpec>,
+        pub portrait: Option<PortraitSpec>,
+        #[serde(rename = "continue")]
+        pub continue_: Option<ContinueSpec>,
+        pub decor: Option<Vec<RawDecorSpec>>,
+        pub shader_effects: Option<Vec<ShaderEffect>>,
+        pub unset: Option<Vec<String>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawDialogueLayoutRule {
+        pub max_width: Option<f32>,
+        pub max_height: Option<f32>,
+        pub portrait: Option<bool>,
+        pub layout: Option<RawDialogueLayout>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawResponsiveDialogue {
+        pub landscape: Option<RawDialogueLayout>,
+        pub portrait: Option<RawDialogueLayout>,
+        pub single_line: Option<RawDialogueLayout>,
+        pub rules: Option<Vec<RawDialogueLayoutRule>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawDialogue {
+        pub responsive: Option<RawResponsiveDialogue>,
+        pub shader_effects: Option<Vec<ShaderEffect>>,
+        pub region: Option<[f32; 2]>,
+        pub overscan: Option<f32>,
+        pub padding: Option<Edges>,
+        #[serde(rename = "box")]
+        pub box_: Option<RawBoxSpec>,
+        pub text: Option<TextSpec>,
+        pub nameplate: Option<RawNameplateSpec>,
+        pub portrait: Option<PortraitSpec>,
+        #[serde(rename = "continue")]
+        pub continue_: Option<ContinueSpec>,
+        pub reveal: Option<RevealSpec>,
+        pub overflow: Option<Overflow>,
+        pub overflow_auto_ms: Option<u32>,
+        pub background: Option<String>,
+        pub tail: Option<TailSpec>,
+        pub decor: Option<Vec<RawDecorSpec>>,
+        pub reply: Option<ReplySpec>,
+        pub sweep: Option<SweepSpec>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistoryBubble {
+        pub surface: Option<SurfaceRole>,
+        pub color: Option<Rgba8>,
+        pub border: Option<Rgba8>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<Edges>,
+        pub frame: Option<NineSlice>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistoryPanel {
+        pub surface: Option<SurfaceRole>,
+        pub color: Option<Rgba8>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<Edges>,
+        pub margin: Option<Edges>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistoryNamePlate {
+        pub color: Option<ThemeColor>,
+        pub text_color: Option<ThemeColor>,
+        pub radius: Option<f32>,
+        pub padding: Option<[f32; 2]>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistoryEventStyle {
+        pub layout: Option<HistoryEventLayout>,
+        pub color: Option<ThemeColor>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<[f32; 2]>,
+        pub text_color: Option<ThemeColor>,
+        pub name_color: Option<ThemeColor>,
+        pub icon: Option<String>,
+        pub icon_color: Option<ThemeColor>,
+        pub price_color: Option<EventPriceColor>,
+        pub opacity: Option<f32>,
+        pub text_scale: Option<f32>,
+        pub badge: Option<HistoryEventBadge>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistoryEvents {
+        pub gift: Option<Box<RawHistoryEventStyle>>,
+        pub super_chat: Option<Box<RawHistoryEventStyle>>,
+        pub member: Option<Box<RawHistoryEventStyle>>,
+        pub layout: Option<HistoryEventLayout>,
+        pub color: Option<ThemeColor>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<[f32; 2]>,
+        pub text_color: Option<ThemeColor>,
+        pub name_color: Option<ThemeColor>,
+        pub icon: Option<String>,
+        pub icon_color: Option<ThemeColor>,
+        pub price_color: Option<EventPriceColor>,
+        pub opacity: Option<f32>,
+        pub text_scale: Option<f32>,
+        pub badge: Option<HistoryEventBadge>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawHistory {
+        pub group_speakers: Option<bool>,
+        pub padding: Option<Edges>,
+        pub margin: Option<Edges>,
+        pub row_padding: Option<f32>,
+        pub column_inset: Option<f32>,
+        pub width: Option<f32>,
+        pub height: Option<f32>,
+        pub avatar: Option<HistoryAvatar>,
+        pub name_color: Option<Rgba8>,
+        pub name_size: Option<f32>,
+        pub name_stroke: Option<TextStrokeSpec>,
+        pub bubble: Option<RawHistoryBubble>,
+        pub text: Option<TextSpec>,
+        pub gap: Option<f32>,
+        pub entrance: Option<HistoryEntrance>,
+        pub entrance_ms: Option<u16>,
+        pub entrance_ease: Option<HistoryEase>,
+        pub time_color: Option<Rgba8>,
+        pub name_plate: Option<RawHistoryNamePlate>,
+        pub layout: Option<HistoryLayout>,
+        pub name_width: Option<f32>,
+        pub name_weight: Option<u16>,
+        pub time_size: Option<f32>,
+        pub time_seconds: Option<bool>,
+        pub panel: Option<RawHistoryPanel>,
+        pub title: Option<HistoryTitle>,
+        pub decor: Option<Vec<RawDecorSpec>>,
+        pub hide_latest: Option<bool>,
+        pub chat: Option<HistoryChatSpec>,
+        pub event: Option<RawHistoryEvents>,
+        pub reply: Option<ReplySpec>,
+        pub name_format: Option<String>,
+        pub align: Option<HistoryAlign>,
+        pub separator: Option<HistorySeparator>,
+        pub recede: Option<HistoryRecede>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawSurfaceSpec {
+        pub inherits: Option<SurfaceRole>,
+        pub color: Option<ThemeColor>,
+        pub border_color: Option<ThemeColor>,
+        pub border_width: Option<f32>,
+        pub radius: Option<f32>,
+        pub padding: Option<Edges>,
+        pub frame: Option<NineSlice>,
+        pub shader_effects: Option<Vec<ShaderEffect>>,
+        pub decor: Option<Vec<RawDecorSpec>>,
+        pub material: Option<String>,
+        pub border_material: Option<String>,
+        pub contour: Option<ContourPreset>,
+        pub gradient: Option<GradientSpec>,
+        pub radii: Option<[f32; 4]>,
+        pub border_widths: Option<[f32; 4]>,
+        pub border_style: Option<BorderStyleSpec>,
+        pub shadows: Option<Vec<ShadowSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawSurfaceRoles {
+        pub primary: Option<RawSurfaceSpec>,
+        pub card: Option<RawSurfaceSpec>,
+        pub pill: Option<RawSurfaceSpec>,
+        pub panel: Option<RawSurfaceSpec>,
+        pub track: Option<RawSurfaceSpec>,
+        pub fill: Option<RawSurfaceSpec>,
+        pub custom: Option<BTreeMap<String, RawSurfaceSpec>>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawDesignSystem {
+        pub palette: Option<PaletteSpec>,
+        pub typography: Option<TypographyRoles>,
+        pub surfaces: Option<RawSurfaceRoles>,
+        pub spacing: Option<SpacingTokens>,
+        pub motion: Option<MotionTokens>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawSkinSection {
+        pub kit: Option<SkinKitConfig>,
+    }
+
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    pub struct RawKitComponent {
+        pub surface: Option<RawSurfaceSpec>,
+        pub heading: Option<KitTextSlot>,
+        pub body: Option<KitTextSlot>,
+        pub meta: Option<KitTextSlot>,
+        pub layout: Option<KitLayoutHints>,
+        pub variants: Option<BTreeMap<String, KitVariantPatch>>,
+        pub density: Option<BTreeMap<KitDensity, KitDensityPatch>>,
+    }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawBoxSpec {
-    pub surface: Option<SurfaceRole>,
-    pub color: Option<Rgba8>,
-    pub border_color: Option<Rgba8>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub frame: Option<NineSlice>,
-    pub width_fraction: Option<f32>,
-    pub margin: Option<Edges>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawNameplateSpec {
-    pub visible: Option<bool>,
-    pub color: Option<Rgba8>,
-    pub text_color: Option<Rgba8>,
-    pub size: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<[f32; 2]>,
-    pub offset: Option<[f32; 2]>,
-    pub frame: Option<NineSlice>,
-    pub stroke: Option<TextStrokeSpec>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub text_shadow: Option<TextShadowSpec>,
-    pub typography: Option<NameplateTypographySpec>,
-    pub anchor: Option<Anchor>,
-    pub rotate: Option<f32>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawDecorSpec {
-    pub aspect_ratio: Option<f32>,
-    pub max_fraction: Option<[f32; 2]>,
-    pub min_window: Option<[f32; 2]>,
-    pub shader: Option<String>,
-    pub image: Option<String>,
-    pub motif: Option<MotifPreset>,
-    pub layer: Option<DecorLayer>,
-    pub anchor: Option<Anchor>,
-    pub offset: Option<[f32; 2]>,
-    pub size: Option<[Len; 2]>,
-    pub inset: Option<Edges>,
-    pub color: Option<ThemeColor>,
-    pub radius: Option<f32>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub polygon: Option<Vec<[f32; 2]>>,
-    pub rotate: Option<f32>,
-    pub opacity: Option<f32>,
-    pub text: Option<String>,
-    pub text_color: Option<ThemeColor>,
-    pub text_size: Option<f32>,
-    pub font: Option<FontRole>,
-    pub when: Option<DecorWhen>,
-    pub motion: Option<DecorMotionSpec>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawDialogueLayout {
-    pub padding: Option<Edges>,
-    #[serde(rename = "box")]
-    pub box_: Option<RawBoxSpec>,
-    pub nameplate: Option<RawNameplateSpec>,
-    pub portrait: Option<PortraitSpec>,
-    #[serde(rename = "continue")]
-    pub continue_: Option<ContinueSpec>,
-    pub decor: Option<Vec<RawDecorSpec>>,
-    pub shader_effects: Option<Vec<ShaderEffect>>,
-    pub unset: Option<Vec<String>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawDialogueLayoutRule {
-    pub max_width: Option<f32>,
-    pub max_height: Option<f32>,
-    pub portrait: Option<bool>,
-    pub layout: Option<RawDialogueLayout>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawResponsiveDialogue {
-    pub landscape: Option<RawDialogueLayout>,
-    pub portrait: Option<RawDialogueLayout>,
-    pub single_line: Option<RawDialogueLayout>,
-    pub rules: Option<Vec<RawDialogueLayoutRule>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawDialogue {
-    pub responsive: Option<RawResponsiveDialogue>,
-    pub shader_effects: Option<Vec<ShaderEffect>>,
-    pub region: Option<[f32; 2]>,
-    pub overscan: Option<f32>,
-    pub padding: Option<Edges>,
-    #[serde(rename = "box")]
-    pub box_: Option<RawBoxSpec>,
-    pub text: Option<TextSpec>,
-    pub nameplate: Option<RawNameplateSpec>,
-    pub portrait: Option<PortraitSpec>,
-    #[serde(rename = "continue")]
-    pub continue_: Option<ContinueSpec>,
-    pub reveal: Option<RevealSpec>,
-    pub overflow: Option<Overflow>,
-    pub overflow_auto_ms: Option<u32>,
-    pub background: Option<String>,
-    pub tail: Option<TailSpec>,
-    pub decor: Option<Vec<RawDecorSpec>>,
-    pub reply: Option<ReplySpec>,
-    pub sweep: Option<SweepSpec>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistoryBubble {
-    pub surface: Option<SurfaceRole>,
-    pub color: Option<Rgba8>,
-    pub border: Option<Rgba8>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<Edges>,
-    pub frame: Option<NineSlice>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistoryPanel {
-    pub surface: Option<SurfaceRole>,
-    pub color: Option<Rgba8>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<Edges>,
-    pub margin: Option<Edges>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistoryNamePlate {
-    pub color: Option<ThemeColor>,
-    pub text_color: Option<ThemeColor>,
-    pub radius: Option<f32>,
-    pub padding: Option<[f32; 2]>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistoryEventStyle {
-    pub layout: Option<HistoryEventLayout>,
-    pub color: Option<ThemeColor>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<[f32; 2]>,
-    pub text_color: Option<ThemeColor>,
-    pub name_color: Option<ThemeColor>,
-    pub icon: Option<String>,
-    pub icon_color: Option<ThemeColor>,
-    pub price_color: Option<EventPriceColor>,
-    pub opacity: Option<f32>,
-    pub text_scale: Option<f32>,
-    pub badge: Option<HistoryEventBadge>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistoryEvents {
-    pub gift: Option<Box<RawHistoryEventStyle>>,
-    pub super_chat: Option<Box<RawHistoryEventStyle>>,
-    pub member: Option<Box<RawHistoryEventStyle>>,
-    pub layout: Option<HistoryEventLayout>,
-    pub color: Option<ThemeColor>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<[f32; 2]>,
-    pub text_color: Option<ThemeColor>,
-    pub name_color: Option<ThemeColor>,
-    pub icon: Option<String>,
-    pub icon_color: Option<ThemeColor>,
-    pub price_color: Option<EventPriceColor>,
-    pub opacity: Option<f32>,
-    pub text_scale: Option<f32>,
-    pub badge: Option<HistoryEventBadge>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawHistory {
-    pub group_speakers: Option<bool>,
-    pub padding: Option<Edges>,
-    pub margin: Option<Edges>,
-    pub row_padding: Option<f32>,
-    pub column_inset: Option<f32>,
-    pub width: Option<f32>,
-    pub height: Option<f32>,
-    pub avatar: Option<HistoryAvatar>,
-    pub name_color: Option<Rgba8>,
-    pub name_size: Option<f32>,
-    pub name_stroke: Option<TextStrokeSpec>,
-    pub bubble: Option<RawHistoryBubble>,
-    pub text: Option<TextSpec>,
-    pub gap: Option<f32>,
-    pub entrance: Option<HistoryEntrance>,
-    pub entrance_ms: Option<u16>,
-    pub entrance_ease: Option<HistoryEase>,
-    pub time_color: Option<Rgba8>,
-    pub name_plate: Option<RawHistoryNamePlate>,
-    pub layout: Option<HistoryLayout>,
-    pub name_width: Option<f32>,
-    pub name_weight: Option<u16>,
-    pub time_size: Option<f32>,
-    pub time_seconds: Option<bool>,
-    pub panel: Option<RawHistoryPanel>,
-    pub title: Option<HistoryTitle>,
-    pub decor: Option<Vec<RawDecorSpec>>,
-    pub hide_latest: Option<bool>,
-    pub chat: Option<HistoryChatSpec>,
-    pub event: Option<RawHistoryEvents>,
-    pub reply: Option<ReplySpec>,
-    pub name_format: Option<String>,
-    pub align: Option<HistoryAlign>,
-    pub separator: Option<HistorySeparator>,
-    pub recede: Option<HistoryRecede>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawSurfaceSpec {
-    pub inherits: Option<SurfaceRole>,
-    pub color: Option<ThemeColor>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    pub padding: Option<Edges>,
-    pub frame: Option<NineSlice>,
-    pub shader_effects: Option<Vec<ShaderEffect>>,
-    pub decor: Option<Vec<RawDecorSpec>>,
-    pub material: Option<String>,
-    pub border_material: Option<String>,
-    pub contour: Option<ContourPreset>,
-    pub gradient: Option<GradientSpec>,
-    pub radii: Option<[f32; 4]>,
-    pub border_widths: Option<[f32; 4]>,
-    pub border_style: Option<BorderStyleSpec>,
-    pub shadows: Option<Vec<ShadowSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawSurfaceRoles {
-    pub primary: Option<RawSurfaceSpec>,
-    pub card: Option<RawSurfaceSpec>,
-    pub pill: Option<RawSurfaceSpec>,
-    pub panel: Option<RawSurfaceSpec>,
-    pub track: Option<RawSurfaceSpec>,
-    pub fill: Option<RawSurfaceSpec>,
-    pub custom: Option<BTreeMap<String, RawSurfaceSpec>>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawDesignSystem {
-    pub palette: Option<PaletteSpec>,
-    pub typography: Option<TypographyRoles>,
-    pub surfaces: Option<RawSurfaceRoles>,
-    pub spacing: Option<SpacingTokens>,
-    pub motion: Option<MotionTokens>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawSkinSection {
-    pub kit: Option<SkinKitConfig>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-#[allow(dead_code)]
-pub struct RawKitComponent {
-    pub surface: Option<RawSurfaceSpec>,
-    pub heading: Option<KitTextSlot>,
-    pub body: Option<KitTextSlot>,
-    pub meta: Option<KitTextSlot>,
-    pub layout: Option<KitLayoutHints>,
-    pub variants: Option<BTreeMap<String, KitVariantPatch>>,
-    pub density: Option<BTreeMap<KitDensity, KitDensityPatch>>,
+    /// Guard against silent schema drift between `Skin` (`manifest.rs`) and
+    /// the flatten-free `RawSkinManifest` unknown-key mirror (`raw.rs`).
+    #[test]
+    fn raw_skin_manifest_covers_every_default_skin_field() {
+        let skin = crate::manifest::Skin::default();
+        let val = Value::try_from(&skin).expect("serialize default Skin to toml::Value");
+        let table = match val {
+            Value::Table(t) => t,
+            other => panic!("expected toml::Table, got {other:?}"),
+        };
+        let (_raw, unknown) = deserialize_tracking_unknown::<RawSkinManifest>(&table)
+            .expect("RawSkinManifest must deserialize every default Skin field");
+        assert!(
+            unknown.is_empty(),
+            "RawSkinManifest is missing Skin fields (reported as unknown): {unknown:?}"
+        );
+    }
 }

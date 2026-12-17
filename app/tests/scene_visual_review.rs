@@ -17,7 +17,7 @@ use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
 use nanatype::ui::scene::{
     BindingValue, LyricLineItem, LyricsSceneState, MediaSceneState, SceneInput, render_scene,
 };
-use nanatype::ui::{self, Ui, settings, sweep};
+use nanatype::ui::{self, Ui, effects::sweep, settings};
 use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};

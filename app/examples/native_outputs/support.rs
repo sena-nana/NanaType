@@ -90,7 +90,7 @@ impl State {
         }
     }
     fn summary(&self) -> Value {
-        json!({"elapsed_ms":self.start.elapsed().as_millis(),"frames":self.frames.len(),"sends":self.sends.len(),"retired":self.retired.len(),"pending":self.pending.len(),"errors":self.errors,"actions":self.actions,"shader_cache":nanatype::ui::shader_effects::cache_stats(),"sweep_cache":nanatype::ui::sweep::cache_counts(),"traces":self.traces})
+        json!({"elapsed_ms":self.start.elapsed().as_millis(),"frames":self.frames.len(),"sends":self.sends.len(),"retired":self.retired.len(),"pending":self.pending.len(),"errors":self.errors,"actions":self.actions,"shader_cache":nanatype::ui::shader_effects::cache_stats(),"sweep_cache":nanatype::ui::effects::sweep::cache_counts(),"traces":self.traces})
     }
     pub fn save(&mut self) {
         self.poll();

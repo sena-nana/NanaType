@@ -42,9 +42,9 @@ base = "nanatype.halo"           # 可选，只继承配置
 
 ## 内置皮肤
 
-下表每一项均为独立皮肤包，其目录为 `crates/theme/builtin/<ID 去掉 nanatype. 前缀>/`；包清单、样式和素材随包分发。
+下表每一项均为独立皮肤包，其目录为 `crates/skin/builtin/<ID 去掉 nanatype. 前缀>/`；包清单、样式和素材随包分发。
 
-内置皮肤不编译进可执行文件，而是以文件夹形式随安装包分发：Windows／Linux 在 `runtime/resources/skins/`，macOS 在 `NanaType.app/Contents/Resources/skins/`，改动一套皮肤只更新它自己的文件；它们引用的字体在同级的 `fonts/`（见 [fonts.md](fonts.md)）。打包脚本从 `crates/theme/builtin` 复制，去掉 SVG 源文件和点文件。开发构建（`cargo run`、测试）直接读取源码树里的 `crates/theme/builtin`；环境变量 `NANATYPE_BUILTIN_SKINS` 可指定其他目录。该文件夹只读：程序启动时读取一次，不监视改动，也不在其中安装或删除；自己的皮肤放在用户皮肤文件夹。默认皮肤「光环」在可执行文件里另有一份，无法删除：删掉它的文件夹或整个 `skins/` 后程序仍能启动，光环照常可用；其他内置皮肤的文件夹被删掉后只是不再出现在皮肤库里，重新安装即可恢复。
+内置皮肤不编译进可执行文件，而是以文件夹形式随安装包分发：Windows／Linux 在 `runtime/resources/skins/`，macOS 在 `NanaType.app/Contents/Resources/skins/`，改动一套皮肤只更新它自己的文件；它们引用的字体在同级的 `fonts/`（见 [fonts.md](fonts.md)）。打包脚本从 `crates/skin/builtin` 复制，去掉 SVG 源文件和点文件。开发构建（`cargo run`、测试）直接读取源码树里的 `crates/skin/builtin`；环境变量 `NANATYPE_BUILTIN_SKINS` 可指定其他目录。该文件夹只读：程序启动时读取一次，不监视改动，也不在其中安装或删除；自己的皮肤放在用户皮肤文件夹。默认皮肤「光环」在可执行文件里另有一份，无法删除：删掉它的文件夹或整个 `skins/` 后程序仍能启动，光环照常可用；其他内置皮肤的文件夹被删掉后只是不再出现在皮肤库里，重新安装即可恢复。
 
 在设置 › 皮肤 › 预览中切换展示框或历史记录，可分别调整正文字体（下拉选择）、字号（数字框）、行高（拖动条）、文字颜色（取色器）和窗口宽高，并编辑测试文本。改动先显示在预览里；点击「保存」才写入该皮肤的个人配置，保存其他皮肤不会切换正在使用的皮肤。控件初始显示皮肤默认值，调回默认值即恢复跟随皮肤；宽高留空表示跟随皮肤默认。恢复皮肤默认和放弃修改是图标按钮，悬停显示说明；恢复皮肤默认也需要保存才生效，关闭设置会丢弃未保存的草稿。个人配置不修改皮肤原文件。
 
@@ -473,13 +473,13 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 运行时隔离：WGSL 校验在独立线程上进行，校验器的崩溃只让该着色器报错，皮肤其余部分照常加载。GPU 编译同样在独立线程、错误作用域内进行，失败则禁用该效果。所有皮肤程序共享每秒的 GPU 预算（单像素展开复杂度 × 覆盖像素，按每次绘制累计，约为最重的内置主题以 60 fps 铺满 3840×2160 的 1.6 倍）：一秒内超出时，花费最多的程序先被冻结（按关闭动效绘制），已冻结仍超出则停用，并给出提示。GPU 设备丢失后，丢失前两秒内绘制过的程序记一次，第二次即停用。崩溃保护把首次绘制的程序记入 `config/shader-guard.json`，正常绘制约两秒或 120 次后移除；若应用或驱动在此期间退出，下次启动起该程序保持停用。关闭再开启“皮肤高级效果”会清除这些停用和冻结记录并重试；皮肤改动程序后哈希改变，也会重新试用。`materials.*` 由界面框架绘制，受同样的预算和崩溃保护，所在设备也绘制过效果时同样参与设备丢失计数：框架在每次编译和绘制前询问宿主，并按形状面积或文字绘制范围计费；材质本身是静态的，没有可冻结的动画，超出预算即停用，被停用的材质按原有样式绘制。这些措施在故障发生后止损，不能阻止单次驱动故障。
 
-`cargo run -p nanatype-theme --example check_package -- <包>` 会同时列出每个着色器的表达式嵌套深度。
+`cargo run -p nanatype-skin --example check_package -- <包>` 会同时列出每个着色器的表达式嵌套深度。
 
 设置 › 皮肤 › 皮肤高级效果 默认开启；减少动态效果时停用本节的动态 WGSL，保留下节的静态通用材质。编辑器、历史和缩略图保持静态，预览卡点“播放动效”才播放当前主题。循环只请求绘制帧，皮肤的独立循环默认 30 fps，可在设置 › 皮肤 › 皮肤刷新率 改为 60 fps；展示框的打字与逐字动效不受该设置限制。设置 › 皮肤 › 皮肤动态效果 默认开启；关闭后所有皮肤程序和光带按减少动态效果的方式冻结，每个程序只在离屏绘制一帧静止画面，之后每帧直接复制这张画面（尺寸、缩放或设备变化时重画一次），不再逐帧运行着色器；静态通用材质不受影响。导入错误显示文件路径和 WGSL 诊断（行列号直接对应皮肤文件）；无效热重载保留上一份有效皮肤，GPU 编译失败则禁用该效果并保留静态外观。
 
 完整作者示例见 [aurora/skin.toml](examples/aurora/skin.toml)，可直接导入 [aurora.ntpkg](examples/aurora.ntpkg)。六套新内置主题每套使用一个 WGSL、一张透明装饰纹理、零自定义参数、零装饰节点，构图和静态回退见[设计说明](skin-art-direction.md)，素材参考与矢量源图见[来源记录](skin-art-sources.md)。
 
-`target = "artwork"` 用于完整画面：程序自行绘制透明轮廓、材质、边框和装饰，宿主提供展示框矩形画布，不再使用原有框体的覆盖遮罩。多个 artwork 实例按 `shader_effects` 的顺序叠加；单个程序超出节点上限时，可以拆成背层和前层。配置 `dialogue.box.frame` 作为完整静态回退；可以运行 `cargo run -p nanatype --example skin_artwork -- crates/theme/builtin` 重新烘焙内置图，用 `-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` 烘焙一个包（按顺序叠加它的全部 artwork 层；`--at` 渲染 16 秒循环中的其他时刻，用于检查动效；`--scale` 按高分屏倍数渲染，用于检查线宽和抗锯齿）。`cargo run -p nanatype-theme --example check_package -- <目录或 .ntpkg>` 按应用的方式校验包，并列出每个着色器的 IR 与展开成本；超出上限时也会报告。回退与 WGSL 都绘制在正文、引用和姓名之前；未声明静态回退的第三方程序在关闭动效时不提交用户代码；`static_fallback = true` 的响应式版画冻结时钟以保留完整材质和装饰，停止申请动画帧。
+`target = "artwork"` 用于完整画面：程序自行绘制透明轮廓、材质、边框和装饰，宿主提供展示框矩形画布，不再使用原有框体的覆盖遮罩。多个 artwork 实例按 `shader_effects` 的顺序叠加；单个程序超出节点上限时，可以拆成背层和前层。配置 `dialogue.box.frame` 作为完整静态回退；可以运行 `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` 重新烘焙内置图，用 `-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` 烘焙一个包（按顺序叠加它的全部 artwork 层；`--at` 渲染 16 秒循环中的其他时刻，用于检查动效；`--scale` 按高分屏倍数渲染，用于检查线宽和抗锯齿）。`cargo run -p nanatype-skin --example check_package -- <目录或 .ntpkg>` 按应用的方式校验包，并列出每个着色器的 IR 与展开成本；超出上限时也会报告。回退与 WGSL 都绘制在正文、引用和姓名之前；未声明静态回退的第三方程序在关闭动效时不提交用户代码；`static_fallback = true` 的响应式版画冻结时钟以保留完整材质和装饰，停止申请动画帧。
 
 ## 内容配色参考（design_system.palette）
 
@@ -554,8 +554,8 @@ WGSL 只实现 `fn material(i: MaterialInput) -> vec4<f32>`，可添加纯辅助
 蜡笔画的静态框体由生产材质适配器生成，可复现：
 
 ```powershell
-cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/paper.wgsl crates/theme/builtin/crayon/still.png 860 230
-cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/paper.wgsl crates/theme/builtin/crayon/bubble.png 320 108 1
+cargo run -p nanatype --example material_artwork -- crates/skin/builtin/crayon/paper.wgsl crates/skin/builtin/crayon/still.png 860 230
+cargo run -p nanatype --example material_artwork -- crates/skin/builtin/crayon/paper.wgsl crates/skin/builtin/crayon/bubble.png 320 108 1
 ```
 
 ## 文字效果与对比度
@@ -594,7 +594,7 @@ cargo run -p nanatype --example material_artwork -- crates/theme/builtin/crayon/
 
 NanaUI 一次只用一个字体名，NanaType 会从 `families` 里挑第一个已安装的放在最前；都没装时使用系统默认字体。皮肤里随附的 `file` 字体总是优先。
 
-`file = "builtin:fonts/X.ttf"` 引用随程序分发的字体（`crates/theme/fonts/`，见 [fonts.md](fonts.md)），内置皮肤靠它带字体，用户皮肤也可以引用。只在选中皮肤时注册，几个角色或几套皮肤共用同一个字体时只注册一次。本版本没有带这个字体时不报错，直接回落到 `families`。皮肤库只在 `families` 里没有一个可用字体（已安装，或是 NanaUI 自带的 Noto Sans SC），而且也没有随附可用的字体文件时，才给皮肤标上「替代字体」。
+`file = "builtin:fonts/X.ttf"` 引用随程序分发的字体（`crates/skin/fonts/`，见 [fonts.md](fonts.md)），内置皮肤靠它带字体，用户皮肤也可以引用。只在选中皮肤时注册，几个角色或几套皮肤共用同一个字体时只注册一次。本版本没有带这个字体时不报错，直接回落到 `families`。皮肤库只在 `families` 里没有一个可用字体（已安装，或是 NanaUI 自带的 Noto Sans SC），而且也没有随附可用的字体文件时，才给皮肤标上「替代字体」。
 
 现在随附的内置字体（版本、来源与 SHA-256 见 [fonts.md](fonts.md)）：
 
@@ -787,7 +787,7 @@ exit_ms = 400           # 随后在剩余 320ms 内全文随机消失
 
 布局只要出现某个部分（哪怕是空表 `box = {}`），匹配时就用“基础展示框 + 该布局的差异”整体替换这一部分，同时覆盖方向布局或更早规则对它的设置；未出现的部分保持前一层的结果。正文排版参数仍来自用户个性化设置。早期写法中完整写出的部分仍是合法覆盖，只是其中省略的可选字段（如 `frame`）现在沿用基础值，需要去掉时改写进 `unset`。装饰应分层使用原生边框、九宫格与独立图片，不能用一张横版整图拉伸代替竖版构图。
 
-内置皮肤的 `skin.toml` 由 `cargo run -p nanatype-theme --example regenerate_builtin_skins` 统一生成：省略默认值，布局只保留与基础的差异，短数组写在一行；导出皮肤使用同一格式。生成后 `builtin_responsive_layouts_resolve_to_the_recorded_dialogues` 测试确认每套皮肤在各断点的解析结果不变，有意修改设计后以 `NANATYPE_BLESS=1` 重新记录。
+内置皮肤的 `skin.toml` 由 `cargo run -p nanatype-skin --example regenerate_builtin_skins` 统一生成：省略默认值，布局只保留与基础的差异，短数组写在一行；导出皮肤使用同一格式。生成后 `builtin_responsive_layouts_resolve_to_the_recorded_dialogues` 测试确认每套皮肤在各断点的解析结果不变，有意修改设计后以 `NANATYPE_BLESS=1` 重新记录。
 
 整幅程序版画的默认横版保留原始绘制和主体专属动效；竖版、窄窗使用独立构图，主体纹饰通过锁定比例的 `decor` 或按逻辑像素绘制的图元重新安排。每个布局只保留一个主体来源，避免重复装饰。
 
@@ -1159,6 +1159,6 @@ defineParams({
 
 上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max_bind` 从绑定读取上限，例如 `max_bind = "param.goal"`。
 
-内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
+内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/template/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]` / `["template", "script"]`（附带 `templates/*.vue` 单文件组件模板包）以及 `[script]` 中的 `reads`、`memory_mb`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

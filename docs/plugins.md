@@ -28,7 +28,7 @@ version = "1.0.0"
 capabilities = ["template", "script"]
 ```
 
-在 `templates/counter.vue` 中编写单文件组件（开发期支持 `<script setup lang="ts">` 与 `@nanatype/vue` 类型定义，导出 `.ntpkg` 时会自动剥离 TypeScript 类型为纯 JS `<script setup>`）：
+在 `templates/counter.vue` 中编写单文件组件（开发期可配合 `@nanatype/vue` 类型定义做编辑器校验，打包 `.ntpkg` 时使用纯 JS `<script setup>`）：
 
 ```vue
 <script setup>
@@ -91,7 +91,7 @@ redraw();
 
 1. 在工作目录准备 `package.toml`、资源、`skin.toml` 或 `templates/*.vue`。
 2. 编辑器类型提示可引用 `packages/nanatype-vue/nanatype-vue.d.ts`（`@nanatype/vue`）。
-3. 使用开启 `--features ts-export` 的 `nanatype-theme`（如 `PackageProject::export`）导出为 `.ntpkg` 时，可通过可选的 `oxc` 管线将 `<script setup lang="ts">` 剥离为干净可读的纯 JS `<script setup>`；主程序构建默认不启用 `ts-export`，运行时加载器会拒绝未经剥离的 `lang="ts"` 文件。
+3. 使用开启 `--features ts-export` 的 `nanatype-skin`（如 `PackageProject::export`）导出为 `.ntpkg` 时，可通过可选的 `oxc` 管线将 `<script setup lang="ts">` 剥离为干净可读的纯 JS `<script setup>`；主程序构建默认不启用 `ts-export`，运行时加载器会拒绝未经剥离的 `lang="ts"` 文件。
 4. 在 NanaType 的“设置 › 插件与资源包”中导入；第一次启用 `script` 插件时审查来源、权限、数据读取和签名状态，再明确同意。
 
 导出会把依赖放到 `dependencies/<包ID>/` 并携带授权信息。
@@ -166,5 +166,5 @@ constraints = { type = "object", required = ["phrases"], max_depth = 3 }
 ```bash
 python scripts/assets/package-example-plugins.py
 cargo test -p nanatype-plugins
-cargo test -p nanatype-theme
+cargo test -p nanatype-skin
 ```
