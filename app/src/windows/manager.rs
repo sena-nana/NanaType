@@ -17,7 +17,7 @@ pub struct Desired {
 pub(crate) fn set_input_visibility(s: &mut Settings, input_visible: &mut bool, visible: bool) {
     *input_visible = visible;
     if visible {
-        s.overlays.input.visible = true;
+        s.input.visible = true;
     }
 }
 
@@ -67,7 +67,7 @@ pub fn desired_window(
         visible,
         passthrough: win.is_overlay() && lock == Lock::Locked,
         on_top: matches!(win, ManagedWindow::Quick | ManagedWindow::TrayHint)
-            || (*win == ManagedWindow::Input && s.overlays.input.always_on_top)
+            || (*win == ManagedWindow::Input && s.input.always_on_top)
             || o.is_some_and(|o| o.always_on_top),
         resizable: matches!(
             win,

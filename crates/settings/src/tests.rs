@@ -82,20 +82,31 @@ fn input_window_settings_round_trip_and_default_cleanly() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     let mut s = Settings::default();
-    s.overlays.input.visible = false;
-    s.overlays.input.always_on_top = false;
+    assert!(s.input.visible);
+    assert!(!s.input.always_on_top);
+    assert_eq!(s.input.folded_controls, 0);
+    assert!(s.input.chat_open);
+    s.input.visible = false;
+    s.input.always_on_top = true;
+    s.input.toggle_control_group(2);
+    s.input.chat_open = false;
     s.general.characters[0].name = "Nana".into();
     save_json(&path, &s).unwrap();
     let loaded = load_settings(&path).value;
     assert_eq!(loaded.general.active_character().name, "Nana");
-    assert!(!loaded.overlays.input.visible);
-    assert!(!loaded.overlays.input.always_on_top);
+    assert!(!loaded.input.visible);
+    assert!(loaded.input.always_on_top);
+    assert!(loaded.input.control_group_folded(2));
+    assert!(!loaded.input.chat_open);
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(saved["overlays"]["input"]["visible"], false);
-    assert_eq!(saved["overlays"]["input"]["always_on_top"], false);
-    assert!(saved["overlays"]["input"].get("lock").is_none());
-    assert!(saved["overlays"]["input"].get("size").is_none());
+    assert_eq!(saved["input"]["visible"], false);
+    assert_eq!(saved["input"]["always_on_top"], true);
+    assert_eq!(saved["input"]["folded_controls"], 4);
+    assert_eq!(saved["input"]["chat_open"], false);
+    assert!(saved["overlays"].get("input").is_none());
+    assert!(saved["input"].get("lock").is_none());
+    assert!(saved["input"].get("size").is_none());
 }
 
 #[test]
@@ -414,14 +425,18 @@ fn monitor(key: &str, x: f64, primary: bool) -> MonitorInfo {
 }
 
 #[test]
-fn input_dock_folded_controls_and_old_fields_deserialize_cleanly() {
+fn geometry_store_ignores_legacy_workbench_fields_and_round_trips_profiles() {
     let old: GeometryStore = serde_json::from_str(
-        r#"{"profiles":{},"input_sidebar_width":420,"input_dock":{"tab":"future_panel","chat_pinned":true,"chat_height":180,"collapsed":true,"folded_controls":4}}"#,
+        r#"{"profiles":{},"input_sidebar_width":420,"input_chat_open":false,"input_dock":{"tab":"future_panel","chat_pinned":true,"chat_height":180,"collapsed":true,"folded_controls":4}}"#,
     )
     .unwrap();
-    let dock = old.input_dock.unwrap();
-    assert!(dock.control_group_folded(2) && !dock.control_group_folded(0));
-    assert!(!dock.toggle_control_group(2).control_group_folded(2));
+    assert!(old.profiles.is_empty());
+
+    let mut input = InputWindowSettings::default();
+    input.toggle_control_group(2);
+    assert!(input.control_group_folded(2) && !input.control_group_folded(0));
+    input.toggle_control_group(2);
+    assert!(!input.control_group_folded(2));
 
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("geometry.json");
@@ -432,15 +447,13 @@ fn input_dock_folded_controls_and_old_fields_deserialize_cleanly() {
         w: 920.0,
         h: 480.0,
     };
-    let mut geometry = GeometryStore {
-        input_dock: Some(dock),
-        ..Default::default()
-    };
+    let mut geometry = GeometryStore::default();
     geometry.remember(&monitors, "input", frame);
     save_json(&path, &geometry).unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(raw.as_object().unwrap().keys().eq(["profiles"]));
     let restored: GeometryStore = load_json(&path).value;
     assert_eq!(restored.restore(&monitors, "input"), Some(frame));
-    assert_eq!(restored.input_dock, Some(dock));
 }
 
 #[test]
@@ -719,22 +732,31 @@ fn only_one_chat_source_connects_at_a_time() {
 fn diagnostics_default_off_round_trip_and_peek_without_touching_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    assert_eq!(peek_diagnostics(&path), DiagnosticsSettings::default());
+    assert_eq!(
+        peek_startup(&path).diagnostics,
+        DiagnosticsSettings::default()
+    );
 
     let mut settings = Settings::default();
     assert!(!settings.diagnostics.verbose);
     settings.diagnostics.verbose = true;
     settings.diagnostics.crash_seen = 42;
     save_json(&path, &settings).unwrap();
-    let peeked = peek_diagnostics(&path);
+    let peeked = peek_startup(&path).diagnostics;
     assert!(peeked.verbose);
     assert_eq!(peeked.crash_seen, 42);
 
     // Older files have no section; a broken file stays where it is.
     fs::write(&path, r#"{"general":{}}"#).unwrap();
-    assert_eq!(peek_diagnostics(&path), DiagnosticsSettings::default());
+    assert_eq!(
+        peek_startup(&path).diagnostics,
+        DiagnosticsSettings::default()
+    );
     fs::write(&path, "{not json").unwrap();
-    assert_eq!(peek_diagnostics(&path), DiagnosticsSettings::default());
+    assert_eq!(
+        peek_startup(&path).diagnostics,
+        DiagnosticsSettings::default()
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
 }
 
@@ -764,18 +786,24 @@ fn performance_defaults_off_and_round_trips() {
 fn performance_peeks_the_gpu_choice_before_startup() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    assert_eq!(peek_performance(&path), PerformanceSettings::default());
+    assert_eq!(
+        peek_startup(&path).performance,
+        PerformanceSettings::default()
+    );
 
     let mut settings = Settings::default();
     settings.performance.gpu_adapter = Some("GPU B".into());
     save_json(&path, &settings).unwrap();
     assert_eq!(
-        peek_performance(&path).gpu_adapter.as_deref(),
+        peek_startup(&path).performance.gpu_adapter.as_deref(),
         Some("GPU B")
     );
 
     fs::write(&path, "{not json").unwrap();
-    assert_eq!(peek_performance(&path), PerformanceSettings::default());
+    assert_eq!(
+        peek_startup(&path).performance,
+        PerformanceSettings::default()
+    );
 }
 
 #[test]
@@ -1030,8 +1058,6 @@ fn busy_settings() -> Settings {
     s.overlays.display.always_on_top = false;
     s.hotkeys.summon = Some(Hotkey::ctrl("KeyJ"));
     s.integrations.twitch.channel = "nana".into();
-    s.integrations.vts.token = Some("vts-secret".into());
-    s.integrations.nanalive.token = Some("nanalive-secret".into());
     s.update.proxy = "http://user:pass@proxy.example:8080/".into();
     s.assets.phrases.push(QuickPhrase {
         label: "hi".into(),
@@ -1048,29 +1074,32 @@ fn export_then_import_round_trips_without_credentials() {
     let s = busy_settings();
     let exported = export(&s, "1.0", 7);
     let text = serde_json::to_string(&exported.envelope).unwrap();
-    assert!(!text.contains("vts-secret"));
-    assert!(!text.contains("nanalive-secret"));
     assert!(!text.contains("user:pass"), "proxy credentials stay behind");
     assert!(text.contains(r#""app":"NanaType""#));
+    assert!(
+        exported.envelope.settings["integrations"]["vts"]
+            .get("token")
+            .is_none()
+    );
+    assert!(
+        exported.envelope.settings["integrations"]["nanalive"]
+            .get("token")
+            .is_none()
+    );
 
     let incoming = parse_import(&text).unwrap();
     assert_eq!(incoming.exported_at, Some(7));
-    // Onto a fresh install: everything travels but the credentials and
-    // this computer's devices.
-    let mut other = Settings::default();
-    other.integrations.vts.token = Some("theirs".into());
-    other.integrations.nanalive.token = Some("their-nanalive".into());
-    let merged = incoming.apply(&other, ImportMode::Replace).unwrap().settings;
+    // Onto a fresh install: everything travels but this computer's devices.
+    let other = Settings::default();
+    let merged = incoming
+        .apply(&other, ImportMode::Replace)
+        .unwrap()
+        .settings;
     assert_eq!(merged.playback, s.playback);
     assert_eq!(merged.skin, s.skin);
     assert_eq!(merged.hotkeys, s.hotkeys);
     assert_eq!(merged.general.locale, s.general.locale);
     assert_eq!(merged.integrations.twitch.channel, "nana");
-    assert_eq!(merged.integrations.vts.token.as_deref(), Some("theirs"));
-    assert_eq!(
-        merged.integrations.nanalive.token.as_deref(),
-        Some("their-nanalive")
-    );
     assert_eq!(merged.sound.device, None);
     assert_eq!(merged.update.proxy, "http://proxy.example:8080/");
     // Back onto itself, nothing changes.
@@ -1128,10 +1157,7 @@ fn an_earlier_file_without_integrations_keeps_these() {
         .remove("integrations");
     envelope.includes.integrations = false;
     envelope.includes.window_positions = true;
-    let geometry = GeometryStore {
-        input_dock: Some(InputDockLayout::default()),
-        ..GeometryStore::default()
-    };
+    let geometry = GeometryStore::default();
     envelope.geometry = Some(geometry.clone());
     let incoming = parse_import(&serde_json::to_string(&envelope).unwrap()).unwrap();
     assert_eq!(incoming.geometry, Some(geometry));
@@ -1255,7 +1281,9 @@ fn avatars_travel_inside_the_export() {
     assert_eq!(exported.missing_avatars, 1);
     let text = serde_json::to_string(&exported.envelope).unwrap();
     let incoming = parse_import(&text).unwrap();
-    let mut applied = incoming.apply(&Settings::default(), ImportMode::Replace).unwrap();
+    let mut applied = incoming
+        .apply(&Settings::default(), ImportMode::Replace)
+        .unwrap();
     let dir = tmp.path().join("avatars");
     assert_eq!(incoming.unpack_avatars(&dir, &mut applied, 9).unwrap(), 1);
     let placed = applied.settings.general.characters[0]
@@ -1302,22 +1330,18 @@ fn older_and_newer_imports_are_refused() {
 }
 
 #[test]
-fn reset_keeps_credentials_and_language() {
+fn reset_keeps_language_onboarding_and_crash_seen() {
     let mut s = busy_settings();
     s.general.onboarding_done = true;
+    s.diagnostics.crash_seen = 99;
     let reset = s.reset_from();
-    assert_eq!(reset.integrations.vts.token.as_deref(), Some("vts-secret"));
-    assert_eq!(
-        reset.integrations.nanalive.token.as_deref(),
-        Some("nanalive-secret")
-    );
     assert_eq!(reset.general.locale.as_deref(), Some("ja-JP"));
     assert!(reset.general.onboarding_done);
+    assert_eq!(reset.diagnostics.crash_seen, 99);
     let mut expected = Settings::default();
-    expected.integrations.vts.token = s.integrations.vts.token.clone();
-    expected.integrations.nanalive.token = s.integrations.nanalive.token.clone();
     expected.general.locale = s.general.locale.clone();
     expected.general.onboarding_done = true;
+    expected.diagnostics.crash_seen = 99;
     assert_eq!(reset, expected);
 }
 
@@ -1465,13 +1489,15 @@ fn default_overlays_keep_input_and_display_visible() {
         serde_json::from_str::<Settings>("{}").unwrap(),
         serde_json::from_str::<Settings>(r#"{"overlays":{}}"#).unwrap(),
     ] {
-        assert!(s.overlays.input.visible);
+        assert!(s.input.visible);
+        assert!(s.input.chat_open);
+        assert_eq!(s.input.folded_controls, 0);
         assert!(s.overlays.display.visible);
         assert!(!s.overlays.history.visible);
         assert!(!s.overlays.danmaku.visible);
     }
     let explicit_empty: Settings = serde_json::from_str(r#"{"overlays":{"display":{}}}"#).unwrap();
-    assert!(explicit_empty.overlays.input.visible);
+    assert!(explicit_empty.input.visible);
     assert!(!explicit_empty.overlays.display.visible);
 }
 
@@ -1485,7 +1511,10 @@ fn accessibility_changes_are_reported_by_changed_sections_and_preserved_on_impor
     let text = serde_json::to_string(&exported.envelope).unwrap();
     let incoming = parse_import(&text).unwrap();
     let current = Settings::default();
-    let merged = incoming.apply(&current, ImportMode::Merge).unwrap().settings;
+    let merged = incoming
+        .apply(&current, ImportMode::Merge)
+        .unwrap()
+        .settings;
     assert_eq!(merged.accessibility, imported.accessibility);
     assert_eq!(changed_sections(&current, &merged), vec!["accessibility"]);
 }
@@ -1867,7 +1896,11 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
 
 #[test]
 fn profile_switch_preserves_local_custom_output_and_malformed_transfer_fails_explicitly() {
-    let profile = Profile::capture("p1".into(), "Clean".into(), &Settings::default());
+    let mut staged = Settings::default();
+    let staged_id = staged.overlays.add_custom("nanatype.clock").unwrap();
+    assert_eq!(staged_id, "scene-1");
+    let profile = Profile::capture("p1".into(), "Stage".into(), &staged);
+
     let mut here = Settings::default();
     let id = here.overlays.add_custom("nanatype.now_playing").unwrap();
     here.output.custom.insert(
@@ -1879,9 +1912,17 @@ fn profile_switch_preserves_local_custom_output_and_malformed_transfer_fails_exp
         },
     );
     let switched = profile.apply(&here).unwrap();
+    assert_eq!(switched.overlays.custom[0].template, "nanatype.clock");
     assert_eq!(
         switched.output.custom.get(&id).map(|o| o.name.as_str()),
         Some("Local Custom")
+    );
+
+    let clean = Profile::capture("p2".into(), "Clean".into(), &Settings::default());
+    let switched_clean = clean.apply(&here).unwrap();
+    assert!(
+        !switched_clean.output.custom.contains_key(&id),
+        "orphan custom output must be pruned when target profile omits its overlay"
     );
 
     let bad_profile = Profile {
@@ -1968,5 +2009,174 @@ fn parse_import_rejects_mismatched_envelope_schema_even_when_inner_settings_omit
     assert_eq!(
         parse_import(&newer).unwrap_err(),
         ImportError::TooNew(SETTINGS_SCHEMA + 1)
+    );
+}
+
+#[test]
+fn valid_template_id_checks_builtin_dotted_and_external_package_ids() {
+    use crate::schema::valid_template_id;
+
+    for ok in [
+        "nanatype.clock",
+        "nanatype.now_playing",
+        "custom_card",
+        "com.example.pack/clock",
+        "author-1_skin/custom.card",
+        "a1/b2-c_3",
+    ] {
+        assert!(valid_template_id(ok), "expected valid template id: {ok}");
+    }
+
+    for bad in [
+        "",
+        ".leading",
+        "trailing.",
+        "a..b",
+        "Upper.Case",
+        "/clock",
+        "pkg/",
+        "pkg/a/b",
+        "-bad/clock",
+        "_bad/clock",
+        "pkg./clock",
+        "pkg..id/clock",
+        "com.example.pack/Upper",
+        "com.example.pack/a..b",
+    ] {
+        assert!(
+            !valid_template_id(bad),
+            "expected invalid template id: {bad}"
+        );
+    }
+
+    let mut s = Settings::default();
+    s.overlays.display.template = Some("-bad/clock".into());
+    s.overlays.lyrics.template = Some("com.example.pack/lyrics.v2".into());
+    s.overlays.custom.push(SceneOverlayConfig {
+        id: "scene-1".into(),
+        label: "Valid".into(),
+        template: "com.example.pack/clock".into(),
+        overlay: OverlayWindowConfig::default(),
+    });
+    s.overlays.custom.push(SceneOverlayConfig {
+        id: "scene-2".into(),
+        label: "Bad".into(),
+        template: "-bad/clock".into(),
+        overlay: OverlayWindowConfig::default(),
+    });
+    assert!(s.sanitize_overlays());
+    assert_eq!(s.overlays.display.template, None);
+    assert_eq!(
+        s.overlays.lyrics.template.as_deref(),
+        Some("com.example.pack/lyrics.v2")
+    );
+    assert_eq!(s.overlays.custom.len(), 1);
+    assert_eq!(s.overlays.custom[0].id, "scene-1");
+}
+
+#[test]
+fn output_sanitize_fills_display_and_history_names_and_prunes_orphan_custom() {
+    let mut s = Settings::default();
+    s.output.display.name = "   ".into();
+    s.output.history.name = "".into();
+    s.output.danmaku.name = "  ".into();
+    s.output.lyrics.name = "".into();
+
+    let kept_id = s.overlays.add_custom("nanatype.clock").unwrap();
+    s.output.custom.insert(
+        kept_id.clone(),
+        SpoutOutput {
+            enabled: true,
+            name: "  Kept Scene  ".into(),
+            ..Default::default()
+        },
+    );
+    s.output.custom.insert(
+        "orphan-scene".into(),
+        SpoutOutput {
+            enabled: true,
+            name: "Orphan".into(),
+            ..Default::default()
+        },
+    );
+
+    assert!(s.sanitize_output());
+    assert_eq!(s.output.display.name, "NanaType Display");
+    assert_eq!(s.output.history.name, "NanaType History");
+    assert_eq!(s.output.danmaku.name, "NanaType Danmaku");
+    assert_eq!(s.output.lyrics.name, "NanaType Lyrics");
+    assert_eq!(s.output.custom.len(), 1);
+    assert_eq!(s.output.custom[&kept_id].name, "Kept Scene");
+    assert!(!s.sanitize_output(), "already sanitized");
+}
+
+#[test]
+fn section_scoped_sanitize_methods_validate_independently() {
+    let mut s = Settings::default();
+    s.general.quick_opacity = 5.0;
+    assert!(s.sanitize_general());
+    assert_eq!(s.general.quick_opacity, INPUT_OPACITY.1);
+
+    s.playback.speed_scale = 99.0;
+    assert!(s.sanitize_playback());
+
+    s.sound.master = -1.0;
+    assert!(s.sanitize_sound());
+
+    s.speech.silence_seconds = 999;
+    assert!(s.sanitize_speech());
+
+    s.tts.rate = 99.0;
+    assert!(s.sanitize_tts());
+
+    s.skin.frame_rate = 144;
+    assert!(s.sanitize_skin());
+    assert_eq!(s.skin.frame_rate, SKIN_FRAME_RATES[0]);
+
+    assert!(!s.sanitize_input());
+    assert!(!s.sanitize_diagnostics());
+    assert!(!s.sanitize_performance());
+
+    s.history.max_items = 0;
+    assert!(s.sanitize_history());
+
+    s.hotkeys.summon = Some(Hotkey::bare("Enter"));
+    assert!(s.sanitize_hotkeys());
+    assert_eq!(s.hotkeys.summon, None);
+
+    s.integrations.comet.port = 0;
+    assert!(s.sanitize_integrations());
+    assert_eq!(s.integrations.comet.port, COMET_PORT);
+
+    s.accessibility.ui_scale = 999;
+    assert!(s.sanitize_accessibility());
+    assert_eq!(s.accessibility.ui_scale, UI_SCALE.1);
+
+    s.assets.sticker_scale = 99.0;
+    assert!(s.sanitize_assets());
+
+    s.update.proxy = "  http://proxy  ".into();
+    assert!(s.sanitize_update());
+    assert_eq!(s.update.proxy, "http://proxy");
+
+    s.text_match.alert_words = vec!["  word  ".into(), "".into()];
+    assert!(s.sanitize_text_match());
+    assert_eq!(s.text_match.alert_words, vec!["word"]);
+
+    s.lyrics.pause_hide_secs = 999;
+    assert!(s.sanitize_lyrics());
+
+    s.interaction.countdown_secs = 999_999;
+    assert!(s.sanitize_interaction());
+
+    s.enabled_plugins = vec!["bad id!".into()];
+    assert!(s.sanitize_packages());
+    assert!(s.enabled_plugins.is_empty());
+
+    let mut changed = Settings::default();
+    changed.input.chat_open = false;
+    assert_eq!(
+        changed_sections(&Settings::default(), &changed),
+        vec!["input"]
     );
 }

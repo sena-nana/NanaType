@@ -168,15 +168,10 @@ pub(super) fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
         )
     } else {
         widget(
-            crate::ui::kit::compact_switch(
-                ui.settings
-                    .with_untracked(|s| s.overlays.input.always_on_top),
-            )
-            .accessible_name(cell_name(ui, "windows-on-top", kind)),
+            crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| s.input.always_on_top))
+                .accessible_name(cell_name(ui, "windows-on-top", kind)),
         )
-        .bind(move |s: &mut Switch| {
-            s.checked = ui.settings.with(|x| x.overlays.input.always_on_top)
-        })
+        .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| x.input.always_on_top))
         .on_cx(move |_, e: &ToggleChanged, cx| {
             cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputAlwaysOnTop(e.checked)));
         })

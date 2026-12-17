@@ -350,6 +350,11 @@ pub enum NameSide {
 pub struct InputWindowSettings {
     pub visible: bool,
     pub always_on_top: bool,
+    /// The control palette's groups folded to their heading, one bit each
+    /// (see [`Self::control_group_folded`]).
+    pub folded_controls: u8,
+    /// Whether the live chat pane above the Input composer is expanded.
+    pub chat_open: bool,
 }
 
 impl Default for InputWindowSettings {
@@ -357,7 +362,35 @@ impl Default for InputWindowSettings {
         Self {
             visible: true,
             always_on_top: false,
+            folded_controls: 0,
+            chat_open: true,
         }
+    }
+}
+
+impl InputWindowSettings {
+    /// Whether group `index` in the bitmask `folded_controls` shows only its heading.
+    pub const fn is_control_group_folded(folded_controls: u8, index: u8) -> bool {
+        index < 8 && folded_controls & (1 << index) != 0
+    }
+
+    /// Toggle group `index` in the bitmask `folded_controls`.
+    pub const fn toggled_control_group(folded_controls: u8, index: u8) -> u8 {
+        if index < 8 {
+            folded_controls ^ (1 << index)
+        } else {
+            folded_controls
+        }
+    }
+
+    /// The control palette's group `index` shows only its heading.
+    pub fn control_group_folded(&self, index: u8) -> bool {
+        Self::is_control_group_folded(self.folded_controls, index)
+    }
+
+    /// Fold the control palette's group `index`, or open it again.
+    pub fn toggle_control_group(&mut self, index: u8) {
+        self.folded_controls = Self::toggled_control_group(self.folded_controls, index);
     }
 }
 
@@ -396,7 +429,6 @@ fn default_display_overlay() -> OverlaySettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlays {
-    pub input: InputWindowSettings,
     #[serde(default = "default_display_overlay")]
     pub display: OverlaySettings,
     pub history: OverlaySettings,
@@ -409,7 +441,6 @@ pub struct Overlays {
 impl Default for Overlays {
     fn default() -> Self {
         Self {
-            input: InputWindowSettings::default(),
             display: default_display_overlay(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
@@ -436,9 +467,9 @@ fn valid_template_segment(id: &str) -> bool {
         })
 }
 
-fn valid_template_id(id: &str) -> bool {
+pub(crate) fn valid_template_id(id: &str) -> bool {
     if let Some((pkg, stem)) = id.split_once('/') {
-        !stem.contains('/') && valid_template_segment(pkg) && valid_template_segment(stem)
+        !stem.contains('/') && nanatype_model::valid_package_id(pkg) && valid_template_segment(stem)
     } else {
         valid_template_segment(id)
     }
@@ -656,6 +687,22 @@ impl Default for ObsLink {
     }
 }
 
+fn default_display_output() -> SpoutOutput {
+    SpoutOutput {
+        enabled: false,
+        name: "NanaType Display".into(),
+        ..SpoutOutput::default()
+    }
+}
+
+fn default_history_output() -> SpoutOutput {
+    SpoutOutput {
+        enabled: false,
+        name: "NanaType History".into(),
+        ..SpoutOutput::default()
+    }
+}
+
 fn default_danmaku_output() -> SpoutOutput {
     SpoutOutput {
         enabled: false,
@@ -675,7 +722,9 @@ fn default_lyrics_output() -> SpoutOutput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputSettings {
+    #[serde(default = "default_display_output")]
     pub display: SpoutOutput,
+    #[serde(default = "default_history_output")]
     pub history: SpoutOutput,
     #[serde(default = "default_danmaku_output")]
     pub danmaku: SpoutOutput,
@@ -689,16 +738,8 @@ pub struct OutputSettings {
 impl Default for OutputSettings {
     fn default() -> Self {
         Self {
-            display: SpoutOutput {
-                enabled: false,
-                name: "NanaType Display".into(),
-                ..SpoutOutput::default()
-            },
-            history: SpoutOutput {
-                enabled: false,
-                name: "NanaType History".into(),
-                ..SpoutOutput::default()
-            },
+            display: default_display_output(),
+            history: default_history_output(),
             danmaku: default_danmaku_output(),
             lyrics: default_lyrics_output(),
             custom: BTreeMap::new(),
@@ -723,6 +764,14 @@ impl OutputSettings {
         dirty |= self.custom.len() != before_custom;
         for out in self.custom.values_mut() {
             out.sanitize(&mut dirty);
+        }
+        if self.display.name.is_empty() {
+            self.display.name = default_display_output().name;
+            dirty = true;
+        }
+        if self.history.name.is_empty() {
+            self.history.name = default_history_output().name;
+            dirty = true;
         }
         if self.danmaku.name.is_empty() {
             self.danmaku.name = default_danmaku_output().name;

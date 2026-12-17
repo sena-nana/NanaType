@@ -310,7 +310,10 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
         "dock-mode-caret"
     };
     let open = move || {
-        query.with(|q| !q.is_empty()) || !ui.input.dock.with(|d| d.control_group_folded(index))
+        query.with(|q| !q.is_empty())
+            || !ui.input.dock.with(|&folded| {
+                nanatype_settings::InputWindowSettings::is_control_group_folded(folded, index)
+            })
     };
     let how = widget(
         Stack::row(0.0)
@@ -341,8 +344,11 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
             })
             .trailing(how)
             .on_toggle_cx(move |_, cx| {
-                let layout = ui.input.dock.get_untracked().toggle_control_group(index);
-                cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
+                let folded = nanatype_settings::InputWindowSettings::toggled_control_group(
+                    ui.input.dock.get_untracked(),
+                    index,
+                );
+                cx.dispatch_program_all(super::workspace::dock_to(ui, folded));
             }),
     )
     .into_any()
@@ -399,7 +405,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                         )
                         .visible(move || {
                             query.with(|q| !q.is_empty())
-                                || !ui.input.dock.with(|d| d.control_group_folded(index))
+                                || !ui.input.dock.with(|&folded| {
+                                    nanatype_settings::InputWindowSettings::is_control_group_folded(
+                                        folded, index,
+                                    )
+                                })
                         })
                         .children(cells),
                     ))

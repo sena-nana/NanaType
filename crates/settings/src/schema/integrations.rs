@@ -18,8 +18,6 @@ pub const NANALIVE_PORT: u16 = 8312;
 pub struct AvatarBridgeSettings {
     pub enabled: bool,
     pub port: u16,
-    /// Plugin token granted by the avatar application.
-    pub token: Option<String>,
     /// Expression name → hotkey id.
     pub expressions: BTreeMap<String, String>,
     /// Move the model's mouth while the speaker is talking.
@@ -37,7 +35,6 @@ impl AvatarBridgeSettings {
         Self {
             enabled: false,
             port: 8001,
-            token: None,
             expressions: BTreeMap::new(),
             lip_sync: true,
             mouth_param: "MouthOpen".into(),
@@ -50,7 +47,6 @@ impl AvatarBridgeSettings {
         Self {
             enabled: false,
             port: NANALIVE_PORT,
-            token: None,
             expressions: BTreeMap::new(),
             lip_sync: true,
             mouth_param: "ParamMouthOpenY".into(),
@@ -74,7 +70,6 @@ fn deserialize_nanalive<'de, D: serde::Deserializer<'de>>(
     struct AvatarBridgePartial {
         enabled: Option<bool>,
         port: Option<u16>,
-        token: Option<String>,
         expressions: Option<BTreeMap<String, String>>,
         lip_sync: Option<bool>,
         mouth_param: Option<String>,
@@ -89,9 +84,6 @@ fn deserialize_nanalive<'de, D: serde::Deserializer<'de>>(
     }
     if let Some(v) = partial.port {
         base.port = v;
-    }
-    if partial.token.is_some() {
-        base.token = partial.token;
     }
     if let Some(v) = partial.expressions {
         base.expressions = v;

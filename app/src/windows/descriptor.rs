@@ -101,7 +101,7 @@ pub fn descriptor_for(
             d.system_caption = false;
             d.resizable = true;
             d.focus_on_show = true;
-            d.always_on_top = s.overlays.input.always_on_top;
+            d.always_on_top = s.input.always_on_top;
             d.constrain_to_work_area = true;
             d.role = WindowRole::Main;
             // Composition target keeps live switching between Solid (100% opacity)

@@ -1,4 +1,4 @@
-//! Settings schema v15. Every struct is `#[serde(default)]`, so a file written
+//! Settings schema v16. Every struct is `#[serde(default)]`, so a file written
 //! by an older build loads with new fields at their defaults, and fields this
 //! build does not know are kept in `unknown` and written back unchanged.
 
@@ -45,6 +45,8 @@ pub use playback::{
     SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset, SpeechSettings,
     SpeechStyleSettings, TTS_RATE, TtsSettings,
 };
+#[cfg(test)]
+pub(crate) use skin::valid_template_id;
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, InputWindowSettings, Lock, MAX_CUSTOM_OVERLAYS,
     MAX_SCENE_PROFILES, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN,
@@ -53,10 +55,11 @@ pub use skin::{
     SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
 };
 
-pub const SETTINGS_SCHEMA: u32 = 15;
+pub const SETTINGS_SCHEMA: u32 = 16;
 /// Raised whenever scripts gain data or host interfaces: 1 granted events and
-/// views, 2 adds declared data reads. Older approvals must be reviewed again.
-pub const PLUGIN_CONSENT_POLICY: u32 = 2;
+/// views, 2 adds declared data reads, 3 aligns pre-1.0 clean-break schema v16.
+/// Older approvals must be reviewed again.
+pub const PLUGIN_CONSENT_POLICY: u32 = 3;
 pub const MAX_ENABLED_PLUGINS: usize = 8;
 /// Packages that can be switched off at once.
 pub const MAX_DISABLED_PACKAGES: usize = 512;
@@ -95,6 +98,7 @@ pub struct Settings {
     pub tts: TtsSettings,
     pub skin: SkinSettings,
     pub overlays: Overlays,
+    pub input: InputWindowSettings,
     pub history: HistorySettings,
     pub hotkeys: HotkeySettings,
     pub output: OutputSettings,
@@ -126,6 +130,7 @@ impl Default for Settings {
             tts: TtsSettings::default(),
             skin: SkinSettings::default(),
             overlays: Overlays::default(),
+            input: InputWindowSettings::default(),
             history: HistorySettings::default(),
             hotkeys: HotkeySettings::default(),
             output: OutputSettings::default(),
@@ -148,7 +153,7 @@ impl Settings {
     /// one (the newline key of the old Ctrl+Enter-sends layout, a
     /// hand-edited file) goes back to its default, or to none when that is
     /// taken: plain Enter breaks the line in the editor anyway.
-    fn sanitize_hotkeys(&mut self) -> bool {
+    pub fn sanitize_hotkeys(&mut self) -> bool {
         let mut dirty = false;
         let h = &mut self.hotkeys;
         for slot in h.global_slots_mut() {
@@ -189,31 +194,119 @@ impl Settings {
         dirty
     }
 
-    /// Clamp values a hand-edited file could break. Returns whether anything changed.
-    pub fn sanitize(&mut self) -> bool {
-        let mut dirty = false;
-        dirty |= self.integrations.sanitize();
-        dirty |= self.speech.sanitize();
-        dirty |= self.tts.sanitize();
-        dirty |= self.sanitize_packages();
-        dirty |= self.playback.sanitize();
-        dirty |= self.sound.sanitize();
-        dirty |= self.accessibility.sanitize();
-        dirty |= self.history.sanitize();
-        dirty |= self.skin.sanitize();
-        dirty |= self.overlays.sanitize();
-        dirty |= self.output.sanitize();
-        dirty |= self.sanitize_hotkeys();
-        dirty |= self.general.sanitize();
-        dirty |= self.update.sanitize();
-        dirty |= self.assets.sanitize();
-        dirty |= self.text_match.sanitize();
-        dirty |= self.lyrics.sanitize();
-        dirty |= self.interaction.sanitize();
+    pub fn sanitize_general(&mut self) -> bool {
+        self.general.sanitize()
+    }
+
+    pub fn sanitize_playback(&mut self) -> bool {
+        self.playback.sanitize()
+    }
+
+    pub fn sanitize_sound(&mut self) -> bool {
+        self.sound.sanitize()
+    }
+
+    pub fn sanitize_speech(&mut self) -> bool {
+        self.speech.sanitize()
+    }
+
+    pub fn sanitize_tts(&mut self) -> bool {
+        self.tts.sanitize()
+    }
+
+    pub fn sanitize_skin(&mut self) -> bool {
+        self.skin.sanitize()
+    }
+
+    pub fn sanitize_overlays(&mut self) -> bool {
+        self.overlays.sanitize()
+    }
+
+    pub fn sanitize_input(&mut self) -> bool {
+        let _ = self;
+        false
+    }
+
+    pub fn sanitize_output(&mut self) -> bool {
+        let mut dirty = self.output.sanitize();
+        let before = self.output.custom.len();
+        self.output
+            .custom
+            .retain(|id, _| self.overlays.custom.iter().any(|c| &c.id == id));
+        dirty |= self.output.custom.len() != before;
         dirty
     }
 
-    fn sanitize_packages(&mut self) -> bool {
+    pub fn sanitize_integrations(&mut self) -> bool {
+        self.integrations.sanitize()
+    }
+
+    pub fn sanitize_history(&mut self) -> bool {
+        self.history.sanitize()
+    }
+
+    pub fn sanitize_accessibility(&mut self) -> bool {
+        self.accessibility.sanitize()
+    }
+
+    pub fn sanitize_diagnostics(&mut self) -> bool {
+        let _ = self;
+        false
+    }
+
+    pub fn sanitize_performance(&mut self) -> bool {
+        let _ = self;
+        false
+    }
+
+    pub fn sanitize_assets(&mut self) -> bool {
+        self.assets.sanitize()
+    }
+
+    pub fn sanitize_update(&mut self) -> bool {
+        self.update.sanitize()
+    }
+
+    pub fn sanitize_text_match(&mut self) -> bool {
+        self.text_match.sanitize()
+    }
+
+    pub fn sanitize_lyrics(&mut self) -> bool {
+        self.lyrics.sanitize()
+    }
+
+    pub fn sanitize_interaction(&mut self) -> bool {
+        self.interaction.sanitize()
+    }
+
+    /// Clamp values a hand-edited file could break. Returns whether anything changed.
+    pub fn sanitize(&mut self) -> bool {
+        let mut dirty = false;
+        dirty |= self.sanitize_integrations();
+        dirty |= self.sanitize_speech();
+        dirty |= self.sanitize_tts();
+        dirty |= self.sanitize_packages();
+        dirty |= self.sanitize_playback();
+        dirty |= self.sanitize_sound();
+        dirty |= self.sanitize_accessibility();
+        dirty |= self.sanitize_diagnostics();
+        dirty |= self.sanitize_performance();
+        dirty |= self.sanitize_history();
+        dirty |= self.sanitize_skin();
+        dirty |= self.sanitize_overlays();
+        dirty |= self.sanitize_input();
+        dirty |= self.sanitize_output();
+        dirty |= self.sanitize_hotkeys();
+        dirty |= self.sanitize_general();
+        dirty |= self.sanitize_update();
+        dirty |= self.sanitize_assets();
+        dirty |= self.sanitize_text_match();
+        dirty |= self.sanitize_lyrics();
+        dirty |= self.sanitize_interaction();
+        dirty
+    }
+
+    pub fn sanitize_packages(&mut self) -> bool {
         fn sanitize_package_list(list: &mut Vec<String>, max: usize) -> bool {
             let mut seen = BTreeSet::new();
             let before = list.len();

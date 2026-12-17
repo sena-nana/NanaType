@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::App;
 use crate::msg::{SettingsMsg, WindowMsg};
 use crate::windows::{OverlayId, WindowKind};
@@ -156,35 +158,16 @@ impl App {
                 self.shell.quick.set_hwnd(hwnd);
                 self.sync_quick();
             }
-            WindowMsg::Dock(layout) => self.dock(layout),
-            WindowMsg::DockTab(tab) => {
-                use crate::ui::InputPopupPanel;
-                use nanatype_settings::InputDockTab as Tab;
-                match tab {
-                    Tab::Stickers | Tab::Phrases | Tab::Controls => {
-                        let target = match tab {
-                            Tab::Stickers => InputPopupPanel::Stickers,
-                            Tab::Phrases => InputPopupPanel::Phrases,
-                            Tab::Controls => InputPopupPanel::Effects,
-                            _ => unreachable!(),
-                        };
-                        let next = if self.ui.input.popup.get_untracked() == target {
-                            InputPopupPanel::None
-                        } else {
-                            target
-                        };
-                        self.set_input_popup(next);
-                        if next != InputPopupPanel::None {
-                            self.show_input_window();
-                        }
-                    }
-                    Tab::Chat => {
-                        self.toggle_input_chat();
-                    }
-                    Tab::Script => {
-                        self.shell.windows.toggle_script();
-                    }
-                    Tab::Unknown => {}
+            WindowMsg::Dock(folded_controls) => self.dock(folded_controls),
+            WindowMsg::ToggleInputPopup(target) => {
+                let next = if self.ui.input.popup.get_untracked() == target {
+                    crate::ui::InputPopupPanel::None
+                } else {
+                    target
+                };
+                self.set_input_popup(next);
+                if next != crate::ui::InputPopupPanel::None {
+                    self.show_input_window();
                 }
             }
             WindowMsg::RestartOnboarding => {
@@ -196,11 +179,13 @@ impl App {
         }
     }
 
-    fn dock(&mut self, layout: nanatype_settings::InputDockLayout) {
-        if self.ui.input.dock.get_untracked() != layout {
-            self.ui.input.dock.set(layout);
+    fn dock(&mut self, folded_controls: u8) {
+        self.ui.input.dock.set_if_changed(folded_controls);
+        if self.settings.input.folded_controls != folded_controls {
+            self.settings.input.folded_controls = folded_controls;
+            self.ui.settings.set(Arc::new(self.settings.clone()));
+            self.save_settings();
         }
-        self.save_geometry();
     }
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
@@ -210,10 +195,10 @@ impl App {
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {
         self.ui.input.chat_open.set_if_changed(open);
-        if self.shell.windows.geometry.input_chat_open != Some(open) {
-            self.shell.windows.geometry.input_chat_open = Some(open);
-            self.shell.windows.geometry_dirty = true;
-            self.schedule_geometry_save();
+        if self.settings.input.chat_open != open {
+            self.settings.input.chat_open = open;
+            self.ui.settings.set(Arc::new(self.settings.clone()));
+            self.save_settings();
         }
         if open {
             self.show_input_window();

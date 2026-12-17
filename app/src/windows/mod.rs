@@ -812,7 +812,7 @@ mod tests {
             let mut input_visible = true;
             set_input_visibility(&mut s, &mut input_visible, false);
             assert!(!desired(WindowKind::Input, &skin, &s, input_visible).visible);
-            assert!(s.overlays.input.visible, "hiding must not persist false");
+            assert!(s.input.visible, "hiding must not persist false");
             set_input_visibility(&mut s, &mut input_visible, true);
             assert!(desired(WindowKind::Input, &skin, &s, input_visible).visible);
             assert_eq!(s.general.input_presence, mode);

@@ -1205,9 +1205,9 @@ fn layout_switch_preserves_editor_selection_rich_content_and_undo() {
         })
         .expect("pin button dispatches a settings edit");
     let mut settings = (*f.ui.settings.get_untracked()).clone();
-    let initial_pin = settings.overlays.input.always_on_top;
+    let initial_pin = settings.input.always_on_top;
     let _ = nanatype::app::mutate_settings(&mut settings, edit);
-    assert_eq!(settings.overlays.input.always_on_top, !initial_pin);
+    assert_eq!(settings.input.always_on_top, !initial_pin);
     f.ui.settings.set(Arc::new(settings));
     f.sync(true, Vec::new());
     assert_eq!(f.text(), text);

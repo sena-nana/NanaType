@@ -8,44 +8,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The input workbench's control-group fold state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct InputDockLayout {
-    /// The control palette's groups folded to their heading, one bit each
-    /// (see [`Self::control_group_folded`]).
-    pub folded_controls: u8,
-}
-
-/// The input panels / windows addressable by hotkeys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InputDockTab {
-    #[default]
-    Controls,
-    Stickers,
-    Phrases,
-    Script,
-    Chat,
-    #[serde(other)]
-    Unknown,
-}
-
-impl InputDockLayout {
-    /// The control palette's group `index` shows only its heading.
-    pub fn control_group_folded(&self, index: u8) -> bool {
-        index < 8 && self.folded_controls & (1 << index) != 0
-    }
-
-    /// Fold the control palette's group `index`, or open it again.
-    pub fn toggle_control_group(mut self, index: u8) -> Self {
-        if index < 8 {
-            self.folded_controls ^= 1 << index;
-        }
-        self
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MonitorKey(pub String);
 
@@ -71,12 +33,6 @@ pub struct SavedFrame {
 pub struct GeometryStore {
     /// Layout signature → window key → frame.
     pub profiles: BTreeMap<String, BTreeMap<String, SavedFrame>>,
-    /// The input workbench's control-group fold state.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub input_dock: Option<InputDockLayout>,
-    /// Whether the live chat pane above the Input composer is expanded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input_chat_open: Option<bool>,
 }
 
 /// Placement result in logical desktop coordinates.

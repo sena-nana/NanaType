@@ -107,7 +107,7 @@
 
 在“设置 › 角色与配置”中，可以保存多套直播配置，例如“歌回”和“杂谈”。方案可以切换、复制、改名、覆盖或删除。
 
-方案通常包含角色、皮肤、广播叠加层（展示框、历史记录、弹幕、歌词与自定义场景窗，不含仅控制显隐与置顶的 `InputWindowSettings` 输入窗）的显示状态、播放、声音和快捷短语。语言、联动地址、全局输出（含 `settings.output.custom` 自定义叠加层 Spout/Syphon 输出）、包启停与同意（`disabled_packages` 资源开关与 `enabled_plugins` + `plugin_approvals` 脚本授权）及更新等设置保持全局（当前设置结构为 Schema 15）。
+方案通常包含角色、皮肤、广播叠加层（展示框、历史记录、弹幕、歌词与自定义场景窗，不含全局 `settings.input` 的 `InputWindowSettings` 输入窗）的显示状态、播放、声音和快捷短语。语言、联动地址、全局输出（含 `settings.output.custom` 自定义叠加层 Spout/Syphon 输出）、包启停与同意（`disabled_packages` 资源开关与 `enabled_plugins` + `plugin_approvals` 脚本授权）及更新等设置保持全局（当前设置结构为 Schema 16）。
 
 ### 备份与迁移
 

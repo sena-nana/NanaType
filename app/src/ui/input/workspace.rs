@@ -6,14 +6,14 @@ use super::*;
 use crate::msg::{EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{gap, inset};
-use nanatype_settings::{InputDockLayout, InputMode};
+use nanatype_settings::InputMode;
 
 /// Width below which the Mode capsule inside the composer card folds its label into a tooltip.
 const COMPACT_MODE_BELOW: f32 = 420.0;
 
-/// Keep persisting control-group fold state inside `input_dock`.
-pub(super) fn dock_to(_ui: Ui, layout: InputDockLayout) -> Msg {
-    Msg::Window(WindowMsg::Dock(layout))
+/// Persist control-group fold state in `Settings.input.folded_controls`.
+pub(super) fn dock_to(_ui: Ui, folded_controls: u8) -> Msg {
+    Msg::Window(WindowMsg::Dock(folded_controls))
 }
 
 /// Folder drops on the stickers toolbar button open the Stickers popup and import packs.

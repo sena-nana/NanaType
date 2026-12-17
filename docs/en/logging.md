@@ -59,7 +59,7 @@ nana-nlog text <文件.nlog> --redact-home
 | `NANATYPE_DEBUG=1` | Trace and above | Everything |
 | Debug build | Debug and above | Everything |
 
-The runtime always records Debug, so a crash snapshot contains the last minute of debug context; the switches only decide how much goes into the session log. The setting is read once, read-only, before any window opens, via `nanatype_settings::peek_diagnostics` (no migration, no quarantining of corrupt files); changes take effect after a restart. The editor follows the same switch in NanaType's settings.
+The runtime always records Debug, so a crash snapshot contains the last minute of debug context; the switches only decide how much goes into the session log. The setting is read once, read-only, before any window opens, via `nanatype_settings::peek_startup` (no migration, no quarantining of corrupt files); changes take effect after a restart. The editor follows the same switch in NanaType's settings.
 
 Dependencies log through `log` (and tracing's `log` feature). By default only Warn and above is taken, Info with detailed logs on; `hyper`, `reqwest`, `ureq`, `rustls`, `h2` and `tungstenite` are limited to Error because their lower levels contain request details. Each crate gets at most one line per second, and the number of dropped lines is recorded in the next line's `suppressed` field.
 

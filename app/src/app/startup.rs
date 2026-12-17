@@ -14,7 +14,7 @@ use crate::ui::Ui;
 use nana_ui::RuntimeProgramContext;
 use nanatype_audio::{AudioEngine, AudioHandle};
 use nanatype_bridge::BridgeHandle;
-use nanatype_settings::{GeometryStore, Settings};
+use nanatype_settings::Settings;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -108,21 +108,17 @@ fn forward<T>(
     move |value| post(wrap(value))
 }
 
-/// UI state seeded from settings, saved geometry and the platform.
+/// UI state seeded from settings and the platform.
 pub(super) fn ui(
     ctx: &RuntimeProgramContext<Msg>,
     settings: &Settings,
     skin: &Arc<nanatype_skin::PreparedSkin>,
     locale: Locale,
-    geometry: &GeometryStore,
     system_dark: bool,
 ) -> Ui {
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), locale);
-    let input_dock = geometry.input_dock.unwrap_or_default();
-    ui.input.dock.set(input_dock);
-    if let Some(chat_open) = geometry.input_chat_open {
-        ui.input.chat_open.set(chat_open);
-    }
+    ui.input.dock.set(settings.input.folded_controls);
+    ui.input.chat_open.set(settings.input.chat_open);
     ui.chrome_dark.set(skin_theme::dark_mode(
         settings.accessibility.chrome,
         system_dark,

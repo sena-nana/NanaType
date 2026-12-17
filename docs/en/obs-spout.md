@@ -7,7 +7,7 @@
 > **On this page:** [Sender lifecycle](#sender-lifecycle) · [Performance settings](#running-alongside-games) · [Debug example](#debug-example)
 
 
-On Windows, the display, history, separate danmaku window, lyrics window, and custom scene overlays can each send a shared GPU texture over Spout2, which OBS receives with the Spout2 plugin's *Spout2 Capture* (the input window uses `InputWindowSettings` and is not a broadcast overlay). In Settings Schema 15, custom overlay Spout/Syphon configurations live in global `settings.output.custom` keyed by overlay ID rather than inside per-profile overlay entries, so switching profiles preserves custom sender names and OBS source bindings. For setup, see the OBS section of the [usage guide](usage.md); this page describes the sender lifecycle and performance settings.
+On Windows, the display, history, separate danmaku window, lyrics window, and custom scene overlays can each send a shared GPU texture over Spout2, which OBS receives with the Spout2 plugin's *Spout2 Capture* (the input window uses `InputWindowSettings` and is not a broadcast overlay). In Settings Schema 16, custom overlay Spout/Syphon configurations live in global `settings.output.custom` keyed by overlay ID rather than inside per-profile overlay entries, so switching profiles preserves custom sender names and OBS source bindings. For setup, see the OBS section of the [usage guide](usage.md); this page describes the sender lifecycle and performance settings.
 
 ## Sender lifecycle
 

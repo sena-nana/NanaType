@@ -129,26 +129,6 @@ pub fn peek_startup(path: &Path) -> StartupPeek {
     peek
 }
 
-/// The logging settings in `path`, read without migrating, quarantining or
-/// writing anything: the logs start before the settings are loaded properly.
-pub fn peek_diagnostics(path: &Path) -> DiagnosticsSettings {
-    peek_startup(path).diagnostics
-}
-
-/// The accessibility section alone, read before the runtime starts: the
-/// input window opens at the UI scale's minimum size. Like
-/// [`peek_diagnostics`], an unreadable file reads as the defaults.
-pub fn peek_accessibility(path: &Path) -> AccessibilitySettings {
-    peek_startup(path).accessibility
-}
-
-/// The performance section alone, read before the runtime starts: the GPU
-/// it chooses has to be known before the device is created. Like
-/// [`peek_diagnostics`], an unreadable file reads as the defaults.
-pub fn peek_performance(path: &Path) -> PerformanceSettings {
-    peek_startup(path).performance
-}
-
 fn try_load_settings_file(file: &Path) -> Result<(Settings, Option<u32>), String> {
     let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;

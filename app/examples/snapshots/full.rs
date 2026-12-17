@@ -591,12 +591,10 @@ fn links(scene: &Scene, out: &std::path::Path) {
     // VTube Studio authorised with a model's hotkeys listed (one mapped by
     // hand), and quick phrases with a hotkey.
     let mut on = (*ui.settings.get_untracked()).clone();
-    on.integrations.vts.token = Some("token".into());
     on.integrations
         .vts
         .expressions
         .insert("blush".into(), "hk-3".into());
-    on.integrations.nanalive.token = Some("token".into());
     on.assets.phrases = vec![
         nanatype_settings::QuickPhrase {
             label: "开场".into(),

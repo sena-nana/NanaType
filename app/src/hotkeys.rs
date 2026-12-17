@@ -1,5 +1,5 @@
 use nanatype_core::Cmd;
-use nanatype_settings::{Hotkey, InputDockTab, InputKey, Refusal, Settings};
+use nanatype_settings::{Hotkey, InputKey, Refusal, Settings};
 
 use crate::msg::{
     ChatMsg, EditorMsg, InteractMsg, LyricsMsg, Msg, ProfileMsg, ScriptMsg, SettingsMsg, Tool,
@@ -386,8 +386,12 @@ pub fn input_message(key: InputKey) -> Msg {
         InputKey::Mention => Msg::Chat(ChatMsg::MentionSelected { reply: false }),
         InputKey::CancelReply => Msg::Chat(ChatMsg::ClearReply),
         InputKey::ToggleChat => Msg::Chat(ChatMsg::Toggle),
-        InputKey::Phrases => Msg::Window(WindowMsg::DockTab(InputDockTab::Phrases)),
-        InputKey::Stickers => Msg::Window(WindowMsg::DockTab(InputDockTab::Stickers)),
+        InputKey::Phrases => Msg::Window(WindowMsg::ToggleInputPopup(
+            crate::ui::InputPopupPanel::Phrases,
+        )),
+        InputKey::Stickers => Msg::Window(WindowMsg::ToggleInputPopup(
+            crate::ui::InputPopupPanel::Stickers,
+        )),
         InputKey::ScriptPrev => Msg::Script(ScriptMsg::Back),
         InputKey::ScriptNext => Msg::Script(ScriptMsg::Skip),
     }

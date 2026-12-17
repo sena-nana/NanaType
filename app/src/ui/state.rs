@@ -37,8 +37,8 @@ pub struct InputUi {
     pub height: Signal<f32>,
     /// Actual composer toolbar width, published by its layout.
     pub toolbar_width: Signal<f32>,
-    /// The sidebar's panel, pinned chat and fold state.
-    pub dock: Signal<nanatype_settings::InputDockLayout>,
+    /// Control-group fold bitmask in the input controls palette.
+    pub dock: Signal<u8>,
     /// Monotonic draft mutation & IME composition fence shared across routing,
     /// `DraftController`, and speech dictation.
     pub draft_fence: Signal<crate::app::draft::DraftFence>,
@@ -240,6 +240,8 @@ impl Ui {
         let settings_subtab = signal(0);
         let settings_advanced_open = signal(false);
         let playbook_open = signal(false);
+        let input_dock = settings.input.folded_controls;
+        let chat_open = settings.input.chat_open;
         let mut stage = Stage::new(settings, skin, locale);
         stage.live_preview = computed(move || {
             page.get() == settings::Page::LookPlayback
@@ -264,12 +266,12 @@ impl Ui {
                     crate::windows::INPUT_SIZE.0
                         - 2.0 * (crate::ui::kit::inset::BAR_Y + crate::ui::kit::HAIRLINE),
                 ),
-                dock: signal(nanatype_settings::InputDockLayout::default()),
+                dock: signal(input_dock),
                 draft_fence: signal(crate::app::draft::DraftFence::default()),
                 draft_alerts,
                 shown: signal(true),
                 popup: signal(InputPopupPanel::None),
-                chat_open: signal(true),
+                chat_open: signal(chat_open),
                 close_prompt_open: signal(false),
                 no_output_hint: signal(false),
                 quick_text: signal(String::new()),

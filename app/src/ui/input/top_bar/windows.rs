@@ -158,9 +158,7 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
 
 fn pin_button(ui: Ui) -> AnyView {
     let label = ui.now_t("windows-on-top");
-    let initial = ui
-        .settings
-        .with_untracked(|s| s.overlays.input.always_on_top);
+    let initial = ui.settings.with_untracked(|s| s.input.always_on_top);
     let mut btn = IconButton::new(if initial { ti::PINNED } else { ti::PIN }, label.clone())
         .size(ControlSize::Small)
         .with_tooltip(label);
@@ -180,7 +178,7 @@ fn pin_button(ui: Ui) -> AnyView {
     widget(btn)
         .key("input-titlebar-pin")
         .bind(move |b: &mut IconButton| {
-            let on = ui.settings.with(|s| s.overlays.input.always_on_top);
+            let on = ui.settings.with(|s| s.input.always_on_top);
             let next_icon = if on { ti::PINNED } else { ti::PIN };
             if b.icon != next_icon {
                 b.icon = next_icon;

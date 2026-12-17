@@ -143,10 +143,8 @@ impl App {
         record_settings_load(&loaded_settings.note);
         let mut settings = loaded_settings.value;
         settings.sanitize();
-        if settings.general.input_presence == InputPresence::Resident
-            && !settings.overlays.input.visible
-        {
-            settings.overlays.input.visible = true;
+        if settings.general.input_presence == InputPresence::Resident && !settings.input.visible {
+            settings.input.visible = true;
         }
         let geometry: GeometryStore = nanatype_settings::load_json(&paths.geometry()).value;
 
@@ -187,7 +185,7 @@ impl App {
         let (theme, output_theme) = crate::ui::kit::theme::compile_both(
             crate::ui::kit::theme::Chrome::of(&settings, system_dark, system_high_contrast),
         );
-        let ui = startup::ui(ctx, &settings, &skin, locale, &geometry, system_dark);
+        let ui = startup::ui(ctx, &settings, &skin, locale, system_dark);
 
         let workers = startup::Workers::start(&paths, &settings, post.clone());
         let mut core = crate::core_bridge::core_from_settings(&settings, &skin);
@@ -683,16 +681,6 @@ impl App {
     }
 
     pub fn save_geometry(&mut self) {
-        let dock = self.ui.input.dock.get_untracked();
-        if self.shell.windows.geometry.input_dock != Some(dock) {
-            self.shell.windows.geometry.input_dock = Some(dock);
-            self.shell.windows.geometry_dirty = true;
-        }
-        let chat_open = self.ui.input.chat_open.get_untracked();
-        if self.shell.windows.geometry.input_chat_open != Some(chat_open) {
-            self.shell.windows.geometry.input_chat_open = Some(chat_open);
-            self.shell.windows.geometry_dirty = true;
-        }
         if self.shell.windows.geometry_dirty {
             self.shell.windows.geometry_dirty = false;
             self.shell.geometry_save_scheduled = false;
@@ -707,6 +695,14 @@ impl App {
             return false;
         }
         let prev = std::mem::replace(&mut self.settings, next);
+        self.ui
+            .input
+            .dock
+            .set_if_changed(self.settings.input.folded_controls);
+        self.ui
+            .input
+            .chat_open
+            .set_if_changed(self.settings.input.chat_open);
         let sections = SettingsSections::diff(&prev, &self.settings);
         self.apply_settings_sections(Some(&prev.performance), prev.general.input_mode, sections);
         true
@@ -1802,10 +1798,10 @@ impl App {
 
     fn set_input_visibility(&mut self, visible: bool) {
         let mut input_visible = self.shell.input_visible;
-        let prev = self.settings.overlays.input.visible;
+        let prev = self.settings.input.visible;
         crate::windows::set_input_visibility(&mut self.settings, &mut input_visible, visible);
         self.shell.input_visible = input_visible;
-        if self.settings.overlays.input.visible != prev {
+        if self.settings.input.visible != prev {
             self.ui.settings.set(Arc::new(self.settings.clone()));
             self.save_settings();
         }
@@ -2889,19 +2885,19 @@ pub fn mutate_settings(
             before != after
         }
         SettingsMsg::SetInputVisible(visible) => {
-            let before = settings.overlays.input.visible;
-            settings.overlays.input.visible = visible;
+            let before = settings.input.visible;
+            settings.input.visible = visible;
             settings.sanitize();
-            settings.overlays.input.visible != before
+            settings.input.visible != before
         }
         SettingsMsg::SetInputAlwaysOnTop(on_top) => {
-            let before = settings.overlays.input.always_on_top;
-            settings.overlays.input.always_on_top = on_top;
+            let before = settings.input.always_on_top;
+            settings.input.always_on_top = on_top;
             settings.sanitize();
-            settings.overlays.input.always_on_top != before
+            settings.input.always_on_top != before
         }
         SettingsMsg::ToggleInputAlwaysOnTop => {
-            settings.overlays.input.always_on_top = !settings.overlays.input.always_on_top;
+            settings.input.always_on_top = !settings.input.always_on_top;
             settings.sanitize();
             true
         }
@@ -4998,8 +4994,8 @@ mod tests {
                 target: OverlayId::Custom("scene-1".into()),
                 template: Some(nanatype_template::TEMPLATE_CLOCK.into()),
             },
-            SettingsMsg::SetInputVisible(!base.overlays.input.visible),
-            SettingsMsg::SetInputAlwaysOnTop(!base.overlays.input.always_on_top),
+            SettingsMsg::SetInputVisible(!base.input.visible),
+            SettingsMsg::SetInputAlwaysOnTop(!base.input.always_on_top),
             SettingsMsg::ToggleInputAlwaysOnTop,
             SettingsMsg::SetDanmakuSeparateAndVisible(true),
             SettingsMsg::AddCustomOverlay {

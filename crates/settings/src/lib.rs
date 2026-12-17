@@ -13,13 +13,12 @@ mod tests;
 
 pub use gate::{SchemaError, check_schema};
 pub use geometry::{
-    GeometryStore, InputDockLayout, InputDockTab, MonitorInfo, MonitorKey, Placement, SavedFrame,
-    layout_signature, monitor_for,
+    GeometryStore, MonitorInfo, MonitorKey, Placement, SavedFrame, layout_signature, monitor_for,
 };
 pub use schema::*;
 pub use store::{
-    LoadNote, Loaded, StartupPeek, load_json, load_settings, peek_accessibility, peek_diagnostics,
-    peek_performance, peek_startup, save_json, write_atomic, write_atomic_no_backup,
+    LoadNote, Loaded, StartupPeek, load_json, load_settings, peek_startup, save_json, write_atomic,
+    write_atomic_no_backup,
 };
 pub use transfer::{
     Applied, EXPORT_APP, EXPORT_FORMAT, EmbeddedFile, Envelope, ExportOptions, Exported,

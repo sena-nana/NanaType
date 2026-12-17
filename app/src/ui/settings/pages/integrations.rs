@@ -35,10 +35,6 @@ impl AvatarApp {
         &self.settings(s).expressions
     }
 
-    fn has_token(self, s: &Settings) -> bool {
-        self.settings(s).token.is_some()
-    }
-
     fn link(self, l: &LinkStatus) -> &LinkState {
         match self {
             Self::Vts => &l.vts,
@@ -160,11 +156,9 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
     let sink = app.sink();
     let (hotkey_key, empty_key, map_empty_key) = app.keys();
     let authorized = move || {
-        ui.settings.with(|s| app.has_token(s))
-            && ui
-                .status
-                .links
-                .with(|s| matches!(app.link(s), LinkState::Connected(_)))
+        ui.status
+            .links
+            .with(|s| matches!(app.link(s), LinkState::Connected(_)))
     };
     let header = widget(
         Stack::bar(0.0)

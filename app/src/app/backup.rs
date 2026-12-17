@@ -63,6 +63,7 @@ fn try_section_key(section: &str) -> Option<&'static str> {
         "tts" => Some("backup-section-tts"),
         "skin" => Some("backup-section-skin"),
         "overlays" => Some("backup-section-overlays"),
+        "input" => Some("windows-input"),
         "history" => Some("backup-section-history"),
         "hotkeys" => Some("backup-section-hotkeys"),
         "output" => Some("backup-section-output"),

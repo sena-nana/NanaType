@@ -9,9 +9,9 @@ use nanatype_model::{EntranceKind, Overflow, ParamValue, Rgba8, VtsReset};
 use nanatype_playback::{CueKind, QueuePolicy};
 use nanatype_settings::{
     BilibiliSource, CaptureBackground, ChatPanelStyle, ChatSource, ChromeAccent, ChromeMode,
-    ContrastMode, HideLatest, HistoryDirection, HistorySync, Hotkey, InputDockTab, InputMode,
-    InputPresence, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
-    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings, SpeechBackend,
+    ContrastMode, HideLatest, HistoryDirection, HistorySync, Hotkey, InputMode, InputPresence,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings, SpeechBackend,
     SpeechDownloadSource, SpeechMode, SpeechModelPreset,
 };
 
@@ -788,11 +788,10 @@ pub enum WindowMsg {
     SnapInput(u64),
     /// Flush debounced window geometry persistence after a move.
     SaveGeometry,
-    /// The input sidebar's panel, chat pin or fold changed: show it, save it,
-    /// and update the tray.
-    Dock(nanatype_settings::InputDockLayout),
-    /// Open this sidebar panel, or toggle the popup when it is open.
-    DockTab(InputDockTab),
+    /// The input controls' group fold state changed: save it in settings.
+    Dock(u8),
+    /// Toggle an anchored popup panel in the input window, showing it if hidden.
+    ToggleInputPopup(crate::ui::InputPopupPanel),
     /// Reopen the first-run onboarding guide from step 0 and clear step progress.
     RestartOnboarding,
     /// The input window's native handle (for the summon hotkey).
