@@ -937,18 +937,26 @@ padding = [4.0, 12.0, 8.0, 0.0]
 
 ### 组件装饰约定
 
-除展示框外，其他窗口都由 Skin Kit 组件拼成。为了让同一皮肤的所有窗口看起来是一套，内置皮肤给每类组件的装饰位都填上自己的图案（图片、`motif` 或字符），位置和尺寸遵循同一套规则：
+除展示框外，其他窗口都由 Skin Kit 组件拼成。同一皮肤应共享配色、材质和母题语言，但每类组件必须有自己独立的装饰语法，避免 `Card`、`ListItem`、`Stat` 等组件只靠换色区分。平台基座会为没有显式装饰的组件补上下列结构装饰；皮肤可以用 `[components.<name>.surface].decor` 替换它：
 
-| 组件 | 装饰位 | 写在 |
+| 组件 | 默认结构装饰 | 建议的皮肤表达 |
 |---|---|---|
-| `NanaFrame`、`NanaPanel`（独立窗口） | 内框线（落在内边距里）、四角记号、顶边居中的小徽记（一半伸出框外）、右侧大而淡的底纹（`layer = "below"`，不透明度约 0.1–0.2，尺寸用百分比） | `[[design_system.surfaces.primary.decor]]`、`[[design_system.surfaces.panel.decor]]` |
-| `NanaCard`、`NanaListItem`、`NanaStat` | 左侧强调竖条 | `[[design_system.surfaces.card.decor]]` |
-| `NanaAlert`（礼物感谢等） | 内框线、徽记、底纹，比卡片更醒目 | `[[components.nana_alert.surface.decor]]` |
-| `NanaHeader` | 标题下方的短强调线 | `[[components.nana_header.surface.decor]]` |
-| `NanaDivider` | 两端渐隐的分隔线，中间一个小图案 | `[components.nana_divider.surface]` 的 `gradient` 与 `decor` |
-| `NanaAvatar` | 头像描边环（`border_color`、`border_width`，可加 `glow`） | `[components.nana_avatar.surface]` |
-| `NanaProgress` | 进度填充渐变 | `[design_system.surfaces.fill]` 的 `gradient` |
-| `NanaBadge` | 名牌同款底板，文字用名牌文字色 | `[components.nana_badge.body.style]` |
+| `NanaFrame` | 内框线、顶边强调线、右下淡底纹 | 窗口级主视觉：外框、角饰、顶部主徽记、侧边大底纹 |
+| `NanaPanel` | 内框线、左侧竖向导轨 | 内容面板语法：标题规则、底部短强调线、右下次级母题，不再重复 Frame 的顶部主徽记 |
+| `NanaCard` | 顶部短强调线、右上折角 | 卡片语法：顶部或右侧强调条、折角、右上小徽记；`accent` 变体可用不同装饰 |
+| `NanaBadge` | 胶囊内描边 | 标签语法：内描边、端部切口、状态角标；`accent`/`warning`/`danger` 可分别覆写 `variants.<name>.decor` |
+| `NanaProgress` | 左右端点与中心刻度 | 进度语法：端点、分段刻度、游标、轨道纹理；条形和环形都支持 `surface.decor` |
+| `NanaDivider` | 中心菱形结点 | 分隔语法：渐隐线、中心印章/花押、双线或短竖标 |
+| `NanaAvatar` | 右上状态圆点 | 头像语法：描边环、角标、外环刻纹或小徽章 |
+| `NanaHeader` | 底部短强调线 | 标题语法：下划线、侧边花押、标题前标记；避免与 Frame 顶部徽记同形 |
+| `NanaListItem` | 右侧折角导向标 | 列表语法：序号、导轨、尾部箭头或行分隔；不要再继承 Card 的整块装饰 |
+| `NanaAlert` | 宿主左侧状态条、右上角标 | 提示语法：内框线、状态字形、右侧底纹；`warning` 与 `danger` 可替换顶部装饰 |
+| `NanaStat` | 右上菱形、左下短规则线 | 数据语法：刻度线、单位角标、数值底线；与 Card/ListItem 保持不同轮廓装饰 |
+| `NanaCanvas` | 低对比内框、对角定位点 | 画布语法：取景框、四角标、网格或刻度；装饰保持低对比并退到内容后方 |
+
+`variants.<name>.decor` 会整体替换该变体的 `surface.decor`，让同一组件的 `accent`、`warning`、`danger` 等状态不仅换色，也能换图案。组件自身的基座不会再把 `card` 的装饰原样复制给 `NanaListItem`、`NanaStat` 或 `NanaAlert`。
+
+组件目录以 [`crates/template/component_catalogue.json`](../crates/template/component_catalogue.json) 为权威来源。v2 目录直接保存 `profiles` 的装饰配方（`decor_source`、`decor`、`variant_decor`、`variant_glyphs`）以及组件的 `name/profile/variants`；Rust 基座解析和 NanaTypeSkins 生成器都只负责解释同一份配方，不再分别维护默认视觉。以后新增组件时，需要注册枚举与渲染器，然后在目录中登记一次；选择现有 profile 的组件会自动获得校验、引用收集、变体装饰、离线审阅和皮肤生成支持。
 
 组件会让内容自动避开装饰：每个前景装饰从所在边向内伸进多少（贴边装饰为 `offset` 加尺寸，内框线为 `inset` 加线宽，角上的记号只计向内更浅的那一条边），内容内边距就至少留出这么多再加 3 像素，窗口怎么缩放都不会压到内容。下方图层里不透明度低于 0.5 的底纹本就画在内容后面，不参与计算；按百分比定尺寸的方向也不参与。内置模板的内边距为 9–18 像素，所以内置皮肤的装饰向内都不超过 11 像素，避免挤小内容区。不透明度对图片装饰同样生效。
 

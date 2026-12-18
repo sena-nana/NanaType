@@ -1169,6 +1169,7 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             track_el.children(children).into_any()
         }
         ProgressVariant::Ring => {
+            let ring_surf = surface_from_spec(ctx, &resolved.surface);
             let resolve_ring_colors = |c_ctx: &KitContext, var: Option<&str>| {
                 let res = c_ctx.resolve_component(KitComponent::NanaProgress, props.density, var);
                 let track_rgba = c_ctx.resolve_color(res.surface.color);
@@ -1190,22 +1191,16 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 KitDensity::Normal => 32.0,
                 KitDensity::Roomy => 40.0,
             };
-            let stack = Stack::column(0.0)
-                .width(LengthSpec::Px(default_side))
-                .height(LengthSpec::Px(default_side))
-                .with_layout(move |l| {
-                    apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
-                })
+            let ring_stack = Stack::column(0.0)
+                .width(LengthSpec::Fill)
+                .height(LengthSpec::Fill)
                 .painter(RingPainter {
                     progress: frac,
                     thickness,
                     track: track_col,
                     fill: fill_col,
                 });
-            let mut el = widget(stack);
-            if let Some(k) = props.id.as_deref() {
-                el = el.key(k.to_owned());
-            }
+            let mut ring = widget(ring_stack);
             if let Some(reader) = props.reactive.as_ref()
                 && (reader.has_dynamic(&[
                     "progress", "value", "max", "max_bind", "max-bind", "variant",
@@ -1217,7 +1212,7 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 let static_max = props.max;
                 let static_var = props.variant.clone();
                 let density = props.density;
-                el = el.bind(move |s: &mut Stack| {
+                ring = ring.bind(move |s: &mut Stack| {
                     let next_frac = compute_frac(&reader, static_val, static_max);
                     let variant = reader.text("variant").or_else(|| static_var.clone());
                     let mut ctx_eval = ctx_ring.clone();
@@ -1247,6 +1242,32 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                         fill: c(fill_rgba),
                     });
                 });
+            }
+            let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+            let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+            let below_shaders = shader_overlay_views(ctx, &resolved.surface, &ring_surf, false);
+            let above_shaders = shader_overlay_views(ctx, &resolved.surface, &ring_surf, true);
+            let mut children = Vec::new();
+            children.extend(below_decor);
+            children.extend(below_shaders);
+            children.push(ring.into_any());
+            children.extend(above_shaders);
+            children.extend(above_decor);
+            if let Some(extra) = wrap_decor_slot(slots.decor) {
+                children.push(extra);
+            }
+            let stack = Stack::column(0.0)
+                .width(LengthSpec::Px(default_side))
+                .height(LengthSpec::Px(default_side))
+                .with_layout(move |l| {
+                    l.position = PositionSpec::Relative;
+                    l.overflow_x = OverflowSpec::Visible;
+                    l.overflow_y = OverflowSpec::Visible;
+                    apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
+                });
+            let mut el = widget(stack).children(children);
+            if let Some(k) = props.id.as_deref() {
+                el = el.key(k.to_owned());
             }
             el.into_any()
         }
@@ -2495,6 +2516,16 @@ mod tests {
                                                     &ctx_render,
                                                     &KitProps {
                                                         progress: Some(0.65),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaProgress,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        progress: Some(0.65),
+                                                        progress_variant: ProgressVariant::Ring,
                                                         ..Default::default()
                                                     },
                                                     KitSlots::default(),

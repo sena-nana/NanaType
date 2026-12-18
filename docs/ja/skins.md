@@ -873,7 +873,7 @@ import = [
 ]
 ```
 
-- **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。Skin Kit v1 は 12 種の標準コンポーネント（`nana_frame`〜`nana_canvas`）を提供し、**Schema 6 では `[skin.kit].import` と `[components.*]` の両方で `nana_dialogue` と `nana_log` が拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください）。
+- **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。Skin Kit v1 は 12 種の標準コンポーネント（`nana_frame`〜`nana_canvas`）を提供し、`surface`、`heading`/`body`/`meta`、`layout`、`variants`、`density` を設定できます。`NanaCard` の装飾を `NanaListItem`・`NanaStat`・`NanaAlert` へそのまま複製せず、各コンポーネントに固有の構造装飾を与えてください。基座リゾルバーもそれぞれ異なる既定装飾を補います。バリアントパッチは `decor` を丸ごと置き換えられるため、`accent`・`warning`・`danger` で色だけでなく文様も変えられます。また、`NanaProgress` はバーとリングの両方でサーフェス装飾を描画します。[`crates/template/component_catalogue.json`](../crates/template/component_catalogue.json) v2 がコンポーネント順とプロファイルレシピ（`decor_source`、`decor`、`variant_decor`、`variant_glyphs`）の単一の正本であり、Rust と NanaTypeSkins 生成器は別々の既定視覚を持たず同じレシピを解釈します。**Schema 6 では `[skin.kit].import` と `[components.*]` の両方で `nana_dialogue` と `nana_log` が拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください）。
 
 ## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
 

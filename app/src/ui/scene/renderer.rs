@@ -23,9 +23,9 @@ use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_skin::PreparedSkin;
 use nanatype_template::{
-    AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
-    KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec, TemplateFit,
-    TemplateNode, TemplateNodeKind, TemplateSpec, TextStyleSpec, ThemeColor,
+    AxisAlign, BindingNamespace, Condition, DecorSpec, DesignSystem, ImageFit, ImageSource,
+    JustifyContent, KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec,
+    TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextStyleSpec, ThemeColor,
     resolve_base_kit_component,
 };
 
@@ -89,6 +89,23 @@ struct RenderCtx {
     display_reveal: Option<super::display_track::DisplayRevealScope>,
 }
 
+fn decor_uses_dynamic_accent(spec: &DecorSpec) -> bool {
+    spec.color == Some(ThemeColor::DynamicCoverAccent)
+        || spec.border_color == Some(ThemeColor::DynamicCoverAccent)
+        || spec.text_color == ThemeColor::DynamicCoverAccent
+        || spec
+            .shape
+            .shadows
+            .iter()
+            .any(|shadow| shadow.color == ThemeColor::DynamicCoverAccent)
+        || spec.shape.gradient.as_ref().is_some_and(|gradient| {
+            gradient
+                .stops
+                .iter()
+                .any(|(_, color)| *color == ThemeColor::DynamicCoverAccent)
+        })
+}
+
 fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
     spec.color == ThemeColor::DynamicCoverAccent
         || spec.border_color == ThemeColor::DynamicCoverAccent
@@ -97,6 +114,7 @@ fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
             .shadows
             .iter()
             .any(|s| s.color == ThemeColor::DynamicCoverAccent)
+        || spec.decor.iter().any(decor_uses_dynamic_accent)
 }
 
 fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
@@ -119,6 +137,9 @@ fn kit_style_uses_dynamic_accent(style: &nanatype_template::KitComponentStyle) -
                 || v.shadows
                     .as_ref()
                     .is_some_and(|ss| ss.iter().any(|s| s.color == ThemeColor::DynamicCoverAccent))
+                || v.decor
+                    .as_ref()
+                    .is_some_and(|decor| decor.iter().any(decor_uses_dynamic_accent))
                 || v.heading_color == Some(ThemeColor::DynamicCoverAccent)
                 || v.body_color == Some(ThemeColor::DynamicCoverAccent)
                 || v.meta_color == Some(ThemeColor::DynamicCoverAccent)

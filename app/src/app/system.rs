@@ -72,7 +72,6 @@ impl App {
 
     /// Names the renderer's GPU for the Output page, once per adapter/type
     /// change. Returns whether anything changed.
-    #[cfg(windows)]
     pub(crate) fn note_gpu(&self, gpu: &nana_ui::GpuContext) -> bool {
         let info = gpu.wgpu().adapter_info();
         let integrated = matches!(info.device_type, nana_ui::wgpu::DeviceType::IntegratedGpu);

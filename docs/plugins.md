@@ -276,7 +276,7 @@ defineParams({
 
 ### 组件与布局原语
 
-**Skin Kit v1 的 14 个宿主组件**提供当前皮肤的统一表面、文字角色、变体与密度。标签可用 PascalCase、kebab-case 或 snake_case，`variant` 常用 `default`、`muted`、`accent`、`warning`、`danger`、`subtle`，`density` 为 `compact`、`normal`、`roomy`：
+**Skin Kit v1 的 12 个宿主组件**提供当前皮肤的统一表面、文字角色、变体与密度。标签可用 PascalCase、kebab-case 或 snake_case，`variant` 常用 `default`、`muted`、`accent`、`warning`、`danger`、`subtle`，`density` 为 `compact`、`normal`、`roomy`：
 
 | 组件 | 用途 |
 | --- | --- |

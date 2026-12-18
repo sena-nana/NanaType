@@ -276,7 +276,7 @@ defineParams({
 
 ### コンポーネントとレイアウトプリミティブ
 
-**Skin Kit v1 の 14 ホストコンポーネント**は、現在のスキンが所有する表面、テキストロール、バリアント、密度を提供します。タグは PascalCase、kebab-case、snake_case に対応します。主な `variant` は `default`、`muted`、`accent`、`warning`、`danger`、`subtle`、`density` は `compact`、`normal`、`roomy` です。
+**Skin Kit v1 の 12 ホストコンポーネント**は、現在のスキンが所有する表面、テキストロール、バリアント、密度を提供します。タグは PascalCase、kebab-case、snake_case に対応します。主な `variant` は `default`、`muted`、`accent`、`warning`、`danger`、`subtle`、`density` は `compact`、`normal`、`roomy` です。
 
 | コンポーネント | 用途 |
 | --- | --- |

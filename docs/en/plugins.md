@@ -276,7 +276,7 @@ Properties that change structure or data source cannot bind to user parameters: 
 
 ### Components and layout primitives
 
-The **14 Skin Kit v1 host components** provide skin-owned surfaces, text roles, variants, and density. Tags accept PascalCase, kebab-case, or snake_case. Common variants are `default`, `muted`, `accent`, `warning`, `danger`, and `subtle`; densities are `compact`, `normal`, and `roomy`.
+The **12 Skin Kit v1 host components** provide skin-owned surfaces, text roles, variants, and density. Tags accept PascalCase, kebab-case, or snake_case. Common variants are `default`, `muted`, `accent`, `warning`, `danger`, and `subtle`; densities are `compact`, `normal`, and `roomy`.
 
 | Component | Purpose |
 | --- | --- |

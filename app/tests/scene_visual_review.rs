@@ -2742,8 +2742,8 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
             right_col.push_str(
                 r#"
       <Col gap="6" width="fill">
-        <NanaProgress value="0.65" />
-        <NanaProgress variant="accent" value="65" max="100" />
+        <NanaProgress :value="0.65" />
+        <NanaProgress variant="accent" :value="65" :max="100" />
       </Col>"#,
             );
         }
