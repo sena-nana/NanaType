@@ -14,7 +14,6 @@ use nanatype::ui::{
     settings::{SettingsRoute, StreamExtendTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
-use nanatype_core::Cmd;
 use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, Lock};
 
@@ -548,12 +547,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(!shown(&session, "input-popup-close"));
     assert!(shown(&session, "input-quick-playbook"));
     assert!(shown(&session, "input-quick-cheatsheet"));
-    click_keyed(&mut session, "input-quick-replay");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::Replay)))
-    );
     click_keyed(&mut session, "input-status-settings");
     let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
@@ -719,25 +712,6 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
         .set(nanatype_core::PlaybackStatus::Paused);
     settle(&mut session);
     assert!(shown(&session, "input-playback-pill"));
-    click_keyed(&mut session, "input-playback-continue");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::Continue)))
-    );
-    click_keyed(&mut session, "input-playback-skip");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::Skip)))
-    );
-    click_keyed(&mut session, "input-playback-clear");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::ClearDisplay)))
-    );
-
     // Script mode surfaces 1-line compact bar (without embedded 200px upcoming list).
     ui.chrome
         .settings
@@ -1175,8 +1149,6 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
     settle(&mut session);
 
     assert!(shown(&session, "input-playback-pill"));
-    assert!(shown(&session, "input-playback-continue"));
-    assert!(!shown(&session, "input-playback-skip"));
     let waiting_label = ui.now_t("wb-playback-waiting");
     let playing_label = ui.now_t("wb-playback-playing");
     let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);

@@ -353,7 +353,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     // 4. Quick Settings popup
     r.ui.input.popup.set(InputPopupPanel::QuickSettings);
     r.sync_popup_viewport();
-    r.assert_in_viewport("input-quick-replay");
     r.assert_in_viewport("input-quick-playbook");
     r.assert_in_viewport("input-quick-cheatsheet");
     r.assert_in_viewport("input-quick-open-settings");

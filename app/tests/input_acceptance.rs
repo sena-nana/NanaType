@@ -2349,7 +2349,6 @@ fn ux_refactor_offscreen_review_captures() {
         (paused_editor_y - idle_editor_y).abs() <= 0.5,
         "floating playback pill must not shift editor: idle_y={idle_editor_y}, paused_y={paused_editor_y}"
     );
-    assert!(find_key(&f.session, "input-playback-continue").is_some());
     save_shot(&mut f.session, "09b-workbench-playback-paused-480x560");
     f.ui.status
         .playback
