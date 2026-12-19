@@ -224,8 +224,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     overlay_card_shell_with_footer("input-overlay-appearance", body, Some(footer))
 }
 
-/// Profile switching, with what switching changes: characters, skin and
-/// windows all come with the profile.
+/// Saved profile switching.
 fn profiles_section(ui: Ui) -> AnyView {
     let profiles_list = dynamic(
         move || {
@@ -236,14 +235,6 @@ fn profiles_section(ui: Ui) -> AnyView {
             )
         },
         move |(_, profiles, active)| {
-            if profiles.is_empty() {
-                return widget(
-                    Text::new(ui.now_t("wb-no-profiles"))
-                        .style(Type::Caption.style())
-                        .color(SemanticColorRole::Muted),
-                )
-                .into_any();
-            }
             let buttons: Vec<AnyView> = profiles
                 .iter()
                 .map(|(id, name)| {
@@ -302,32 +293,21 @@ fn profiles_section(ui: Ui) -> AnyView {
     );
 
     let profiles_header = Type::Overline.view(ui.now_t("general-profiles"));
-    let hint = widget(
-        Text::new(ui.now_t("wb-profiles-switch-hint"))
-            .style(Type::Micro.style())
-            .color(SemanticColorRole::Muted),
-    )
-    .key("input-profiles-hint");
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
-    .children((profiles_header, hint, profiles_list))
+    .visible(move || ui.settings_ui.backup.with(|b| b.profiles.len() >= 2))
+    .children((profiles_header, profiles_list))
     .into_any()
 }
 
 /// Overlay card ③: Active speaker name editing and multi-character switching.
 pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
-    // The name is edited behind a button: opened mid-stream to switch, a
-    // stray click must not rename the speaker on air. The first-run guide,
-    // or a character with no name yet, starts with the field open.
-    let wants_rename = move || {
-        ui.chrome.settings.with_untracked(|s| {
-            !s.general.onboarding_done || s.general.active_character().name.trim().is_empty()
-        })
-    };
-    let renaming = signal(wants_rename());
+    // The name is edited behind a button so a stray click cannot rename the
+    // speaker while switching characters.
+    let renaming = signal(false);
     let was_open = Arc::new(std::sync::atomic::AtomicBool::new(popup::is_panel_active(
         ui,
         InputPopupPanel::Character,
@@ -373,7 +353,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
         .on(move |_: &Activate| renaming.set(true)),
     ));
     let field = widget(
-        Stack::column(0.0)
+        Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
@@ -381,7 +361,6 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     .children((
         widget(
             kit::text_input(initial_speaker)
-                .label(ui.now_t("onboard-speaker"))
                 .placeholder(ui.now_t("general-speaker-hint"))
                 .size(ControlSize::Small),
         )
@@ -405,20 +384,12 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetActiveCharacterName(v)));
         }),
         widget(
-            Stack::row(0.0)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
+            Button::new(ui.now_t("wb-character-rename-done"))
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
         )
-        .children((
-            widget(Stack::spacer()),
-            widget(
-                Button::new(ui.now_t("wb-character-rename-done"))
-                    .kind(ButtonKind::Subtle)
-                    .size(ControlSize::Small),
-            )
-            .key("input-character-rename-done")
-            .on(move |_: &Activate| renaming.set(false)),
-        )),
+        .key("input-character-rename-done")
+        .on(move |_: &Activate| renaming.set(false)),
     ));
     let speaker_row = widget(
         Stack::column(0.0)
@@ -429,14 +400,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
         let open = popup::is_panel_active(ui, InputPopupPanel::Character);
         let prev = was_open.swap(open, std::sync::atomic::Ordering::Relaxed);
         if open && !prev {
-            renaming.set_if_changed(wants_rename());
+            renaming.set_if_changed(false);
         }
     })
-    .children((
-        Type::Overline.view(ui.now_t("onboard-speaker")),
-        name_line,
-        field,
-    ));
+    .children((name_line, field));
 
     let characters_list = dynamic(
         move || {
@@ -547,12 +514,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
-    .children((
-        characters_list,
-        speaker_row,
-        kit::rule(),
-        profiles_section(ui),
-    ))
+    .children((characters_list, speaker_row, profiles_section(ui)))
     .into_any();
 
     overlay_card_shell_with_footer("input-overlay-character", body, Some(footer))

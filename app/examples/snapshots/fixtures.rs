@@ -18,7 +18,7 @@ use nanatype_skin::SkinRegistry;
 pub fn fixture_package(dir: &std::path::Path) {
     use nanatype_pkg::{DirFiles, Meta, PackageCapability, PackageManifest};
     use nanatype_skin::TomlTable;
-    let mut table = nanatype_pkg::read_manifest(&DirFiles::new(dir)).unwrap();
+    let mut table = nanatype_pkg::read_skin_table(&DirFiles::new(dir)).unwrap();
     let meta: Meta = table.remove("meta").unwrap().try_into().unwrap();
     let mut dependencies = std::collections::BTreeMap::new();
     if let Some(base) = &meta.base {
