@@ -341,7 +341,7 @@ pub(super) fn apply_button(
         let allowed = ui.media.skins.with_untracked(|rows| {
             rows.iter().find(|r| r.id == id).is_some_and(|r| {
                 r.error.is_none()
-                    && r.skin.as_deref().is_none_or(|sk| {
+                    && r.skin.as_ref().is_none_or(|sk| {
                         let (_, compat_err) = crate::ui::scene::check_global_skin_compat_for_ui(
                             *ui,
                             sk,
@@ -460,7 +460,7 @@ pub(super) fn skin_list_row(
             .compact(true),
         ))
     });
-    let (compat_short, compat_full) = skin.skin.as_deref().map_or((None, None), |sk| {
+    let (compat_short, compat_full) = skin.skin.as_ref().map_or((None, None), |sk| {
         crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
     });
     let incompat_badge = compat_full.as_ref().map(|_| {
@@ -664,7 +664,7 @@ pub(super) fn skin_card(
     previewing: Signal<Option<String>>,
     locale: Locale,
 ) -> AnyView {
-    let (compat_short, compat_full) = skin.skin.as_deref().map_or((None, None), |sk| {
+    let (compat_short, compat_full) = skin.skin.as_ref().map_or((None, None), |sk| {
         crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
     });
     let usable = skin.error.is_none() && compat_full.is_none();

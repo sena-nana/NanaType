@@ -102,7 +102,24 @@ impl super::App {
         self.refresh_external_template_owners();
         let mut rows = crate::ui::skin_rows(&self.appearance.registry, locale);
         rows.retain(|r| !off.contains(&r.id));
-        self.ui.media.skins.set(Arc::new(rows));
+        let rows = Arc::new(rows);
+        self.ui.media.skins.set(Arc::clone(&rows));
+        let preview_skins = rows.iter().filter_map(|row| row.skin.clone()).collect();
+        let settings = self.settings.clone();
+        let external = self.ui.scene.external_templates.get_untracked();
+        let spawned = std::thread::Builder::new()
+            .name("skin-picker-previews".into())
+            .spawn(move || {
+                for row in rows.iter() {
+                    if row.error.is_none() && row.skin.is_some() {
+                        let _ = crate::ui::settings::skin_grid::thumb(row);
+                    }
+                }
+                crate::ui::scene::prewarm_global_skin_compat(preview_skins, settings, external);
+            });
+        if let Err(error) = spawned {
+            nanatype_diag::report!(crate::diag::BACKGROUND_UNAVAILABLE; "skin-picker-previews: {error}");
+        }
         crate::ui::retire_skin_urls(self.ui, previous);
         let mut packs = crate::services::sounds::builtin_sound_pack_rows(locale);
         let mut user_packs = crate::ui::sound_pack_rows(&self.appearance.registry, locale);

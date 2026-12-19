@@ -15,7 +15,7 @@ pub use compat::{
     check_global_skin_compat_for_ui, check_package_diagnostics, check_skin_against_active_overlays,
     check_skin_for_template_id, check_skin_own_templates, check_skin_template,
     format_compat_issues, format_compat_reason, format_compat_short, format_skin_diagnostics,
-    global_skin_compat_key, missing_component_names,
+    global_skin_compat_key, missing_component_names, prewarm_global_skin_compat,
 };
 
 pub use crate::domain::live::{ChatSceneState, ChatSceneTracker, ClockSceneState};

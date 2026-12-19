@@ -1,9 +1,10 @@
 use super::*;
+use crate::i18n::Locale;
 use crate::ui::input::popup;
+use nana_ui::runtime::view::each_virtual;
 const SKIN_GRID_GAP: f32 = gap::CONTROL;
 const SKIN_THUMB_H: f32 = 72.0;
 const SKIN_CARD_PAD: f32 = inset::TIGHT;
-const SKIN_GRID_NARROW_W: f32 = 480.0;
 
 fn choice_card_style(active: bool) -> NodeStyle {
     let mut st = NodeStyle::default();
@@ -63,122 +64,24 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                     .settings
                     .with(|s| crate::ui::scene::global_skin_compat_key(s)),
                 ui.chrome.chrome_dark.get(),
-                popup::popover_width(InputPopupPanel::Appearance, ui.input.width.get())
-                    < SKIN_GRID_NARROW_W,
             )
         },
-        move |(locale, _, _, _, dark, narrow)| {
+        move |(locale, _, _, _, dark)| {
             let locale = *locale;
             let rows = ui.media.skins.get_untracked();
-            let cols = if *narrow { 2.0 } else { 3.0 };
-            let col_pct = 100.0 / cols;
-            let col_offset = -(SKIN_GRID_GAP * (cols - 1.0) / cols) - kit::HAIRLINE;
-            let cards: Vec<AnyView> = rows
-                .iter()
-                .map(|row| {
-                    let id = row.id.clone();
-                    let id_for_check = id.clone();
-                    let id_for_style = id.clone();
-                    let initial_active = ui.chrome.settings.with_untracked(|s| s.skin.id == id);
-                    let well = crate::ui::settings::skin_grid::thumb_well(row, SKIN_THUMB_H, *dark);
-                    let (compat_short, compat_full) =
-                        row.skin.as_deref().map_or((None, None), |sk| {
-                            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
-                        });
-                    let incompatible = compat_full.is_some();
-
-                    let label_row = widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::HAIR)
-                            .align(AlignSpec::Center)
-                            .width(LengthSpec::Fill)
-                            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-                    )
-                    .children((
-                        widget(
-                            Text::new(row.name.clone())
-                                .decorative()
-                                .style(Type::Small.one_line()),
-                        ),
-                        incompatible.then(|| {
-                            widget(
-                                StatusBadge::new(
-                                    I18N.t_in(locale, "skins-incompatible"),
-                                    StatusTone::Danger,
-                                )
-                                .compact(true),
-                            )
-                        }),
-                        widget(
-                            IconGlyph::new(ti::CHECK)
-                                .size(icon::SM)
-                                .role(SemanticColorRole::AccentOnSoft)
-                                .decorative(),
-                        )
-                        .visible(move || ui.chrome.settings.with(|s| s.skin.id == id_for_check)),
-                    ));
-
-                    let compat_note = compat_short.map(|reason| {
-                        widget(
-                            Text::new(reason)
-                                .decorative()
-                                .style(Type::Caption.one_line())
-                                .color(SemanticColorRole::Danger),
-                        )
-                    });
-
-                    let body = kit::skin_card_tile(
-                        well,
-                        label_row.into_any(),
-                        compat_note.map(|n| n.into_any()),
-                        gap::step::TIGHT,
-                        0.0,
-                    );
-
-                    let b = Button::new("")
-                        .accessible_name(match &compat_full {
-                            Some(reason) => format!("{} ({reason})", row.name),
-                            None => row.name.clone(),
-                        })
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Small)
-                        .style(skin_thumb_card_style(initial_active));
-
-                    let broken = row.error.is_some() || incompatible;
-                    let card_btn = widget(b)
-                        .key(format!("input-skin-choice-{}", row.id))
-                        .bind(move |b: &mut Button| {
-                            b.disabled = broken;
-                            let active = ui.chrome.settings.with(|s| s.skin.id == id_for_style);
-                            let next = skin_thumb_card_style(active);
-                            if b.style != next {
-                                b.style = next;
-                            }
-                        })
-                        .children(body)
-                        .on_cx(move |_, _: &Activate, cx| {
-                            if broken {
-                                return;
-                            }
-                            let id = id.clone();
-                            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
-                        });
-
-                    widget(Stack::column(0.0).with_layout(move |l| {
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.width = Some(crate::ui::surface::calc(col_pct, col_offset));
-                    }))
-                    .children(card_btn)
-                    .into_any()
-                })
-                .collect();
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .wrap(true)
-                    .width(LengthSpec::Fill),
+            let active = ui.chrome.settings.with_untracked(|s| s.skin.id.clone());
+            let dark = *dark;
+            let rows = signal(rows.as_ref().clone());
+            each_virtual(
+                rows,
+                |row: &crate::ui::SkinRow| row.id.clone(),
+                SKIN_THUMB_H + 36.0,
+                move |row| skin_choice_card(ui, row, &active, dark, locale),
             )
-            .children(cards)
+            .grid(172.0, SKIN_GRID_GAP)
+            .measured()
+            .overscan(180.0)
+            .within_nearest_scroll()
             .into_any()
         },
     );
@@ -222,6 +125,96 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     .into_any();
 
     overlay_card_shell_with_footer("input-overlay-appearance", body, Some(footer))
+}
+
+fn skin_choice_card(
+    ui: Ui,
+    row: crate::ui::SkinRow,
+    active_skin: &str,
+    dark: bool,
+    locale: Locale,
+) -> AnyView {
+    let id = row.id.clone();
+    let id_for_check = id.clone();
+    let id_for_style = id.clone();
+    let initially_active = active_skin == id;
+    let well = crate::ui::settings::skin_grid::thumb_well(&row, SKIN_THUMB_H, dark);
+    let (compat_short, compat_full) = row.skin.as_ref().map_or((None, None), |skin| {
+        crate::ui::scene::check_global_skin_compat_for_ui(*ui, skin, locale)
+    });
+    let incompatible = compat_full.is_some();
+
+    let label_row = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::HAIR)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((
+        widget(
+            Text::new(row.name.clone())
+                .decorative()
+                .style(Type::Small.one_line()),
+        ),
+        incompatible.then(|| {
+            widget(
+                StatusBadge::new(I18N.t_in(locale, "skins-incompatible"), StatusTone::Danger)
+                    .compact(true),
+            )
+        }),
+        widget(
+            IconGlyph::new(ti::CHECK)
+                .size(icon::SM)
+                .role(SemanticColorRole::AccentOnSoft)
+                .decorative(),
+        )
+        .visible(move || ui.chrome.settings.with(|s| s.skin.id == id_for_check)),
+    ));
+
+    let compat_note = compat_short.map(|reason| {
+        widget(
+            Text::new(reason)
+                .decorative()
+                .style(Type::Caption.one_line())
+                .color(SemanticColorRole::Danger),
+        )
+    });
+    let body = kit::skin_card_tile(
+        well,
+        label_row.into_any(),
+        compat_note.map(|note| note.into_any()),
+        gap::step::TIGHT,
+        0.0,
+    );
+
+    let button = Button::new("")
+        .accessible_name(match &compat_full {
+            Some(reason) => format!("{} ({reason})", row.name),
+            None => row.name.clone(),
+        })
+        .kind(ButtonKind::Ghost)
+        .size(ControlSize::Small)
+        .style(skin_thumb_card_style(initially_active));
+    let broken = row.error.is_some() || incompatible;
+
+    widget(button)
+        .key(format!("input-skin-choice-{}", row.id))
+        .bind(move |button: &mut Button| {
+            button.disabled = broken;
+            let active = ui.chrome.settings.with(|s| s.skin.id == id_for_style);
+            let next = skin_thumb_card_style(active);
+            if button.style != next {
+                button.style = next;
+            }
+        })
+        .children(body)
+        .on_cx(move |_, _: &Activate, cx| {
+            if !broken {
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id.clone())));
+            }
+        })
+        .into_any()
 }
 
 /// Saved profile switching.

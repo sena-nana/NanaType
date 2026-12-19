@@ -397,7 +397,7 @@ impl Thumb {
 type ThumbCache = Mutex<
     Option<
         HashMap<
-            String,
+            (String, usize),
             (
                 std::sync::Weak<PreparedSkin>,
                 Arc<Thumb>,
@@ -413,18 +413,28 @@ pub fn thumb(row: &SkinRow) -> Arc<Thumb> {
     let Some(skin) = row.skin.as_ref().filter(|_| row.error.is_none()) else {
         return Arc::new(Thumb::fallback(row));
     };
+    let key = (row.id.clone(), Arc::as_ptr(skin) as usize);
+    {
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = cache.get_or_insert_with(HashMap::new);
+        cache.retain(|_, (s, _, _)| s.strong_count() > 0);
+        if let Some((_, thumb, urls)) = cache.get(&key)
+            && **urls == *row.image_urls
+        {
+            return thumb.clone();
+        }
+    }
+    let t = Arc::new(Thumb::of(skin, &row.image_urls));
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let cache = cache.get_or_insert_with(HashMap::new);
     cache.retain(|_, (s, _, _)| s.strong_count() > 0);
-    if let Some((cached, t, urls)) = cache.get(&row.id)
-        && cached.upgrade().is_some_and(|s| Arc::ptr_eq(&s, skin))
+    if let Some((_, cached, urls)) = cache.get(&key)
         && **urls == *row.image_urls
     {
-        return t.clone();
+        return cached.clone();
     }
-    let t = Arc::new(Thumb::of(skin, &row.image_urls));
     cache.insert(
-        row.id.clone(),
+        key,
         (Arc::downgrade(skin), t.clone(), row.image_urls.clone()),
     );
     t

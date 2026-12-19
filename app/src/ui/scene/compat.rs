@@ -1,6 +1,7 @@
 //! Skin Kit compatibility preflight checks and localized diagnostic formatting.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use nanatype_pkg::SkinDiagnostic;
 use nanatype_settings::Settings;
@@ -201,7 +202,7 @@ pub fn check_skin_against_active_overlays(
 
 /// Lightweight signature of overlay template/policy settings that affect
 /// which Skin Kit components the global skin must provide.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GlobalSkinCompatKey {
     pub display_template: Option<String>,
     pub display_force_universal: bool,
@@ -216,6 +217,90 @@ pub struct GlobalSkinCompatKey {
     pub custom_following_global: Vec<(String, bool)>,
     /// Display, history, danmaku, lyrics: only shown windows are checked.
     pub visible: [bool; 4],
+}
+
+struct CachedGlobalSkinCompat {
+    skin: Weak<PreparedSkin>,
+    external: Weak<BTreeMap<String, TemplateSpec>>,
+    issues: Arc<Vec<TemplateCompatIssue>>,
+}
+
+type GlobalSkinCompatCacheKey = (usize, usize, GlobalSkinCompatKey);
+
+static GLOBAL_SKIN_COMPAT_CACHE: LazyLock<
+    Mutex<HashMap<GlobalSkinCompatCacheKey, CachedGlobalSkinCompat>>,
+> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn cached_global_skin_compat(
+    skin: &Arc<PreparedSkin>,
+    settings: &Settings,
+    external: &Arc<BTreeMap<String, TemplateSpec>>,
+) -> Arc<Vec<TemplateCompatIssue>> {
+    let cache_key = (
+        Arc::as_ptr(skin) as usize,
+        Arc::as_ptr(external) as usize,
+        global_skin_compat_key(settings),
+    );
+    {
+        let mut cache = GLOBAL_SKIN_COMPAT_CACHE
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        cache.retain(|_, entry| entry.skin.strong_count() > 0 && entry.external.strong_count() > 0);
+        if let Some(entry) = cache.get(&cache_key)
+            && entry
+                .skin
+                .upgrade()
+                .is_some_and(|cached| Arc::ptr_eq(&cached, skin))
+            && entry
+                .external
+                .upgrade()
+                .is_some_and(|cached| Arc::ptr_eq(&cached, external))
+        {
+            return entry.issues.clone();
+        }
+    }
+
+    let issues = Arc::new(check_skin_against_active_overlays(
+        skin,
+        settings,
+        Some(external),
+    ));
+    let mut cache = GLOBAL_SKIN_COMPAT_CACHE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(entry) = cache.get(&cache_key)
+        && entry
+            .skin
+            .upgrade()
+            .is_some_and(|cached| Arc::ptr_eq(&cached, skin))
+        && entry
+            .external
+            .upgrade()
+            .is_some_and(|cached| Arc::ptr_eq(&cached, external))
+    {
+        return entry.issues.clone();
+    }
+    cache.insert(
+        cache_key,
+        CachedGlobalSkinCompat {
+            skin: Arc::downgrade(skin),
+            external: Arc::downgrade(external),
+            issues: issues.clone(),
+        },
+    );
+    issues
+}
+
+/// Prepare compatibility results away from the UI thread before opening the
+/// skin picker.
+pub fn prewarm_global_skin_compat(
+    skins: Vec<Arc<PreparedSkin>>,
+    settings: Settings,
+    external: Arc<BTreeMap<String, TemplateSpec>>,
+) {
+    for skin in skins {
+        let _ = cached_global_skin_compat(&skin, &settings, &external);
+    }
 }
 
 /// Extract a [`GlobalSkinCompatKey`] from `s` for reactive UI dependency tracking.
@@ -251,14 +336,14 @@ pub fn global_skin_compat_key(s: &Settings) -> GlobalSkinCompatKey {
 /// settings and external templates, returning `(short_hint, full_reason)`.
 pub fn check_global_skin_compat_for_ui(
     ui: crate::ui::Stage,
-    skin: &PreparedSkin,
+    skin: &Arc<PreparedSkin>,
     locale: Locale,
 ) -> (Option<String>, Option<String>) {
     let external = ui.scene.external_templates.get_untracked();
     let issues = ui
         .chrome
         .settings
-        .with_untracked(|s| check_skin_against_active_overlays(skin, s, Some(&*external)));
+        .with_untracked(|s| cached_global_skin_compat(skin, s, &external));
     if issues.is_empty() {
         return (None, None);
     }
