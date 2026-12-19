@@ -290,7 +290,6 @@ impl WindowManager {
         slot.opening = false;
         slot.closing = false;
         slot.applied = None;
-        slot.placed = false;
     }
 
     #[cfg(test)]
@@ -309,7 +308,6 @@ impl WindowManager {
         slot.opening = false;
         slot.closing = false;
         slot.applied = None;
-        slot.placed = false;
     }
 
     pub fn closed(&mut self, id: WindowId) -> Option<AppWindow> {
@@ -526,6 +524,67 @@ impl WindowManager {
         Some((px.max(x) as f32, py.max(y) as f32))
     }
 
+    /// Resolve the frame before native creation and when placement is reset.
+    pub(crate) fn initial_frame(
+        &mut self,
+        target: &AppWindow,
+        size: (f32, f32),
+        settings: &Settings,
+        system_text: Option<f32>,
+        custom_index: Option<usize>,
+    ) -> Option<Placement> {
+        if self.monitors.is_empty() {
+            return None;
+        }
+        let key = target.key();
+        let placement = self.geometry.restore(&self.monitors, key.as_ref());
+        let default = self.default_place_for(target, custom_index, size);
+        let min_size = minimum_size(target, zoom(target, settings, system_text));
+        let (pos, size) = match (target, placement) {
+            // Ordinary resizable windows restore their saved width & height too.
+            (AppWindow::Input, Some(p)) => {
+                let (mw, mh) = min_size.unwrap_or(INPUT_MIN);
+                if p.h < mh {
+                    // Legacy compact strip geometry (< 380px tall): migrate to the new
+                    // IM default size while keeping it clamped inside the monitor work area.
+                    let (mut x, mut y) = (p.x, p.y);
+                    if let Some(m) = nanatype_settings::monitor_for(&self.monitors, p) {
+                        let [mx, my, mw_area, mh_area] = m.work_area;
+                        let (sw, sh) = (f64::from(size.0), f64::from(size.1));
+                        x = x.clamp(mx, (mx + mw_area - sw).max(mx));
+                        y = y.clamp(my, (my + mh_area - sh).max(my));
+                    }
+                    let migrated = Placement {
+                        x,
+                        y,
+                        w: f64::from(size.0),
+                        h: f64::from(size.1),
+                    };
+                    self.geometry
+                        .remember(&self.monitors, key.as_ref(), migrated);
+                    self.geometry_dirty = true;
+                    ((x as f32, y as f32), size)
+                } else {
+                    let size = ((p.w as f32).max(mw as f32), (p.h as f32).max(mh as f32));
+                    ((p.x as f32, p.y as f32), size)
+                }
+            }
+            (AppWindow::Script, Some(p)) => {
+                let (mw, mh) = min_size.unwrap_or(SCRIPT_MIN);
+                let size = ((p.w as f32).max(mw as f32), (p.h as f32).max(mh as f32));
+                ((p.x as f32, p.y as f32), size)
+            }
+            (_, Some(p)) => ((p.x as f32, p.y as f32), size),
+            (_, None) => (default.unwrap_or((100.0, 100.0)), size),
+        };
+        Some(Placement {
+            x: f64::from(pos.0),
+            y: f64::from(pos.1),
+            w: f64::from(size.0),
+            h: f64::from(size.1),
+        })
+    }
+
     pub fn forget(&mut self, win: impl Into<AppWindow>) {
         let win = win.into();
         let key = win.key();
@@ -714,20 +773,34 @@ impl WindowManager {
                 AppWindow::Overlay(_) => input_open,
             };
 
-            if wants_open && let Some(id) = self.should_open(&target) {
-                let desc = descriptor_for(
+            let needs_placement = self.slots.get(&target).is_none_or(|slot| {
+                !slot.placed
+                    || (target == AppWindow::Quick
+                        && d.visible
+                        && slot.applied.as_ref().is_some_and(|p| !p.visible))
+            });
+            let initial_frame = if needs_placement {
+                self.initial_frame(&target, d.size, settings, system_text, custom_idx)
+            } else {
+                None
+            };
+            if wants_open && let Some(id) = self.should_open(&target)
+            {
+                let mut desc = descriptor_for(
                     &target,
                     &target.title(settings, locale),
                     d.size,
                     eff_skin,
                     settings,
                 );
+                if let Some(frame) = initial_frame {
+                    desc.initial_position = Some((frame.x, frame.y));
+                    desc.initial_size = (frame.w, frame.h);
+                    self.slots.get_mut(&target).expect("opening slot").placed = true;
+                }
                 out.push(WindowCommand::Open { id, settings: desc });
             }
 
-            let key = target.key().into_owned();
-            let placement = self.geometry.restore(&self.monitors, &key);
-            let default = self.default_place_for(&target, custom_idx, d.size);
             let Some(slot) = self.slots.get_mut(&target) else {
                 continue;
             };
@@ -740,54 +813,21 @@ impl WindowManager {
             };
             let prev = slot.applied.clone();
             // The quick bar opens centred each time, wherever it was left.
-            if target == AppWindow::Quick && d.visible && !prev.as_ref().is_some_and(|p| p.visible)
+            if target == AppWindow::Quick && d.visible && prev.as_ref().is_some_and(|p| !p.visible)
             {
                 slot.placed = false;
             }
             if !slot.placed && monitors_known {
-                let min_size = minimum_size(&target, zoom(&target, settings, system_text));
-                let (pos, size) = match (&target, placement) {
-                    // Ordinary resizable windows restore their saved width & height too.
-                    (AppWindow::Input, Some(p)) => {
-                        let (mw, mh) = min_size.unwrap_or(INPUT_MIN);
-                        if p.h < mh {
-                            // Legacy compact strip geometry (< 380px tall): migrate to the new
-                            // IM default size while keeping it clamped inside the monitor work area.
-                            let size = d.size;
-                            let (mut x, mut y) = (p.x, p.y);
-                            if let Some(m) = nanatype_settings::monitor_for(&self.monitors, p) {
-                                let [mx, my, mw_area, mh_area] = m.work_area;
-                                let (sw, sh) = (f64::from(size.0), f64::from(size.1));
-                                x = x.clamp(mx, (mx + mw_area - sw).max(mx));
-                                y = y.clamp(my, (my + mh_area - sh).max(my));
-                            }
-                            let migrated = Placement {
-                                x,
-                                y,
-                                w: f64::from(size.0),
-                                h: f64::from(size.1),
-                            };
-                            self.geometry.remember(&self.monitors, &key, migrated);
-                            self.geometry_dirty = true;
-                            ((x as f32, y as f32), size)
-                        } else {
-                            let size = ((p.w as f32).max(mw as f32), (p.h as f32).max(mh as f32));
-                            ((p.x as f32, p.y as f32), size)
-                        }
-                    }
-                    (AppWindow::Script, Some(p)) => {
-                        let (mw, mh) = min_size.unwrap_or(SCRIPT_MIN);
-                        let size = ((p.w as f32).max(mw as f32), (p.h as f32).max(mh as f32));
-                        ((p.x as f32, p.y as f32), size)
-                    }
-                    (_, Some(p)) => ((p.x as f32, p.y as f32), d.size),
-                    (_, None) => (default.unwrap_or((100.0, 100.0)), d.size),
-                };
-                out.push(WindowCommand::SetBounds {
-                    id,
-                    position: pos,
-                    size,
-                });
+                let frame = initial_frame.expect("known monitors have an initial frame");
+                let pos = (frame.x as f32, frame.y as f32);
+                let size = (frame.w as f32, frame.h as f32);
+                if slot.frame != Some(frame) {
+                    out.push(WindowCommand::SetBounds {
+                        id,
+                        position: pos,
+                        size,
+                    });
+                }
                 if let Some(slot) = self.slots.get_mut(&target) {
                     slot.placed = true;
                     slot.frame = Some(Placement {

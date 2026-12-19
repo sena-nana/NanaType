@@ -81,8 +81,8 @@ pub fn run() -> ExitCode {
         vendor: "sena-nana",
     );
     debug_assert_eq!(identity.id, paths::APP_ID);
-    // The primary window is the input window; it opens hidden and is placed
-    // and shown once the monitor layout is known.
+    // The primary window is the input window. Resolve its native startup frame
+    // before creating it, while settings initialization controls when it is shown.
     let defaults = nanatype_settings::Settings {
         accessibility: startup.accessibility,
         ..Default::default()
@@ -92,6 +92,12 @@ pub fn run() -> ExitCode {
         .expect("built-in skin")
         .skin;
     let primary = windows::descriptor(&AppWindow::Input, "NanaType", &skin, &defaults);
+    #[cfg(windows)]
+    let primary = {
+        let mut primary = primary;
+        windows::place_startup_input(&mut primary, &paths, &defaults);
+        primary
+    };
     // The session log starts with the runtime, before settings load.
     let pipeline_cache = DiskPipelineCache::new(paths.pipeline_cache());
     match NanaApplication::builder(identity)

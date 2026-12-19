@@ -83,6 +83,117 @@ pub fn descriptor(
     descriptor_for(win, title, size, skin, s)
 }
 
+/// The primary window is created before the asynchronous display service starts.
+#[cfg(windows)]
+pub(crate) fn place_startup_input(
+    d: &mut WindowDescriptor,
+    paths: &crate::paths::Paths,
+    s: &Settings,
+) {
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    };
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+        SetThreadDpiAwarenessContext,
+    };
+    use windows::core::BOOL;
+
+    unsafe extern "system" fn collect(
+        monitor: HMONITOR,
+        _dc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: info is a writable MONITORINFOEXW with its size initialized.
+        if unsafe { GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO) }.as_bool() {
+            // SAFETY: EnumDisplayMonitors calls this synchronously with our vector.
+            let monitors = unsafe { &mut *(data.0 as *mut Vec<(HMONITOR, MONITORINFOEXW)>) };
+            monitors.push((monitor, info));
+        }
+        BOOL(1)
+    }
+
+    // SAFETY: temporarily use physical desktop coordinates before winit sets DPI awareness.
+    let previous_dpi =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let mut native = Vec::<(HMONITOR, MONITORINFOEXW)>::new();
+    // SAFETY: the callback only borrows native during this synchronous call.
+    let _ = unsafe {
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM(&mut native as *mut _ as isize),
+        )
+    };
+    let Some((primary, _)) = native
+        .iter()
+        .find(|(_, info)| info.monitorInfo.dwFlags & 1 != 0)
+        .or_else(|| native.first())
+    else {
+        // SAFETY: restore the calling thread's previous DPI context.
+        unsafe { SetThreadDpiAwarenessContext(previous_dpi) };
+        return;
+    };
+    let (mut dpi_x, mut dpi_y) = (96, 96);
+    // SAFETY: the monitor is from enumeration and both output pointers are valid.
+    let scale = if unsafe { GetDpiForMonitor(*primary, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
+        .is_ok()
+    {
+        f64::from(dpi_x) / 96.0
+    } else {
+        1.0
+    };
+    // SAFETY: restore the calling thread's previous DPI context.
+    unsafe { SetThreadDpiAwarenessContext(previous_dpi) };
+    let mut manager = WindowManager::default();
+    manager.monitors = native
+        .iter()
+        .map(|(_, info)| {
+            let rect = info.monitorInfo.rcMonitor;
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            let end = info
+                .szDevice
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(info.szDevice.len());
+            MonitorInfo {
+                key: nanatype_settings::MonitorKey(format!(
+                    "{}|{width}x{height}",
+                    String::from_utf16_lossy(&info.szDevice[..end])
+                )),
+                // Match the logical desktop coordinates used by request_displays.
+                work_area: [
+                    f64::from(rect.left) / scale,
+                    f64::from(rect.top) / scale,
+                    f64::from(width) / scale,
+                    (f64::from(height) - 48.0) / scale,
+                ],
+                primary: info.monitorInfo.dwFlags & 1 != 0,
+            }
+        })
+        .collect();
+    manager.geometry = std::fs::read(paths.geometry())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    if let Some(frame) = manager.initial_frame(
+        &AppWindow::Input,
+        (d.initial_size.0 as f32, d.initial_size.1 as f32),
+        s,
+        None,
+        None,
+    ) {
+        d.initial_position = Some((frame.x, frame.y));
+        d.initial_size = (frame.w, frame.h);
+    }
+}
+
 /// Native window descriptor for any [`AppWindow`] (built-in or custom overlay).
 pub fn descriptor_for(
     win: &AppWindow,

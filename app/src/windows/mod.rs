@@ -722,6 +722,147 @@ mod tests {
     }
 
     #[test]
+    fn secondary_windows_receive_their_frame_before_creation() {
+        use nanatype_settings::MonitorKey;
+        let skin = skin();
+        let mut s = Settings::default();
+        s.history.chat.separate = true;
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [-1920.0, 0.0, 1920.0, 1080.0],
+            primary: true,
+        });
+        manager.ready_for_test(AppWindow::Input);
+        manager.request_settings();
+        manager.open_script();
+        manager.show_tray_hint();
+        manager.geometry.remember(
+            &manager.monitors,
+            AppWindow::Script.key().as_ref(),
+            Placement {
+                x: -800.0,
+                y: 120.0,
+                w: 600.0,
+                h: 700.0,
+            },
+        );
+        let commands = manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, true);
+        let opened: Vec<_> = commands
+            .iter()
+            .filter_map(|command| {
+                let WindowCommand::Open { id, settings } = command else {
+                    return None;
+                };
+                assert!(settings.initial_position.is_some());
+                assert!(settings.initial_size.0 > 0.0 && settings.initial_size.1 > 0.0);
+                if *id == AppWindow::SCRIPT_ID {
+                    assert_eq!(settings.initial_position, Some((-800.0, 120.0)));
+                    assert_eq!(settings.initial_size, (600.0, 700.0));
+                }
+                Some(*id)
+            })
+            .collect();
+        for expected in [
+            AppWindow::SETTINGS_ID,
+            AppWindow::SCRIPT_ID,
+            AppWindow::QUICK_ID,
+            AppWindow::TRAY_HINT_ID,
+            AppWindow::DISPLAY_ID,
+            AppWindow::HISTORY_ID,
+            AppWindow::DANMAKU_ID,
+        ] {
+            assert!(opened.contains(&expected), "window {expected:?} must open");
+        }
+        for id in &opened {
+            manager.ready_for_test(manager.window_for_id(*id).unwrap());
+        }
+        let commands = manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, true);
+        assert!(!commands.iter().any(|command| matches!(command,
+            WindowCommand::SetBounds { id, .. } if opened.contains(id))));
+
+        // A later summon still recentres the existing quick bar.
+        manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, false);
+        manager.moved(AppWindow::Quick, Some((-1800.0, 20.0)), QUICK_SIZE);
+        let commands = manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, true);
+        assert!(commands.iter().any(|command| matches!(command,
+            WindowCommand::SetBounds { id, .. } if *id == AppWindow::QUICK_ID)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn input_startup_descriptor_has_a_native_frame() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths {
+            config: directory.path().to_owned(),
+            data: directory.path().to_owned(),
+            cache: directory.path().to_owned(),
+            logs: directory.path().to_owned(),
+        };
+        let s = Settings::default();
+        let mut descriptor = descriptor(&AppWindow::Input, "input", &skin(), &s);
+        place_startup_input(&mut descriptor, &paths, &s);
+        assert!(descriptor.initial_position.is_some());
+        assert_eq!(
+            descriptor.initial_size,
+            (f64::from(INPUT_SIZE.0), f64::from(INPUT_SIZE.1))
+        );
+    }
+
+    #[test]
+    fn settings_window_opens_with_its_position_and_size() {
+        use nanatype_settings::MonitorKey;
+        let skin = skin();
+        let s = Settings::default();
+        for saved_position in [None, Some((120.0, 200.0))] {
+            let mut manager = WindowManager::default();
+            manager.monitors.push(MonitorInfo {
+                key: MonitorKey("test".into()),
+                work_area: [0.0, 0.0, 1920.0, 1080.0],
+                primary: true,
+            });
+            if let Some((x, y)) = saved_position {
+                manager.geometry.remember(
+                    &manager.monitors,
+                    AppWindow::Settings.key().as_ref(),
+                    Placement {
+                        x,
+                        y,
+                        w: f64::from(SETTINGS_SIZE.0),
+                        h: f64::from(SETTINGS_SIZE.1),
+                    },
+                );
+            }
+            manager.request_settings();
+            let commands =
+                manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, false);
+            let settings = commands
+                .iter()
+                .find_map(|command| match command {
+                    WindowCommand::Open { id, settings } if *id == AppWindow::SETTINGS_ID => {
+                        Some(settings)
+                    }
+                    _ => None,
+                })
+                .expect("settings window opens");
+            assert_eq!(
+                settings.initial_position,
+                Some(saved_position.unwrap_or((500.0, 210.0)))
+            );
+            assert_eq!(settings.initial_size, (920.0, 660.0));
+            assert!(settings.visible);
+
+            manager.ready_for_test(AppWindow::Settings);
+            let commands =
+                manager.reconcile(&skin, &s, crate::i18n::Locale::ZhCn, None, true, false);
+            assert!(!commands.iter().any(|command| matches!(
+                command,
+                WindowCommand::SetBounds { id, .. } if *id == AppWindow::SETTINGS_ID
+            )));
+        }
+    }
+
+    #[test]
     fn input_geometry_keeps_the_restored_frame_through_maximize_and_minimize() {
         use nana_ui_platform::WindowGeometry;
         use nanatype_settings::MonitorKey;
@@ -1285,15 +1426,19 @@ mod tests {
         let cmds = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
         let custom_id = manager.window_id(&target).expect("scene-1 allocated");
         assert!(custom_id.0 >= CUSTOM_OVERLAY_WINDOW_ID_BASE);
+        let (width, height) = size_of(&target, &skin, &s);
         assert!(
             cmds.iter()
-                .any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id))
+                .any(|c| matches!(c, WindowCommand::Open { id, settings }
+                    if *id == custom_id
+                        && settings.initial_position == Some((24.0, 24.0))
+                        && settings.initial_size == (f64::from(width), f64::from(height))))
         );
 
         manager.ready_for_test(&target);
         let cmds2 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
         assert!(
-            cmds2
+            !cmds2
                 .iter()
                 .any(|c| matches!(c, WindowCommand::SetBounds { id, .. } if *id == custom_id))
         );
