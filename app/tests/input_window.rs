@@ -497,7 +497,14 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.general.active_character().name, "Miku");
     ui.chrome.settings.set(Arc::new(s.clone()));
     settle(&mut session);
-    assert!(shown(&session, "input-profiles-hint"));
+    assert!(!shown(&session, "input-profile-choice-p1"));
+    ui.settings_ui.backup.update(|b| {
+        Arc::make_mut(b)
+            .profiles
+            .push(("p2".into(), "备用方案".into()));
+    });
+    settle(&mut session);
+    assert!(shown(&session, "input-profile-choice-p2"));
     let char_box = keyed(&session, "input-overlay-character").bounds;
     for _ in 0..8 {
         let node = keyed(&session, "input-profile-choice-p1");
@@ -1557,11 +1564,49 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     settle(&mut multi_session);
     settle(&mut multi_session);
     let multi_char_h = keyed(&multi_session, "input-popover-inner").bounds.height;
+    let first = keyed(&multi_session, "input-character-choice-0").bounds;
+    let second = keyed(&multi_session, "input-character-choice-1").bounds;
+    let rename = keyed(&multi_session, "input-character-rename-1").bounds;
+    assert!((first.x - second.x).abs() < 1.0 && second.y >= first.y + first.height);
+    assert!(second.x + second.width <= rename.x && second.width > 0.0);
+    assert!((second.y + second.height / 2.0 - rename.y - rename.height / 2.0).abs() < 1.0);
     assert!(
         multi_char_h > single_char_h + 40.0
             && multi_char_h <= InputPopupPanel::Character.size().1 + 1.0,
         "Multi-character popover ({multi_char_h}) should grow beyond single-character ({single_char_h}) up to max_height"
     );
+    click_keyed(&mut multi_session, "input-character-choice-1");
+    assert!(
+        take_msgs(&mut multi_session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Hotkey(nanatype::msg::GlobalAction::Character(1))))
+    );
+    click_keyed(&mut multi_session, "input-character-rename-1");
+    settle(&mut multi_session);
+    let editor = keyed(&multi_session, "input-character-speaker-1");
+    assert!(multi_session.click_node(editor.id).unwrap());
+    multi_session.type_text("Miku").unwrap();
+    let msgs = take_msgs(&mut multi_session);
+    assert!(!msgs.iter().any(|m| matches!(m, Msg::Hotkey(_))));
+    let mut updated = ui_multi.chrome.settings.get_untracked().as_ref().clone();
+    for msg in msgs {
+        if let Msg::Settings(edit) = msg {
+            common::apply_test_settings_msg(&mut updated, edit);
+        }
+    }
+    assert_eq!(updated.general.character, 0);
+    assert!(updated.general.characters[1].name.contains("Miku"));
+    ui_multi.chrome.settings.set(Arc::new(updated));
+    settle(&mut multi_session);
+    let done = keyed(&multi_session, "input-character-rename-done-1").bounds;
+    let card = keyed(&multi_session, "input-overlay-character").bounds;
+    assert!(
+        done.x + done.width <= card.x + card.width && done.y + done.height <= card.y + card.height,
+        "{done:?} outside {card:?}"
+    );
+    click_keyed(&mut multi_session, "input-character-rename-done-1");
+    settle(&mut multi_session);
+    assert!(shown(&multi_session, "input-character-choice-1"));
 }
 
 #[test]

@@ -287,171 +287,169 @@ fn profiles_section(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Overlay card ③: Active speaker name editing and multi-character switching.
-pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
-    // The name is edited behind a button so a stray click cannot rename the
-    // speaker while switching characters.
-    let renaming = signal(false);
-    let was_open = Arc::new(std::sync::atomic::AtomicBool::new(popup::is_panel_active(
-        ui,
-        InputPopupPanel::Character,
-    )));
+fn character_row(
+    ui: Ui,
+    i: usize,
+    renaming: nana_ui::runtime::view::Signal<Option<usize>>,
+) -> AnyView {
+    let key = move |part: &str| {
+        if i == 0 {
+            format!("input-character-{part}")
+        } else {
+            format!("input-character-{part}-{i}")
+        }
+    };
+    let name_line = dynamic(
+        move || {
+            let locale = ui.chrome.locale.get();
+            ui.chrome.settings.with(|s| {
+                let name = s
+                    .general
+                    .characters
+                    .get(i)
+                    .map(|c| crate::ui::character_name(ui, i, c))
+                    .unwrap_or_default();
+                (locale, name, s.general.character == i)
+            })
+        },
+        move |(_, name, active)| {
+            let is_active = *active;
+            let mut style = choice_card_style(is_active);
+            let layout = Arc::make_mut(&mut style.layout);
+            layout.flex_grow = Some(1.0);
+            layout.flex_shrink = Some(1.0);
+            layout.min_width = Some(LengthSpec::Px(0.0));
+            let b = Button::new("")
+                .accessible_name(name.clone())
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small)
+                .style(style);
+            let choice = widget(b)
+                .key(format!("input-character-choice-{i}"))
+                .children(
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .width(LengthSpec::Fill)
+                            .align(AlignSpec::Center),
+                    )
+                    .children((
+                        widget(
+                            Text::new(name.clone())
+                                .decorative()
+                                .style({
+                                    let mut st = Type::Small.style();
+                                    let l = Arc::make_mut(&mut st.layout);
+                                    l.min_width = Some(LengthSpec::Px(0.0));
+                                    l.flex_grow = Some(1.0);
+                                    l.flex_shrink = Some(1.0);
+                                    st
+                                })
+                                .truncating(),
+                        ),
+                        is_active.then(|| {
+                            widget(
+                                IconGlyph::new(ti::CHECK)
+                                    .size(icon::SM)
+                                    .role(SemanticColorRole::AccentOnSoft)
+                                    .decorative(),
+                            )
+                        }),
+                    )),
+                )
+                .on_cx(move |_, _: &Activate, cx| {
+                    renaming.set(None);
+                    cx.dispatch_program_all(Msg::Hotkey(GlobalAction::Character(i)));
+                });
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                choice,
+                widget(
+                    Button::new(ui.now_t("wb-character-rename"))
+                        .icon(ti::PENCIL)
+                        .icon_size(icon::SM)
+                        .kind(ButtonKind::Subtle)
+                        .size(ControlSize::Small),
+                )
+                .key(key("rename"))
+                .on(move |_: &Activate| renaming.set(Some(i))),
+            ))
+            .into_any()
+        },
+    )
+    .visible(move || renaming.get() != Some(i));
+
+    // Keep the editor mounted while the name changes so typing preserves focus.
     let speaker_focused = signal(false);
     let initial_speaker = ui
         .chrome
         .settings
-        .with_untracked(|s| s.general.active_character().name);
-    let mut name_style = Type::Strong.style();
-    {
-        let l = Arc::make_mut(&mut name_style.layout);
-        l.flex_grow = Some(1.0);
-        l.flex_shrink = Some(1.0);
-        l.min_width = Some(LengthSpec::Px(0.0));
-    }
-    let name_line = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .key("input-character-name-line")
-    .visible(move || !renaming.get())
-    .children((
-        widget(Text::new("").style(name_style).truncating()).bind(move |t: &mut Text| {
-            let name = ui
-                .chrome
-                .settings
-                .with(|s| s.general.active_character().name);
-            if t.value != name {
-                t.value = name;
-            }
-        }),
-        widget(
-            Button::new(ui.now_t("wb-character-rename"))
-                .icon(ti::PENCIL)
-                .icon_size(icon::SM)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-character-rename")
-        .on(move |_: &Activate| renaming.set(true)),
-    ));
+        .with_untracked(|s| s.general.characters[i].name.clone());
+    let mut input = kit::text_input(initial_speaker)
+        .placeholder(ui.now_t("general-speaker-hint"))
+        .size(ControlSize::Small);
+    let layout = Arc::make_mut(&mut input.style.layout);
+    layout.flex_basis = Some(LengthSpec::Px(0.0));
+    layout.flex_grow = Some(1.0);
+    layout.min_width = Some(LengthSpec::Px(0.0));
     let field = widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
-    .visible(move || renaming.get())
+    .visible(move || renaming.get() == Some(i))
     .children((
-        widget(
-            kit::text_input(initial_speaker)
-                .placeholder(ui.now_t("general-speaker-hint"))
-                .size(ControlSize::Small),
-        )
-        .key("input-character-speaker")
-        .on(move |e: &FocusWithinChanged| {
-            speaker_focused.set_if_changed(e.focused);
-        })
-        .bind(move |t: &mut nana_ui::runtime::TextInput| {
-            if !speaker_focused.get() {
-                let next = ui
-                    .chrome
-                    .settings
-                    .with(|s| s.general.active_character().name);
-                if t.state.value.as_ref() != next.as_str() {
-                    t.state.replace_value(next);
+        widget(input)
+            .key(key("speaker"))
+            .on(move |e: &FocusWithinChanged| {
+                speaker_focused.set_if_changed(e.focused);
+            })
+            .bind(move |t: &mut nana_ui::runtime::TextInput| {
+                if !speaker_focused.get() {
+                    let next = ui.chrome.settings.with(|s| {
+                        s.general
+                            .characters
+                            .get(i)
+                            .map(|c| c.name.clone())
+                            .unwrap_or_default()
+                    });
+                    if t.state.value.as_ref() != next.as_str() {
+                        t.state.replace_value(next);
+                    }
                 }
-            }
-        })
-        .on_cx(|_, e: &TextChanged, cx| {
-            let v = e.value.to_string();
-            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetActiveCharacterName(v)));
-        }),
+            })
+            .on_cx(move |_, e: &TextChanged, cx| {
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetCharacterName {
+                    index: i,
+                    name: e.value.to_string(),
+                }));
+            }),
         widget(
             Button::new(ui.now_t("wb-character-rename-done"))
                 .kind(ButtonKind::Subtle)
                 .size(ControlSize::Small),
         )
-        .key("input-character-rename-done")
-        .on(move |_: &Activate| renaming.set(false)),
+        .key(key("rename-done"))
+        .on(move |_: &Activate| renaming.set(None)),
     ));
-    let speaker_row = widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
-    )
-    .bind(move |_: &mut Stack| {
-        let open = popup::is_panel_active(ui, InputPopupPanel::Character);
-        let prev = was_open.swap(open, std::sync::atomic::Ordering::Relaxed);
-        if open && !prev {
-            renaming.set_if_changed(false);
-        }
-    })
-    .children((name_line, field));
+    widget(Stack::column(0.0).width(LengthSpec::Fill))
+        .children((name_line, field))
+        .into_any()
+}
 
+/// Overlay card ③: one switch and inline rename action per character.
+pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
+    let renaming = signal(None);
     let characters_list = dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.chrome.settings.with(|s| {
-                    let names: Vec<String> = s
-                        .general
-                        .characters
-                        .iter()
-                        .enumerate()
-                        .map(|(i, c)| crate::ui::character_name(ui, i, c))
-                        .collect();
-                    (names, s.general.character)
-                }),
-            )
-        },
-        move |(_, (names, _active))| {
-            let active = ui.chrome.settings.with(|s| s.general.character);
-            let buttons: Vec<AnyView> = names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let is_active = i == active;
-                    let b = Button::new("")
-                        .accessible_name(name.clone())
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Small)
-                        .style(choice_card_style(is_active));
-                    widget(b)
-                        .key(format!("input-character-choice-{i}"))
-                        .children(
-                            widget(
-                                Stack::row(0.0)
-                                    .gap_step(gap::step::TIGHT)
-                                    .align(AlignSpec::Center),
-                            )
-                            .children((
-                                widget(
-                                    Text::new(name.clone())
-                                        .decorative()
-                                        .style({
-                                            let mut st = Type::Small.style();
-                                            Arc::make_mut(&mut st.layout).min_width =
-                                                Some(LengthSpec::Px(0.0));
-                                            st
-                                        })
-                                        .truncating(),
-                                ),
-                                is_active.then(|| {
-                                    widget(
-                                        IconGlyph::new(ti::CHECK)
-                                            .size(icon::SM)
-                                            .role(SemanticColorRole::AccentOnSoft)
-                                            .decorative(),
-                                    )
-                                }),
-                            )),
-                        )
-                        .on_cx(move |_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::Hotkey(GlobalAction::Character(i)));
-                        })
-                        .into_any()
-                })
+        move || ui.chrome.settings.with(|s| s.general.characters.len()),
+        move |count| {
+            let rows: Vec<_> = (0..*count)
+                .map(|i| character_row(ui, i, renaming))
                 .collect();
             widget(
                 Stack::column(0.0)
@@ -459,19 +457,12 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                Type::Overline.view(ui.now_t("wb-character-switch")),
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .wrap(true)
-                        .width(LengthSpec::Fill),
-                )
-                .children(buttons),
+                (*count > 1).then(|| Type::Overline.view(ui.now_t("wb-character-switch"))),
+                rows,
             ))
             .into_any()
         },
-    )
-    .visible(move || ui.chrome.settings.with(|s| s.general.characters.len() >= 2));
+    );
 
     let footer = widget(
         Stack::row(0.0)
@@ -498,7 +489,12 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
-    .children((characters_list, speaker_row, profiles_section(ui)))
+    .bind(move |_: &mut Stack| {
+        if !popup::is_panel_active(ui, InputPopupPanel::Character) {
+            renaming.set_if_changed(None);
+        }
+    })
+    .children((characters_list, profiles_section(ui)))
     .into_any();
 
     overlay_card_shell_with_footer("input-overlay-character", body, Some(footer))
