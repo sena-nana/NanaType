@@ -7,6 +7,7 @@ use super::cheat_sheet::marker_chip;
 use super::*;
 use crate::ui::kit::{Type, gap, inset};
 use nana_ui::runtime::PointerHoverChanged;
+use nana_ui::runtime::view::{computed, each_virtual};
 
 /// A row's height: one chip, one small control.
 const TILE_H: f32 = 28.0;
@@ -68,6 +69,36 @@ struct Group {
     title: String,
     wraps: bool,
     tiles: Vec<Tile>,
+}
+
+/// Stable catalogue positions let filtering and folding reuse visible rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ControlRow {
+    Heading(usize),
+    Tile(usize, usize),
+}
+
+fn visible_rows(groups: &[Group], query: &str, folded: u8) -> Vec<ControlRow> {
+    let mut rows = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        let matches: Vec<_> = group
+            .tiles
+            .iter()
+            .enumerate()
+            .filter(|(_, tile)| tile.matches_normalized(query))
+            .map(|(tile, _)| ControlRow::Tile(index, tile))
+            .collect();
+        if matches.is_empty() {
+            continue;
+        }
+        rows.push(ControlRow::Heading(index));
+        if !query.is_empty()
+            || !nanatype_settings::InputWindowSettings::is_control_group_folded(folded, index as u8)
+        {
+            rows.extend(matches);
+        }
+    }
+    rows
 }
 
 fn groups(ui: Ui) -> Vec<Group> {
@@ -208,7 +239,7 @@ fn groups(ui: Ui) -> Vec<Group> {
 
 /// A tile as a full-width flat row: the face at the start (a marker's is the
 /// editor's chip), its markup faint at the end.
-fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<String>>) -> AnyView {
+fn tile_view(ui: Ui, tile: Tile, hint: Signal<Option<String>>) -> AnyView {
     let look = super::super::rich::MentionLook::for_ui(ui.chrome_untracked()).markers;
     let face = match tile.face {
         Face::Chip(kind, icon) => marker_chip(&look, kind, icon, &tile.label),
@@ -254,7 +285,6 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
             .with_layout(|l| l.padding_right = Some(LengthSpec::Px(inset::CHIP_X))),
     )
     .children((face, widget(Stack::spacer()), markup));
-    let words = tile.clone();
     let line = if tile.markup.is_empty() {
         tile.meaning.clone()
     } else {
@@ -286,7 +316,6 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
             .style(st),
     )
     .children(row)
-    .visible(move || query.with(|q| words.matches_normalized(q)))
     .on(move |e: &PointerHoverChanged| {
         if e.hovered {
             hint.set(Some(line.clone()));
@@ -376,53 +405,46 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             )
         },
         move |_| {
-            let sections: Vec<AnyView> = groups(ui)
-                .into_iter()
-                .enumerate()
-                .map(|(index, group)| {
-                    let index = index as u8;
-                    let tiles = group.tiles.clone();
-                    let shown =
-                        move || query.with(|q| tiles.iter().any(|t| t.matches_normalized(q)));
-                    let cells: Vec<AnyView> = group
-                        .tiles
-                        .iter()
-                        .cloned()
-                        .map(|tile| tile_view(ui, tile, query, hint))
-                        .collect();
-                    widget(
-                        Stack::column(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .width(LengthSpec::Fill),
-                    )
-                    .visible(shown)
-                    .children((
-                        heading(ui, &group, index, query),
-                        widget(
-                            Stack::column(0.0)
-                                .gap_step(gap::step::HAIR)
-                                .width(LengthSpec::Fill),
-                        )
-                        .visible(move || {
-                            query.with(|q| !q.is_empty())
-                                || !ui.input.dock.with(|&folded| {
-                                    nanatype_settings::InputWindowSettings::is_control_group_folded(
-                                        folded, index,
-                                    )
-                                })
-                        })
-                        .children(cells),
-                    ))
-                    .into_any()
-                })
-                .collect();
+            let groups = Arc::new(groups(ui));
+            let catalogue = groups.clone();
+            let rows =
+                computed(move || query.with(|q| visible_rows(&catalogue, q, ui.input.dock.get())));
             widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::SECTION)
                     .width(LengthSpec::Fill)
                     .padding_step(inset::step::CHIP_Y, inset::step::TIGHT),
             )
-            .children(sections)
+            .children(
+                // Clipping a ScrollView does not avoid mounting or laying out
+                // off-screen controls. Keep only its visible rows and a small
+                // overscan, including when the catalogue grows with skin sounds.
+                each_virtual(
+                    rows,
+                    |row: &ControlRow| *row,
+                    TILE_H,
+                    move |row| match row {
+                        ControlRow::Heading(index) => {
+                            widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(
+                                move |l| {
+                                    if index > 0 {
+                                        l.padding_top = Some(LengthSpec::Px(inset::PANEL));
+                                    }
+                                    l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
+                                },
+                            ))
+                            .children(heading(ui, &groups[index], index as u8, query))
+                            .into_any()
+                        }
+                        ControlRow::Tile(group, tile) => {
+                            tile_view(ui, groups[group].tiles[tile].clone(), hint)
+                        }
+                    },
+                )
+                .measured()
+                .gap_step(gap::step::HAIR)
+                .overscan(TILE_H)
+                .within_nearest_scroll(),
+            )
             .into_any()
         },
     );
@@ -527,5 +549,31 @@ mod tests {
         assert!(hits("WAIT") >= 3);
         assert_eq!(hits("[rainbow]"), 1);
         assert_eq!(hits("no such control"), 0);
+    }
+
+    #[test]
+    fn folded_groups_have_no_tile_rows_and_search_reveals_only_matches() {
+        let groups = groups(ui());
+        let folded = visible_rows(&groups, "", u8::MAX);
+        assert_eq!(folded.len(), groups.len());
+        assert!(
+            folded
+                .iter()
+                .all(|row| matches!(row, ControlRow::Heading(_)))
+        );
+
+        let all = visible_rows(&groups, "", 0);
+        assert_eq!(
+            all.len(),
+            groups.len() + groups.iter().map(|g| g.tiles.len()).sum::<usize>()
+        );
+        let matches = visible_rows(&groups, "[rainbow]", u8::MAX);
+        assert_eq!(matches.len(), 2);
+        let ControlRow::Tile(group, tile) = matches[1] else {
+            panic!("search must include the matching tile");
+        };
+        assert_eq!(matches[0], ControlRow::Heading(group));
+        assert!(groups[group].tiles[tile].matches("[rainbow]"));
+        assert!(visible_rows(&groups, "no such control", 0).is_empty());
     }
 }
