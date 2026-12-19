@@ -940,6 +940,48 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
 }
 
 #[test]
+fn mode_popup_shows_three_short_tabs_in_one_row() {
+    let ui = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    ui.input.popup.set(InputPopupPanel::Mode);
+    let mut session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(360, 380, move || input::input_window(ui));
+    settle(&mut session);
+    for (key, label) in [
+        ("input-mode-choice-compose", "逐句"),
+        ("input-mode-choice-mirror", "镜像"),
+        ("input-mode-choice-script", "台本"),
+    ] {
+        assert_eq!(keyed(&session, key).label.as_deref(), Some(label));
+    }
+    let compose = keyed(&session, "input-mode-choice-compose").bounds;
+    let mirror = keyed(&session, "input-mode-choice-mirror").bounds;
+    let script = keyed(&session, "input-mode-choice-script").bounds;
+    assert!(compose.x + compose.width <= mirror.x && mirror.x + mirror.width <= script.x);
+    assert_eq!(compose.y, mirror.y);
+    assert_eq!(mirror.y, script.y);
+
+    click_keyed(&mut session, "input-mode-choice-script");
+    let msgs = take_msgs(&mut session);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
+    );
+    common::apply_ui_msgs(ui, msgs);
+    assert_eq!(
+        ui.chrome.settings.get_untracked().general.input_mode,
+        InputMode::Script
+    );
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+}
+
+#[test]
 fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
     for (width, height) in [(440_u32, 520_u32), (360_u32, 380_u32)] {
         let ui = Ui::new(

@@ -1,7 +1,9 @@
 use super::*;
 use crate::i18n::Locale;
 use crate::ui::input::popup;
-use nana_ui::runtime::view::each_virtual;
+use nana_ui::runtime::view::{each_virtual, segmented_option};
+use nana_ui::runtime::{SegmentedControl, SegmentedOptionChosen};
+
 const SKIN_GRID_GAP: f32 = gap::CONTROL;
 const SKIN_THUMB_H: f32 = 72.0;
 const SKIN_CARD_PAD: f32 = inset::TIGHT;
@@ -17,17 +19,6 @@ fn choice_card_style(active: bool) -> NodeStyle {
     }
     st.radius = Some(RadiusTier::Md);
     FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
-    st
-}
-
-fn mode_card_style(active: bool) -> NodeStyle {
-    let mut st = choice_card_style(active);
-    let l = Arc::make_mut(&mut st.layout);
-    l.width = Some(LengthSpec::Fill);
-    l.padding_left = Some(LengthSpec::Px(inset::PANEL));
-    l.padding_right = Some(LengthSpec::Px(inset::PANEL));
-    l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
-    l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
     st
 }
 
@@ -513,115 +504,59 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     overlay_card_shell_with_footer("input-overlay-character", body, Some(footer))
 }
 
-/// Overlay card ④: Input Mode switcher (Compose / Mirror / Script) with descriptions.
 pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
-    let body = dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.chrome.settings.with(|s| s.general.input_mode),
+    let tabs = dynamic(
+        move || ui.chrome.locale.get(),
+        move |_| {
+            let tab = |mode, key: &'static str, label: &'static str| {
+                segmented_option(ui.now_t(label))
+                    .key(key)
+                    .selected(move || ui.chrome.settings.with(|s| s.general.input_mode == mode))
+                    .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
+                        InputPopupPanel::None.show(cx);
+                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(mode)));
+                        if mode == InputMode::Script {
+                            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(
+                                AppWindow::Script,
+                            )));
+                        }
+                    })
+                    .into_any()
+            };
+            widget(
+                SegmentedControl::new()
+                    .label(ui.now_t("wb-mode-title"))
+                    .size(ControlSize::Small)
+                    .fill(true)
+                    .wrap(false),
             )
-        },
-        move |(_, current)| {
-            let cards: Vec<AnyView> = [
-                (
+            .children((
+                tab(
                     InputMode::Compose,
                     "input-mode-choice-compose",
-                    ti::KEYBOARD,
-                    "mode-compose",
-                    "mode-compose-hint",
+                    "mode-compose-short",
                 ),
-                (
+                tab(
                     InputMode::Mirror,
                     "input-mode-choice-mirror",
-                    ti::BOLT,
-                    "mode-mirror",
-                    "mode-mirror-hint",
+                    "mode-mirror-short",
                 ),
-                (
+                tab(
                     InputMode::Script,
                     "input-mode-choice-script",
-                    ti::FILE_TEXT,
-                    "mode-script",
-                    "mode-script-hint",
+                    "mode-script-short",
                 ),
-            ]
-            .into_iter()
-            .map(|(mode, key_id, glyph, title_key, hint_key)| {
-                let active = *current == mode;
-                let mut st = mode_card_style(active);
-                if active && mode == InputMode::Mirror {
-                    st.border = Some(SemanticColorRole::Warning);
-                    st.interaction.hovered.border = Some(SemanticColorRole::Warning);
-                }
-                let title = ui.now_t(title_key);
-                let hint = ui.now_t(hint_key);
-                widget(
-                    Button::new("")
-                        .accessible_name(title.clone())
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Small)
-                        .style(st),
-                )
-                .key(key_id)
-                .children(
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::CONTROL)
-                            .align(AlignSpec::Center)
-                            .width(LengthSpec::Fill),
-                    )
-                    .children((
-                        widget(IconGlyph::new(glyph).size(icon::MD).decorative()),
-                        widget(
-                            Stack::column(0.0)
-                                .gap_step(gap::step::HAIR)
-                                .with_layout(|l| {
-                                    l.flex_grow = Some(1.0);
-                                    l.flex_shrink = Some(1.0);
-                                    l.min_width = Some(LengthSpec::Px(0.0));
-                                }),
-                        )
-                        .children((
-                            widget(Text::new(title).decorative().style(Type::Strong.style())),
-                            widget(
-                                Text::new(hint)
-                                    .decorative()
-                                    .style(Type::Caption.style())
-                                    .color(SemanticColorRole::Muted),
-                            ),
-                        )),
-                        active.then(|| {
-                            widget(
-                                IconGlyph::new(ti::CHECK)
-                                    .size(icon::SM)
-                                    .role(SemanticColorRole::AccentOnSoft)
-                                    .decorative(),
-                            )
-                        }),
-                    )),
-                )
-                .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(cx);
-                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(mode)));
-                    if mode == InputMode::Script {
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
-                    }
-                })
-                .into_any()
-            })
-            .collect();
-
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .width(LengthSpec::Fill),
-            )
-            .children(cards)
+            ))
             .into_any()
         },
-    )
-    .into_any();
+    );
 
-    overlay_card_shell("input-overlay-mode", body)
+    widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .padding_step(inset::step::TIGHT, inset::step::TIGHT),
+    )
+    .key("input-overlay-mode")
+    .children(tabs)
+    .into_any()
 }
