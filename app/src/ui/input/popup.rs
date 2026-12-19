@@ -98,7 +98,11 @@ pub(in crate::ui) fn sync_icon_trigger_active(
 /// Effective popover width clamped within the Input window's width.
 pub(super) fn popover_width(panel: InputPopupPanel, input_w: f32) -> f32 {
     let max_w = (input_w - 2.0 * POPOVER_VIEWPORT_INSET).max(POPOVER_MIN_WIDTH);
-    panel.size().0.min(max_w)
+    let preferred = match panel {
+        InputPopupPanel::ChatFilter => 280.0,
+        _ => panel.size().0,
+    };
+    preferred.min(max_w)
 }
 
 /// Effective maximum popover height clamped within the Input window's available vertical room.

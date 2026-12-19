@@ -269,19 +269,6 @@ pub fn chat_filter_button(ui: Ui) -> AnyView {
 
 /// What the list lets through and how it looks, behind the titlebar's filter popover.
 pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
-    let settings_btn = widget(
-        IconButton::new(ti::SETTINGS, ui.now_t("window-settings"))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("window-settings")),
-    )
-    .on_cx(move |_, _: &Activate, cx| {
-        crate::ui::InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            route: settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::ChatPanel),
-            advanced: false,
-        }));
-    })
-    .into_any();
     let connect_btn = kit::settings_link_button(ui.now_t("wb-chat-connect-platform"), move |cx| {
         crate::ui::InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
@@ -323,7 +310,6 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                 ),
                 widget(Stack::spacer()),
                 action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
-                settings_btn,
             )),
             settings::chat_panel_style(ui),
             crate::ui::kit::rule(),
@@ -332,7 +318,7 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill)
                     .align(AlignSpec::Center),
             )
-            .children((connect_btn, widget(Stack::spacer()))),
+            .children((chat_status_strip(ui), widget(Stack::spacer()), connect_btn)),
         ))
         .into_any()
 }
