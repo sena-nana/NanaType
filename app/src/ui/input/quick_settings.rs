@@ -5,7 +5,6 @@ use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{Activate, Button, Stack};
 use nana_ui_core::{ControlSize, LengthSpec, RadiusTier};
-use nanatype_core::Cmd;
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
@@ -24,27 +23,6 @@ fn quick_row(label: String, control: AnyView) -> kit::Row {
 
 /// Scrollable Quick Settings overlay card (`InputPopupPanel::QuickSettings`).
 pub(super) fn card(ui: Ui) -> AnyView {
-    let playback_actions = widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true))
-        .children((
-            widget(
-                Button::new(ui.now_t("hotkeys-replay"))
-                    .icon(ti::REPEAT)
-                    .kind(ButtonKind::Subtle)
-                    .size(ControlSize::Small),
-            )
-            .key("input-quick-replay")
-            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay))),
-            widget(
-                Button::new(ui.now_t("hotkeys-clear"))
-                    .icon(ti::TRASH)
-                    .kind(ButtonKind::Ghost)
-                    .size(ControlSize::Small),
-            )
-            .key("input-quick-clear")
-            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
-        ))
-        .into_any();
-
     let speed_slider = controls::slider(
         ui,
         (0.25, 3.0, 0.05),
@@ -87,10 +65,6 @@ pub(super) fn card(ui: Ui) -> AnyView {
             ),
             (
                 quick_row(ui.now_t("general-input-edge-snap"), edge_snap_switch),
-                None,
-            ),
-            (
-                quick_row(ui.now_t("wb-quick-playback"), playback_actions),
                 None,
             ),
         ],

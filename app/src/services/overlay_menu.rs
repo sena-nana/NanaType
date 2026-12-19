@@ -2,7 +2,7 @@
 use crate::i18n::Locale;
 use nana_ui::{RuntimeProgramContext, WindowHandle};
 use nanatype_core::Cmd;
-use nanatype_settings::{InputMode, Lock, Settings};
+use nanatype_settings::{Lock, Settings};
 use std::sync::Arc;
 use tray_icon::menu::{CheckMenuItem, ContextMenu, MenuItem, PredefinedMenuItem, Submenu};
 
@@ -22,9 +22,6 @@ pub enum Action {
     Lock,
     Reset,
     Close,
-    Continue,
-    Skip,
-    ClearDisplay,
     Avatar,
     Name,
     Time,
@@ -34,16 +31,13 @@ pub enum Action {
 
 impl Action {
     #[cfg(test)]
-    const FIXED: [Self; 14] = [
+    const FIXED: [Self; 11] = [
         Self::AdjustSkin,
         Self::VerticalText,
         Self::OnTop,
         Self::Lock,
         Self::Reset,
         Self::Close,
-        Self::Continue,
-        Self::Skip,
-        Self::ClearDisplay,
         Self::Avatar,
         Self::Name,
         Self::Time,
@@ -96,9 +90,6 @@ impl Action {
                 target,
                 visible: false,
             }),
-            Self::Continue => Msg::Core(Cmd::Continue),
-            Self::Skip => Msg::Core(Cmd::Skip),
-            Self::ClearDisplay => Msg::Core(Cmd::ClearDisplay),
             Self::Avatar => {
                 Msg::Settings(SettingsMsg::SetHistoryAvatar(!settings.history.show_avatar))
             }
@@ -153,11 +144,6 @@ impl Snapshot {
                             })
                     })
             }),
-            Action::Continue | Action::Skip => {
-                self.target == OverlayId::Display
-                    && self.settings.general.input_mode != InputMode::Mirror
-            }
-            Action::ClearDisplay => self.target == OverlayId::Display,
             Action::VerticalText => matches!(
                 self.target,
                 OverlayId::Display | OverlayId::Lyrics | OverlayId::Custom(_)
@@ -214,16 +200,7 @@ impl Snapshot {
         clear_overlay_actions();
         // A Submenu is a context menu on both Windows and macOS.
         let menu = Submenu::new("", true);
-        if self.target == OverlayId::Display {
-            for (action, key) in [
-                (Action::Continue, "overlay-menu-continue"),
-                (Action::Skip, "overlay-menu-skip"),
-                (Action::ClearDisplay, "overlay-menu-clear-display"),
-            ] {
-                self.item(&menu, action, key, None)?;
-            }
-            menu.append(&PredefinedMenuItem::separator())?;
-        } else if matches!(self.target, OverlayId::History | OverlayId::Danmaku) {
+        if matches!(self.target, OverlayId::History | OverlayId::Danmaku) {
             let h = &self.settings.history;
             for (action, key, checked) in [
                 (Action::Avatar, "history-avatar", h.show_avatar),
@@ -408,10 +385,6 @@ mod tests {
         for id in BUILTINS {
             assert!(enabled(id.clone(), Action::Close));
             assert_eq!(
-                enabled(id.clone(), Action::Continue),
-                id == OverlayId::Display
-            );
-            assert_eq!(
                 enabled(id.clone(), Action::Avatar),
                 matches!(id, OverlayId::History | OverlayId::Danmaku)
             );
@@ -424,19 +397,12 @@ mod tests {
         let custom = OverlayId::Custom("scene-1".into());
         assert!(enabled(custom.clone(), Action::Close));
         assert!(enabled(custom.clone(), Action::VerticalText));
-        assert!(!enabled(custom, Action::ClearDisplay));
 
         assert!(!enabled(
             OverlayId::Display,
             Action::Skin("broken:skin".into())
         ));
         assert!(!enabled(OverlayId::Display, Action::Skin("removed".into())));
-        ui.chrome
-            .settings
-            .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Mirror);
-        assert!(!enabled(OverlayId::Display, Action::Continue));
-        assert!(!enabled(OverlayId::Display, Action::Skip));
-        assert!(enabled(OverlayId::Display, Action::ClearDisplay));
         let danmaku_row = ui.history.rows_raw.get_untracked()[0].clone();
         ui.danmaku.rows_raw.set(Arc::new(vec![danmaku_row]));
         assert!(enabled(OverlayId::History, Action::ClearHistory));

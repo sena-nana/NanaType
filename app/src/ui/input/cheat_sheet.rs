@@ -193,8 +193,6 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         [
             crate::msg::GlobalAction::Summon,
             crate::msg::GlobalAction::QuickInput,
-            crate::msg::GlobalAction::Continue,
-            crate::msg::GlobalAction::Skip,
             crate::msg::GlobalAction::ToggleLock,
         ]
         .into_iter()

@@ -14,7 +14,7 @@ Everything about day-to-day use: streaming platforms, OBS, sessions with friends
 1. On launch the input window appears near the bottom of the screen; after that it remembers wherever you move and resize it. Closing the input window hides it to the tray and keeps your draft; press F8 to bring it back. The display and history windows are transparent overlays.
 2. Type your line straight into the input window and press **Enter** to send (Shift+Enter for a new line; you can switch to Ctrl+Enter in settings). Ctrl+↑ / ↓ recalls lines you have already sent, and Esc hides the window.
 3. Select text and use the toolbar (or Ctrl+B / I / U) to make it bold, color it, add an outline, ruby, effects or rhythm. With nothing selected, the setting applies to whatever you type next. Pauses, page breaks, sounds, expressions and other markers appear as thin vertical bars between characters and take up no layout width, so line wrapping in the input window matches the display exactly.
-4. Global hotkeys: **F8** shows the input window, **F9** brings up quick input (one plain-text line, sent as typed). Continue (past a pause) and Skip line are unbound by default; bind them under **Settings › Hotkeys**.
+4. Global hotkeys: **F8** shows the input window and **F9** brings up quick input (one plain-text line, sent as typed).
 5. From the tray menu you can show or hide each window, lock the overlays, switch modes and skins, and open settings. The tray icon also shows the current state: a pink dot while mirroring, grayed out when both the display and history are hidden, and a small padlock while the overlays are locked.
 
 The display, history, danmaku, lyrics, and custom scene overlays can be dragged with the left mouse button and scaled proportionally with the scroll wheel (the input window uses `InputWindowSettings` with `visible` and `always_on_top` only and is not a broadcast overlay).
@@ -88,13 +88,13 @@ Turning an output off and back on within 5 seconds reuses the original sender, a
 
 - **Settings › Character info** lists who your lines are said by. Each character has a name, an avatar, a name colour for the name plate (**Use skin colour** goes back to the skin's). Add, reorder and remove them; the last one cannot be removed. An empty name hides the name plate. The name and avatar of older versions become the first character.
 - Switch with the character button in the input window's bottom bar (shown once there are two or more), the tray's **Character** submenu, or **Next character**, **Previous character** and each character's own key under **Settings › Hotkeys › Character switching**. The current character is remembered. Each line records its speaker when sent, so a later switch or rename never changes the history, the saved sessions or the `speaker` of `line_start` events.
-- **Settings › Hotkeys** can also bind **Lock/unlock overlays**, **Replay the last line** (plays it on the display again, without sending it to live chat or adding a history row) and **Show/hide history**, all unbound by default. The tray's lock and **Replay the last line** items do the same.
+- **Settings › Hotkeys** can also bind **Lock/unlock overlays** and **Show/hide history**. The tray's lock item does the same.
 
 ### Text to speech
 
 - **Settings › Voice › Text to speech › Read sent lines aloud** (off by default) reads each line with the operating system's own voices as it starts on the display: AVSpeechSynthesizer on macOS; on Windows both the OneCore voices (WinRT, played through NanaType's own sound output, so on the output device chosen under **Sound**, with word timing) and the SAPI voices, each name listed once (the OneCore one kept). Nothing is downloaded and nothing leaves the computer; install more voices in the system settings, then choose **Refresh voices**.
 - What is read is the line's text: ruby reads as its base, a mention as the viewer's name, and stickers, images and markers are left out. A line of only stickers or punctuation is not read.
-- A new line cuts off the one being read. **Skip line** and **Clear display** stop reading; **Replay the last line** reads it again.
+- A new line cuts off the one being read.
 - Pick a **Default voice** and one per character (the list shows the interface language's voices first; **Voice language** shows others or all). **Rate** and **Volume** apply to every voice, and **Test** plays a sample.
 - **Also read viewer chat** is off by default. It reads with the default voice, after what is being said, and only chat that joins the history.
 - **Type along with the voice** (off by default) makes the typewriter type word by word as the voice says them, each word up to where it is spoken. If the voice gives no word timing within 0.3 seconds (or reading fails or ends), the rest types at its own pace; continue and skip show it at once as always.

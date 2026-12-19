@@ -225,10 +225,6 @@ pub struct HotkeySettings {
     pub summon: Option<Hotkey>,
     /// Open the one-line quick input bar.
     pub quick_input: Option<Hotkey>,
-    #[serde(rename = "continue")]
-    pub continue_: Option<Hotkey>,
-    pub skip: Option<Hotkey>,
-    pub clear: Option<Hotkey>,
     pub toggle_mode: Option<Hotkey>,
     pub toggle_overlays: Option<Hotkey>,
     /// Bring the input window forward with live chat in view.
@@ -239,8 +235,6 @@ pub struct HotkeySettings {
     pub quick_phrases: Option<Hotkey>,
     /// Lock or unlock the overlays (click-through).
     pub toggle_lock: Option<Hotkey>,
-    /// Show the last sent line on the display again.
-    pub replay: Option<Hotkey>,
     pub toggle_history: Option<Hotkey>,
     pub toggle_lyrics: Option<Hotkey>,
     pub next_character: Option<Hotkey>,
@@ -278,16 +272,12 @@ impl Default for HotkeySettings {
         Self {
             summon: Some(Hotkey::bare("F8")),
             quick_input: Some(Hotkey::bare("F9")),
-            continue_: None,
-            skip: None,
-            clear: None,
             toggle_mode: None,
             toggle_overlays: None,
             show_chat: None,
             reply_latest: None,
             quick_phrases: None,
             toggle_lock: None,
-            replay: None,
             toggle_history: None,
             toggle_lyrics: None,
             next_character: None,
@@ -305,20 +295,16 @@ impl Default for HotkeySettings {
 }
 
 impl HotkeySettings {
-    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 22] {
+    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 18] {
         [
             &mut self.summon,
             &mut self.quick_input,
-            &mut self.continue_,
-            &mut self.skip,
-            &mut self.clear,
             &mut self.toggle_mode,
             &mut self.toggle_overlays,
             &mut self.show_chat,
             &mut self.reply_latest,
             &mut self.quick_phrases,
             &mut self.toggle_lock,
-            &mut self.replay,
             &mut self.toggle_history,
             &mut self.toggle_lyrics,
             &mut self.next_character,

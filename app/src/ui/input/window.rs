@@ -320,17 +320,6 @@ fn playback_pill(ui: Ui) -> AnyView {
                 PlaybackStatus::Playing => ("wb-playback-playing", Tone::Accent),
                 PlaybackStatus::Idle => ("wb-playback-waiting", Tone::Accent),
             };
-            let show_continue = matches!(
-                *status,
-                PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Idle
-            ) || (*status == PlaybackStatus::Completed && *queued > 0);
-            let show_skip = matches!(*status, PlaybackStatus::Playing | PlaybackStatus::Paused);
-            let show_replay = *status == PlaybackStatus::Completed && *queued == 0;
-            let continue_kind = if *status == PlaybackStatus::Paused {
-                ButtonKind::Primary
-            } else {
-                ButtonKind::Subtle
-            };
             widget(
                 Stack::row(0.0)
                     .wrap(true)
@@ -365,49 +354,6 @@ fn playback_pill(ui: Ui) -> AnyView {
                         Tone::Accent,
                     )
                 }),
-                show_continue.then(|| {
-                    widget(
-                        Button::new(ui.now_t("hotkeys-continue"))
-                            .icon(ti::PLAYER_PLAY)
-                            .icon_size(icon::SM)
-                            .kind(continue_kind)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-playback-continue")
-                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Continue)))
-                }),
-                show_skip.then(|| {
-                    widget(
-                        Button::new(ui.now_t("hotkeys-skip"))
-                            .icon(ti::PLAYER_SKIP_FORWARD)
-                            .icon_size(icon::SM)
-                            .kind(ButtonKind::Subtle)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-playback-skip")
-                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip)))
-                }),
-                show_replay.then(|| {
-                    widget(
-                        Button::new(ui.now_t("hotkeys-replay"))
-                            .icon(ti::REFRESH)
-                            .icon_size(icon::SM)
-                            .kind(ButtonKind::Subtle)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-playback-replay")
-                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay)))
-                }),
-                crate::ui::kit::vrule(),
-                widget(
-                    Button::new(ui.now_t("hotkeys-clear"))
-                        .icon(ti::TRASH)
-                        .icon_size(icon::SM)
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Small),
-                )
-                .key("input-playback-clear")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
             ))
             .into_any()
         },

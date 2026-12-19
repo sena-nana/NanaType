@@ -14,16 +14,12 @@ pub enum GlobalAction {
     Summon,
     /// Open the one-line quick input bar.
     QuickInput,
-    Continue,
-    Skip,
-    Clear,
     ToggleMode,
     ToggleOverlays,
     ShowChat,
     ReplyLatest,
     QuickPhrases,
     ToggleLock,
-    Replay,
     ToggleHistory,
     NextCharacter,
     PrevCharacter,
@@ -49,16 +45,12 @@ pub enum GlobalAction {
 
 impl GlobalAction {
     /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 18] = [
         Self::Summon,
         Self::QuickInput,
         Self::ShowChat,
         Self::ReplyLatest,
         Self::QuickPhrases,
-        Self::Continue,
-        Self::Skip,
-        Self::Clear,
-        Self::Replay,
         Self::ToggleMode,
         Self::ToggleOverlays,
         Self::ToggleHistory,
@@ -91,16 +83,12 @@ impl GlobalAction {
         match self {
             Self::Summon => "hotkeys-summon",
             Self::QuickInput => "hotkeys-quick-summon",
-            Self::Continue => "hotkeys-continue",
-            Self::Skip => "hotkeys-skip",
-            Self::Clear => "hotkeys-clear",
             Self::ToggleMode => "hotkeys-toggle-mode",
             Self::ToggleOverlays => "hotkeys-toggle-overlays",
             Self::ShowChat => "hotkeys-show-chat",
             Self::ReplyLatest => "hotkeys-reply-latest",
             Self::QuickPhrases => "hotkeys-quick-phrases",
             Self::ToggleLock => "hotkeys-toggle-lock",
-            Self::Replay => "hotkeys-replay",
             Self::ToggleHistory => "hotkeys-toggle-history",
             Self::ToggleLyrics => "hotkeys-toggle-lyrics",
             Self::NextCharacter => "hotkeys-next-character",
@@ -166,7 +154,6 @@ impl GlobalAction {
     pub fn message(self) -> Option<Msg> {
         Some(match self {
             Self::ToggleLock => Msg::Settings(SettingsMsg::ToggleOverlaysLock),
-            Self::Replay => Msg::Core(Cmd::Replay),
             Self::ToggleHistory => {
                 Msg::Window(WindowMsg::Toggle(AppWindow::Overlay(OverlayId::History)))
             }
@@ -189,16 +176,12 @@ impl GlobalAction {
         match self {
             Self::Summon => h.summon.as_ref(),
             Self::QuickInput => h.quick_input.as_ref(),
-            Self::Continue => h.continue_.as_ref(),
-            Self::Skip => h.skip.as_ref(),
-            Self::Clear => h.clear.as_ref(),
             Self::ToggleMode => h.toggle_mode.as_ref(),
             Self::ToggleOverlays => h.toggle_overlays.as_ref(),
             Self::ShowChat => h.show_chat.as_ref(),
             Self::ReplyLatest => h.reply_latest.as_ref(),
             Self::QuickPhrases => h.quick_phrases.as_ref(),
             Self::ToggleLock => h.toggle_lock.as_ref(),
-            Self::Replay => h.replay.as_ref(),
             Self::ToggleHistory => h.toggle_history.as_ref(),
             Self::ToggleLyrics => h.toggle_lyrics.as_ref(),
             Self::NextCharacter => h.next_character.as_ref(),
@@ -246,16 +229,12 @@ impl GlobalAction {
         *match self {
             Self::Summon => &mut h.summon,
             Self::QuickInput => &mut h.quick_input,
-            Self::Continue => &mut h.continue_,
-            Self::Skip => &mut h.skip,
-            Self::Clear => &mut h.clear,
             Self::ToggleMode => &mut h.toggle_mode,
             Self::ToggleOverlays => &mut h.toggle_overlays,
             Self::ShowChat => &mut h.show_chat,
             Self::ReplyLatest => &mut h.reply_latest,
             Self::QuickPhrases => &mut h.quick_phrases,
             Self::ToggleLock => &mut h.toggle_lock,
-            Self::Replay => &mut h.replay,
             Self::ToggleHistory => &mut h.toggle_history,
             Self::ToggleLyrics => &mut h.toggle_lyrics,
             Self::NextCharacter => &mut h.next_character,
@@ -464,10 +443,6 @@ mod tests {
     #[test]
     fn new_actions_dispatch_their_messages() {
         assert!(matches!(
-            GlobalAction::Replay.message(),
-            Some(Msg::Core(Cmd::Replay))
-        ));
-        assert!(matches!(
             GlobalAction::ToggleHistory.message(),
             Some(Msg::Window(WindowMsg::Toggle(AppWindow::Overlay(
                 OverlayId::History
@@ -503,7 +478,6 @@ mod tests {
         ));
         // Raising and playback actions are the app's own.
         assert!(GlobalAction::Summon.message().is_none());
-        assert!(GlobalAction::Continue.message().is_none());
     }
 
     #[test]

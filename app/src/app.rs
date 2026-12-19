@@ -1877,9 +1877,6 @@ impl App {
                 self.set_input_popup(crate::ui::InputPopupPanel::Phrases);
                 self.raise_input();
             }
-            GlobalAction::Continue => self.run(Cmd::Continue),
-            GlobalAction::Skip => self.run(Cmd::Skip),
-            GlobalAction::Clear => self.run(Cmd::ClearDisplay),
             GlobalAction::ToggleMode => {
                 let next = match self.settings.general.input_mode {
                     nanatype_settings::InputMode::Compose => nanatype_settings::InputMode::Mirror,
@@ -1904,7 +1901,6 @@ impl App {
             }
             GlobalAction::Phrase(i) => self.editor_msg(EditorMsg::InsertPhrase(i)),
             GlobalAction::ToggleLock
-            | GlobalAction::Replay
             | GlobalAction::ToggleHistory
             | GlobalAction::ToggleLyrics
             | GlobalAction::NextCharacter
