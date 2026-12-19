@@ -1,7 +1,6 @@
-use super::super::toolbar::tool;
 use super::super::*;
 use super::import::import_pane_for;
-use super::{NUMBER_W, form_open, grow_shrink, label, msg, progress, script_mode, step_tool};
+use super::{NUMBER_W, form_open, grow_shrink, label, msg, progress, script_mode};
 use crate::msg::{ScriptMsg, SettingsMsg};
 use nana_ui::runtime::IconGlyph;
 use nanatype_core::script::LineState;
@@ -24,8 +23,8 @@ fn line_row(
         l.width = Some(LengthSpec::Fill);
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
-        l.padding_top = Some(LengthSpec::Px(inset::TIGHT));
-        l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
+        l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
+        l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
     }
     st.radius = Some(nana_ui_core::RadiusTier::Sm);
     if current {
@@ -85,32 +84,8 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
     let show_read = signal(false);
 
     let title_leading = dynamic(
-        move || (ui.chrome.locale.get(), ui.input.script.get()),
-        move |(_, view)| {
-            let count = view.as_ref().map(|view| {
-                widget(
-                    Stack::row(0.0)
-                        .surface(SemanticColorRole::AccentSoft)
-                        .radius(nana_ui_core::RadiusTier::Full)
-                        .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
-                        .align(AlignSpec::Center)
-                        .with_layout(|l| {
-                            l.flex_shrink = Some(0.0);
-                            l.pointer_events = Some(PointerEventsSpec::None);
-                        }),
-                )
-                .children(widget(
-                    Text::new(ui.tr(
-                        "script-outline-count",
-                        &[
-                            ("total", view.lines.len().into()),
-                            ("sent", view.sent.into()),
-                        ],
-                    ))
-                    .style(Type::Micro.style())
-                    .color(SemanticColorRole::AccentOnSoft),
-                ))
-            });
+        move || ui.chrome.locale.get(),
+        move |_| {
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
@@ -136,7 +111,6 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
                         .style(Type::Strong.style())
                         .truncating(),
                 )),
-                count,
             ))
             .into_any()
         },
@@ -171,32 +145,72 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
                     .style(Type::Strong.style())
                     .truncating(),
             ));
-            let step_controls = widget(
+            let row = || {
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
-                    .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
-                    .surface(SemanticColorRole::Surface)
+                    .width(LengthSpec::Fill)
+            };
+            let action = |key, disabled, kind, command: fn() -> ScriptMsg| {
+                let mut button = Button::new(ui.now_t(key))
+                    .kind(kind)
+                    .size(ControlSize::Small);
+                button.disabled = disabled;
+                widget(button)
+                    .key(key)
+                    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg(command())))
+            };
+            let percent = 100.0 * view.cursor as f32 / view.lines.len().max(1) as f32;
+            widget(
+                Stack::column(0.0)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((
-                title,
-                label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
-                step_tool(ui, ti::ARROW_UP, "script-back", view.cursor == 0, || {
-                    ScriptMsg::Back
-                }),
-                step_tool(ui, ti::ARROW_DOWN, "script-skip", view.finished(), || {
-                    ScriptMsg::Skip
-                }),
-                tool(ui, ti::REFRESH, "script-restart", || {
-                    msg(ScriptMsg::Restart)
-                }),
-            ));
-            widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
-                l.flex_shrink = Some(0.0);
-            }))
-            .children((step_controls, crate::ui::kit::rule()))
+                widget(
+                    Stack::column(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .width(LengthSpec::Fill)
+                        .padding_step(inset::step::BAR_X, inset::step::BAR_Y),
+                )
+                .children((
+                    widget(row()).children((
+                        title,
+                        label(progress(ui, view), Type::Small, SemanticColorRole::Accent),
+                    )),
+                    widget(
+                        Stack::row(0.0)
+                            .width(LengthSpec::Fill)
+                            .height(LengthSpec::Px(4.0))
+                            .surface(SemanticColorRole::Border),
+                    )
+                    .children(widget(
+                        Stack::row(0.0)
+                            .width(LengthSpec::Percent(percent))
+                            .height(LengthSpec::Fill)
+                            .surface(SemanticColorRole::Accent),
+                    )),
+                    widget(row().wrap(true)).children((
+                        action(
+                            "script-prev-short",
+                            view.cursor == 0,
+                            ButtonKind::Subtle,
+                            || ScriptMsg::Back,
+                        ),
+                        action(
+                            "script-skip-short",
+                            view.finished(),
+                            ButtonKind::Subtle,
+                            || ScriptMsg::Skip,
+                        ),
+                        widget(Stack::spacer()),
+                        action("script-restart-short", false, ButtonKind::Ghost, || {
+                            ScriptMsg::Restart
+                        }),
+                    )),
+                )),
+                kit::rule(),
+            ))
             .into_any()
         },
     );
@@ -343,19 +357,20 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
                         .width(LengthSpec::Fill),
                 )
                 .children((
-                    crate::ui::kit::button(ui.now_t("script-import-new"), || {
+                    crate::ui::kit::button(ui.now_t("script-new-short"), || {
                         msg(ScriptMsg::OpenImport { edit: false })
                     }),
-                    crate::ui::kit::button(ui.now_t("script-edit-source"), || {
+                    crate::ui::kit::button(ui.now_t("script-edit-short"), || {
                         msg(ScriptMsg::OpenImport { edit: true })
                     }),
+                    widget(Stack::spacer()),
                     crate::ui::kit::confirm(
                         *ui,
                         ui.now_t("script-close-confirm"),
                         ui.now_t("script-close"),
                         move |armed| {
                             widget(
-                                Button::new(ui.now_t("script-close"))
+                                Button::new(ui.now_t("script-close-short"))
                                     .kind(ButtonKind::Ghost)
                                     .size(ControlSize::Small),
                             )
@@ -460,7 +475,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
         title_bar,
         crate::ui::kit::rule(),
         outline_pane,
-        import_pane_for(ui, Some(width)),
+        import_pane_for(ui, width),
     ))
     .into_any()
 }

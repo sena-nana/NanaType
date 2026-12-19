@@ -28,7 +28,7 @@ use nanatype_settings::{InputKey, InputMode};
 use super::rich::{ChipKind, MarkerLook};
 use super::{I18N, Ui, c};
 use crate::msg::{ChatMsg, EditorMsg, FileTarget, Msg, Tool};
-use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
+use crate::ui::kit::{self, Type, gap, icon, inset};
 
 pub mod catalog;
 mod cheat_sheet;

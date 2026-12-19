@@ -813,6 +813,109 @@ fn close_confirmation_dialog_dispatches_quit_tray_remember_and_cancel() {
     )));
 }
 
+fn script_shot(session: &mut RuntimeAgentSession, name: &str) {
+    if let Some(dir) = std::env::var_os("NANA_SCRIPT_SHOTS") {
+        session
+            .screenshot_png(std::path::PathBuf::from(dir).join(format!("{name}.png")))
+            .unwrap();
+    }
+}
+
+#[test]
+fn standalone_script_responsive_import() {
+    use nanatype::app::script::Form;
+    let ui = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut session = common::session()
+        .themed(true)
+        .mount(400, 520, move || input::script_window(ui));
+    ui.input.script_form.set(Some(Arc::new(Form {
+        source: concat!(
+            "晚上好，欢迎来到深夜电台。今晚，你那边下雨了吗？",
+            "等等……刚才有位听众写来一封信。他说，今天搬进了新家。",
+            "窗外正好有一棵桂花树。我们就从这封信读起吧。"
+        )
+        .into(),
+        title: "深夜电台 · 听众来信".into(),
+        revision: 1,
+        ..Default::default()
+    })));
+    settle(&mut session);
+    let check_layout = |session: &RuntimeAgentSession, key: &str, width: f32, height: f32| {
+        let content = keyed(session, key).bounds;
+        let footer = keyed(session, "input-script-footer").bounds;
+        let cancel = keyed(session, "input-script-cancel").bounds;
+        let start = keyed(session, "input-script-start").bounds;
+        let tab = keyed(session, "input-script-tab-rules").bounds;
+        assert!(content.height > 100.0 && content.y >= tab.y + tab.height);
+        assert!(content.y + content.height <= footer.y);
+        assert!(cancel.y == start.y && cancel.x + cancel.width <= start.x);
+        assert!(start.x + start.width <= width && start.y + start.height <= height);
+    };
+    check_layout(&session, "input-script-source", 400., 520.);
+    script_shot(&mut session, "source");
+    click_keyed(&mut session, "input-script-tab-rules");
+    check_layout(&session, "input-script-rules", 400., 520.);
+    let last = keyed(&session, "input-script-rule-script-rule-long").bounds;
+    assert!(last.y + last.height < keyed(&session, "input-script-footer").bounds.y);
+    script_shot(&mut session, "rules");
+    session.set_viewport(720, 520, 1.0).unwrap();
+    settle(&mut session);
+    script_shot(&mut session, "wide");
+    let rules = keyed(&session, "input-script-rules").bounds;
+    let preview = keyed(&session, "input-script-preview").bounds;
+    assert!(rules.x + rules.width <= preview.x && preview.height > 100.);
+    let b = keyed(&session, "input-script-row-script-rule-ellipsis").bounds;
+    session
+        .click_xy(b.x + b.width / 2., b.y + b.height / 2.)
+        .unwrap();
+    session.flush().unwrap();
+    let now = session.document_mut().context_mut().animation_now() + Duration::from_millis(60);
+    session.document_mut().context_mut().advance_animations(now);
+    session.document_mut().sync_presentation_clock(now);
+    session.flush().unwrap();
+    script_shot(&mut session, "flash");
+    let before = session.screenshot_rgba().unwrap().1;
+    settle(&mut session);
+    script_shot(&mut session, "changed");
+    let after = session.screenshot_rgba().unwrap().1;
+    // The fade stays inside the changed sentences, away from the window chrome.
+    let row = keyed(&session, "input-script-preview-2").bounds;
+    let sample = ((row.y as usize + 12) * 720 + (row.x + row.width) as usize - 20) * 4;
+    assert_ne!(before[sample..sample + 3], after[sample..sample + 3]);
+    assert_eq!(before[..720 * 36 * 4], after[..720 * 36 * 4]);
+    assert!(ui.input.script_form.get().unwrap().rules.ellipsis);
+    assert!(shown(&session, "input-script-preview-6"));
+    session.set_viewport(320, 360, 1.0).unwrap();
+    settle(&mut session);
+    script_shot(&mut session, "small");
+    click_keyed(&mut session, "input-script-tab-source");
+    check_layout(&session, "input-script-source", 320., 360.);
+    script_shot(&mut session, "small-source");
+    click_keyed(&mut session, "input-script-tab-preview");
+    check_layout(&session, "input-script-preview", 320., 360.);
+    script_shot(&mut session, "preview-small");
+    for locale in Locale::ALL {
+        ui.chrome.locale.set(locale);
+        settle(&mut session);
+        click_keyed(&mut session, "input-script-tab-rules");
+        check_layout(&session, "input-script-rules", 320., 360.);
+        script_shot(&mut session, &format!("small-{locale:?}"));
+    }
+    click_keyed(&mut session, "input-script-rule-script-rule-ellipsis");
+    assert!(!ui.input.script_form.get().unwrap().rules.ellipsis);
+    ui.chrome.locale.set(Locale::ZhCn);
+    session.set_viewport(400, 520, 1.5).unwrap();
+    settle(&mut session);
+    click_keyed(&mut session, "input-script-tab-rules");
+    settle(&mut session);
+    check_layout(&session, "input-script-rules", 400., 520.);
+    script_shot(&mut session, "scaled");
+}
+
 #[test]
 fn standalone_script_window_shows_empty_state_import_form_and_outline() {
     use nanatype::app::script::{Form, LineView, View};
@@ -837,7 +940,7 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
             .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false })))
     );
 
-    // Import form stacks cleanly inside 400x520 and previews split lines.
+    // The narrow window opens on the source tab.
     ui.input.script_form.set(Some(Arc::new(Form {
         source: "一。二！三？\n\n四。".into(),
         revision: 1,
@@ -845,6 +948,7 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
     })));
     settle(&mut session);
     assert!(shown(&session, "script-window-import"));
+    click_keyed(&mut session, "input-script-tab-preview");
     for i in 0..4 {
         assert!(shown(&session, &format!("input-script-preview-{i}")));
     }
@@ -871,6 +975,7 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
         loaded: true,
     })));
     settle(&mut session);
+    script_shot(&mut session, "reading");
     assert!(shown(&session, "input-script-outline-read"));
     assert!(!shown(&session, "input-script-line-0"));
     click_keyed(&mut session, "input-script-outline-read");

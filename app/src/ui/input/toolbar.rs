@@ -280,18 +280,6 @@ fn with_shortcut(label: String, keys: Option<&str>) -> String {
     }
 }
 
-/// An icon button with a tooltip that sends `msg()`.
-pub(super) fn tool(
-    ui: Ui,
-    icon: nana_ui::runtime::Icon,
-    label: &'static str,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    widget(tool_button(icon, ui.now_t(label), ui.now_t(label)))
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-        .into_any()
-}
-
 /// A toolbar toggle (bold, italic…) shown pressed while the whole selection
 /// has the attribute; its tooltip names its shortcut.
 fn toggle(
