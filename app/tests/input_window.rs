@@ -674,12 +674,13 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     );
     let mut session = common::session()
         .themed(false)
-        .mount(640, 260, move || input::input_window(ui));
+        .mount(640, 380, move || input::input_window(ui));
     settle(&mut session);
 
     assert!(!shown(&session, "input-no-output-banner"));
     assert!(!shown(&session, "input-playback-pill"));
     assert!(!shown(&session, "input-script-bar"));
+    assert!(!shown(&session, "input-script-empty-pill"));
 
     for status in [
         nanatype_core::PlaybackStatus::Playing,
@@ -741,12 +742,16 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
         .set(nanatype_core::PlaybackStatus::Paused);
     settle(&mut session);
     assert!(shown(&session, "input-playback-pill"));
-    // Script mode surfaces 1-line compact bar (without embedded 200px upcoming list).
+    // The empty script hint sits immediately before the mode button.
     ui.chrome
         .settings
         .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Script);
     settle(&mut session);
-    assert!(shown(&session, "input-script-bar"));
+    assert!(!shown(&session, "input-script-bar-slot"));
+    let pill = keyed(&session, "input-script-empty-pill").bounds;
+    let mode = keyed(&session, "input-status-mode").bounds;
+    assert!(pill.x + pill.width <= mode.x && pill.x >= 0.0);
+    assert!((pill.y + pill.height / 2.0 - mode.y - mode.height / 2.0).abs() <= 1.0);
     assert!(!shown(&session, "input-script-upcoming"));
     click_keyed(&mut session, "input-script-open-window");
     assert!(
@@ -754,6 +759,11 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
             .into_iter()
             .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
     );
+    let empty_view = nanatype::app::script::View::default();
+    ui.input.script.set(Some(Arc::new(empty_view)));
+    settle(&mut session);
+    assert!(shown(&session, "input-script-bar"));
+    assert!(!shown(&session, "input-script-empty-pill"));
 }
 
 #[test]

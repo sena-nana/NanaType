@@ -5,6 +5,50 @@ use crate::msg::{ScriptMsg, WindowMsg};
 use crate::windows::AppWindow;
 use nana_ui::runtime::IconGlyph;
 
+pub(in crate::ui::input) fn empty_pill(ui: Ui) -> AnyView {
+    let action = |icon, key| {
+        let label = ui.now_t(key);
+        widget(
+            IconButton::new(icon, label.clone())
+                .size(ControlSize::Small)
+                .with_tooltip(label),
+        )
+    };
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+            .surface(SemanticColorRole::AccentSoft)
+            .radius(nana_ui_core::RadiusTier::Full)
+            .with_layout(|l| {
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }),
+    )
+    .key("input-script-empty-pill")
+    .visible(move || script_mode(ui) && ui.input.script.with(Option::is_none))
+    .children((
+        widget(
+            Text::new(ui.now_t("script-empty-title"))
+                .style(Type::Micro.style())
+                .color(SemanticColorRole::AccentOnSoft)
+                .truncating(),
+        ),
+        action(ti::FILE_IMPORT, "script-import")
+            .key("input-script-import")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(msg(ScriptMsg::OpenImport { edit: false }));
+            }),
+        action(ti::EXTERNAL_LINK, "wb-open-script-window")
+            .key("input-script-open-window")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
+            }),
+    ))
+    .into_any()
+}
+
 /// Compact 1-line script bar above the editor in `InputMode::Script`.
 pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
     let closing = signal(false);
@@ -27,34 +71,7 @@ pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
         move |(_, view, confirming)| {
             let Some(view) = view else {
                 closing.set_if_changed(false);
-                return widget(
-                    Stack::bar(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .wrap(true)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill)
-                        .padding_step(inset::step::BAR_X, inset::step::TIGHT)
-                        .surface(SemanticColorRole::AccentSoft),
-                )
-                .key("input-script-bar")
-                .children((
-                    widget(IconGlyph::new(ti::FILE_TEXT).size(icon::MD).decorative()).bind(
-                        |g: &mut IconGlyph| {
-                            g.style.foreground = Some(SemanticColorRole::AccentOnSoft);
-                        },
-                    ),
-                    widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
-                        Text::new(ui.now_t("script-empty-title"))
-                            .style(Type::Small.style())
-                            .color(SemanticColorRole::AccentOnSoft)
-                            .truncating(),
-                    )),
-                    crate::ui::kit::button(ui.now_t("script-import"), || {
-                        msg(ScriptMsg::OpenImport { edit: false })
-                    }),
-                    open_script_btn(),
-                ))
-                .into_any();
+                return widget(Stack::row(0.0)).into_any();
             };
             if *confirming {
                 return widget(
@@ -149,7 +166,7 @@ pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
     );
     widget(Stack::column(0.0).width(LengthSpec::Fill))
         .key("input-script-bar-slot")
-        .visible(move || script_mode(ui))
+        .visible(move || script_mode(ui) && ui.input.script.with(Option::is_some))
         .children((content, kit::rule()))
         .into_any()
 }

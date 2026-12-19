@@ -10,7 +10,7 @@ use super::*;
 use crate::app::script::{Form, View};
 use crate::msg::ScriptMsg;
 
-pub(super) use bar::bar;
+pub(super) use bar::{bar, empty_pill};
 pub(super) use window::window;
 
 /// The column of line numbers, wide enough for three digits.
