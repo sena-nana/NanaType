@@ -484,6 +484,8 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     ui.input.popup.set(InputPopupPanel::Character);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-character"));
+    click_keyed(&mut session, "input-character-rename");
+    settle(&mut session);
     let speaker = keyed(&session, "input-character-speaker");
     assert!(session.click_node(speaker.id).unwrap());
     session.type_text("Miku").unwrap();
@@ -671,6 +673,26 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     assert!(!shown(&session, "input-no-output-banner"));
     assert!(!shown(&session, "input-playback-pill"));
     assert!(!shown(&session, "input-script-bar"));
+
+    for status in [
+        nanatype_core::PlaybackStatus::Playing,
+        nanatype_core::PlaybackStatus::Completed,
+    ] {
+        ui.status.playback.set(status);
+        settle(&mut session);
+        assert!(!shown(&session, "input-playback-pill"));
+        ui.status.queued.set(2);
+        settle(&mut session);
+        assert!(shown(&session, "input-playback-pill"));
+        let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);
+        assert!(
+            session
+                .accessibility_dump()
+                .iter()
+                .any(|n| { n.label.as_deref() == Some(queued_label.as_str()) })
+        );
+        ui.status.queued.set(0);
+    }
 
     // No-output banner actions
     ui.input.no_output_hint.set(true);
@@ -1150,19 +1172,12 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
 
     assert!(shown(&session, "input-playback-pill"));
     let waiting_label = ui.now_t("wb-playback-waiting");
-    let playing_label = ui.now_t("wb-playback-playing");
     let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);
     let dump = session.accessibility_dump();
     assert!(
         dump.iter()
             .any(|n| n.label.as_deref() == Some(waiting_label.as_str())),
         "Idle+queued pill should display waiting status"
-    );
-    assert!(
-        !dump
-            .iter()
-            .any(|n| n.label.as_deref() == Some(playing_label.as_str())),
-        "Idle+queued pill should not display playing status"
     );
     assert_eq!(
         dump.iter()

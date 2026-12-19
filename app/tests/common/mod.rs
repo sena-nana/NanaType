@@ -442,7 +442,6 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                 match &other {
                     Msg::Window(WindowMsg::SetInputPopup(panel)) => {
                         ui.input.popup.set_if_changed(*panel);
-                        panel.mark_onboard_panel(ui);
                     }
                     Msg::Window(WindowMsg::SettingsPlatform(platform)) => {
                         ui.settings_ui.platform_tab.set_if_changed(*platform);
@@ -469,7 +468,6 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                     Msg::Window(WindowMsg::RestartOnboarding) => {
                         ui.input.popup.set_if_changed(InputPopupPanel::None);
                         ui.onboarding.step.set_if_changed(0);
-                        ui.onboarding.completed.set_if_changed(0);
                         settings.general.onboarding_done = false;
                         settings.general.onboarding_step = 0;
                         settings.overlays.display.visible = true;
@@ -487,7 +485,6 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
             ui.onboarding
                 .step
                 .set_if_changed(settings.general.onboarding_step);
-            ui.onboarding.completed.set_if_changed(0);
         }
         if prev.general.onboarding_step != settings.general.onboarding_step {
             ui.onboarding

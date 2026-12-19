@@ -727,7 +727,7 @@ pub enum EditorMsg {
     /// The rich editor found no text to paste (try an image).
     Paste,
     InsertPhrase(usize),
-    /// Replace the entire draft with plain text (used by onboarding sample).
+    /// Replace the entire draft with plain text.
     ReplaceText(String),
     /// Break the line at the caret (the input window's newline key).
     InsertNewline,

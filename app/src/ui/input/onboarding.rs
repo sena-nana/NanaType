@@ -1,7 +1,7 @@
 //! Inline pure-vector SVG + borderless text 4-step onboarding stage
 //! mounted above the composer inside the Input Workbench (`PointerEventsSpec::None`
 //! pass-through containers around copy/arrows, `PointerEventsSpec::Auto` on interactive
-//! language/skip/action controls).
+//! language/skip/navigation controls).
 
 use std::sync::Arc;
 
@@ -9,22 +9,19 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconGlyph, RuntimeDocument, Select, SelectChanged, SelectOption, Stack,
-    StatusBadge, Text,
+    Activate, Button, IconGlyph, RuntimeDocument, Select, SelectChanged, SelectOption, Stack, Text,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, OverflowSpec,
-    PointerEventsSpec, RadiusTier, SemanticColorRole, StatusTone,
+    PointerEventsSpec, RadiusTier, SemanticColorRole, WhiteSpaceSpec,
 };
-use nanatype_core::Cmd;
 use nanatype_settings::ONBOARDING_STEPS;
 
-use super::{I18N, Ui};
-use crate::msg::{Msg, SettingsMsg, WindowMsg};
+use super::Ui;
+use crate::msg::{Msg, SettingsMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::theme::{Chrome, palette};
 use crate::ui::kit::{self, Type, gap, icon};
-use crate::windows::AppWindow;
 
 /// Accent highlight ring thickness drawn around the active coach-mark target.
 pub(super) const COACH_RING: f32 = 2.0;
@@ -125,36 +122,6 @@ fn go_step(n: u8) -> Msg {
 
 fn finish_onboarding() -> Msg {
     Msg::Settings(SettingsMsg::CompleteOnboarding)
-}
-
-fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
-    let popup = ui.input.popup.get();
-    let live_done = match step {
-        0 => !ui.display.display.with(|d| d.empty),
-        1 => ui.chrome.settings.with(|s| {
-            s.skin.id != nanatype_skin::DEFAULT_SKIN
-                || !s.general.active_character().name.trim().is_empty()
-                || s.general.profile.is_some()
-        }),
-        2 => ui.chrome.settings.with(|s| {
-            s.output.display.enabled || s.overlays.any_locked() || s.overlays.any_custom_visible()
-        }),
-        _ => matches!(
-            popup,
-            InputPopupPanel::Stickers
-                | InputPopupPanel::Phrases
-                | InputPopupPanel::Effects
-                | InputPopupPanel::VoiceOptions
-                | InputPopupPanel::Playbook
-        ),
-    };
-    let persisted = (ui.onboarding.completed.get() & (1u8 << step.min(7))) != 0;
-    (live_done || persisted).then_some(match step {
-        0 => "onboard-done-typed",
-        1 => "onboard-done-appearance",
-        2 => "onboard-done-output",
-        _ => "onboard-done-tools",
-    })
 }
 
 fn step_meta(step: u8) -> (&'static str, &'static str) {
@@ -280,11 +247,8 @@ pub(super) fn inline_stage(ui: Ui) -> AnyView {
 fn overlay_body(ui: Ui) -> AnyView {
     let top_header = header_row(ui);
     let step_content = dynamic(
-        move || {
-            let step = ui.onboarding.step.get();
-            (step, step_done_key(ui, step))
-        },
-        move |(step, done_key)| step_layout(ui, *step, *done_key),
+        move || ui.onboarding.step.get(),
+        move |step| step_layout(ui, *step),
     );
 
     widget(
@@ -313,11 +277,11 @@ fn overlay_body(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn step_layout(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
+fn step_layout(ui: Ui, step: u8) -> AnyView {
     let points_up = matches!(step, 1 | 2);
     let arrow = arrow_view(ui, step);
-    let copy = copy_block(ui, step, done_key);
-    let actions = action_row(ui, step, done_key.is_some());
+    let copy = copy_block(ui, step);
+    let actions = action_row(ui, step);
 
     let copy_and_actions = widget(
         Stack::column(0.0)
@@ -454,53 +418,41 @@ fn arrow_view(ui: Ui, step: u8) -> AnyView {
     .into_any()
 }
 
-fn copy_block(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
-    const TITLE_MAX_W: f32 = 320.0;
-    const CUE_MAX_W: f32 = 340.0;
+fn copy_block(ui: Ui, step: u8) -> AnyView {
+    const COPY_MAX_W: f32 = 540.0;
     let (title_key, cue_key) = step_meta(step);
     let title = format!("{}/{ONBOARDING_STEPS} · {}", step + 1, ui.now_t(title_key));
 
     let mut cue_style = Type::Caption.style();
     {
         let l = Arc::make_mut(&mut cue_style.layout);
-        l.max_width = Some(LengthSpec::Px(TITLE_MAX_W));
         l.min_width = Some(LengthSpec::Px(0.0));
+        l.white_space = WhiteSpaceSpec::PreWrap;
     }
 
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::HAIR)
+            .width(LengthSpec::Fill)
             .with_layout(|l| {
                 l.pointer_events = Some(PointerEventsSpec::None);
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.max_width = Some(LengthSpec::Px(CUE_MAX_W));
+                l.max_width = Some(LengthSpec::Px(COPY_MAX_W));
             }),
     )
     .key(format!("onboard-step-{step}"))
     .children((
         widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center)
-                .wrap(true)
-                .with_layout(|l| l.pointer_events = Some(PointerEventsSpec::None)),
-        )
-        .children((
-            widget(
-                Text::new(title)
-                    .style(Type::Strong.style())
-                    .color(SemanticColorRole::Accent),
-            ),
-            done_key.map(|k| {
-                widget(StatusBadge::new(ui.now_t(k), StatusTone::Success).compact(true))
-                    .key("onboard-step-done-badge")
-            }),
-        )),
+            Text::new(title)
+                .style(Type::Strong.style())
+                .color(SemanticColorRole::Accent),
+        ),
         widget(
             Text::new(ui.now_t(cue_key))
                 .style(cue_style)
                 .color(SemanticColorRole::Muted),
-        ),
+        )
+        .key("onboard-step-cue"),
     ))
     .into_any()
 }
@@ -655,74 +607,7 @@ fn language_picker(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
-    let cta_kind = if step_done {
-        ButtonKind::Subtle
-    } else {
-        ButtonKind::Primary
-    };
-    let next_kind = if step_done {
-        ButtonKind::Primary
-    } else {
-        ButtonKind::Subtle
-    };
-
-    let step_cta = match step {
-        0 => widget(
-            Button::new(ui.now_t("onboard-fill-sample"))
-                .icon(ti::PLAYER_PLAY)
-                .icon_size(icon::SM)
-                .kind(cta_kind)
-                .size(ControlSize::Small),
-        )
-        .key("onboard-fill-sample-btn")
-        .on_cx(move |_, _: &Activate, cx| {
-            let sample = if I18N.has("onboard-sample-draft") {
-                ui.now_t("onboard-sample-draft")
-            } else {
-                "大家好！欢迎来到直播间～".to_owned()
-            };
-            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayVisible {
-                target: crate::windows::OverlayId::Display,
-                visible: true,
-            }));
-            cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(sample)));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Input)));
-        })
-        .into_any(),
-        _ => {
-            let (icon_glyph, label_key, panel) = match step {
-                1 => (
-                    ti::PALETTE,
-                    "onboard-open-appearance",
-                    InputPopupPanel::Appearance,
-                ),
-                2 => (
-                    ti::BROADCAST,
-                    "onboard-open-output",
-                    InputPopupPanel::Output,
-                ),
-                _ => (
-                    ti::SPARKLES,
-                    "onboard-open-effects",
-                    InputPopupPanel::Effects,
-                ),
-            };
-            widget(
-                Button::new(ui.now_t(label_key))
-                    .icon(icon_glyph)
-                    .icon_size(icon::SM)
-                    .kind(cta_kind)
-                    .size(ControlSize::Small),
-            )
-            .key("onboard-open-target-btn")
-            .on_cx(move |_, _: &Activate, cx| {
-                panel.show(cx);
-            })
-            .into_any()
-        }
-    };
-
+fn action_row(ui: Ui, step: u8) -> AnyView {
     let back_btn = (step > 0).then(|| {
         widget(
             Button::new(ui.now_t("onboard-back"))
@@ -738,23 +623,9 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
     });
 
     let last = step + 1 >= ONBOARDING_STEPS;
-    let playbook_btn = last.then(|| {
-        widget(
-            Button::new(ui.now_t("onboard-open-playbook"))
-                .icon(ti::COMPASS)
-                .icon_size(icon::SM)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("onboard-open-playbook-btn")
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(finish_onboarding());
-            InputPopupPanel::Playbook.show(cx);
-        })
-    });
     let next_btn = widget(
         Button::new(ui.now_t(if last { "onboard-done" } else { "onboard-next" }))
-            .kind(next_kind)
+            .kind(ButtonKind::Primary)
             .size(ControlSize::Small),
     )
     .key("onboard-next-button")
@@ -780,7 +651,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
             }),
     )
     .key("onboard-actions")
-    .children((step_cta, back_btn, playbook_btn, next_btn))
+    .children((back_btn, next_btn))
     .into_any()
 }
 
@@ -861,6 +732,14 @@ mod tests {
                     let arrow = find_by_key(&dump, &format!("onboard-arrow-{step}"))
                         .expect("arrow SVG container must exist");
                     assert!(arrow.bounds.width > 0.0 && arrow.bounds.height > 0.0);
+                    assert!(find_by_key(&dump, "onboard-step-done-badge").is_none());
+                    assert!(find_by_key(&dump, "onboard-fill-sample-btn").is_none());
+                    assert!(find_by_key(&dump, "onboard-open-target-btn").is_none());
+                    assert!(find_by_key(&dump, "onboard-open-playbook-btn").is_none());
+                    let cue =
+                        find_by_key(&dump, "onboard-step-cue").expect("guide copy must exist");
+                    assert!(cue.label.as_ref().is_some_and(|text| text.contains('\n')));
+                    assert!(cue.bounds.x + cue.bounds.width <= w as f32 + 1.0);
                     let actions = find_by_key(&dump, "onboard-actions")
                         .expect("onboarding actions must exist");
                     assert!(
@@ -877,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn overlay_hides_when_popup_or_dialog_opens_and_step0_sends_sample() {
+    fn overlay_hides_when_popup_or_dialog_opens() {
         let mut settings = Settings::default();
         settings.general.onboarding_done = false;
         let ui = Ui::new(Arc::new(settings), test_skin(), Locale::ZhCn);
@@ -894,41 +773,13 @@ mod tests {
             session.flush().unwrap();
         }
         let dump = session.accessibility_dump();
-        let sample_btn = find_by_key(&dump, "onboard-fill-sample-btn").unwrap();
-        session
-            .click_xy(
-                sample_btn.bounds.x + sample_btn.bounds.width / 2.0,
-                sample_btn.bounds.y + sample_btn.bounds.height / 2.0,
-            )
-            .unwrap();
-        session.flush().unwrap();
-        let msgs: Vec<Msg> = session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
-            .collect();
-        assert!(
-            msgs.iter()
-                .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(s)) if !s.is_empty())),
-            "step 0 CTA must send sample line via Cmd::SendMarkup"
-        );
-    }
+        assert!(find_by_key(&dump, "input-onboarding").is_some());
+        assert!(find_by_key(&dump, "onboard-fill-sample-btn").is_none());
 
-    #[test]
-    fn step_done_requires_real_action_not_merely_opening_panel() {
-        let mut settings = Settings::default();
-        settings.general.onboarding_done = false;
-        let ui = Ui::new(Arc::new(settings), test_skin(), Locale::ZhCn);
-
-        ui.input.popup.set(InputPopupPanel::Appearance);
-        assert!(step_done_key(ui, 1).is_none());
-        InputPopupPanel::Appearance.mark_onboard_panel(ui);
-        assert!(step_done_key(ui, 1).is_none());
-
-        ui.input.popup.set(InputPopupPanel::Output);
-        InputPopupPanel::Output.mark_onboard_panel(ui);
-        assert!(step_done_key(ui, 2).is_none());
+        ui.input.close_prompt_open.set(true);
+        for _ in 0..3 {
+            session.flush().unwrap();
+        }
+        assert!(find_by_key(&session.accessibility_dump(), "input-onboarding-hidden").is_some());
     }
 }

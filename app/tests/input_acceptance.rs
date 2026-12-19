@@ -195,7 +195,6 @@ impl Fixture {
                 }
                 Msg::Window(WindowMsg::SetInputPopup(panel)) => {
                     self.ui.input.popup.set_if_changed(panel);
-                    panel.mark_onboard_panel(self.ui);
                     self.pending
                         .push(Msg::Window(WindowMsg::SetInputPopup(panel)));
                 }
@@ -2180,7 +2179,6 @@ fn inline_confirm_focuses_cancel_not_danger_when_armed() {
 #[test]
 fn ux_refactor_offscreen_review_captures() {
     use nana_ui_devtools::agent::AgentSession;
-    use nanatype_core::Cmd;
     use nanatype_core::script::LineState;
 
     let save_shot = |session: &mut RuntimeAgentSession, name: &str| {
@@ -2238,21 +2236,7 @@ fn ux_refactor_offscreen_review_captures() {
         "clicking editor must not be blocked by onboarding stage"
     );
 
-    // Clicking Step 0 CTA dispatches real Cmd::SendMarkup; simulate a sent history line arriving
-    // and verify chat feed does not render over onboarding steps 1..3.
-    let sample_b = find_key(&f.session, "onboard-fill-sample-btn")
-        .expect("missing onboard-fill-sample-btn")
-        .bounds;
-    f.click(
-        sample_b.x + sample_b.width / 2.0,
-        sample_b.y + sample_b.height / 2.0,
-    );
-    assert!(
-        f.pending
-            .drain(..)
-            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(s)) if !s.is_empty())),
-        "Step 0 CTA must send sample line via Cmd::SendMarkup"
-    );
+    // Live chat stays hidden during onboarding so it cannot overlap the guide copy.
     f.ui.history
         .rows_raw
         .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
@@ -2280,8 +2264,8 @@ fn ux_refactor_offscreen_review_captures() {
         "chat feed must stay hidden during onboarding so sent lines cannot overlap copy"
     );
     save_shot(&mut f.session, "02-onboard-step1-480x560-light");
-    let open_app_b = find_key(&f.session, "onboard-open-target-btn")
-        .expect("missing onboard-open-target-btn")
+    let open_app_b = find_key(&f.session, "input-status-appearance")
+        .expect("missing real Appearance control")
         .bounds;
     f.click(
         open_app_b.x + open_app_b.width / 2.0,
@@ -2309,7 +2293,7 @@ fn ux_refactor_offscreen_review_captures() {
     sync_onboard(&mut f);
     save_shot(&mut f.session, "03-onboard-step2-480x560-dark");
 
-    // Step 3 in Light theme (includes Playbook CTA) + compact 360x380 Step 0
+    // Step 3 in Light theme + compact 360x380 Step 0
     f.session
         .document_mut()
         .context_mut()
@@ -2318,7 +2302,6 @@ fn ux_refactor_offscreen_review_captures() {
     f.ui.chrome.chrome_dark.set(false);
     f.ui.onboarding.step.set(3);
     sync_onboard(&mut f);
-    assert!(find_key(&f.session, "onboard-open-playbook-btn").is_some());
     save_shot(&mut f.session, "04-onboard-step3-480x560-light");
 
     f.ui.onboarding.step.set(0);

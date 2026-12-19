@@ -140,11 +140,8 @@ pub struct SettingsUi {
 
 #[derive(Clone, Copy)]
 pub struct OnboardingUi {
-    /// The first-run guide's step, 0-based; kept while the user visits other
-    /// pages (its "Connect OBS" goes to Output).
+    /// The first-run guide's step, 0-based; kept while the user opens real controls.
     pub step: Signal<u8>,
-    /// Bitmask of completed onboarding steps (`0..ONBOARDING_STEPS`).
-    pub completed: Signal<u8>,
     /// Layout node refs for onboarding target controls and stage container.
     pub(crate) stage_node: NodeRef,
     pub(crate) anchor_appearance: NodeRef,
@@ -315,7 +312,6 @@ impl Ui {
             },
             onboarding: OnboardingUi {
                 step: onboard_step,
-                completed: signal(0),
                 stage_node: node_ref(),
                 anchor_appearance: node_ref(),
                 anchor_output: node_ref(),

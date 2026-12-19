@@ -1368,18 +1368,19 @@ onboard-step-try = Type Your First Line
 onboard-step-appearance = Pick Skin & Speaker
 onboard-step-stream = Connect Display Output
 onboard-step-tools = Toolbar & Live Chat
-onboard-cue-type-below = Type in the box below and press Enter, or click Play Sample Line to preview typewriter playback
-onboard-cue-appearance = Click Appearance in the top bar for skins, or click the character pill at bottom-right to rename or switch characters and profiles
-onboard-cue-output = Click Output in the top bar for Desktop Display or OBS Spout2; add standalone overlays like a now-playing card or lyrics list under Overlays & Windows, then drag, scroll and Lock All Overlays to keep them in place
-onboard-cue-tools = Use the composer toolbar below for Stickers, Phrases & Effects; collapse or browse live chat above anytime
-onboard-done-typed = Preview played
-onboard-done-appearance = Appearance customized
-onboard-done-output = Output configured
-onboard-done-tools = Explored tools
-onboard-fill-sample = Play Sample Line
-onboard-sample-draft = Hello everyone! Welcome to the stream~
-onboard-open-appearance = Open Appearance
-onboard-open-output = Open Output
+onboard-cue-type-below =
+    Type in the box below, then press Enter or click Send.
+    Watch the typewriter effect in the display window.
+onboard-cue-appearance =
+    Click the highlighted appearance button in the top bar to choose a skin.
+    Click the character pill at bottom-right to rename or switch characters and profiles.
+onboard-cue-output =
+    Click Output in the top bar to enable Desktop Display or OBS Spout2.
+    Add a now-playing card or lyrics list under Overlays & Windows.
+    Drag and resize, then click Lock All Overlays to keep them in place.
+onboard-cue-tools =
+    Use the toolbar above the input box to insert Stickers, Phrases or Effects.
+    Click Live Chat at the top to collapse or browse viewer messages.
 playbook-title = Playbook
 playbook-subtitle = Pick a scenario below to get started in a few steps or jump straight in.
 playbook-close = Close
@@ -1442,7 +1443,6 @@ wb-playbook = Playbook
 wb-no-output-hint = No broadcast output active yet
 wb-no-output-open-display = Open Display
 wb-no-output-connect-obs = Connect OBS
-wb-playback-playing = Playing
 wb-playback-paused = Paused
 wb-open-script-window = Open Script Window
 wb-effects = Effects
@@ -1494,13 +1494,11 @@ wb-insert-image = Insert image…
 
 ## Workbench & Workflow Polish (Phase 2-4)
 common-exported = Exported
-onboard-open-effects = Open Text Effects
 mode-switched-toast = Switched to: { $mode }
 tb-send-mirror = Save to History
 tb-color-reset = Reset Color
 wb-playback-mirroring = Mirroring live · typing shows directly
 wb-playback-waiting = Waiting for next line
-wb-playback-completed = Holding on screen
 wb-twitch-outgoing-hint = Syncing to Twitch { $channel } (plain text only)
 wb-twitch-outgoing-stop = Turn Off
 script-read-collapse = Hide read lines
@@ -1577,7 +1575,6 @@ about-setup-guide-reopen = Restart setup guide
 script-close-confirm = Close the loaded script and exit script playback?
 wb-obs-preview-hint = Enable Spout2 to capture transparent subtitles directly in OBS via Spout2 Capture (even when the desktop window is hidden).
 wb-obs-preview-hint-mac = Enable Syphon to capture transparent subtitles directly in OBS via Syphon Client (even when the desktop window is hidden).
-onboard-open-playbook = Playbook
 tb-more-back = More Tools
 wb-chat-connect-platform = Connect Platforms
 

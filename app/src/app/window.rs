@@ -183,7 +183,6 @@ impl App {
             WindowMsg::RestartOnboarding => {
                 self.set_input_popup(crate::ui::InputPopupPanel::None);
                 self.ui.onboarding.step.set_if_changed(0);
-                self.ui.onboarding.completed.set_if_changed(0);
                 self.settings_msg(SettingsMsg::RestartOnboarding);
             }
         }
@@ -200,7 +199,6 @@ impl App {
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
         self.ui.input.popup.set_if_changed(panel);
-        panel.mark_onboard_panel(self.ui);
     }
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {

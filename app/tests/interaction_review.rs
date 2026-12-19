@@ -18,7 +18,7 @@ use nanatype::ui::{
     settings::{self, LookPlaybackTab, SettingsRoute, StreamExtendTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE};
-use nanatype_core::{Cmd, DisplayView, HistoryRow, script::LineState};
+use nanatype_core::{DisplayView, HistoryRow, script::LineState};
 use nanatype_model::{
     ChatRef, ChatUser, Document, Entrance, EntranceKind, HistoryItem, SourceId, SourceKind,
 };
@@ -175,12 +175,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     coach.assert_in_viewport("input-actions");
     coach.capture("review_onboarding_in_input_step1_light");
 
-    coach.click_keyed("onboard-fill-sample-btn");
-    let msgs = coach.apply_edits();
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_))))
-    );
+    assert!(coach.maybe_keyed("onboard-fill-sample-btn").is_none());
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();

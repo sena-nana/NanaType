@@ -17,8 +17,7 @@ use nanatype::i18n::Locale;
 use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, input, kit, playbook};
 use nanatype::windows::{AppWindow, INPUT_SIZE};
-use nanatype_core::{Cmd, DisplayView};
-use nanatype_model::{Entrance, EntranceKind};
+use nanatype_core::Cmd;
 use nanatype_settings::{InputMode, ONBOARDING_STEPS, Settings};
 
 struct Harness {
@@ -152,27 +151,10 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     );
     assert_eq!(h.ui.chrome.locale.get_untracked(), Locale::EnUs);
 
-    // Step 0 (Composer): editor + send highlighted; sample fill works; live display triggers completion badge.
+    // The guide explains the composer and leaves interaction to the real editor controls.
     assert!(h.maybe_keyed("onboard-step-0").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
-    h.click_keyed("onboard-fill-sample-btn");
-    let msgs = h.apply_edits();
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_)))),
-        "expected Cmd::SendMarkup for sample fill"
-    );
-    let parsed = nanatype_markup::parse("Hello stream!");
-    let mut view = DisplayView::empty(Entrance {
-        kind: EntranceKind::None,
-        ms: 0,
-    });
-    view.revision = 1;
-    view.empty = false;
-    view.doc = Arc::new(parsed.doc);
-    h.ui.display.display.set(Arc::new(view));
-    settle(&mut h.session);
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("onboard-step-cue").is_some());
+    assert!(h.maybe_keyed("onboard-fill-sample-btn").is_none());
 
     // Step 1 (Appearance): clicking real bottom `外观` capsule opens Appearance popup WITHOUT dismissing coach strip.
     h.click_keyed("onboard-next-button");
@@ -185,7 +167,6 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         1
     );
     assert!(h.maybe_keyed("onboard-step-1").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
     h.click_keyed("input-status-appearance");
     h.apply_edits();
@@ -221,6 +202,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
 
     h.ui.input.popup.set(InputPopupPanel::Character);
     settle(&mut h.session);
+    h.click_keyed("input-character-rename");
+    settle(&mut h.session);
     let speaker = h.keyed("input-character-speaker");
     assert!(h.session.click_node(speaker.id).unwrap());
     h.session.type_text("Miku").unwrap();
@@ -236,7 +219,6 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
     assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
@@ -247,7 +229,6 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         2
     );
     assert!(h.maybe_keyed("onboard-step-2").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
     h.click_keyed("input-status-output");
     h.apply_edits();
@@ -286,16 +267,14 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
             .with_untracked(|s| s.overlays.display.visible)
     );
 
-    // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
+    // Step 3 (Tools & More): the real toolbar Stickers button opens its popup.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
     assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
     assert!(h.maybe_keyed("onboard-step-3").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
     h.click_keyed("input-tb-stickers");
     h.apply_edits();
@@ -304,12 +283,10 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         InputPopupPanel::Stickers
     );
     assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
-    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
 
     // Back & Next & Complete.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-back-button");
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
@@ -592,7 +569,7 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
 }
 
 #[test]
-fn onboarding_step_completion_badge_persists_after_closing_popup() {
+fn onboarding_explains_controls_without_completion_badges() {
     let mut h = Harness::new(
         Locale::ZhCn,
         false,
@@ -601,38 +578,15 @@ fn onboarding_step_completion_badge_persists_after_closing_popup() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    for _ in 0..3 {
-        h.click_keyed("onboard-next-button");
-        h.apply_edits();
-    }
-    assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
-
-    h.click_keyed("input-tb-stickers");
-    h.apply_edits();
-    assert_eq!(
-        nanatype::ui::effective_input_popup(h.ui),
-        InputPopupPanel::Stickers
-    );
-    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
-    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
-
-    // Closing the popup leaves the completion badge visible for step 3.
-    let close_msg = InputPopupPanel::None.show_msg();
-    common::apply_ui_msgs(h.ui, vec![close_msg]);
+    h.ui.onboarding.step.set(3);
     settle(&mut h.session);
-    assert_eq!(
-        nanatype::ui::effective_input_popup(h.ui),
-        InputPopupPanel::None
-    );
-    assert!(
-        h.maybe_keyed("onboard-step-done-badge").is_some(),
-        "step completion badge should persist after closing popup"
-    );
+    assert!(h.maybe_keyed("onboard-step-3").is_some());
+    assert!(h.maybe_keyed("onboard-step-cue").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }
 
 #[test]
-fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
+fn restarting_onboarding_in_progress_resets_step() {
     let mut h = Harness::new(
         Locale::ZhCn,
         false,
@@ -648,7 +602,6 @@ fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
     h.click_keyed("input-tb-stickers");
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
-    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
 
     common::apply_ui_msgs(h.ui, vec![InputPopupPanel::None.show_msg()]);
     settle(&mut h.session);
@@ -667,7 +620,6 @@ fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
         InputPopupPanel::None
     );
     assert_eq!(h.ui.onboarding.step.get_untracked(), 0);
-    assert_eq!(h.ui.onboarding.completed.get_untracked(), 0);
     assert!(
         h.ui.chrome
             .settings
@@ -676,7 +628,6 @@ fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
                 && s.overlays.display.visible)
     );
     assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }
 
 #[test]
@@ -692,10 +643,9 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
     h.ui.onboarding.step.set(2);
     settle(&mut h.session);
     assert!(h.maybe_keyed("onboard-step-2").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
     // The Output popover the step points at can add a custom scene overlay.
-    h.click_keyed("onboard-open-target-btn");
+    h.click_keyed("input-status-output");
     h.apply_edits();
     assert_eq!(
         nanatype::ui::effective_input_popup(h.ui),
@@ -726,7 +676,7 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
             .with_untracked(|s| !s.overlays.any_locked())
     );
 
-    // A shown custom overlay alone completes the step; hiding it undoes that.
+    // Return to the real Output control to hide the custom overlay.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
     assert!(
@@ -735,9 +685,8 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
             .settings
             .with_untracked(|s| s.output.display.enabled)
     );
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
-    h.click_keyed("onboard-open-target-btn");
+    h.click_keyed("input-status-output");
     h.apply_edits();
     scroll_output_until_visible(&mut h, "input-win-toggle-custom-scene-1");
     h.click_keyed("input-win-toggle-custom-scene-1");
@@ -749,7 +698,6 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
     );
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }
 
 /// Wheel-scroll the Output popover body until `key` sits fully above its pinned footer.

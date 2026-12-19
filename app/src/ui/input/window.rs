@@ -299,8 +299,10 @@ fn no_output_banner(ui: Ui) -> AnyView {
 /// showing or hiding playback controls never shifts layout).
 fn playback_pill(ui: Ui) -> AnyView {
     let active = move || {
-        ui.status.playback.get() != nanatype_core::PlaybackStatus::Idle
-            || ui.status.queued.get() > 0
+        matches!(
+            ui.status.playback.get(),
+            nanatype_core::PlaybackStatus::Mirroring | nanatype_core::PlaybackStatus::Paused
+        ) || ui.status.queued.get() > 0
     };
     let pill_body = dynamic(
         move || {
@@ -312,13 +314,13 @@ fn playback_pill(ui: Ui) -> AnyView {
         },
         move |(_, status, queued)| {
             use nanatype_core::PlaybackStatus;
-            let (status_key, tone) = match *status {
-                PlaybackStatus::Mirroring => ("wb-playback-mirroring", Tone::Warning),
-                PlaybackStatus::Paused => ("wb-playback-paused", Tone::Warning),
-                PlaybackStatus::Completed if *queued > 0 => ("wb-playback-waiting", Tone::Accent),
-                PlaybackStatus::Completed => ("wb-playback-completed", Tone::Neutral),
-                PlaybackStatus::Playing => ("wb-playback-playing", Tone::Accent),
-                PlaybackStatus::Idle => ("wb-playback-waiting", Tone::Accent),
+            let status_label = match *status {
+                PlaybackStatus::Mirroring => Some(("wb-playback-mirroring", Tone::Warning)),
+                PlaybackStatus::Paused => Some(("wb-playback-paused", Tone::Warning)),
+                PlaybackStatus::Idle | PlaybackStatus::Completed if *queued > 0 => {
+                    Some(("wb-playback-waiting", Tone::Accent))
+                }
+                _ => None,
             };
             widget(
                 Stack::row(0.0)
@@ -337,17 +339,27 @@ fn playback_pill(ui: Ui) -> AnyView {
             )
             .key("input-playback-pill")
             .children((
-                kit::status_dot(tone),
-                widget(
-                    Text::new(ui.now_t(status_key))
-                        .style({
-                            let mut st = Type::Small.style();
-                            Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                            st
-                        })
-                        .color(SemanticColorRole::Text)
-                        .truncating(),
-                ),
+                status_label.map(|(status_key, tone)| {
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .align(AlignSpec::Center),
+                    )
+                    .children((
+                        kit::status_dot(tone),
+                        widget(
+                            Text::new(ui.now_t(status_key))
+                                .style({
+                                    let mut st = Type::Small.style();
+                                    Arc::make_mut(&mut st.layout).min_width =
+                                        Some(LengthSpec::Px(0.0));
+                                    st
+                                })
+                                .color(SemanticColorRole::Text)
+                                .truncating(),
+                        ),
+                    ))
+                }),
                 (*queued > 0).then(|| {
                     kit::badge(
                         ui.tr("status-queued-chip", &[("position", (*queued).into())]),

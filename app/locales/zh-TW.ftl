@@ -1356,18 +1356,19 @@ onboard-step-try = 試打第一句話
 onboard-step-appearance = 換皮膚與角色名
 onboard-step-stream = 開啟直播畫面
 onboard-step-tools = 認識工具列與彈幕
-onboard-cue-type-below = 直接在下方輸入框打字，按 Enter 傳送；或先點「試發一句範例」看展示效果
-onboard-cue-appearance = 點頂列高亮的「外觀」換皮膚，或點右下角角色欄改角色名、切換角色與方案
-onboard-cue-output = 點頂列高亮的「輸出」開啟桌面展示框或 OBS Spout 共享；也可在「浮窗與輔助窗」區新增播放卡片、歌詞列表等獨立懸浮窗；拖放縮放後可點「鎖定全部浮窗」防誤觸
-onboard-cue-tools = 輸入列上方可插入表情包、短語與特效，上方彈幕區可隨時收起或查看觀眾發言
-onboard-done-typed = 已試播效果
-onboard-done-appearance = 已自訂外觀
-onboard-done-output = 已設定輸出
-onboard-done-tools = 已體驗更多功能
-onboard-fill-sample = 試發一句範例
-onboard-sample-draft = 大家好！歡迎來到直播間～
-onboard-open-appearance = 開啟外觀
-onboard-open-output = 開啟直播輸出
+onboard-cue-type-below =
+    在下方輸入框打字，按 Enter 或點擊「傳送」。
+    傳送後即可在展示視窗查看打字效果。
+onboard-cue-appearance =
+    點擊頂列高亮的外觀按鈕，選擇喜歡的皮膚。
+    點擊右下角角色欄，修改角色名、切換角色或方案。
+onboard-cue-output =
+    點擊頂列高亮的「輸出」，開啟桌面展示框或 OBS Spout 共享。
+    在「浮窗與輔助窗」中新增播放卡片、歌詞列表等懸浮窗。
+    拖放縮放後，點擊「鎖定全部浮窗」固定位置。
+onboard-cue-tools =
+    點擊輸入列上方的工具按鈕，插入表情包、短語或特效。
+    點擊頂部「彈幕」，收起或查看觀眾發言。
 playbook-title = 玩法指南
 playbook-subtitle = 挑一個常用場景，跟著幾步就能用起來，也可以一鍵直達對應功能。
 playbook-close = 關閉
@@ -1430,7 +1431,6 @@ wb-playbook = 玩法指南
 wb-no-output-hint = 目前未開啟畫面輸出
 wb-no-output-open-display = 開啟桌面展示框
 wb-no-output-connect-obs = 接入 OBS
-wb-playback-playing = 正在打字播報
 wb-playback-paused = 播報已暫停
 wb-open-script-window = 開啟台本窗
 wb-effects = 特效
@@ -1482,13 +1482,11 @@ wb-insert-image = 插入圖片…
 
 ## Workbench & Workflow Polish (Phase 2-4)
 common-exported = 已匯出
-onboard-open-effects = 開啟文字特效
 mode-switched-toast = 已切換至：{ $mode }
 tb-send-mirror = 寫入歷史
 tb-color-reset = 恢復預設顏色
 wb-playback-mirroring = 即時鏡像中 · 輸入即上屏
 wb-playback-waiting = 等待下一句
-wb-playback-completed = 畫面停留中
 wb-twitch-outgoing-hint = 同步傳送到 Twitch { $channel }（僅純文字）
 wb-twitch-outgoing-stop = 關閉
 script-read-collapse = 收合已讀句
@@ -1565,7 +1563,6 @@ about-setup-guide-reopen = 重新執行新手引導
 script-close-confirm = 關閉目前台本並離開台本播放進度？
 wb-obs-preview-hint = 開啟 Spout2 後即可在 OBS 中透過 Spout2 Capture 透明擷取（無需顯示桌面展示框）。
 wb-obs-preview-hint-mac = 開啟 Syphon 後即可在 OBS 中透過 Syphon Client 透明擷取（無需顯示桌面展示框）。
-onboard-open-playbook = 玩法指南
 tb-more-back = 返回更多工具
 wb-chat-connect-platform = 連線直播平台
 

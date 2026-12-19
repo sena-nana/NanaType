@@ -946,7 +946,6 @@ impl App {
                 .onboarding
                 .step
                 .set_if_changed(self.settings.general.onboarding_step);
-            self.ui.onboarding.completed.set_if_changed(0);
         }
         if sections.contains(SettingsSections::ONBOARDING_STEP) {
             self.ui

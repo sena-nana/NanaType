@@ -334,22 +334,6 @@ impl InputPopupPanel {
         cx.dispatch_program_all(self.show_msg());
     }
 
-    /// Record onboarding progress for panel-driven authoring tools.
-    pub fn mark_onboard_panel(self, ui: Ui) {
-        let bit = match self {
-            Self::Stickers
-            | Self::Phrases
-            | Self::Effects
-            | Self::VoiceOptions
-            | Self::Playbook => 1 << 3,
-            _ => 0,
-        };
-        if bit != 0 {
-            let next = ui.onboarding.completed.get_untracked() | bit;
-            ui.onboarding.completed.set_if_changed(next);
-        }
-    }
-
     /// [`Self::show`] for a caller that sends the message itself.
     pub fn show_msg(self) -> Msg {
         Msg::Window(WindowMsg::SetInputPopup(self))

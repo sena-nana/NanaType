@@ -1356,18 +1356,19 @@ onboard-step-try = 最初のひとこと
 onboard-step-appearance = スキンとキャラ名
 onboard-step-stream = 配信出力をオン
 onboard-step-tools = ツールとコメント欄
-onboard-cue-type-below = 下の入力欄に入力して Enter で送信、または「サンプルを再生」で表示効果をお試しください
-onboard-cue-appearance = 上部バーの「外観」でスキン、右下のキャラ欄でキャラ名の変更やキャラ・プロファイルの切り替えができます
-onboard-cue-output = 上部バーの「出力」からデスクトップ枠や OBS Spout を有効化できます。「オーバーレイとウィンドウ」欄では再生カードや歌詞リストなどの独立オーバーレイも追加できます。位置調整後は「すべてロック」で誤操作を防げます
-onboard-cue-tools = 入力欄の上のツールバーでスタンプ・定型文・エフェクトを挿入でき、上のコメント欄はいつでも開閉できます
-onboard-done-typed = 再生テスト済み
-onboard-done-appearance = 外観を設定済み
-onboard-done-output = 出力を設定済み
-onboard-done-tools = 機能を体験済み
-onboard-fill-sample = サンプルを再生
-onboard-sample-draft = みなさんこんにちは！配信へようこそ～
-onboard-open-appearance = 外観を開く
-onboard-open-output = 配信出力を開く
+onboard-cue-type-below =
+    下の入力欄に入力し、Enter キーまたは「送信」で送信します。
+    表示ウィンドウでタイプライター効果を確認できます。
+onboard-cue-appearance =
+    上部バーで強調された外観ボタンを押してスキンを選びます。
+    右下のキャラ欄で名前の変更やキャラ・プロファイルの切り替えができます。
+onboard-cue-output =
+    上部バーの「出力」でデスクトップ枠や OBS Spout を有効にします。
+    「オーバーレイとウィンドウ」で再生カードや歌詞リストを追加できます。
+    位置とサイズを調整し、「すべてロック」で固定します。
+onboard-cue-tools =
+    入力欄の上のツールボタンでスタンプ・定型文・エフェクトを挿入します。
+    上部のコメント欄で視聴者の発言を表示・折りたたみできます。
 playbook-title = 活用ガイド
 playbook-subtitle = やりたいことから選んで、数ステップですぐに使い始められます。
 playbook-close = 閉じる
@@ -1430,7 +1431,6 @@ wb-playbook = 使い方ガイド
 wb-no-output-hint = 画面出力がまだ有効になっていません
 wb-no-output-open-display = デスクトップ表示を開く
 wb-no-output-connect-obs = OBS に接続
-wb-playback-playing = 再生中
 wb-playback-paused = 一時停止中
 wb-open-script-window = 台本ウィンドウを開く
 wb-effects = エフェクト
@@ -1482,13 +1482,11 @@ wb-insert-image = 画像を挿入…
 
 ## Workbench & Workflow Polish (Phase 2-4)
 common-exported = エクスポートしました
-onboard-open-effects = 文字エフェクトを開く
 mode-switched-toast = { $mode } に切り替えました
 tb-send-mirror = 履歴に保存
 tb-color-reset = 既定の色に戻す
 wb-playback-mirroring = リアルタイム反映中 · 入力がそのまま表示
 wb-playback-waiting = 次のセリフを待機中
-wb-playback-completed = 画面に表示中
 wb-twitch-outgoing-hint = Twitch { $channel } へ同時送信中（テキストのみ）
 wb-twitch-outgoing-stop = オフにする
 script-read-collapse = 既読行を折りたたむ
@@ -1565,7 +1563,6 @@ about-setup-guide-reopen = ガイドをもう一度開く
 script-close-confirm = 読み込み済みの台本を閉じて台本再生を終了しますか？
 wb-obs-preview-hint = Spout2 をオンにすると、デスクトップ枠を非表示にしたまま OBS の Spout2 Capture で透過取り込みできます。
 wb-obs-preview-hint-mac = Syphon をオンにすると、デスクトップ枠を非表示にしたまま OBS の Syphon Client で透過取り込みできます。
-onboard-open-playbook = プレイブック
 tb-more-back = その他のツールに戻る
 wb-chat-connect-platform = 配信プラットフォームを接続
 
