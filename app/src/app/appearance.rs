@@ -468,12 +468,23 @@ impl super::App {
             .runtimes
             .with_untracked(|r| r.retain_valid(&all_overlays));
         let mut map = HashMap::new();
-        let overflow_override = self.settings.skin.overrides.overflow;
         let external = self.ui.scene.external_templates.get_untracked();
+        let before = self.ui.scene.overlay_skins.get_untracked();
 
         for overlay in all_overlays {
             let override_id = overlay.skin_override(&self.settings).map(str::to_owned);
             let (base, urls, default_overflow) = self.resolve_overlay_skin(override_id.as_deref());
+            let profile = self.settings.skin.personalizations.get(&base.meta.id);
+            let overflow_override = profile.and_then(|p| p.overflow);
+            // A component other than the two the skin styles itself draws
+            // the text it set for itself in this skin, if any.
+            let own_text = profile
+                .filter(|_| !matches!(overlay, OverlayId::Display | OverlayId::History))
+                .and_then(|p| {
+                    crate::skin_theme::with_surface(&base, p.surface(&overlay.surface_key()))
+                });
+            let surfaced = own_text.is_some();
+            let base = own_text.map_or(base, Arc::new);
             // A window drawing the dialogue box draws it the way its own
             // template asks: as a single-line subtitle bar or not, whatever
             // the display window (whose skin is the fallback) does.
@@ -488,6 +499,18 @@ impl super::App {
                     overflow_override.unwrap_or(default_overflow),
                 ),
                 None => base,
+            };
+            // The same look as before keeps its skin, so the window does not
+            // redraw for it.
+            let skin = if surfaced {
+                before
+                    .get(&overlay)
+                    .map(|(prev, _)| prev)
+                    .filter(|prev| prev.as_ref() == skin.as_ref())
+                    .cloned()
+                    .unwrap_or(skin)
+            } else {
+                skin
             };
             if overlay == OverlayId::Lyrics {
                 if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
@@ -640,10 +663,7 @@ fn register_skin_fonts(
         .filter(|p| nanatype_skin::is_builtin_font(p))
         .collect();
     if let Some(p) = personalization {
-        for family in [&p.display.font_family, &p.history.font_family]
-            .into_iter()
-            .flatten()
-        {
+        for family in p.surfaces.values().filter_map(|s| s.font_family.as_ref()) {
             if let Some(font) = crate::ui::preview::builtin_font_by_family(family) {
                 wanted.push(format!("builtin:{}", font.path));
             }

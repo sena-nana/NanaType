@@ -16,7 +16,7 @@ pub use crate::ui::kit::{
 };
 
 pub use fields::{
-    address, chat_filter_chips, code_text, color, dismissible_term_chips, live_select, number,
+    address, chat_filter_chips, code_text, dismissible_term_chips, live_select, number,
     number_unit, percent, percent_range, port, segmented, select, select_keys, select_width,
     slider, split_terms, switch, term_add_field, text,
 };

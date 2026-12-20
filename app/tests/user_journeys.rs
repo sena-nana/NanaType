@@ -882,7 +882,7 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
                 .skin
                 .set(Arc::new(nanatype::skin_theme::prepare(
                     skin,
-                    &s.skin.overrides,
+                    &nanatype::skin_theme::overrides_for(&s, &s.skin.id),
                     &Default::default(),
                     locale.tag(),
                 )));

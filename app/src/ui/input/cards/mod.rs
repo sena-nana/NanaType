@@ -1,7 +1,8 @@
 //! The card stack floating above the composer, at the bottom right of the
 //! chat feed: one capsule per feature in use (lyrics, script, each custom
 //! scene) that shows its state at a glance and opens its full card, under a
-//! "+" that adds another.
+//! "+" that adds the script card and leads to Settings › Components, where
+//! the components are added and taken away.
 
 mod scene;
 mod script;
@@ -11,9 +12,10 @@ use nana_ui_core::RadiusTier;
 use nanatype_lyrics::{MediaControl, PlaybackState};
 
 use super::*;
-use crate::msg::{LyricsMsg, SettingsMsg};
+use crate::msg::{LyricsMsg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{FramePaint, Tone};
+use crate::ui::settings::{LookPlaybackTab, SettingsRoute};
 
 pub(super) use scene::scene_card;
 pub(super) use script::script_card;
@@ -91,46 +93,19 @@ pub(super) fn stack(ui: Ui, inside: bool) -> AnyView {
     .into_any()
 }
 
-/// What the "+" menu can still add.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Addable {
-    lyrics: bool,
-    script: bool,
-    scene: bool,
-}
-
-impl Addable {
-    fn read(ui: Ui) -> Self {
-        ui.chrome.settings.with(|s| Self {
-            lyrics: !s.lyrics.enabled,
-            script: !s.general.script,
-            scene: s.overlays.custom.len() < nanatype_settings::MAX_CUSTOM_OVERLAYS,
-        })
-    }
-
-    fn any(self) -> bool {
-        self.lyrics || self.script || self.scene
-    }
-}
-
-/// The "+" on top of the stack: a menu of the cards not yet shown, with a
-/// scene card per template, each opening on that template's own params.
+/// The "+" on top of the stack: the script card while it is not shown, and
+/// the way to Settings › Components, where lyrics, danmaku and scenes are
+/// added and taken away.
 fn add_button(ui: Ui) -> AnyView {
     let open = signal(false);
     let menu = dynamic(
         move || {
             (
                 ui.chrome.locale.get(),
-                Addable::read(ui),
-                // The templates a scene can show come from the skin and the
-                // installed packages.
-                ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
+                ui.chrome.settings.with(|s| !s.general.script),
             )
         },
-        move |&(locale, can, _, _)| {
+        move |&(_, can_script)| {
             let label = ui.now_t("cards-add");
             let mut items: Vec<AnyView> = Vec::new();
             let mut item = |key: String,
@@ -153,16 +128,7 @@ fn add_button(ui: Ui) -> AnyView {
                         .into_any(),
                 );
             };
-            if can.lyrics {
-                item(
-                    "input-card-add-lyrics".into(),
-                    ti::MUSIC,
-                    ui.now_t("cards-add-lyrics"),
-                    None,
-                    Box::new(|| Msg::Lyrics(LyricsMsg::ToggleEnabled)),
-                );
-            }
-            if can.script {
+            if can_script {
                 item(
                     "input-card-add-script".into(),
                     ti::FILE_TEXT,
@@ -171,28 +137,21 @@ fn add_button(ui: Ui) -> AnyView {
                     Box::new(|| Msg::Settings(SettingsMsg::SetScript(true))),
                 );
             }
-            if can.scene {
-                // A new scene follows the main skin, so that skin decides
-                // which templates it can draw.
-                let skin = ui.display.skin.get_untracked();
-                for t in crate::ui::settings::scene_templates(ui, &skin, false, locale) {
-                    item(
-                        format!("input-card-add-scene-{}", t.id),
-                        ti::LAYOUT_BOARD,
-                        ui.tr("cards-add-scene-template", &[("name", t.name.into())]),
-                        t.unusable,
-                        Box::new(move || {
-                            Msg::Settings(SettingsMsg::AddCustomOverlay {
-                                template: t.id.clone(),
-                            })
-                        }),
-                    );
-                }
-            }
+            item(
+                "input-card-manage-components".into(),
+                ti::LAYOUT_BOARD,
+                ui.now_t("cards-manage-components"),
+                None,
+                Box::new(|| {
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+                        advanced: false,
+                    })
+                }),
+            );
 
             let mut b =
                 kit::capsule_icon_button(ti::PLUS, label.clone(), ICON_CAPSULE).colors_from_style();
-            b.disabled = !can.any();
             FramePaint::CAPSULE.apply(&mut b.style);
             let base = b.style.clone();
             let trigger = widget(b)

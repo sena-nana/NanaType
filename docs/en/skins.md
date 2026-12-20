@@ -58,11 +58,13 @@ Each entry below is a separate skin package living in `crates/skin/builtin/<ID w
 
 The built-in skins are not compiled into the executable. They ship as a folder of the package: `runtime/resources/skins/` on Windows and Linux, `NanaType.app/Contents/Resources/skins/` on macOS, so changing one skin updates only its own files; the fonts they name are in `fonts/` beside it (see [fonts.md](fonts.md)). The package scripts copy `crates/skin/builtin`, leaving out SVG masters and dotfiles. A development build (`cargo run`, tests) reads `crates/skin/builtin` in the source tree; `NANATYPE_BUILTIN_SKINS` names another folder. The folder is read-only: it is read once at startup, not watched, and nothing is installed into or removed from it; your own skins go in the user skin folder. The default skin, Halo, also has a copy in the executable and cannot be deleted: with its folder or the whole `skins/` gone the program still starts and Halo is still there. Any other built-in skin whose folder is deleted simply leaves the library; reinstalling brings it back.
 
-In **Settings › Skins › Preview**, switch between the display box and the history to adjust the body font (dropdown), font size (number box), line height (slider), text color (color picker) and window size, and edit the test text.
+**Settings › Look & Playback › Skins › Preview** draws the display box and the history together; beside it you adjust what the whole skin shares: its params, presets and accent color.
+
+Each component's own look is on its page: open it under **Settings › Look & Playback › Components**. The top of the page shows that component in the skin it uses; below, adjust the body font (dropdown), font size (number box), line height (slider) and text color (color picker). The display box also has the name plate color, box color, what happens when text overflows, auto page turn, and the name plate and box ornament scales. All of these are kept per skin: the same component in another skin uses that skin's settings. Window size is under the page's **Window** section.
 
 Changes show in the preview first; only **Save** writes them to that skin's personal configuration, and saving a different skin does not switch the skin in use.
 
-The controls start at the skin's defaults; setting a value back to the default makes it follow the skin again, and leaving width or height empty means "use the skin's default". **Reset to skin defaults** and **Discard changes** are icon buttons with tooltips; resetting also needs a save to take effect, and closing Settings throws away unsaved drafts.
+The controls start at the skin's defaults; setting a value back to the default makes it follow the skin again. **Reset to skin defaults** and **Discard changes** are icon buttons with tooltips; on a component's page reset clears only that component's settings, it also needs a save to take effect, and closing Settings throws away unsaved drafts.
 
 Personal configuration never modifies the skin's own files.
 

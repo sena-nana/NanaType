@@ -6,11 +6,19 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, widget};
 use nana_ui_core::LengthSpec;
 
-use super::{draft, stage_pair, stage_pair_placeholder};
+use super::{
+    draft, stage_component, stage_component_placeholder, stage_pair, stage_pair_placeholder,
+};
 use crate::ui::kit::gap;
 use crate::ui::{SkinRow, Ui};
 
-pub(super) fn preview_stage(ui: Ui, row: SkinRow, width: Signal<f32>) -> AnyView {
+/// Skin `row`'s sample: the dialogue and the history, or one component.
+pub(in crate::ui::settings) fn preview_stage(
+    ui: Ui,
+    row: SkinRow,
+    width: Signal<f32>,
+    component: Option<crate::windows::OverlayId>,
+) -> AnyView {
     let skin_id = row.id.clone();
     dynamic(
         move || {
@@ -33,14 +41,19 @@ pub(super) fn preview_stage(ui: Ui, row: SkinRow, width: Signal<f32>) -> AnyView
                 .with_untracked(|p| p.clone().filter(|p| p.shows(&current_row, locale.tag())));
             let body = match prepared.as_ref() {
                 Some(p) => {
-                    let d = draft(ui, &skin_id);
-                    p.assets.pick_family(&d.display.font);
-                    p.assets.pick_family(&d.history.font);
-                    stage_pair(*ui, p.assets.clone(), current_row.image_urls.clone(), width)
+                    p.assets.pick_families(&draft(ui, &skin_id).fonts());
+                    let urls = current_row.image_urls.clone();
+                    match component.clone() {
+                        Some(c) => stage_component(*ui, p.assets.clone(), urls, width, c),
+                        None => stage_pair(*ui, p.assets.clone(), urls, width),
+                    }
                 }
                 None => {
                     let skin = current_row.skin.as_ref().expect("checked in view_in");
-                    stage_pair_placeholder(*ui, skin, width)
+                    match &component {
+                        Some(c) => stage_component_placeholder(*ui, skin, width, c),
+                        None => stage_pair_placeholder(*ui, skin, width),
+                    }
                 }
             };
             widget(

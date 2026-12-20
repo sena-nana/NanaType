@@ -14,7 +14,8 @@ use nana_ui::runtime::{ScrollAxes, ScrollView, Stack};
 use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::i18n::Locale;
-use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
+use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SettingsMsg, SpeechMsg, WindowMsg};
+use nanatype::ui::settings::{LookPlaybackTab, SettingsRoute};
 use nanatype::ui::{InputPopupPanel, Ui, input, kit, playbook};
 use nanatype::windows::{AppWindow, INPUT_SIZE};
 use nanatype_core::Cmd;
@@ -688,16 +689,30 @@ fn onboarding_cards_step_adds_custom_scene_cards() {
     settle(&mut h.session);
     assert!(h.maybe_keyed("onboard-step-3").is_some());
 
-    // The "+" the step points at adds a custom scene card, one entry per
-    // template; the card shows the template picked.
+    // The "+" the step points at leads to Settings › Components, where a
+    // scene is added; a scene added there gets its card.
     h.click_keyed("input-card-add");
     h.apply_edits();
     assert!(
         h.maybe_keyed("input-card-add-scene-nanatype.clock")
-            .is_some()
+            .is_none()
     );
-    h.click_keyed("input-card-add-scene-nanatype.now_playing");
-    h.apply_edits();
+    h.click_keyed("input-card-manage-components");
+    let rest = h.apply_edits();
+    assert!(rest.iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SettingsTarget {
+            route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+            ..
+        })
+    )));
+    common::apply_ui_msgs(
+        h.ui,
+        vec![Msg::Settings(SettingsMsg::AddCustomOverlay {
+            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
+        })],
+    );
+    settle(&mut h.session);
     assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom.len() == 1
             && s.overlays.custom[0].id == "scene-1"
@@ -717,8 +732,8 @@ fn onboarding_cards_step_adds_custom_scene_cards() {
         h.ui.input.scene_card.get_untracked().as_deref(),
         Some("scene-1")
     );
-    // The card carries its template's own params.
-    assert!(h.maybe_keyed("overlay-params-custom.scene-1").is_some());
+    // Its params are on its page; the card keeps its quick switches.
+    assert!(h.maybe_keyed("overlay-params-custom.scene-1").is_none());
     h.click_keyed("input-scene-card-window");
     h.apply_edits();
     assert!(

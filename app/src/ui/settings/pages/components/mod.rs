@@ -8,9 +8,10 @@ use super::*;
 use crate::windows::OverlayId;
 
 mod custom;
+mod look;
 mod window;
 
-pub(crate) use custom::{custom_overlay_params as scene_template_params, scene_templates};
+use custom::scene_templates;
 
 /// The components in use, in list order: the dialogue and history always,
 /// danmaku while it has a window of its own, lyrics while lyrics are on,
@@ -318,37 +319,6 @@ pub(super) fn add_menu(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Where a built-in component's look is set, as a link to that page.
-fn look_link(ui: Ui, id: &OverlayId) -> Option<AnyView> {
-    let (hint, route, label) = match id {
-        OverlayId::Display | OverlayId::History => (
-            "components-look-skin-hint",
-            SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
-            "settings-subtab-skins",
-        ),
-        OverlayId::Danmaku => (
-            "components-look-danmaku-hint",
-            SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
-            "settings-subtab-history",
-        ),
-        OverlayId::Lyrics => (
-            "components-look-lyrics-hint",
-            SettingsRoute::Stream(StreamTab::Lyrics),
-            "settings-subtab-lyrics",
-        ),
-        OverlayId::Custom(_) => return None,
-    };
-    Some(section(
-        ui,
-        "components-look",
-        vec![crate::ui::kit::row_text(
-            ui.now_t(hint),
-            None,
-            super::history::page_link(ui, route, label),
-        )],
-    ))
-}
-
 /// Take component `id` out of use: a scene goes, danmaku folds back into
 /// the history, lyrics turn off. Asked twice; the list shows again after.
 fn remove_row(ui: Ui, id: &OverlayId) -> Row {
@@ -390,7 +360,8 @@ fn remove_row(ui: Ui, id: &OverlayId) -> Row {
 }
 
 /// Component `id`'s own page: for a scene its template, skin and the
-/// template's params; then its window; under Advanced the rest.
+/// template's params; its sample and look; then its window; under Advanced
+/// the rest.
 pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
     let locale = ui.chrome.locale.get_untracked();
     let content = match &id {
@@ -420,9 +391,13 @@ pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
                 ],
             ),
         ))),
-        builtin => look_link(ui, builtin),
+        _ => None,
     };
-    let window = section_with(ui, "components-window", window::window_rows(ui, &id));
+    let mut window_rows = window::window_rows(ui, &id);
+    if id == OverlayId::Display {
+        window_rows.insert(0, (window::single_line_row(ui), None));
+    }
+    let window = section_with(ui, "components-window", window_rows);
     let mut advanced: Vec<(Row, Shown)> = Vec::new();
     if matches!(id, OverlayId::Display | OverlayId::Lyrics) {
         advanced.extend(window::text_rows(ui, &id));
@@ -435,6 +410,7 @@ pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
     }
     crate::ui::kit::sections((
         content,
+        look::look(ui, id.clone()),
         window,
         collapsible_advanced(
             ui,
@@ -544,5 +520,78 @@ defineMeta({
             ]
         );
         assert!(!in_use_now(&s, &OverlayId::Custom("scene-2".into())));
+    }
+
+    /// Component `id`'s page over a prepared preview of halo, with danmaku
+    /// in a window of its own.
+    fn page(id: OverlayId) -> (Ui, nana_ui_devtools::agent::RuntimeAgentSession) {
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut settings = Settings::default();
+        settings.skin.id = "nanatype.halo".into();
+        settings.history.chat.separate = true;
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let ui = Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
+        ui.media.skins.set(Arc::new(crate::ui::skin_rows(
+            &registry,
+            crate::i18n::Locale::ZhCn,
+        )));
+        crate::ui::prepare_skin_preview(ui, &registry, "nanatype.halo", false).unwrap();
+        let doc_id = DocumentId::new(31).unwrap();
+        let mut doc = RuntimeDocument::new(doc_id);
+        doc.context_mut()
+            .mount_view_root(doc_id, move || detail(ui, id.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 720, 2400).unwrap();
+        session.flush().unwrap();
+        (ui, session)
+    }
+
+    fn keyed(session: &mut nana_ui_devtools::agent::RuntimeAgentSession, key: &str) -> bool {
+        session
+            .accessibility_dump()
+            .iter()
+            .any(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key)))
+    }
+
+    #[test]
+    fn the_dialogues_page_samples_it_and_holds_its_text_colours_and_overflow() {
+        let (_, mut session) = page(OverlayId::Display);
+        for key in [
+            "component-preview",
+            "skin-edit-size-display",
+            "skin-part-name-color",
+            "skin-part-box-color",
+            "skin-overflow",
+            "skin-part-name-scale",
+            "skin-edit-save",
+        ] {
+            assert!(keyed(&mut session, key), "{key}");
+        }
+        assert!(!keyed(&mut session, "skin-edit-size-history"));
+        assert!(
+            !keyed(&mut session, "skin-accent"),
+            "the accent is the skin's"
+        );
+    }
+
+    #[test]
+    fn a_components_own_text_is_kept_under_its_key_in_its_skins_profile() {
+        let (ui, mut session) = page(OverlayId::Danmaku);
+        // It is drawn with its own template and sample danmaku.
+        assert!(keyed(&mut session, "component-preview"));
+        assert!(keyed(&mut session, "skin-edit-size-danmaku"));
+        assert!(
+            !keyed(&mut session, "skin-overflow"),
+            "only the dialogue has it"
+        );
+        crate::ui::preview::change(*ui, "nanatype.halo", |d| {
+            d.pane_mut("danmaku").size = "30".into()
+        });
+        let profile = crate::ui::preview::draft(*ui, "nanatype.halo")
+            .profile(&ui.display.skin.get_untracked())
+            .unwrap();
+        assert_eq!(profile.surface("danmaku").text_size, Some(30.0));
+        assert!(profile.display().is_empty());
     }
 }

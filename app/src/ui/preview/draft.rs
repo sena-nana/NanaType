@@ -1,36 +1,34 @@
 //! Unsaved skin-editor personalization drafts and size validation.
-use nanatype_model::Rgba8;
+use std::collections::BTreeMap;
+
+use nanatype_model::{Overflow, Rgba8};
 use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
 use nanatype_skin::PreparedSkin;
 use nanatype_template::ParamSet;
 
 use super::super::{ChromeStage, PreviewStage, Stage};
 
+/// One component's text, as the editor's fields hold it: empty follows
+/// the skin.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pane {
     pub font: String,
     pub size: String,
     pub line_height: String,
     pub color: String,
-    pub width: String,
-    pub height: String,
-    pub text: String,
 }
 
 impl Pane {
-    fn from_saved(p: &SurfacePersonalization, size: Option<[f32; 2]>, text: String) -> Self {
+    fn from_saved(p: &SurfacePersonalization) -> Self {
         Self {
             font: p.font_family.clone().unwrap_or_default(),
             size: p.text_size.map(|v| v.to_string()).unwrap_or_default(),
             line_height: p.line_height.map(|v| v.to_string()).unwrap_or_default(),
             color: p.text_color.map(|v| v.to_hex()).unwrap_or_default(),
-            width: size.map(|v| v[0].to_string()).unwrap_or_default(),
-            height: size.map(|v| v[1].to_string()).unwrap_or_default(),
-            text,
         }
     }
 
-    pub(crate) fn parse_size(&self, default_size: [f32; 2]) -> Result<Option<[f32; 2]>, ()> {
+    fn parse(&self) -> Result<SurfacePersonalization, ()> {
         let number = |s: &str| -> Result<Option<f32>, ()> {
             if s.trim().is_empty() {
                 Ok(None)
@@ -38,31 +36,6 @@ impl Pane {
                 s.trim().parse().map(Some).map_err(|_| ())
             }
         };
-        let width = number(&self.width)?;
-        let height = number(&self.height)?;
-        if width.is_none() && height.is_none() {
-            return Ok(None);
-        }
-        let size = [
-            width.unwrap_or(default_size[0]),
-            height.unwrap_or(default_size[1]),
-        ];
-        if (160.0..=8192.0).contains(&size[0]) && (96.0..=8192.0).contains(&size[1]) {
-            Ok(Some(size))
-        } else {
-            Err(())
-        }
-    }
-
-    fn parse(&self, default_size: [f32; 2]) -> Result<SurfacePersonalization, ()> {
-        let number = |s: &str| -> Result<Option<f32>, ()> {
-            if s.trim().is_empty() {
-                Ok(None)
-            } else {
-                s.trim().parse().map(Some).map_err(|_| ())
-            }
-        };
-        self.parse_size(default_size)?;
         let p = SurfacePersonalization {
             font_family: (!self.font.trim().is_empty()).then(|| self.font.trim().to_owned()),
             text_size: number(&self.size)?,
@@ -77,15 +50,24 @@ impl Pane {
     }
 }
 
+/// A skin's unsaved profile: what the skin page and the component pages
+/// edit before Save.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Draft {
-    pub display: Pane,
-    pub history: Pane,
+    /// Each component's text, by [`crate::windows::OverlayId::surface_key`].
+    pub panes: BTreeMap<String, Pane>,
+    /// The line the dialogue sample types.
+    pub sample: String,
     pub params: ParamDraft,
     /// The name plate and ornament settings, as the profile keeps them.
     pub name_visible: Option<bool>,
     pub name_scale: Option<f32>,
     pub decor_scale: Option<f32>,
+    pub name_color: Option<Rgba8>,
+    pub box_color: Option<Rgba8>,
+    pub accent: Option<Rgba8>,
+    pub overflow: Option<Overflow>,
+    pub overflow_auto_ms: Option<u32>,
 }
 
 /// Unsaved param values. `values` holds the last valid value of each param
@@ -93,8 +75,8 @@ pub struct Draft {
 /// the page shows with an error while the sample keeps the valid value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParamDraft {
-    pub values: std::collections::BTreeMap<String, nanatype_model::ParamValue>,
-    pub raw: std::collections::BTreeMap<String, String>,
+    pub values: BTreeMap<String, nanatype_model::ParamValue>,
+    pub raw: BTreeMap<String, String>,
 }
 
 impl ParamDraft {
@@ -165,14 +147,13 @@ impl ParamDraft {
 pub struct InvalidProfile;
 impl std::fmt::Display for InvalidProfile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("invalid preview font, dimensions or color")
+        f.write_str("invalid preview font, size or color")
     }
 }
 impl std::error::Error for InvalidProfile {}
 
 impl Draft {
-    /// The saved personalization of skin `id`, as fields. A skin without one
-    /// starts from the windows' own sizes.
+    /// The saved personalization of skin `id`, as fields.
     pub fn load(settings: &Settings, id: &str, ui: Stage) -> Self {
         Self::load_with(settings, id, ui.chrome)
     }
@@ -185,16 +166,12 @@ impl Draft {
             .cloned()
             .unwrap_or_default();
         Self {
-            display: Pane::from_saved(
-                &p.display,
-                settings.overlays.display.size,
-                chrome.now_t("skin-edit-sample"),
-            ),
-            history: Pane::from_saved(
-                &p.history,
-                settings.overlays.history.size,
-                chrome.now_t("skin-edit-history-host"),
-            ),
+            panes: p
+                .surfaces
+                .iter()
+                .map(|(k, v)| (k.clone(), Pane::from_saved(v)))
+                .collect(),
+            sample: chrome.now_t("skin-edit-sample"),
             params: ParamDraft {
                 values: p.params,
                 raw: Default::default(),
@@ -202,34 +179,55 @@ impl Draft {
             name_visible: p.name_visible,
             name_scale: p.name_scale,
             decor_scale: p.decor_scale,
+            name_color: p.name_color,
+            box_color: p.box_color,
+            accent: p.accent,
+            overflow: p.overflow,
+            overflow_auto_ms: p.overflow_auto_ms,
         }
     }
 
-    pub fn pane(&self, history: bool) -> &Pane {
-        if history {
-            &self.history
-        } else {
-            &self.display
-        }
+    /// Component `key`'s fields; blank ones while it has none.
+    pub fn pane(&self, key: &str) -> Pane {
+        self.panes.get(key).cloned().unwrap_or_default()
     }
-    pub fn pane_mut(&mut self, history: bool) -> &mut Pane {
-        if history {
-            &mut self.history
-        } else {
-            &mut self.display
-        }
+
+    pub fn pane_mut(&mut self, key: &str) -> &mut Pane {
+        self.panes.entry(key.to_owned()).or_default()
+    }
+
+    /// Every font the draft names.
+    pub fn fonts(&self) -> Vec<&str> {
+        self.panes.values().map(|p| p.font.as_str()).collect()
+    }
+
+    /// Component `key` back to the skin's own text.
+    pub fn clear_pane(&mut self, key: &str) {
+        self.panes.remove(key);
+    }
+
+    /// The dialogue box's own settings back to the skin's: its parts,
+    /// colours and overflow.
+    pub fn clear_dialogue(&mut self) {
+        self.name_visible = None;
+        self.name_scale = None;
+        self.decor_scale = None;
+        self.name_color = None;
+        self.box_color = None;
+        self.overflow = None;
+        self.overflow_auto_ms = None;
     }
 
     pub fn profile(&self, base: &PreparedSkin) -> Result<SkinPersonalization, InvalidProfile> {
+        let mut surfaces = BTreeMap::new();
+        for (key, pane) in &self.panes {
+            let p = pane.parse().map_err(|()| InvalidProfile)?;
+            if !p.is_empty() {
+                surfaces.insert(key.clone(), p);
+            }
+        }
         Ok(SkinPersonalization {
-            display: self
-                .display
-                .parse(default_size(base, false))
-                .map_err(|()| InvalidProfile)?,
-            history: self
-                .history
-                .parse(default_size(base, true))
-                .map_err(|()| InvalidProfile)?,
+            surfaces,
             params: {
                 let mut values = self.params.values.clone();
                 nanatype_skin::retain_valid_params(base, &mut values);
@@ -238,6 +236,11 @@ impl Draft {
             name_visible: self.name_visible,
             name_scale: self.name_scale,
             decor_scale: self.decor_scale,
+            name_color: self.name_color,
+            box_color: self.box_color,
+            accent: self.accent,
+            overflow: self.overflow,
+            overflow_auto_ms: self.overflow_auto_ms,
         })
     }
 }

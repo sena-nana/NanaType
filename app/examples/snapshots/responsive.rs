@@ -270,12 +270,13 @@ pub fn audit(
         ("maximum", [8192, 8192]),
     ] {
         let skin_id = ui.chrome.settings.with_untracked(|s| s.skin.id.clone());
+        let mut sized = (*ui.chrome.settings.get_untracked()).clone();
+        sized.overlays.display.size = Some([w as f32, h as f32]);
+        ui.chrome.settings.set(Arc::new(sized));
         let mut draft =
             settings::preview::load_draft(&ui.chrome.settings.get_untracked(), &skin_id, ui);
-        draft.display.width = w.to_string();
-        draft.display.height = h.to_string();
         if case == "maximum" {
-            draft.display.size = "200".into();
+            draft.pane_mut("display").size = "200".into();
         }
         ui.preview.skin_drafts.update(|d| {
             d.insert(skin_id.clone(), draft);

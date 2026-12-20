@@ -595,10 +595,12 @@ fn obs_link_round_trips_without_the_runtime_size() {
 fn per_skin_personalizations_survive_restart() {
     let mut s = Settings::default();
     let mut p = SkinPersonalization::default();
-    p.display.font_family = Some("Consolas".into());
-    p.display.text_size = Some(42.0);
-    p.history.text_size = Some(18.0);
-    p.history.line_height = Some(1.7);
+    p.surface_mut(SURFACE_DISPLAY).font_family = Some("Consolas".into());
+    p.surface_mut(SURFACE_DISPLAY).text_size = Some(42.0);
+    p.surface_mut(SURFACE_HISTORY).text_size = Some(18.0);
+    p.surface_mut(SURFACE_HISTORY).line_height = Some(1.7);
+    p.surface_mut("scene-1").text_size = Some(30.0);
+    p.box_color = Some(nanatype_model::Rgba8::rgb(1, 2, 3));
     s.skin
         .personalizations
         .insert("test.skin".into(), p.clone());
@@ -623,15 +625,46 @@ fn personalization_rejects_invalid_inputs_and_sanitizes_hand_edited_files() {
     s.skin.personalizations.insert(
         "test".into(),
         SkinPersonalization {
-            display: p,
+            surfaces: [(SURFACE_DISPLAY.to_owned(), p)].into(),
             ..Default::default()
         },
     );
     assert!(s.sanitize());
-    let p = &s.skin.personalizations["test"].display;
+    let p = s.skin.personalizations["test"].display();
     assert!(p.valid());
     assert_eq!(p.line_height, Some(3.0));
     assert_eq!(p.font_family, None);
+}
+
+#[test]
+fn earlier_overrides_and_window_text_move_into_the_profile_of_the_skin_in_use() {
+    let mut loaded: Settings = serde_json::from_str(
+        r##"{"skin":{"id":"a","overrides":{"box_color":"#010203","overflow":"page"},
+            "personalizations":{"a":{"display":{"text_size":30},"history":{"line_height":2.0},"accent":"#040506"},
+            "b":{"display":{"text_size":20}}}}}"##,
+    )
+    .unwrap();
+    assert!(loaded.sanitize());
+    let a = &loaded.skin.personalizations["a"];
+    assert_eq!(a.display().text_size, Some(30.0));
+    assert_eq!(a.history().line_height, Some(2.0));
+    assert_eq!(a.box_color, Some(nanatype_model::Rgba8::rgb(1, 2, 3)));
+    // What the profile set itself stays.
+    assert_eq!(a.accent, Some(nanatype_model::Rgba8::rgb(4, 5, 6)));
+    assert_eq!(a.overflow, Some(nanatype_model::Overflow::Page));
+    // Another skin is not given them.
+    let b = &loaded.skin.personalizations["b"];
+    assert_eq!(b.box_color, None);
+    assert_eq!(b.display().text_size, Some(20.0));
+    assert!(loaded.skin.legacy_overrides.is_empty());
+    let json = serde_json::to_value(&loaded.skin).unwrap();
+    assert!(json.get("overrides").is_none());
+    assert!(json["personalizations"]["a"].get("display").is_none());
+    assert_eq!(
+        json["personalizations"]["a"]["surfaces"]["display"]["text_size"],
+        30.0
+    );
+    assert!(!loaded.sanitize());
 }
 
 #[test]
@@ -663,7 +696,7 @@ fn skin_params_round_trip_and_bad_values_never_fail_the_file() {
     )
     .unwrap();
     let a = &loaded.skin.personalizations["a"];
-    assert_eq!(a.display.text_size, Some(30.0));
+    assert_eq!(a.display().text_size, Some(30.0));
     assert_eq!(a.params.len(), 1);
     assert_eq!(a.params["ok"], ParamValue::Number(1.0));
     assert!(loaded.skin.personalizations["b"].params.is_empty());

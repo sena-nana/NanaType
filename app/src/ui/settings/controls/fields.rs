@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, IntoView, segmented_option, signal, widget};
 use nana_ui::runtime::{
-    Activate, Chip, ChipDismissed, ColorChanged, FocusWithinChanged, NumberChanged, NumberInput,
-    RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen, Select, SelectChanged,
-    SelectOption, Stack, Switch, TextChanged, TextInput, TextSubmitted, ToggleChanged,
+    Activate, Chip, ChipDismissed, FocusWithinChanged, NumberChanged, NumberInput, RangeField,
+    RangeInput, SegmentedControl, SegmentedOptionChosen, Select, SelectChanged, SelectOption,
+    Stack, Switch, TextChanged, TextInput, TextSubmitted, ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, ControlSize, JustifySpec, LengthSpec};
-use nanatype_model::Rgba8;
 use nanatype_settings::{ChatFilter, Settings};
 
 use super::layout::button;
@@ -536,32 +535,6 @@ fn text_field(
         })
         .on_cx(move |_, e: &TextChanged, cx| {
             cx.dispatch_program_all(Msg::Settings(msg(e.value.to_string())));
-        }),
-    )
-    .into_any()
-}
-
-pub fn color(
-    ui: Ui,
-    fallback: impl Fn(&nanatype_skin::Skin) -> Rgba8 + Send + Sync + Copy + 'static,
-    get: fn(&Settings) -> Option<Rgba8>,
-    msg: fn(Option<Rgba8>) -> SettingsMsg,
-) -> AnyView {
-    let default = ui.display.skin.with_untracked(|sk| fallback(sk));
-    let start = get(&ui.chrome.settings.get_untracked()).unwrap_or(default);
-    widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Px(field::MD))
-            .with_layout(crate::ui::mono),
-    )
-    .children(
-        kit::color_field(start, None, move || {
-            let default = ui.display.skin.with(|sk| fallback(sk));
-            ui.chrome.settings.with(|s| get(s)).unwrap_or(default)
-        })
-        .on_cx(move |_, e: &ColorChanged, cx| {
-            let c = crate::skin_theme::rgba8_from_f32(e.value);
-            cx.dispatch_program_all(Msg::Settings(msg(Some(c))));
         }),
     )
     .into_any()

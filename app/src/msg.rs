@@ -5,7 +5,7 @@
 use nanatype_audio::AudioStatus;
 use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::Cmd;
-use nanatype_model::{EntranceKind, Overflow, ParamValue, Rgba8, VtsReset};
+use nanatype_model::{EntranceKind, ParamValue, Rgba8, VtsReset};
 use nanatype_playback::{CueKind, QueuePolicy};
 use nanatype_settings::{
     BilibiliSource, CaptureBackground, ChatPanelStyle, ChatSource, ChromeAccent, ChromeMode,
@@ -227,12 +227,6 @@ pub enum SettingsMsg {
     /// Show the display window as a single-line subtitle bar (the built-in
     /// `nanatype.subtitle_line` template), or as the standard dialogue box.
     SetDisplaySingleLine(bool),
-    SetSkinOverrideNameColor(Option<Rgba8>),
-    SetSkinOverrideBoxColor(Option<Rgba8>),
-    SetSkinOverrideAccent(Option<Rgba8>),
-    SetSkinOverrideOverflow(Option<Overflow>),
-    SetSkinOverrideOverflowAutoMs(Option<u32>),
-    ResetSkinOverrides,
     SetSkinAdvancedEffects(bool),
     SetSkinMotion(bool),
     SetSkinFrameRate(u32),
@@ -483,8 +477,8 @@ pub enum FileTarget {
 pub enum FontImportFor {
     /// The editor's selection, like the toolbar's font panel.
     Selection,
-    /// One surface's body font in skin `skin`'s editor draft.
-    SkinPane { skin: String, history: bool },
+    /// Component `surface`'s body font in skin `skin`'s editor draft.
+    SkinPane { skin: String, surface: String },
 }
 
 /// Messages intercepted and handled directly by [`crate::host::Host`] before

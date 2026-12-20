@@ -170,6 +170,40 @@ fn preview_text_exit_ms(skin: &PreparedSkin, materials_enabled: bool) -> u16 {
 /// preview through [`super::scene::render_scene`] with `TEMPLATE_DIALOGUE`, or
 /// `TEMPLATE_SUBTITLE_LINE` when the display window draws a single-line bar.
 fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> AnyView {
+    play_sample_line(ready, chrome, text);
+    let skin = &ready.skin;
+    let single_line = skin.dialogue.overflow.unwrapped();
+    let template_id = if single_line {
+        nanatype_template::TEMPLATE_SUBTITLE_LINE
+    } else {
+        nanatype_template::TEMPLATE_DIALOGUE
+    };
+    let template = nanatype_skin::resolve_template(template_id, skin, None)
+        .map(|resolved| Arc::new(resolved.spec.clone()))
+        .expect("the dialogue templates are built in");
+    let settings = ready.preview.chrome.settings.get_untracked();
+    let is_vertical = crate::windows::OverlayId::Display.vertical_text(&settings, skin);
+    super::scene::render_scene(super::scene::SceneInput {
+        stage: ready.preview,
+        skin: skin.clone(),
+        template,
+        params: Arc::default(),
+        urls: ready.urls.clone(),
+        media: ready.preview.scene.media_scene,
+        lyrics: ready.preview.scene.lyrics_scene,
+        display: ready.channel.display,
+        history: ready.preview.history.rows,
+        size: signal(ready.display),
+        single_line: signal(single_line),
+        is_vertical: signal(is_vertical),
+        dialogue_source: dialogue::Source::Preview,
+        script_package: None,
+        force_universal: false,
+    })
+}
+
+/// Start the sample line typing on `ready`'s channel.
+fn play_sample_line(ready: &SampleStage, chrome: ChromeStage, text: &str) {
     let skin = &ready.skin;
     let preview_name = chrome.now_t("skins-preview-name");
     ready.preview.display.skin.set(skin.clone());
@@ -224,35 +258,6 @@ fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> A
         .text_exit_ms
         .set(preview_text_exit_ms(skin, materials_enabled));
     ready.channel.display.set(Arc::new(display));
-
-    let single_line = skin.dialogue.overflow.unwrapped();
-    let template_id = if single_line {
-        nanatype_template::TEMPLATE_SUBTITLE_LINE
-    } else {
-        nanatype_template::TEMPLATE_DIALOGUE
-    };
-    let template = nanatype_skin::resolve_template(template_id, skin, None)
-        .map(|resolved| Arc::new(resolved.spec.clone()))
-        .expect("the dialogue templates are built in");
-    let settings = ready.preview.chrome.settings.get_untracked();
-    let is_vertical = crate::windows::OverlayId::Display.vertical_text(&settings, skin);
-    super::scene::render_scene(super::scene::SceneInput {
-        stage: ready.preview,
-        skin: skin.clone(),
-        template,
-        params: Arc::default(),
-        urls: ready.urls.clone(),
-        media: ready.preview.scene.media_scene,
-        lyrics: ready.preview.scene.lyrics_scene,
-        display: ready.channel.display,
-        history: ready.preview.history.rows,
-        size: signal(ready.display),
-        single_line: signal(single_line),
-        is_vertical: signal(is_vertical),
-        dialogue_source: dialogue::Source::Preview,
-        script_package: None,
-        force_universal: false,
-    })
 }
 
 fn history_scene_view(ready: &SampleStage) -> AnyView {
@@ -288,11 +293,7 @@ pub fn sample_history(
 ) -> Option<(AnyView, [f32; 2])> {
     let chrome = ui.chrome;
     let mut ready = sample_stage(chrome, base, id, draft, Arc::default())?;
-    let mut rows = designed_history(chrome);
-    if let Some(row) = rows.first_mut() {
-        let doc = nanatype_markup::parse(&draft.history.text).doc;
-        Arc::make_mut(row).item.doc = doc;
-    }
+    let rows = designed_history(chrome);
     play_history(
         &mut ready.preview,
         Arc::clone(&ready.channel),
@@ -313,8 +314,6 @@ fn sample_stage(
 ) -> Option<SampleStage> {
     let profile = draft.profile(base).ok()?;
     let mut settings = (*chrome.settings.get_untracked()).clone();
-    settings.overlays.display.size = draft.display.parse_size(default_size(base, false)).ok()?;
-    settings.overlays.history.size = draft.history.parse_size(default_size(base, true)).ok()?;
     settings.skin.id = id.to_owned();
     let name = chrome.now_t("skins-preview-name");
     settings.general.characters = vec![nanatype_settings::Character {
@@ -776,7 +775,7 @@ fn sample_both(
         chrome,
         Arc::new(designed_history(chrome)),
     );
-    let display = display_scene_view(&ready, chrome, &draft.display.text);
+    let display = display_scene_view(&ready, chrome, &draft.sample);
     let history = history_scene_view(&ready);
     Some(SamplePair {
         display,
@@ -927,19 +926,16 @@ fn scaled_stage(
     .into_any()
 }
 
+/// The size `overlay` takes in `skin`: its saved size, else the skin's.
 fn pane_size(
-    preview: PreviewStage,
     chrome: ChromeStage,
     skin: &PreparedSkin,
-    history: bool,
+    overlay: &crate::windows::OverlayId,
 ) -> [f32; 2] {
-    let d = draft_in(preview, chrome, &skin.meta.id);
-    let def = default_size(skin, history);
-    d.pane(history)
-        .parse_size(def)
-        .ok()
-        .flatten()
-        .unwrap_or(def)
+    let (w, h) = chrome
+        .settings
+        .with_untracked(|s| crate::canvas::size_of(overlay, skin, s));
+    [w, h]
 }
 
 /// Display and history from one prepared skin, each on its own checkerboard.
@@ -961,13 +957,14 @@ pub fn stage_pair(
                 chrome.settings.with(|s| {
                     (
                         s.overlays.display.template.clone(),
-                        s.skin.overrides.clone(),
+                        s.overlays.display.size,
+                        s.overlays.history.size,
                     )
                 }),
             )
         },
         move |(draft, dark, _, _)| {
-            assets.pick_families(&[&draft.display.font, &draft.history.font]);
+            assets.pick_families(&draft.fonts());
             let Some(SamplePair {
                 display,
                 history: history_view,
@@ -1029,9 +1026,9 @@ pub fn stage_pair(
 
 /// [`stage_pair`] at the size both windows will take, before the skin is prepared.
 pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>) -> AnyView {
-    let (preview, chrome) = (ui.preview, ui.chrome);
-    let display = pane_size(preview, chrome, skin, false);
-    let history = pane_size(preview, chrome, skin, true);
+    let chrome = ui.chrome;
+    let display = pane_size(chrome, skin, &crate::windows::OverlayId::Display);
+    let history = pane_size(chrome, skin, &crate::windows::OverlayId::History);
     dynamic(
         move || (width.get(), chrome.chrome_dark.get()),
         move |(available, dark)| {
@@ -1080,6 +1077,237 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
                 ),
             ))
             .into_any()
+        },
+    )
+    .into_any()
+}
+
+/// A song and its lyrics for the samples of templates that show them.
+fn sample_media(
+    chrome: ChromeStage,
+) -> (
+    super::scene::MediaSceneState,
+    super::scene::LyricsSceneState,
+) {
+    let line = |key: &str| chrome.now_t(key);
+    let media = super::scene::MediaSceneState {
+        has_track: true,
+        title: line("skin-preview-song-title"),
+        artist: line("skin-preview-song-artist"),
+        album: line("skin-preview-song-album"),
+        status: nanatype_lyrics::PlaybackState::Playing,
+        playing: true,
+        position_ms: 84_000,
+        duration_ms: 200_000,
+        progress: 0.42,
+        ..Default::default()
+    };
+    let lines = [
+        "skin-preview-lyric-past",
+        "skin-preview-lyric-current",
+        "skin-preview-lyric-next",
+    ];
+    let lyrics = super::scene::LyricsSceneState {
+        has_lyrics: true,
+        has_synced: true,
+        has_secondary: false,
+        is_interlude: false,
+        current: line(lines[1]),
+        secondary: String::new(),
+        next: line(lines[2]),
+        lines: Arc::new(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(index, key)| super::scene::LyricLineItem {
+                    text: line(key),
+                    secondary: String::new(),
+                    active: index == 1,
+                    past: index == 0,
+                    index,
+                })
+                .collect(),
+        ),
+    };
+    (media, lyrics)
+}
+
+/// One component drawn from `ready`: its template, its own text in this
+/// skin, sample messages, a sample line and a sample song. `None` when its
+/// template is not there.
+fn component_scene_view(
+    ready: &mut SampleStage,
+    host: super::SceneStage,
+    chrome: ChromeStage,
+    draft: &Draft,
+    overlay: &crate::windows::OverlayId,
+) -> Option<(AnyView, [f32; 2])> {
+    use crate::windows::OverlayId;
+    play_history(
+        &mut ready.preview,
+        Arc::clone(&ready.channel),
+        chrome,
+        Arc::new(designed_history(chrome)),
+    );
+    match overlay {
+        OverlayId::Display => {
+            return Some((
+                display_scene_view(ready, chrome, &draft.sample),
+                ready.display,
+            ));
+        }
+        OverlayId::History => return Some((history_scene_view(ready), ready.history)),
+        _ => {}
+    }
+    if let Ok(profile) = draft.profile(&ready.skin)
+        && let Some(own) =
+            crate::skin_theme::with_surface(&ready.skin, profile.surface(&overlay.surface_key()))
+    {
+        ready.skin = Arc::new(own);
+    }
+    ready.preview.scene.external_templates = host.external_templates;
+    ready.preview.scene.external_template_owners = host.external_template_owners;
+    let (media, lyrics) = sample_media(chrome);
+    ready.preview.scene.media_scene.set(Arc::new(media));
+    ready.preview.scene.lyrics_scene.set(Arc::new(lyrics));
+    play_sample_line(ready, chrome, &draft.sample);
+    let meta = ready.preview.scene.resolve_overlay_meta_untracked(
+        ready.preview.chrome,
+        overlay,
+        &ready.skin,
+    )?;
+    let settings = ready.preview.chrome.settings.get_untracked();
+    let params = {
+        let mut params = (*meta.default_params).clone();
+        if let Some(own) = overlay.window_config(&settings) {
+            params.extend(own.template_params.clone());
+        }
+        Arc::new(params)
+    };
+    let size = host.external_templates.with_untracked(|ext| {
+        let (w, h) =
+            crate::canvas::size_of_with_templates(overlay, &ready.skin, &settings, Some(ext));
+        [w, h]
+    });
+    let view = super::scene::render_scene(super::scene::SceneInput {
+        stage: ready.preview,
+        skin: ready.skin.clone(),
+        template: meta.spec.clone(),
+        params,
+        urls: ready.urls.clone(),
+        media: ready.preview.scene.media_scene,
+        lyrics: ready.preview.scene.lyrics_scene,
+        display: ready.channel.display,
+        history: ready.preview.history.rows,
+        size: signal(size),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: dialogue::Source::Preview,
+        script_package: meta.script_package.clone(),
+        force_universal: overlay
+            .window_config(&settings)
+            .is_some_and(|w| w.force_universal_template),
+    });
+    Some((view, size))
+}
+
+/// One component of one prepared skin on its checkerboard, fitted to the
+/// column: what the component pages show above their fields.
+pub fn stage_component(
+    ui: Stage,
+    assets: Arc<StageAssets>,
+    urls: Arc<HashMap<String, String>>,
+    width: Signal<f32>,
+    overlay: crate::windows::OverlayId,
+) -> AnyView {
+    let (preview, chrome, host) = (ui.preview, ui.chrome, ui.scene);
+    let sample_id = assets.base.meta.id.clone();
+    let key_overlay = overlay.clone();
+    dynamic(
+        move || {
+            (
+                draft_in(preview, chrome, &sample_id),
+                chrome.chrome_dark.get(),
+                chrome.shader_preview.get(),
+                chrome.settings.with(|s| {
+                    (
+                        key_overlay.template_id(s).map(str::to_owned),
+                        key_overlay.window_config(s).map(|w| {
+                            (
+                                w.template_params.clone(),
+                                w.size,
+                                w.force_universal_template,
+                            )
+                        }),
+                    )
+                }),
+                host.external_templates.with(|e| Arc::as_ptr(e) as usize),
+            )
+        },
+        move |(draft, dark, _, _, _)| {
+            assets.pick_families(&draft.fonts());
+            let Some(mut ready) = sample_stage(
+                chrome,
+                &assets.base,
+                &assets.base.meta.id,
+                draft,
+                urls.clone(),
+            ) else {
+                return hint(chrome.now_t("skin-edit-invalid"));
+            };
+            let Some((view, size)) =
+                component_scene_view(&mut ready, host, chrome, draft, &overlay)
+            else {
+                return hint(chrome.now_t("components-preview-unavailable"));
+            };
+            let scale = move || fit(width.get(), size);
+            labeled_preview(
+                *dark,
+                "component-preview-metrics",
+                move || size_caption(size, scale()),
+                scaled_stage(
+                    "component-preview-box",
+                    "component-preview-canvas",
+                    "component-preview",
+                    view,
+                    size,
+                    scale,
+                    ready.channel,
+                ),
+            )
+        },
+    )
+    .into_any()
+}
+
+/// [`stage_component`] at the size the component takes, before the skin is
+/// prepared.
+pub fn stage_component_placeholder(
+    ui: Stage,
+    skin: &PreparedSkin,
+    width: Signal<f32>,
+    overlay: &crate::windows::OverlayId,
+) -> AnyView {
+    let chrome = ui.chrome;
+    let size = pane_size(chrome, skin, overlay);
+    dynamic(
+        move || (width.get(), chrome.chrome_dark.get()),
+        move |(available, dark)| {
+            let scale = fit(*available, size);
+            labeled_preview(
+                *dark,
+                "component-preview-metrics",
+                move || size_caption(size, scale),
+                widget(
+                    Stack::column(0.0)
+                        .width(LengthSpec::Px(size[0] * scale))
+                        .height(LengthSpec::Px(size[1] * scale))
+                        .align(AlignSpec::Center)
+                        .justify(nana_ui_core::JustifySpec::Center),
+                )
+                .key("component-preview-box")
+                .children(hint(chrome.now_t("skin-preview-loading"))),
+            )
         },
     )
     .into_any()

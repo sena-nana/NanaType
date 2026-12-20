@@ -10,11 +10,71 @@ use nanatype_model::Rgba8;
 use nanatype_settings::{ChromeMode, SkinOverrides};
 use nanatype_skin::{FontSpec, PreparedSkin, Skin, SkinLoweringOptions, SurfaceTextOverrides};
 
+fn text_overrides(p: &nanatype_settings::SurfacePersonalization) -> SurfaceTextOverrides {
+    SurfaceTextOverrides {
+        font_family: p.font_family.clone(),
+        text_size: p.text_size,
+        line_height: p.line_height,
+        text_color: p.text_color,
+    }
+}
+
 fn lowering_options(
-    o: &SkinOverrides,
     profile: Option<&nanatype_settings::SkinPersonalization>,
 ) -> SkinLoweringOptions {
-    let mut opts = SkinLoweringOptions {
+    let Some(p) = profile else {
+        return SkinLoweringOptions::default();
+    };
+    let o = p.overrides();
+    SkinLoweringOptions {
+        box_color: o.box_color,
+        name_color: o.name_color,
+        accent: o.accent,
+        overflow: o.overflow,
+        overflow_auto_ms: o.overflow_auto_ms,
+        params: (!p.params.is_empty()).then(|| p.params.clone()),
+        name_visible: p.name_visible,
+        name_scale: p.name_scale,
+        decor_scale: p.decor_scale,
+        display_text: text_overrides(p.display()),
+        history_text: text_overrides(p.history()),
+    }
+}
+
+/// The colours and overflow skin `id`'s profile sets over it.
+pub fn overrides_for(settings: &nanatype_settings::Settings, id: &str) -> SkinOverrides {
+    settings
+        .skin
+        .personalizations
+        .get(id)
+        .map(|p| p.overrides())
+        .unwrap_or_default()
+}
+
+/// `skin` with the text a component set for itself, `surface`, on both its
+/// dialogue and its history text: what a scene draws reads one of them.
+/// The same skin when the component set nothing.
+pub fn with_surface(
+    skin: &PreparedSkin,
+    surface: &nanatype_settings::SurfacePersonalization,
+) -> Option<PreparedSkin> {
+    if surface.is_empty() {
+        return None;
+    }
+    let opts = SkinLoweringOptions {
+        display_text: text_overrides(surface),
+        history_text: text_overrides(surface),
+        ..Default::default()
+    };
+    Some(nanatype_skin::lower_skin(skin, &opts, env!("CARGO_PKG_VERSION")).0)
+}
+
+/// The skin with the colours and overflow of `o` applied.
+pub fn with_overrides(skin: &PreparedSkin, o: &SkinOverrides) -> PreparedSkin {
+    if o.is_empty() {
+        return skin.clone();
+    }
+    let opts = SkinLoweringOptions {
         box_color: o.box_color,
         name_color: o.name_color,
         accent: o.accent,
@@ -22,35 +82,6 @@ fn lowering_options(
         overflow_auto_ms: o.overflow_auto_ms,
         ..Default::default()
     };
-    if let Some(p) = profile {
-        if !p.params.is_empty() {
-            opts.params = Some(p.params.clone());
-        }
-        opts.name_visible = p.name_visible;
-        opts.name_scale = p.name_scale;
-        opts.decor_scale = p.decor_scale;
-        opts.display_text = SurfaceTextOverrides {
-            font_family: p.display.font_family.clone(),
-            text_size: p.display.text_size,
-            line_height: p.display.line_height,
-            text_color: p.display.text_color,
-        };
-        opts.history_text = SurfaceTextOverrides {
-            font_family: p.history.font_family.clone(),
-            text_size: p.history.text_size,
-            line_height: p.history.line_height,
-            text_color: p.history.text_color,
-        };
-    }
-    opts
-}
-
-/// The skin with what the user sets over every skin applied.
-pub fn with_overrides(skin: &PreparedSkin, o: &SkinOverrides) -> PreparedSkin {
-    if o.is_empty() {
-        return skin.clone();
-    }
-    let opts = lowering_options(o, None);
     nanatype_skin::lower_skin(skin, &opts, env!("CARGO_PKG_VERSION")).0
 }
 
@@ -131,7 +162,7 @@ pub fn personalized_with_diagnostics(
     id: &str,
 ) -> (PreparedSkin, Vec<nanatype_pkg::SkinDiagnostic>) {
     let profile = settings.skin.personalizations.get(id);
-    let opts = lowering_options(&settings.skin.overrides, profile);
+    let opts = lowering_options(profile);
     nanatype_skin::lower_skin(base, &opts, env!("CARGO_PKG_VERSION"))
 }
 
@@ -402,14 +433,32 @@ mod tests {
     }
 
     #[test]
+    fn a_components_own_text_lands_on_both_texts_of_its_skin() {
+        let skin = nanatype_skin::PreparedSkin::default();
+        assert!(super::with_surface(&skin, &Default::default()).is_none());
+        let own = super::with_surface(
+            &skin,
+            &nanatype_settings::SurfacePersonalization {
+                text_size: Some(33.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(own.dialogue.text.size, 33.0);
+        assert_eq!(own.history.text.size, 33.0);
+        assert_eq!(own.dialogue.nameplate, skin.dialogue.nameplate);
+    }
+
+    #[test]
     fn saved_body_settings_are_independent_per_skin() {
         let skin = nanatype_skin::PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
         let plain = super::personalized(&skin, &settings, "test");
         let mut p = nanatype_settings::SkinPersonalization::default();
-        p.history.text_size = Some(72.0);
-        p.history.line_height = Some(2.0);
-        p.history.font_family = Some("Consolas".into());
+        let h = p.surface_mut(nanatype_settings::SURFACE_HISTORY);
+        h.text_size = Some(72.0);
+        h.line_height = Some(2.0);
+        h.font_family = Some("Consolas".into());
         settings.skin.personalizations.insert("test".into(), p);
         let custom = super::personalized(&skin, &settings, "test");
         assert_eq!(custom.dialogue.text, skin.dialogue.text);
@@ -453,7 +502,11 @@ mod tests {
         assert_eq!(mine.name_scale, Some(0.5));
         assert_eq!(mine.decor_scale, Some(1.5));
         // Layout resolution reads the skin each profile prepared.
-        let resolved = super::resolve_dialogue(&mine, (920.0, 220.0), &settings.skin.overrides);
+        let resolved = super::resolve_dialogue(
+            &mine,
+            (920.0, 220.0),
+            &super::overrides_for(&settings, "mine"),
+        );
         assert!(resolved.dialogue.nameplate.visible);
         let resolved = super::resolve_dialogue(&hidden, (920.0, 220.0), &Default::default());
         assert!(!resolved.dialogue.nameplate.visible);
@@ -505,10 +558,13 @@ mod tests {
         let box_color = nanatype_model::Rgba8::rgb(12, 34, 56);
         let text_color = nanatype_model::Rgba8::rgb(200, 10, 20);
         let mut settings = nanatype_settings::Settings::default();
-        settings.skin.overrides.box_color = Some(box_color);
-        let mut profile = nanatype_settings::SkinPersonalization::default();
-        profile.display.text_color = Some(text_color);
-        profile.display.text_size = Some(41.0);
+        let mut profile = nanatype_settings::SkinPersonalization {
+            box_color: Some(box_color),
+            ..Default::default()
+        };
+        let d = profile.surface_mut(nanatype_settings::SURFACE_DISPLAY);
+        d.text_color = Some(text_color);
+        d.text_size = Some(41.0);
         for id in ["nanatype.night", "nanatype.vanilla"] {
             let skin = reg.load(id).expect("builtin skin loads").skin;
             settings
@@ -637,7 +693,13 @@ mod tests {
 
         let skin = PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
-        settings.skin.overrides.overflow = Some(Overflow::Page);
+        settings.skin.personalizations.insert(
+            "test".into(),
+            nanatype_settings::SkinPersonalization {
+                overflow: Some(Overflow::Page),
+                ..Default::default()
+            },
+        );
         let plain = Arc::new(personalized(&skin, &settings, "test"));
         assert_eq!(plain.dialogue.overflow, Overflow::Page);
 
@@ -663,7 +725,13 @@ mod tests {
 
         let mut settings = nanatype_settings::Settings::default();
         let override_accent = nanatype_model::Rgba8::rgb(255, 64, 128);
-        settings.skin.overrides.accent = Some(override_accent);
+        settings.skin.personalizations.insert(
+            "nanatype.halo".into(),
+            nanatype_settings::SkinPersonalization {
+                accent: Some(override_accent),
+                ..Default::default()
+            },
+        );
         let (over, diags) = personalized_with_diagnostics(&base, &settings, "nanatype.halo");
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(
@@ -676,7 +744,8 @@ mod tests {
         );
 
         let mut prof = nanatype_settings::SkinPersonalization::default();
-        prof.display.text_size = Some(21.0);
+        prof.surface_mut(nanatype_settings::SURFACE_DISPLAY)
+            .text_size = Some(21.0);
         settings
             .skin
             .personalizations

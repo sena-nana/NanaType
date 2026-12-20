@@ -2,7 +2,10 @@
 mod skin_editor;
 mod stage;
 
-pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
+pub use crate::ui::preview::{
+    Draft, Pane, default_size, stage_component, stage_component_placeholder, stage_pair,
+    stage_pair_placeholder,
+};
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
@@ -15,7 +18,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use self::skin_editor::{action, controls};
-use self::stage::preview_stage;
+pub(in crate::ui::settings) use self::skin_editor::{dialogue_fields, pane_fields, save_bar};
+pub(in crate::ui::settings) use self::stage::preview_stage;
 use crate::msg::{Msg, SettingsMsg, SkinMsg};
 use crate::ui::kit::{self, gap, hint};
 use crate::ui::{SkinRow, Ui};
@@ -64,10 +68,10 @@ fn param_schema_version(row: Option<&SkinRow>) -> u64 {
 const COLUMN_W: f32 = 300.0;
 const COLUMN_MIN_W: f32 = 280.0;
 
-/// Set one surface's body font in skin `id`'s editor draft (a font imported
-/// from that surface's picker).
-pub fn set_font(ui: Ui, id: &str, history: bool, family: &str) {
-    change(ui, id, |d| d.pane_mut(history).font = family.to_owned());
+/// Set component `surface`'s body font in skin `id`'s editor draft (a font
+/// imported from that component's picker).
+pub fn set_font(ui: Ui, id: &str, surface: &str, family: &str) {
+    change(ui, id, |d| d.pane_mut(surface).font = family.to_owned());
 }
 
 pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
@@ -168,7 +172,7 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                     .on(move |e: &SizeChanged| {
                         width.set_if_changed(e.width);
                     })
-                    .children(preview_stage(ui, row, width)),
+                    .children(preview_stage(ui, row, width, None)),
                     widget(
                         Stack::column(0.0)
                             .width(LengthSpec::Px(COLUMN_W))
@@ -194,7 +198,7 @@ mod tests {
     use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
     use nanatype_settings::{Settings, SurfacePersonalization};
 
-    use super::skin_editor::{follows_skin, line_marks};
+    use super::skin_editor::{editor, follows_skin, line_marks};
     use super::*;
 
     fn fixture() -> (Ui, Arc<nanatype_skin::PreparedSkin>) {
@@ -231,35 +235,26 @@ mod tests {
         let (ui, base) = fixture();
         let original = ui.chrome.settings.get_untracked();
         change(ui, "nanatype.halo", |d| {
-            d.display.size = "48".into();
-            d.history.line_height = "2".into();
+            d.pane_mut("display").size = "48".into();
+            d.pane_mut("history").line_height = "2".into();
         });
-        change(ui, "nanatype.night", |d| d.display.size = "32".into());
+        change(ui, "nanatype.night", |d| {
+            d.pane_mut("display").size = "32".into()
+        });
         let p = draft(ui, "nanatype.halo").profile(&base).unwrap();
-        assert_eq!(p.display.text_size, Some(48.0));
-        assert_eq!(p.history.text_size, None);
-        assert_eq!(p.history.line_height, Some(2.0));
-        assert_eq!(draft(ui, "nanatype.night").display.size, "32");
+        assert_eq!(p.display().text_size, Some(48.0));
+        assert_eq!(p.history().text_size, None);
+        assert_eq!(p.history().line_height, Some(2.0));
+        assert_eq!(draft(ui, "nanatype.night").pane("display").size, "32");
         assert!(Arc::ptr_eq(&ui.chrome.settings.get_untracked(), &original));
         for bad in ["NaN", "inf", "201", "7", "abc"] {
-            change(ui, "nanatype.halo", |d| d.history.size = bad.into());
+            change(ui, "nanatype.halo", |d| {
+                d.pane_mut("history").size = bad.into()
+            });
             assert!(draft(ui, "nanatype.halo").profile(&base).is_err(), "{bad}");
         }
-        change(ui, "nanatype.halo", |d| {
-            d.history.size.clear();
-            d.display.width = "300".into();
-        });
-        let d = draft(ui, "nanatype.halo");
-        let display_size = d
-            .display
-            .parse_size(crate::ui::preview::default_size(&base, false))
-            .unwrap()
-            .unwrap();
-        assert_eq!(display_size[0], 300.0);
-        assert_eq!(
-            display_size[1],
-            base.dialogue.region[1] + 2.0 * base.dialogue.overscan
-        );
+        change(ui, "nanatype.halo", |d| d.pane_mut("history").size.clear());
+        assert!(draft(ui, "nanatype.halo").profile(&base).is_ok());
     }
 
     #[test]
@@ -272,7 +267,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
         session.flush().unwrap();
@@ -294,11 +289,11 @@ mod tests {
         }
         session.type_text("42").unwrap();
         // A number field commits on Enter, not per keystroke.
-        assert_eq!(draft(ui, id).display.size, "");
+        assert_eq!(draft(ui, id).pane("display").size, "");
         session
             .key_press("Enter", "Enter", Default::default())
             .unwrap();
-        assert_eq!(draft(ui, id).display.size, "42");
+        assert_eq!(draft(ui, id).pane("display").size, "42");
         assert_eq!(ui.chrome.settings.get_untracked(), active);
         assert!(Arc::ptr_eq(&ui.history.rows_raw.get_untracked(), &history));
         assert!(
@@ -308,7 +303,7 @@ mod tests {
                 .take_program_messages()
                 .is_empty()
         );
-        change(ui, id, |d| d.history.size = "201".into());
+        change(ui, id, |d| d.pane_mut("history").size = "201".into());
         session.flush().unwrap();
         assert!(
             session
@@ -327,7 +322,7 @@ mod tests {
                 .take_program_messages()
                 .is_empty()
         );
-        change(ui, id, |d| d.history.size.clear());
+        change(ui, id, |d| d.pane_mut("history").size.clear());
         session.flush().unwrap();
         click(&mut session, &ui.now_t("skin-edit-save"));
         let messages = session.document_mut().context_mut().take_program_messages();
@@ -343,13 +338,13 @@ mod tests {
             panic!("save message");
         };
         assert_eq!(saved_id, id);
-        assert_eq!(profile.display.text_size, Some(42.0));
+        assert_eq!(profile.display().text_size, Some(42.0));
         assert_eq!(ui.chrome.settings.get_untracked(), active);
         click(&mut session, &ui.now_t("skin-edit-reset"));
         let restored = draft(ui, id).profile(&base).unwrap();
-        assert_eq!(restored.display, SurfacePersonalization::default());
-        assert_eq!(restored.history, SurfacePersonalization::default());
-        change(ui, id, |d| d.history.size = "72".into());
+        assert_eq!(*restored.display(), SurfacePersonalization::default());
+        assert_eq!(*restored.history(), SurfacePersonalization::default());
+        change(ui, id, |d| d.pane_mut("history").size = "72".into());
         click(&mut session, &ui.now_t("skin-edit-discard"));
         assert!(
             !ui.preview
@@ -367,7 +362,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1600).unwrap();
         session.flush().unwrap();
@@ -467,7 +462,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
         session.flush().unwrap();
@@ -483,14 +478,6 @@ mod tests {
             })
             .collect();
         assert_eq!(fonts.len(), 2, "{fonts:?}");
-        for key in ["windows-display", "windows-history"] {
-            assert!(
-                nodes
-                    .iter()
-                    .any(|n| n.label.as_deref() == Some(ui.now_t(key).as_str())),
-                "{key}"
-            );
-        }
         // The text buttons are icon buttons now, still named by their text.
         for key in ["skin-edit-reset", "skin-edit-discard", "skin-edit-save"] {
             assert!(
@@ -503,13 +490,15 @@ mod tests {
         }
 
         commit_size(&mut session, "skin-edit-size-display", "40");
-        assert_eq!(draft(ui, id).display.size, "40");
+        assert_eq!(draft(ui, id).pane("display").size, "40");
         let default = base.dialogue.text.size;
         commit_size(&mut session, "skin-edit-size-display", &default.to_string());
-        assert_eq!(draft(ui, id).display.size, "");
+        assert_eq!(draft(ui, id).pane("display").size, "");
 
         // The font list keeps a family typed before it was offered.
-        change(ui, id, |d| d.display.font = "Some Old Family".into());
+        change(ui, id, |d| {
+            d.pane_mut("display").font = "Some Old Family".into()
+        });
         session.flush().unwrap();
         assert!(
             session
@@ -517,80 +506,6 @@ mod tests {
                 .iter()
                 .any(|n| n.label.as_deref() == Some("Some Old Family")
                     || n.value.as_deref() == Some("Some Old Family")),
-        );
-    }
-
-    #[test]
-    fn resolution_field_edits_both_sides_and_its_presets_follow_the_skin() {
-        let (ui, base) = fixture();
-        let id = "nanatype.halo";
-        let doc_id = DocumentId::new(7).unwrap();
-        let mut doc = RuntimeDocument::new(doc_id);
-        let render_base = base.clone();
-        doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
-            .unwrap();
-        let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
-        session.flush().unwrap();
-        let key = "skin-edit-resolution-display";
-        let node = |session: &mut RuntimeAgentSession, role: &str, label: &str| {
-            session.flush().unwrap();
-            session
-                .accessibility_dump()
-                .into_iter()
-                .find(|n| {
-                    n.role == role
-                        && n.label.as_deref() == Some(label)
-                        && n.agent_path.as_deref().is_some_and(|p| p.ends_with(key))
-                })
-                .unwrap_or_else(|| panic!("missing {role} {label}"))
-                .id
-        };
-        let [w, h] = default_size(&base, false).map(f32::round);
-
-        // A typed width lands in the draft; the height keeps following the skin.
-        let width = node(&mut session, "text-input", &ui.now_t("skin-edit-width"));
-        session.click_node(width).unwrap();
-        session.key_press("End", "End", Default::default()).unwrap();
-        for _ in 0..5 {
-            session
-                .key_press("Backspace", "Backspace", Default::default())
-                .unwrap();
-        }
-        session.type_text("900").unwrap();
-        session
-            .key_press("Enter", "Enter", Default::default())
-            .unwrap();
-        assert_eq!(draft(ui, id).display.width, "900");
-        assert_eq!(draft(ui, id).display.height, "");
-
-        let pick = |session: &mut RuntimeAgentSession, label: String| {
-            let menu = node(session, "menu", &ui.now_t("skin-edit-size-presets"));
-            session.click_node(menu).unwrap();
-            session.flush().unwrap();
-            let item = session
-                .accessibility_dump()
-                .into_iter()
-                .find(|n| n.label.as_deref() == Some(label.as_str()))
-                .unwrap_or_else(|| panic!("missing preset {label}"))
-                .id;
-            session.click_node(item).unwrap();
-            session.flush().unwrap();
-        };
-        pick(&mut session, format!("{}% · {}×{}", 200, w * 2.0, h * 2.0));
-        assert_eq!(draft(ui, id).display.width, (w * 2.0).to_string());
-        assert_eq!(draft(ui, id).display.height, (h * 2.0).to_string());
-        // The skin's own size clears the draft, so it follows the skin again.
-        pick(
-            &mut session,
-            format!("{} · {w}×{h}", ui.now_t("common-skin-default")),
-        );
-        assert_eq!(draft(ui, id).display.width, "");
-        assert_eq!(draft(ui, id).display.height, "");
-        let history = draft(ui, id).history;
-        assert_eq!(
-            (history.width, history.height),
-            (String::new(), String::new())
         );
     }
 
@@ -661,7 +576,7 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1800).unwrap();
         session.flush().unwrap();
@@ -768,7 +683,7 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, COLUMN_MIN_W as u32, 1800).unwrap();
         session.flush().unwrap();
@@ -832,7 +747,7 @@ align = { param = "align" }
         let history = ui.history.rows_raw.get_untracked();
         let draft = ui.editor.draft.get_untracked();
         let mut edited = load_draft(&settings, &settings.skin.id, ui);
-        edited.history.size = "56".into();
+        edited.pane_mut("history").size = "56".into();
         let doc_id = DocumentId::new(2).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
@@ -960,16 +875,18 @@ align = { param = "align" }
                 [8192.0, 96.0],
                 [300.0, 240.0],
             ] {
+                let mut next = (*ui.chrome.settings.get_untracked()).clone();
+                let (mine, other) = if history {
+                    (&mut next.overlays.history, &mut next.overlays.display)
+                } else {
+                    (&mut next.overlays.display, &mut next.overlays.history)
+                };
+                mine.size = Some([w, h]);
+                other.size = None;
+                ui.chrome.settings.set(Arc::new(next));
                 change(ui, id, |d| {
-                    let (pane, other) = if history {
-                        (&mut d.history, &mut d.display)
-                    } else {
-                        (&mut d.display, &mut d.history)
-                    };
-                    pane.width = w.to_string();
-                    pane.height = h.to_string();
-                    pane.size = "200".into();
-                    *other = Pane::default();
+                    d.panes.clear();
+                    d.pane_mut(if history { "history" } else { "display" }).size = "200".into();
                 });
                 session.flush().unwrap();
                 let nodes = session.accessibility_dump();
@@ -1079,7 +996,7 @@ align = { param = "align" }
     }
 
     #[test]
-    fn both_surfaces_edit_their_own_pane_without_switching() {
+    fn the_skin_page_samples_both_and_leaves_each_components_text_to_its_page() {
         let (ui, _) = fixture();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let id = "nanatype.halo";
@@ -1111,11 +1028,19 @@ align = { param = "align" }
             "skin-edit-font-history",
         ] {
             assert!(
-                dump.iter()
+                !dump
+                    .iter()
                     .any(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key))),
-                "{key}"
+                "{key} is on the component's page"
             );
         }
+        assert!(
+            dump.iter().any(|n| n
+                .agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("skin-accent"))),
+            "the accent is the skin's"
+        );
         assert!(
             dump.iter().any(|n| {
                 n.agent_path
@@ -1139,14 +1064,6 @@ align = { param = "align" }
         ] {
             assert!(has(key), "{key} is shown");
         }
-        commit_size(&mut session, "skin-edit-size-history", "42");
-        let edited = draft(ui, id);
-        assert_eq!(edited.history.size, "42");
-        assert_eq!(edited.display.size, "");
-        commit_size(&mut session, "skin-edit-size-display", "36");
-        let edited = draft(ui, id);
-        assert_eq!(edited.display.size, "36");
-        assert_eq!(edited.history.size, "42");
     }
 
     #[test]
@@ -1188,27 +1105,6 @@ align = { param = "align" }
                 .accessibility_dump()
                 .iter()
                 .any(|n| n.label.as_deref() == Some("HISTORY"))
-        );
-    }
-
-    #[test]
-    fn an_unsaved_skin_preview_starts_from_the_windows_sizes() {
-        let (ui, base) = fixture();
-        let mut settings = (*ui.chrome.settings.get_untracked()).clone();
-        settings.overlays.display.size = Some([900.0, 240.0]);
-        settings.overlays.history.size = Some([300.0, 560.0]);
-        let d = load_draft(&settings, "other.skin", ui);
-        assert_eq!(
-            d.display
-                .parse_size(crate::ui::preview::default_size(&base, false))
-                .unwrap(),
-            settings.overlays.display.size
-        );
-        assert_eq!(
-            d.history
-                .parse_size(crate::ui::preview::default_size(&base, true))
-                .unwrap(),
-            settings.overlays.history.size
         );
     }
 }

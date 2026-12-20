@@ -190,10 +190,14 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     changed.skin.personalizations.insert(
         "nanatype.love_letter".into(),
         nanatype_settings::SkinPersonalization {
-            display: nanatype_settings::SurfacePersonalization {
-                text_size: Some(48.),
-                ..Default::default()
-            },
+            surfaces: [(
+                nanatype_settings::SURFACE_DISPLAY.to_owned(),
+                nanatype_settings::SurfacePersonalization {
+                    text_size: Some(48.),
+                    ..Default::default()
+                },
+            )]
+            .into(),
             ..Default::default()
         },
     );

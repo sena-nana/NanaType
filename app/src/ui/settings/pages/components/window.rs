@@ -348,6 +348,23 @@ fn size_control(ui: Ui, target: OverlayId) -> AnyView {
     .into_any()
 }
 
+/// Whether the display window draws a single-line subtitle bar.
+pub(super) fn single_line_row(ui: Ui) -> Row {
+    anchor_row(
+        "skins-single-line",
+        row(
+            ui,
+            "skins-single-line",
+            hint_key("skins-single-line").as_deref(),
+            switch(
+                ui,
+                crate::windows::display_single_line,
+                SettingsMsg::SetDisplaySingleLine,
+            ),
+        ),
+    )
+}
+
 /// The input window is no component, but its window sits with theirs: shown
 /// and on top.
 pub(super) fn input_section(ui: Ui) -> AnyView {

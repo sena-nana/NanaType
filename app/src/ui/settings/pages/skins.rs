@@ -111,144 +111,19 @@ pub(super) fn library(ui: Ui) -> AnyView {
     ))
 }
 
-/// The Skins page: the active skin's preview, the user's overrides and the
-/// interface's effects. The library opens from the header.
+/// The Skins page: the active skin's preview, with what the skin sets for
+/// every component (its params, presets and accent). A component's own look
+/// is on its page under Components. The library opens from the header.
 pub(super) fn skins(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
-    crate::ui::kit::sections((
-        anchor(
-            "skins",
-            section(
-                ui,
-                "skins-preview",
-                vec![block(skin_preview(ui, previewing))],
-            ),
-        ),
+    crate::ui::kit::sections((anchor(
+        "skins",
         section(
             ui,
-            "",
-            vec![anchor_row(
-                "skins-single-line",
-                row(
-                    ui,
-                    "skins-single-line",
-                    hint_key("skins-single-line").as_deref(),
-                    switch(
-                        ui,
-                        crate::windows::display_single_line,
-                        SettingsMsg::SetDisplaySingleLine,
-                    ),
-                ),
-            )],
+            "skins-preview",
+            vec![block(skin_preview(ui, previewing))],
         ),
-        section_with(
-            ui,
-            "skins-overrides",
-            vec![
-                (
-                    row(
-                        ui,
-                        "skins-override-name",
-                        None,
-                        color(
-                            ui,
-                            |sk| sk.dialogue.nameplate.color,
-                            |s| s.skin.overrides.name_color,
-                            SettingsMsg::SetSkinOverrideNameColor,
-                        ),
-                    ),
-                    None,
-                ),
-                (
-                    row(
-                        ui,
-                        "skins-override-box",
-                        None,
-                        color(
-                            ui,
-                            |sk| sk.dialogue.box_.color,
-                            |s| s.skin.overrides.box_color,
-                            SettingsMsg::SetSkinOverrideBoxColor,
-                        ),
-                    ),
-                    None,
-                ),
-                (
-                    row(
-                        ui,
-                        "skins-override-accent",
-                        None,
-                        color(
-                            ui,
-                            |sk| sk.palette().accent,
-                            |s| s.skin.overrides.accent,
-                            SettingsMsg::SetSkinOverrideAccent,
-                        ),
-                    ),
-                    None,
-                ),
-                shown_if(
-                    row(
-                        ui,
-                        "skins-override-overflow",
-                        None,
-                        select(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("skin", "skins-override-overflow-skin"),
-                                    ("clip", "skins-override-overflow-clip"),
-                                    ("scroll", "skins-override-overflow-scroll"),
-                                    ("page", "skins-override-overflow-page"),
-                                ],
-                            ),
-                            |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
-                            |v| SettingsMsg::SetSkinOverrideOverflow(Overflow::from_key(v)),
-                        ),
-                    ),
-                    move || {
-                        !ui.chrome
-                            .settings
-                            .with(|s| crate::windows::display_single_line(s))
-                    },
-                ),
-                shown_if(
-                    row_tip(
-                        ui,
-                        "skins-override-page-auto",
-                        "skins-override-page-auto-hint",
-                        slider(
-                            ui,
-                            (0.0, 10.0, 0.5),
-                            "s",
-                            |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
-                            |v| {
-                                SettingsMsg::SetSkinOverrideOverflowAutoMs(
-                                    (v > 0.0).then_some((v * 1000.0) as u32),
-                                )
-                            },
-                        ),
-                    ),
-                    move || {
-                        !ui.chrome
-                            .settings
-                            .with(|s| crate::windows::display_single_line(s))
-                    },
-                ),
-                // The button says what it does; the row needs no label.
-                (
-                    crate::ui::kit::line(
-                        (),
-                        button(ui, "skins-override-reset", || {
-                            Msg::Settings(SettingsMsg::ResetSkinOverrides)
-                        }),
-                    ),
-                    None,
-                ),
-            ],
-        ),
-    ))
+    ),))
 }
 
 pub(super) fn skins_advanced(ui: Ui) -> AnyView {

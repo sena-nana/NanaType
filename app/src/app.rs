@@ -812,13 +812,20 @@ impl App {
                 }
             }
         }
+        if sections.contains(SettingsSections::SKIN_PROFILES) {
+            self.appearance.overlay_skins.clear();
+        }
         if sections.contains(SettingsSections::SKIN) {
             self.reload_skin(false);
         } else if sections.contains(SettingsSections::SKIN_LOOK) {
             if sections.contains(SettingsSections::SKIN_PROFILE) {
                 self.register_fonts();
             }
-            self.apply_skin();
+            // A component's own text leaves the skin in use as it was, but
+            // not that component's window.
+            if !self.apply_skin() && sections.contains(SettingsSections::OVERLAY_SKINS) {
+                self.sync_overlay_skins();
+            }
         } else if sections
             .any(SettingsSections::OVERLAY_SKINS | SettingsSections::CUSTOM_OVERLAY_STRUCTURE)
         {
@@ -3077,40 +3084,6 @@ impl App {
                     set_overlay_template_in(s, &OverlayId::Display, template)
                 })
             }
-            SettingsMsg::SetSkinOverrideNameColor(color) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.overrides.name_color = color;
-                    true
-                })
-            }
-            SettingsMsg::SetSkinOverrideBoxColor(color) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.overrides.box_color = color;
-                    true
-                })
-            }
-            SettingsMsg::SetSkinOverrideAccent(color) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.overrides.accent = color;
-                    true
-                })
-            }
-            SettingsMsg::SetSkinOverrideOverflow(overflow) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.overrides.overflow = overflow;
-                    true
-                })
-            }
-            SettingsMsg::SetSkinOverrideOverflowAutoMs(ms) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.overrides.overflow_auto_ms = ms;
-                    true
-                })
-            }
-            SettingsMsg::ResetSkinOverrides => self.edit_settings(Settings::sanitize_skin, |s| {
-                s.skin.overrides = Default::default();
-                true
-            }),
             SettingsMsg::SetSkinAdvancedEffects(enabled) => {
                 self.edit_settings(Settings::sanitize_skin, |s| {
                     s.skin.advanced_effects = enabled;

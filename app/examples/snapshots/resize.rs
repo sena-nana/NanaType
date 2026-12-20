@@ -25,17 +25,17 @@ pub fn audit(
         let mut settings = (*ui.chrome.settings.get_untracked()).clone();
         settings.overlays.display.size = Some(display);
         settings.overlays.history.size = Some(history_size);
+        let text = SurfacePersonalization {
+            text_size: font,
+            line_height: font.map(|_| 1.8),
+            ..Default::default()
+        };
         let p = SkinPersonalization {
-            display: SurfacePersonalization {
-                text_size: font,
-                line_height: font.map(|_| 1.8),
-                ..Default::default()
-            },
-            history: SurfacePersonalization {
-                text_size: font,
-                line_height: font.map(|_| 1.8),
-                ..Default::default()
-            },
+            surfaces: [
+                (nanatype_settings::SURFACE_DISPLAY.to_owned(), text.clone()),
+                (nanatype_settings::SURFACE_HISTORY.to_owned(), text),
+            ]
+            .into(),
             ..Default::default()
         };
         settings

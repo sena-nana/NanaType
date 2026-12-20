@@ -491,24 +491,17 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    // Removing the card turns lyrics off; the "+" brings it back.
-    let head = CardHead::new(ti::MUSIC, ui.now_t("wb-lyrics"))
-        .action(super::head_action(
-            "input-lyrics-card-remove",
-            ti::X,
-            ui.now_t("cards-remove"),
-            true,
-            || Msg::Lyrics(LyricsMsg::ToggleEnabled),
-        ))
-        .settings(
-            "input-lyrics-open-settings",
-            ui.now_t("lyrics-open-settings"),
-            || {
-                Msg::Window(WindowMsg::SettingsTarget {
-                    route: SettingsRoute::Stream(StreamTab::Lyrics),
-                    advanced: false,
-                })
-            },
-        );
+    // Lyrics are a component: they are turned off from their page under
+    // Settings › Components, which "+" › Manage components opens.
+    let head = CardHead::new(ti::MUSIC, ui.now_t("wb-lyrics")).settings(
+        "input-lyrics-open-settings",
+        ui.now_t("lyrics-open-settings"),
+        || {
+            Msg::Window(WindowMsg::SettingsTarget {
+                route: SettingsRoute::Stream(StreamTab::Lyrics),
+                advanced: false,
+            })
+        },
+    );
     overlay_card_shell("input-overlay-lyrics", head, body)
 }

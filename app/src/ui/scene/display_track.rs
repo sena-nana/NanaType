@@ -249,7 +249,11 @@ fn resolve_ctx_dialogue(
     let [w, h] = display.canvas_size(scene, chrome, &ctx.skin);
     let (mut resolved, left) = chrome.settings.with(|s| {
         (
-            crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides),
+            crate::skin_theme::resolve_dialogue(
+                &ctx.skin,
+                (w, h),
+                &crate::skin_theme::overrides_for(s, &ctx.skin.meta.id),
+            ),
             display.overlay.with(|id| id.name_on_left(s, &ctx.skin)),
         )
     });

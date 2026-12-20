@@ -45,7 +45,7 @@ Ongoing effects can be nested, e.g. `[wave][rainbow]波浪彩虹[/rainbow][/wave
 | `[pause auto=2000]` | Stop, then continue automatically after 2 seconds |
 | `[page]` | Wait for continue, then clear the display and carry on from the top of the box |
 
-When a line is taller than the display, the skin's `overflow` decides what happens (overridable in **Settings › Skins › When text overflows**): `scroll` scrolls everything up a line once typing reaches the bottom of the box (default), `page` waits for continue after each full page and then turns the page (as if `[page]` were inserted automatically), and `clip` simply cuts it off.
+When a line is taller than the display, the skin's `overflow` decides what happens (overridable per skin on the display box's page, **Settings › Look & Playback › Components › Display › When text overflows**): `scroll` scrolls everything up a line once typing reaches the bottom of the box (default), `page` waits for continue after each full page and then turns the page (as if `[page]` were inserted automatically), and `clip` simply cuts it off.
 
 ## Sounds, expressions and the screen
 

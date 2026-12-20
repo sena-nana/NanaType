@@ -213,7 +213,7 @@ const ENTRIES: &[Entry] = &[
         id: "skins",
         title_key: "settings-subtab-skins",
         hint_key: None,
-        aliases: "skin theme library override color font overflow 皮肤 皮肤库 个性化 字体 スキン",
+        aliases: "skin theme library accent params preset 皮肤 皮肤库 主题 强调色 参数 预设 スキン",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
         advanced: false,
         anchor_id: "skins",
@@ -223,7 +223,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "font-import",
         hint_key: None,
         aliases: "font family typeface ttf otf 字体 字体导入 フォント",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "font-import",
     },
@@ -232,7 +232,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "skins-single-line",
         hint_key: Some("skins-single-line-hint"),
         aliases: "single line subtitle ticker bar 单行 字幕 字幕条 一行 テロップ",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "skins-single-line",
     },
@@ -307,6 +307,15 @@ const ENTRIES: &[Entry] = &[
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "components",
+    },
+    Entry {
+        id: "component-look",
+        title_key: "components-look",
+        hint_key: None,
+        aliases: "font size color name plate box overflow page accent dialogue 字体 字号 颜色 名牌 姓名框 展示框颜色 超出 翻页 文本框 字型 顏色 フォント 名前 色",
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+        advanced: false,
+        anchor_id: "component-look",
     },
     Entry {
         id: "windows-background",
@@ -626,8 +635,15 @@ pub fn result_ids() -> Vec<&'static str> {
 pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
     let e = ENTRIES.iter().find(|e| e.id == id)?;
     // The dialogue's own window settings sit on its page under Components.
-    let component = matches!(e.anchor_id, "windows-background" | "windows-vertical-text")
-        .then_some(super::BuiltinComponent::Display);
+    let component = matches!(
+        e.anchor_id,
+        "windows-background"
+            | "windows-vertical-text"
+            | "font-import"
+            | "skins-single-line"
+            | "component-look"
+    )
+    .then_some(super::BuiltinComponent::Display);
     let anchor = super::SettingsAnchor {
         route: e.route,
         advanced: e.advanced,

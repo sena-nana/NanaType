@@ -402,7 +402,6 @@ struct LogSettings {
     advanced_effects: bool,
     motion: bool,
     skin: String,
-    overrides: nanatype_settings::SkinOverrides,
     personalization: Option<nanatype_settings::SkinPersonalization>,
 }
 
@@ -419,7 +418,6 @@ impl LogSettings {
             advanced_effects: s.skin.advanced_effects,
             motion: s.skin.motion,
             skin: s.skin.id.clone(),
-            overrides: s.skin.overrides.clone(),
             personalization: s.skin.personalizations.get(&s.skin.id).cloned(),
         }
     }

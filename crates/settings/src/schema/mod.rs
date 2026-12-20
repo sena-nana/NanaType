@@ -58,10 +58,11 @@ pub use playback::{
 pub(crate) use skin::valid_template_id;
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, InputWindowSettings, Lock, MAX_CUSTOM_OVERLAYS,
-    MAX_SCENE_RULES, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN,
-    ObsLink, OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays, SKIN_FRAME_RATES,
-    SKIN_PART_SCALE, SceneCharacter, SceneOverlayConfig, SkinOverrides, SkinPersonalization,
-    SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
+    MAX_SCENE_RULES, MAX_SKIN_PARAMS, MAX_SURFACES, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT,
+    OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays,
+    SKIN_FRAME_RATES, SKIN_PART_SCALE, SURFACE_DISPLAY, SURFACE_HISTORY, SceneCharacter,
+    SceneOverlayConfig, SkinOverrides, SkinPersonalization, SkinSettings, SpoutOutput,
+    SurfacePersonalization, fit_output_size,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 16;

@@ -83,6 +83,9 @@ impl SettingsSections {
     pub const OVERLAY_LOCKED_NEWLY: Self = Self(1 << 35);
     pub const CUSTOM_OVERLAY_GEOMETRY: Self = Self(1 << 36);
     pub const SCRIPT: Self = Self(1 << 37);
+    /// Some skin's profile changed: the windows drawn in another skin than
+    /// the one in use prepare theirs again.
+    pub const SKIN_PROFILES: Self = Self(1 << 38);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -177,8 +180,11 @@ impl SettingsSections {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
-        if prev.skin.overrides != next.skin.overrides {
-            s.insert(Self::SKIN_LOOK);
+        // Another skin's profile: a window drawn in that skin, or its own
+        // text in any skin.
+        if prev.skin.personalizations != next.skin.personalizations {
+            s.insert(Self::OVERLAY_SKINS);
+            s.insert(Self::SKIN_PROFILES);
         }
         if prev.skin.hot_reload != next.skin.hot_reload {
             s.insert(Self::SKIN_WATCH);

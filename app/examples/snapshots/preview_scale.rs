@@ -16,11 +16,13 @@ pub fn audit(ui: Ui, out: &std::path::Path, theme: Arc<nana_ui::CompiledTheme>) 
         ("maximum-square", [8192, 8192], 200),
         ("maximum-width", [8192, 96], 48),
     ] {
+        let mut sized = (*ui.chrome.settings.get_untracked()).clone();
+        sized.overlays.display.size = Some([w as f32, h as f32]);
+        sized.overlays.history.size = Some([w as f32, h as f32]);
+        ui.chrome.settings.set(std::sync::Arc::new(sized));
         let mut draft = settings::preview::load_draft(&ui.chrome.settings.get_untracked(), &id, ui);
-        for pane in [&mut draft.display, &mut draft.history] {
-            pane.width = w.to_string();
-            pane.height = h.to_string();
-            pane.size = font.to_string();
+        for key in ["display", "history"] {
+            draft.pane_mut(key).size = font.to_string();
         }
         ui.preview.skin_drafts.update(|drafts| {
             drafts.insert(id.clone(), draft);

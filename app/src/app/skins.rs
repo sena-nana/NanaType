@@ -168,14 +168,15 @@ impl App {
         name.insert(locale.tag().to_owned(), format!("{base_name} *"));
         // Bake the current personalisation into the copy.
         let mut over = TomlTable::new();
-        let profile = self.settings.skin.personalizations.get(base).cloned();
-        let bake_overrides = base == self.settings.skin.id;
-        let global = if bake_overrides {
-            self.settings.skin.overrides.clone()
-        } else {
-            Default::default()
-        };
-        let o = &global;
+        let mut profile = self.settings.skin.personalizations.get(base).cloned();
+        // The profile's colours become the copy's own, so the copy carries
+        // the look on its own and its profile starts without them.
+        let o = &profile.as_ref().map(|p| p.overrides()).unwrap_or_default();
+        if let Some(p) = profile.as_mut() {
+            p.name_color = None;
+            p.box_color = None;
+            p.accent = None;
+        }
         let mut dialogue = TomlTable::new();
         if let Some(c) = o.box_color {
             let mut b = TomlTable::new();
@@ -195,7 +196,6 @@ impl App {
             ch.insert("accent".into(), c.to_hex().into());
             over.insert("chrome".into(), ch.into());
         }
-        let mut profile = profile;
         // Param values become the copy's defaults, so the copy carries the
         // look on its own and its profile starts without them.
         if let Some(p) = profile.as_mut().filter(|p| !p.params.is_empty()) {
@@ -220,9 +220,6 @@ impl App {
                     next.skin.personalizations.insert(id.clone(), profile);
                 }
                 next.skin.id = id;
-                if bake_overrides {
-                    next.skin.overrides = Default::default();
-                }
                 self.commit_settings(next);
                 crate::shell::reveal(&dir);
             }

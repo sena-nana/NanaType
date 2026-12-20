@@ -38,7 +38,7 @@ mod speech;
 pub use self::about::font_licence_panel;
 pub use self::backup::import_dialog;
 pub use self::characters::open as open_characters;
-pub(crate) use self::components::{component_name, scene_template_params, scene_templates};
+pub(crate) use self::components::component_name;
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
 
@@ -69,7 +69,7 @@ use nana_ui_core::{
     AlignSpec, JustifySpec, LengthSpec, PositionSpec, RadiusTier, SemanticColorRole,
 };
 use nana_ui_core::{ControlSize, StatusTone};
-use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
+use nanatype_model::{AfterLine, EntranceKind, Rgba8, VtsReset};
 use nanatype_playback::QueuePolicy;
 use nanatype_settings::{
     CaptureBackground, ChromeMode, ContrastMode, HideLatest, HistoryDirection, HistorySync,

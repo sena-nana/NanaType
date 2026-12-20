@@ -192,6 +192,12 @@ impl OverlayId {
         }
     }
 
+    /// The skin profile key of this window's own text
+    /// ([`nanatype_settings::SkinPersonalization::surfaces`]).
+    pub fn surface_key(&self) -> Cow<'_, str> {
+        self.key()
+    }
+
     pub fn tag(&self) -> Cow<'_, str> {
         match self.fixed_meta() {
             Some(meta) => Cow::Borrowed(meta.tag),

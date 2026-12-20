@@ -25,7 +25,9 @@ pub const OUTPUT_MAX_SHORT: u32 = 1080;
 /// The smallest side an output has.
 pub const OUTPUT_MIN: u32 = 16;
 
-/// User tweaks applied on top of the active skin.
+/// The colours and overflow a profile sets over its skin
+/// ([`SkinPersonalization::overrides`]). Earlier versions kept one set for
+/// every skin in [`SkinSettings`]; loading moves it into the skin in use.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SurfacePersonalization {
@@ -36,6 +38,10 @@ pub struct SurfacePersonalization {
 }
 
 impl SurfacePersonalization {
+    pub fn is_empty(&self) -> bool {
+        *self == NO_SURFACE
+    }
+
     pub fn valid(&self) -> bool {
         self.text_size
             .is_none_or(|v| v.is_finite() && (8.0..=200.0).contains(&v))
@@ -69,18 +75,27 @@ impl SurfacePersonalization {
     }
 }
 
+/// The profile key of the display window's surface.
+pub const SURFACE_DISPLAY: &str = "display";
+/// The profile key of the history window's surface.
+pub const SURFACE_HISTORY: &str = "history";
+/// Most surfaces one profile keeps: the built-in windows and every scene.
+pub const MAX_SURFACES: usize = MAX_CUSTOM_OVERLAYS + 4;
+const MAX_SURFACE_KEY_BYTES: usize = 64;
+
+/// What the user set for one skin: its text, per component, and its
+/// colours, overflow and parts. `None` fields follow the skin.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredPersonalization")]
 pub struct SkinPersonalization {
-    pub display: SurfacePersonalization,
-    pub history: SurfacePersonalization,
+    /// Text per component instance: [`SURFACE_DISPLAY`], [`SURFACE_HISTORY`],
+    /// `danmaku`, `lyrics` or a custom scene's id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub surfaces: BTreeMap<String, SurfacePersonalization>,
     /// Values for the skin's declared params that differ from its defaults.
     /// The skin's schema checks them when applied; a value it refuses falls
     /// back to the default, so this map never needs a migration.
-    #[serde(
-        skip_serializing_if = "BTreeMap::is_empty",
-        deserialize_with = "lenient_params"
-    )]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, ParamValue>,
     /// `Some(false)` hides the dialogue name plate; `None` leaves it to the skin.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,7 +107,68 @@ pub struct SkinPersonalization {
     /// ([`SKIN_PART_SCALE`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decor_scale: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_color: Option<Rgba8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub box_color: Option<Rgba8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<Rgba8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<Overflow>,
+    /// In page mode, turn a full page on its own after this many ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overflow_auto_ms: Option<u32>,
 }
+
+/// A profile as files hold it: earlier versions kept the two windows' text
+/// in `display` and `history` instead of in `surfaces`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredPersonalization {
+    surfaces: BTreeMap<String, SurfacePersonalization>,
+    display: Option<SurfacePersonalization>,
+    history: Option<SurfacePersonalization>,
+    #[serde(deserialize_with = "lenient_params")]
+    params: BTreeMap<String, ParamValue>,
+    name_visible: Option<bool>,
+    name_scale: Option<f32>,
+    decor_scale: Option<f32>,
+    name_color: Option<Rgba8>,
+    box_color: Option<Rgba8>,
+    accent: Option<Rgba8>,
+    overflow: Option<Overflow>,
+    overflow_auto_ms: Option<u32>,
+}
+
+impl From<StoredPersonalization> for SkinPersonalization {
+    fn from(s: StoredPersonalization) -> Self {
+        let mut surfaces = s.surfaces;
+        for (key, legacy) in [(SURFACE_DISPLAY, s.display), (SURFACE_HISTORY, s.history)] {
+            if let Some(p) = legacy.filter(|p| !p.is_empty()) {
+                surfaces.entry(key.to_owned()).or_insert(p);
+            }
+        }
+        Self {
+            surfaces,
+            params: s.params,
+            name_visible: s.name_visible,
+            name_scale: s.name_scale,
+            decor_scale: s.decor_scale,
+            name_color: s.name_color,
+            box_color: s.box_color,
+            accent: s.accent,
+            overflow: s.overflow,
+            overflow_auto_ms: s.overflow_auto_ms,
+        }
+    }
+}
+
+const NO_SURFACE: SurfacePersonalization = SurfacePersonalization {
+    font_family: None,
+    text_size: None,
+    line_height: None,
+    text_color: None,
+};
 
 /// Whether `v` is a part scale a profile keeps: in [`SKIN_PART_SCALE`].
 fn part_scale_valid(v: Option<f32>) -> bool {
@@ -141,10 +217,55 @@ fn lenient_params<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
+fn surface_key_valid(key: &str) -> bool {
+    !key.is_empty() && key.len() <= MAX_SURFACE_KEY_BYTES
+}
+
 impl SkinPersonalization {
+    /// The text set for component `key`, or none.
+    pub fn surface(&self, key: &str) -> &SurfacePersonalization {
+        self.surfaces.get(key).unwrap_or(&NO_SURFACE)
+    }
+
+    /// Component `key`'s text, to change.
+    pub fn surface_mut(&mut self, key: &str) -> &mut SurfacePersonalization {
+        self.surfaces.entry(key.to_owned()).or_default()
+    }
+
+    pub fn display(&self) -> &SurfacePersonalization {
+        self.surface(SURFACE_DISPLAY)
+    }
+
+    pub fn history(&self) -> &SurfacePersonalization {
+        self.surface(SURFACE_HISTORY)
+    }
+
+    /// The colours and overflow this profile sets over its skin.
+    pub fn overrides(&self) -> SkinOverrides {
+        SkinOverrides {
+            name_color: self.name_color,
+            box_color: self.box_color,
+            accent: self.accent,
+            overflow: self.overflow,
+            overflow_auto_ms: self.overflow_auto_ms,
+        }
+    }
+
+    /// Take the colours and overflow of `o` this profile does not set itself.
+    fn adopt(&mut self, o: &SkinOverrides) {
+        self.name_color = self.name_color.or(o.name_color);
+        self.box_color = self.box_color.or(o.box_color);
+        self.accent = self.accent.or(o.accent);
+        self.overflow = self.overflow.or(o.overflow);
+        self.overflow_auto_ms = self.overflow_auto_ms.or(o.overflow_auto_ms);
+    }
+
     pub fn valid(&self) -> bool {
-        self.display.valid()
-            && self.history.valid()
+        self.surfaces.len() <= MAX_SURFACES
+            && self
+                .surfaces
+                .iter()
+                .all(|(k, p)| surface_key_valid(k) && p.valid())
             && self.params.len() <= MAX_SKIN_PARAMS
             && self.params.iter().all(|(id, v)| param_entry_valid(id, v))
             && part_scale_valid(self.name_scale)
@@ -152,8 +273,17 @@ impl SkinPersonalization {
     }
 
     pub(crate) fn sanitize(&mut self) -> bool {
-        let mut dirty = self.display.sanitize();
-        dirty |= self.history.sanitize();
+        let mut dirty = false;
+        let before = self.surfaces.len();
+        self.surfaces.retain(|k, _| surface_key_valid(k));
+        for p in self.surfaces.values_mut() {
+            dirty |= p.sanitize();
+        }
+        self.surfaces.retain(|_, p| !p.is_empty());
+        while self.surfaces.len() > MAX_SURFACES {
+            self.surfaces.pop_last();
+        }
+        dirty |= self.surfaces.len() != before;
         let before = self.params.len();
         self.params.retain(|id, v| param_entry_valid(id, v));
         while self.params.len() > MAX_SKIN_PARAMS {
@@ -196,8 +326,11 @@ pub struct SkinSettings {
     /// Typing and other glyph motion are not held to it.
     pub frame_rate: u32,
     pub id: String,
-    pub overrides: SkinOverrides,
-    /// An entry replaces legacy body overrides; None fields mean skin defaults.
+    /// Colours and overflow set over every skin by earlier versions; moved
+    /// into the profile of the skin in use on load.
+    #[serde(rename = "overrides", skip_serializing_if = "SkinOverrides::is_empty")]
+    pub legacy_overrides: SkinOverrides,
+    /// What the user set for each skin, by skin id.
     pub personalizations: BTreeMap<String, SkinPersonalization>,
     /// Reload folder skins when their files change (for skin authors).
     pub hot_reload: bool,
@@ -210,7 +343,7 @@ impl Default for SkinSettings {
             motion: true,
             frame_rate: SKIN_FRAME_RATES[0],
             id: DEFAULT_SKIN.into(),
-            overrides: SkinOverrides::default(),
+            legacy_overrides: SkinOverrides::default(),
             personalizations: BTreeMap::new(),
             hot_reload: false,
         }
@@ -229,6 +362,14 @@ impl SkinSettings {
         }
         if self.id.is_empty() {
             self.id = DEFAULT_SKIN.into();
+            dirty = true;
+        }
+        if !self.legacy_overrides.is_empty() {
+            let o = std::mem::take(&mut self.legacy_overrides);
+            self.personalizations
+                .entry(self.id.clone())
+                .or_default()
+                .adopt(&o);
             dirty = true;
         }
         dirty
