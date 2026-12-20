@@ -1810,3 +1810,25 @@ fn input_composer_card_focus_uses_neutral_border() {
         Some(nana_ui_core::SemanticColorRole::FocusBorder)
     );
 }
+
+/// A labeled card capsule's button sits inside the capsule's hairline:
+/// 28 tall less a pixel each side. The small button's theme floor (28) used
+/// to outgrow that, and its hover fill ran over the capsule's border.
+#[test]
+fn card_capsule_button_stays_inside_its_border() {
+    let mut settings = compact_settings();
+    settings.lyrics.enabled = true;
+    let ui = Ui::new(
+        Arc::new(settings),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    for themed in [false, true] {
+        let mut session = common::session()
+            .themed(themed)
+            .mount(640, 380, move || input::input_window(ui));
+        settle(&mut session);
+        let button = keyed(&session, "input-card-lyrics").bounds;
+        assert_eq!(button.height, 26.0, "themed = {themed}");
+    }
+}

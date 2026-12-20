@@ -329,10 +329,15 @@ pub(super) fn capsule(
         .kind(ButtonKind::Ghost)
         .size(ControlSize::Small);
     let mut base = b.style.clone();
+    // The small size's floor is a theme step (28 in the default theme) that
+    // every theme install writes back over a literal `min_height`: left on,
+    // it outgrew the height below and the hover fill ran over the border.
+    base.set_control_height(None);
     {
         let l = Arc::make_mut(&mut base.layout);
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
+        // Inside the capsule's hairline.
         l.height = Some(LengthSpec::Px(CAPSULE_H - 2.0 * kit::HAIRLINE));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(1.0);
