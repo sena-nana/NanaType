@@ -1022,6 +1022,8 @@ fn compile_concrete_element(
                 when,
                 layout,
                 kind: TemplateNodeKind::DisplayTrack {
+                    single_line: has_bool_attr(attrs, "single-line")
+                        || has_bool_attr(attrs, "single_line"),
                     children: compiled_children,
                 },
             }

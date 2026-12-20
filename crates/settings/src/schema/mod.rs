@@ -15,7 +15,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(crate) use general::migrate_legacy;
+/// Move settings files from before a format change over to it, on load
+/// and import.
+pub(crate) fn migrate_legacy(value: &mut Value) {
+    general::migrate_legacy(value);
+    skin::migrate_single_line(value);
+}
 pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
     ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,
@@ -36,7 +41,7 @@ pub use interaction::{
 };
 pub use lyrics::{
     LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode, MAX_LYRICS_BLOCKED_APPS,
+    LyricsSecondaryLine, LyricsSettings, MAX_LYRICS_BLOCKED_APPS,
 };
 pub use playback::{
     BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,

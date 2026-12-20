@@ -350,7 +350,8 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
             rebuilt = true;
         }
         if single_line {
-            settings.skin.single_line = true;
+            settings.overlays.display.template =
+                Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.to_owned());
             settings.skin.overrides.overflow = None;
             rebuilt = true;
         }
@@ -371,6 +372,8 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
                 &settings,
                 &skin,
             ));
+            let restore = prepared.dialogue.overflow;
+            let prepared = nanatype::skin_theme::for_window(prepared, single_line, restore);
             scene.ui.chrome.settings.set(Arc::new(settings.clone()));
             scene.ui.display.skin.set(prepared.clone());
             core = nanatype::core_bridge::core_from_settings(&settings, &prepared);

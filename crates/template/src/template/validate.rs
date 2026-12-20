@@ -500,7 +500,7 @@ fn validate_node<'a>(
                 }
             }
         }
-        TemplateNodeKind::DisplayTrack { children }
+        TemplateNodeKind::DisplayTrack { children, .. }
         | TemplateNodeKind::LogFeed { children, .. } => {
             for (i, c) in children.iter().enumerate() {
                 validate_node(

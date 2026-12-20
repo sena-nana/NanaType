@@ -100,8 +100,12 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(kit::switch_row(
             ui.now_t("skins-single-line"),
             "input-single-line-toggle",
-            move || ui.chrome.settings.with(|s| s.skin.single_line),
-            |v| Msg::Settings(SettingsMsg::SetSkinSingleLine(v)),
+            move || {
+                ui.chrome
+                    .settings
+                    .with(|s| crate::windows::display_single_line(s))
+            },
+            |v| Msg::Settings(SettingsMsg::SetDisplaySingleLine(v)),
         ));
 
     let body = widget(

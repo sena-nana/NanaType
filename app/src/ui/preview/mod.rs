@@ -167,7 +167,8 @@ fn preview_text_exit_ms(skin: &PreparedSkin, materials_enabled: bool) -> u16 {
 }
 
 /// Populate `ready.channel` with the preview sample line and route the Display
-/// preview through [`super::scene::render_scene`] with `TEMPLATE_DIALOGUE`.
+/// preview through [`super::scene::render_scene`] with `TEMPLATE_DIALOGUE`, or
+/// `TEMPLATE_SUBTITLE_LINE` when the display window draws a single-line bar.
 fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> AnyView {
     let skin = &ready.skin;
     let preview_name = chrome.now_t("skins-preview-name");
@@ -224,12 +225,16 @@ fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> A
         .set(preview_text_exit_ms(skin, materials_enabled));
     ready.channel.display.set(Arc::new(display));
 
-    let template =
-        nanatype_skin::resolve_template(nanatype_template::TEMPLATE_DIALOGUE, skin, None)
-            .map(|resolved| Arc::new(resolved.spec.clone()))
-            .expect("the dialogue template is built in");
+    let single_line = skin.dialogue.overflow.unwrapped();
+    let template_id = if single_line {
+        nanatype_template::TEMPLATE_SUBTITLE_LINE
+    } else {
+        nanatype_template::TEMPLATE_DIALOGUE
+    };
+    let template = nanatype_skin::resolve_template(template_id, skin, None)
+        .map(|resolved| Arc::new(resolved.spec.clone()))
+        .expect("the dialogue templates are built in");
     let settings = ready.preview.chrome.settings.get_untracked();
-    let single_line = settings.skin.single_line;
     let is_vertical = crate::windows::OverlayId::Display.vertical_text(&settings, skin);
     super::scene::render_scene(super::scene::SceneInput {
         stage: ready.preview,
@@ -331,6 +336,9 @@ fn sample_stage(
         &Default::default(),
         chrome.locale.get_untracked().tag(),
     ));
+    let single_line = crate::windows::OverlayId::Display.single_line(&settings, &skin, None);
+    let restore = skin.dialogue.overflow;
+    let skin = crate::skin_theme::for_window(skin, single_line, restore);
     let settings = Arc::new(settings);
     let display = crate::canvas::size_of(&crate::windows::OverlayId::Display, &skin, &settings);
     let history = crate::canvas::size_of(&crate::windows::OverlayId::History, &skin, &settings);
@@ -950,9 +958,12 @@ pub fn stage_pair(
                 draft_in(preview, chrome, &sample_id),
                 chrome.chrome_dark.get(),
                 chrome.shader_preview.get(),
-                chrome
-                    .settings
-                    .with(|s| (s.skin.single_line, s.skin.overrides.clone())),
+                chrome.settings.with(|s| {
+                    (
+                        s.overlays.display.template.clone(),
+                        s.skin.overrides.clone(),
+                    )
+                }),
             )
         },
         move |(draft, dark, _, _)| {

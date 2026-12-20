@@ -674,6 +674,34 @@ defineMeta({ name: "Widget", default_size: [300, 120] });
 }
 
 #[test]
+fn single_line_display_track_marks_the_subtitle_line_template_only() {
+    use crate::{TEMPLATE_DIALOGUE, TEMPLATE_SUBTITLE_LINE, TemplateNodeKind, builtin_templates};
+
+    let builtins = builtin_templates();
+    let subtitle = builtins.get(TEMPLATE_SUBTITLE_LINE).unwrap();
+    assert!(matches!(
+        &subtitle.root.kind,
+        TemplateNodeKind::DisplayTrack { single_line: true, children } if children.len() == 1
+    ));
+    assert!(subtitle.single_line_display());
+    assert!(subtitle.uses_display_track());
+    assert!(subtitle.used_components.is_empty());
+    assert!(!builtins[TEMPLATE_DIALOGUE].single_line_display());
+    for (id, spec) in builtins {
+        if id != TEMPLATE_SUBTITLE_LINE {
+            assert!(!spec.single_line_display(), "{id}");
+        }
+    }
+
+    let compiled = compile_sfc(
+        "nested.vue",
+        "<template><Box><display-track single_line /></Box></template>",
+    )
+    .unwrap();
+    assert!(compiled.spec.single_line_display());
+}
+
+#[test]
 fn builtin_declarative_primitives_compile_while_removed_tags_are_rejected() {
     use crate::{
         LogFeedKind, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateNodeKind,
@@ -684,7 +712,7 @@ fn builtin_declarative_primitives_compile_while_removed_tags_are_rejected() {
     let dialogue = builtins.get(TEMPLATE_DIALOGUE).unwrap();
     assert!(matches!(
         &dialogue.root.kind,
-        TemplateNodeKind::DisplayTrack { children }
+        TemplateNodeKind::DisplayTrack { children, .. }
             if matches!(
                 children.as_slice(),
                 [node] if matches!(

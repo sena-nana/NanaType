@@ -13,7 +13,6 @@ use nanatype_skin::{FontSpec, PreparedSkin, Skin, SkinLoweringOptions, SurfaceTe
 fn lowering_options(
     o: &SkinOverrides,
     profile: Option<&nanatype_settings::SkinPersonalization>,
-    single_line: bool,
 ) -> SkinLoweringOptions {
     let mut opts = SkinLoweringOptions {
         box_color: o.box_color,
@@ -21,7 +20,6 @@ fn lowering_options(
         accent: o.accent,
         overflow: o.overflow,
         overflow_auto_ms: o.overflow_auto_ms,
-        single_line,
         ..Default::default()
     };
     if let Some(p) = profile {
@@ -52,7 +50,7 @@ pub fn with_overrides(skin: &PreparedSkin, o: &SkinOverrides) -> PreparedSkin {
     if o.is_empty() {
         return skin.clone();
     }
-    let opts = lowering_options(o, None, false);
+    let opts = lowering_options(o, None);
     nanatype_skin::lower_skin(skin, &opts, env!("CARGO_PKG_VERSION")).0
 }
 
@@ -133,8 +131,31 @@ pub fn personalized_with_diagnostics(
     id: &str,
 ) -> (PreparedSkin, Vec<nanatype_pkg::SkinDiagnostic>) {
     let profile = settings.skin.personalizations.get(id);
-    let opts = lowering_options(&settings.skin.overrides, profile, settings.skin.single_line);
+    let opts = lowering_options(&settings.skin.overrides, profile);
     nanatype_skin::lower_skin(base, &opts, env!("CARGO_PKG_VERSION"))
+}
+
+/// `skin` as a window draws it: a single-line subtitle bar (ticker overflow,
+/// which picks the skin's `responsive.single_line` layout) when the window's
+/// template asks for one (`<DisplayTrack single-line>`), else with `restore`,
+/// the overflow the skin has for every other template. Unchanged skins are
+/// shared, not cloned.
+pub fn for_window(
+    skin: std::sync::Arc<PreparedSkin>,
+    single_line: bool,
+    restore: nanatype_model::Overflow,
+) -> std::sync::Arc<PreparedSkin> {
+    let want = if single_line {
+        nanatype_model::Overflow::Ticker
+    } else {
+        restore
+    };
+    if skin.dialogue.overflow == want {
+        return skin;
+    }
+    let mut next = (*skin).clone();
+    next.dialogue.overflow = want;
+    std::sync::Arc::new(next)
 }
 
 /// The skin as drawn: the user's personalisation applied, and each font
@@ -610,17 +631,26 @@ mod tests {
     }
 
     #[test]
-    fn single_line_setting_forces_ticker_without_erasing_overflow_override() {
+    fn single_line_template_forces_ticker_without_erasing_overflow_override() {
+        use nanatype_model::Overflow;
+        use std::sync::Arc;
+
         let skin = PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
-        settings.skin.overrides.overflow = Some(nanatype_model::Overflow::Page);
-        settings.skin.single_line = true;
-        let on = personalized(&skin, &settings, "test");
-        assert_eq!(on.dialogue.overflow, nanatype_model::Overflow::Ticker);
+        settings.skin.overrides.overflow = Some(Overflow::Page);
+        let plain = Arc::new(personalized(&skin, &settings, "test"));
+        assert_eq!(plain.dialogue.overflow, Overflow::Page);
 
-        settings.skin.single_line = false;
-        let off = personalized(&skin, &settings, "test");
-        assert_eq!(off.dialogue.overflow, nanatype_model::Overflow::Page);
+        let on = for_window(plain.clone(), true, Overflow::Page);
+        assert_eq!(on.dialogue.overflow, Overflow::Ticker);
+        assert!(on.dialogue.overflow.unwrapped());
+
+        let off = for_window(on, false, Overflow::Page);
+        assert_eq!(off.dialogue.overflow, Overflow::Page);
+        assert!(
+            Arc::ptr_eq(&for_window(plain.clone(), false, Overflow::Page), &plain),
+            "an unchanged skin is shared"
+        );
     }
 
     #[test]

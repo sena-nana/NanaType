@@ -291,7 +291,7 @@ defineParams({
 | `NanaListItem` | 列表项容器 |
 | `NanaAlert` | 强调提示或感谢弹窗 |
 | `NanaStat` | 标签、主数值和变化值 |
-| `DisplayTrack` / `RichTextReveal` | 宿主标准对话渲染器的内置声明式原语 |
+| `DisplayTrack` / `RichTextReveal` | 宿主标准对话渲染器的内置声明式原语；`<DisplayTrack single-line>` 让运行它的窗口画成单行字幕条（内置模板 `nanatype.subtitle_line` 就是这样写的） |
 | `LogFeed` | 宿主标准历史/弹幕日志渲染器的内置声明式原语；`feed="history"` 或 `"danmaku"` |
 | `NanaCanvas` | 绑定 `id` 的受限 2D 画布 |
 
@@ -345,7 +345,7 @@ defineParams({
 | `param.*` | 当前模板由 `defineParams` 声明的参数 |
 | `state.*` | 本包脚本通过 `reactive` / `exportBinding` 导出的状态 |
 | `plugin.<包ID>.*` | 另一个已启用脚本包导出的状态（字段由那个包声明） |
-| `overlay.*` | 当前悬浮窗的宽高、横竖排与单行状态 |
+| `overlay.*` | 当前悬浮窗的宽高、横竖排与单行状态（窗口模板含 `<DisplayTrack single-line>` 时为单行） |
 
 可空对象通常同时提供 `has_*` 布尔字段，例如 `media.has_cover`、`media.has_track`、`chat.has_superchats`、`chat.vote.has_timer`、`stream.has_todos`。`chat.supporters`、`chat.messages`、`chat.superchats`、`chat.keywords`、`chat.songs`、`chat.vote.options`、`stream.todos` 等列表项字段见类型声明。胶囊、条目或列表项自身的 `item.*` 只在对应 `v-for` 子树上使用。
 

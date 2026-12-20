@@ -347,7 +347,14 @@ pub enum TemplateNodeKind {
     },
     /// Animated display track stage hosting presence/entrance/exit motion,
     /// responsive dialogue surface chrome, and its child content slot.
-    DisplayTrack { children: Vec<TemplateNode> },
+    DisplayTrack {
+        /// Draw the line as a single-line subtitle bar: the skin's
+        /// `responsive.single_line` layout, ticker overflow, no name plate,
+        /// portrait or reply quote. The window running the template takes
+        /// this from it (`<DisplayTrack single-line>`).
+        single_line: bool,
+        children: Vec<TemplateNode>,
+    },
     /// Scrollable host message log feed (`history` or `danmaku`) with panel
     /// chrome, optional inline search, grouped rows, and age fade.
     LogFeed {
@@ -549,6 +556,27 @@ impl TemplateSpec {
         walk(&self.root)
     }
 
+    /// Whether this template draws the dialogue as a single-line subtitle bar
+    /// (a `<DisplayTrack single-line>` anywhere in its tree).
+    pub fn single_line_display(&self) -> bool {
+        fn walk(node: &TemplateNode) -> bool {
+            match &node.kind {
+                TemplateNodeKind::DisplayTrack { single_line, .. } => *single_line,
+                TemplateNodeKind::Box { children, .. }
+                | TemplateNodeKind::Row { children, .. }
+                | TemplateNodeKind::Column { children, .. }
+                | TemplateNodeKind::Marquee { children, .. }
+                | TemplateNodeKind::LogFeed { children, .. } => children.iter().any(walk),
+                TemplateNodeKind::List { item, .. } => walk(item),
+                TemplateNodeKind::KitComponent { slots, .. } => {
+                    slots.values().any(|children| children.iter().any(walk))
+                }
+                _ => false,
+            }
+        }
+        walk(&self.root)
+    }
+
     /// Whether this template's tree contains a [`TemplateNodeKind::LogFeed`] primitive.
     pub fn uses_log_feed(&self) -> bool {
         fn walk(node: &TemplateNode) -> bool {
@@ -558,7 +586,7 @@ impl TemplateSpec {
                 | TemplateNodeKind::Row { children, .. }
                 | TemplateNodeKind::Column { children, .. }
                 | TemplateNodeKind::Marquee { children, .. }
-                | TemplateNodeKind::DisplayTrack { children } => children.iter().any(walk),
+                | TemplateNodeKind::DisplayTrack { children, .. } => children.iter().any(walk),
                 TemplateNodeKind::List { item, .. } => walk(item),
                 TemplateNodeKind::KitComponent { slots, .. } => {
                     slots.values().any(|children| children.iter().any(walk))
@@ -578,7 +606,7 @@ impl TemplateSpec {
                 | TemplateNodeKind::Row { children, .. }
                 | TemplateNodeKind::Column { children, .. }
                 | TemplateNodeKind::Marquee { children, .. }
-                | TemplateNodeKind::DisplayTrack { children }
+                | TemplateNodeKind::DisplayTrack { children, .. }
                 | TemplateNodeKind::LogFeed { children, .. } => children.iter().any(walk),
                 TemplateNodeKind::List { item, .. } => walk(item),
                 TemplateNodeKind::KitComponent { slots, .. } => {
@@ -698,7 +726,7 @@ fn collect_static_usage(
                 }
             }
         }
-        TemplateNodeKind::DisplayTrack { children } => {
+        TemplateNodeKind::DisplayTrack { children, .. } => {
             namespaces.insert(BindingNamespace::Dialogue);
             for c in children {
                 collect_static_usage(c, components, namespaces, state_keys);
@@ -745,7 +773,7 @@ fn collect_node_files<'a>(
         | TemplateNodeKind::Row { children, .. }
         | TemplateNodeKind::Column { children, .. }
         | TemplateNodeKind::Marquee { children, .. }
-        | TemplateNodeKind::DisplayTrack { children }
+        | TemplateNodeKind::DisplayTrack { children, .. }
         | TemplateNodeKind::LogFeed { children, .. } => {
             for c in children {
                 collect_node_files(c, out);

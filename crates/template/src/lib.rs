@@ -47,11 +47,11 @@ pub use template::{
     PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
     TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU,
     TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
-    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
-    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode,
-    TemplateNodeKind, TemplateSpec, builtin_templates, load_templates_bundle,
-    load_templates_bundle_for, load_vue_templates_into, resolve_template_parts,
-    template_package_id, valid_template_id, validate_template,
+    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUBTITLE_LINE, TEMPLATE_SUPERCHAT_BOARD,
+    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle,
+    TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, builtin_templates,
+    load_templates_bundle, load_templates_bundle_for, load_vue_templates_into,
+    resolve_template_parts, template_package_id, valid_template_id, validate_template,
     validate_template_without_skin_params,
 };
 pub use template_params::TypedParamBinding;

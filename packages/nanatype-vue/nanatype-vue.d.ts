@@ -675,6 +675,7 @@ export interface NanaOverlayBinding {
   width: number;
   height: number;
   is_portrait: boolean;
+  /** The window's template draws a single-line subtitle bar (`<DisplayTrack single-line>`). */
   is_single_line: boolean;
   is_vertical: boolean;
 }

@@ -822,7 +822,12 @@ impl App {
         } else if sections
             .any(SettingsSections::OVERLAY_SKINS | SettingsSections::CUSTOM_OVERLAY_STRUCTURE)
         {
-            self.sync_overlay_skins();
+            // The display window's template may have turned the typewriter
+            // into a single-line subtitle bar, or back; a skin that changes
+            // for it syncs the other windows itself.
+            if !(sections.contains(SettingsSections::OVERLAY_SKINS) && self.apply_skin()) {
+                self.sync_overlay_skins();
+            }
             self.refresh_external_template_owners();
             self.apply_saved_sizes();
         }
@@ -3062,10 +3067,14 @@ impl App {
                 s.skin.id = id;
                 true
             }),
-            SettingsMsg::SetSkinSingleLine(single_line) => {
-                self.edit_settings(Settings::sanitize_skin, |s| {
-                    s.skin.single_line = single_line;
-                    true
+            SettingsMsg::SetDisplaySingleLine(single_line) => {
+                self.edit_settings(Settings::sanitize_overlays, |s| {
+                    if crate::windows::display_single_line(s) == single_line {
+                        return false;
+                    }
+                    let template =
+                        single_line.then(|| nanatype_template::TEMPLATE_SUBTITLE_LINE.to_owned());
+                    set_overlay_template_in(s, &OverlayId::Display, template)
                 })
             }
             SettingsMsg::SetSkinOverrideNameColor(color) => {
@@ -4013,12 +4022,6 @@ impl App {
                     s.lyrics
                         .blocked_apps
                         .retain(|item| !item.eq_ignore_ascii_case(&app_id));
-                    true
-                })
-            }
-            SettingsMsg::SetLyricsSingleLine(mode) => {
-                self.edit_settings(Settings::sanitize_lyrics, |s| {
-                    s.lyrics.single_line = mode;
                     true
                 })
             }

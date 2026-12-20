@@ -101,7 +101,7 @@ fn template_has_marquee(node: &TemplateNode) -> bool {
         TemplateNodeKind::Box { children, .. }
         | TemplateNodeKind::Row { children, .. }
         | TemplateNodeKind::Column { children, .. }
-        | TemplateNodeKind::DisplayTrack { children }
+        | TemplateNodeKind::DisplayTrack { children, .. }
         | TemplateNodeKind::LogFeed { children, .. } => children.iter().any(template_has_marquee),
         TemplateNodeKind::List { item, .. } => template_has_marquee(item),
         TemplateNodeKind::KitComponent { slots, .. } => slots

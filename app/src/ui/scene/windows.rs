@@ -42,25 +42,17 @@ fn with_capture_background(
 fn scene_params(
     meta: &CachedTemplateMeta,
     show_secondary: Option<bool>,
-    single_line: Option<bool>,
     overrides: &std::collections::BTreeMap<String, nanatype_model::ParamValue>,
 ) -> std::sync::Arc<std::collections::BTreeMap<String, nanatype_model::ParamValue>> {
     use nanatype_model::ParamValue;
 
     let need_secondary = show_secondary.filter(|_| meta.spec.params.contains_key("show_secondary"));
-    let need_single = single_line.filter(|_| meta.spec.params.contains_key("mode"));
-    if need_secondary.is_none() && need_single.is_none() && overrides.is_empty() {
+    if need_secondary.is_none() && overrides.is_empty() {
         return std::sync::Arc::clone(&meta.default_params);
     }
     let mut params = (*meta.default_params).clone();
     if let Some(sec) = need_secondary {
         params.insert("show_secondary".to_owned(), ParamValue::Bool(sec));
-    }
-    if let Some(single) = need_single {
-        params.insert(
-            "mode".to_owned(),
-            ParamValue::Text(if single { "single" } else { "scroll" }.to_owned()),
-        );
     }
     for (k, v) in overrides {
         params.insert(k.clone(), v.clone());
@@ -79,7 +71,20 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
     let scene_stage = ui.scene;
     let log = ui.history;
 
-    let single_line_sig = signal(chrome.settings.with_untracked(|s| s.skin.single_line));
+    // The window's skin runs as a single-line bar when its template asks (see
+    // `crate::skin_theme::for_window`).
+    let single_line_sig = signal(
+        scene_stage
+            .effective_skin_and_urls_untracked(
+                &OverlayId::Display,
+                &display.skin.get_untracked(),
+                &display.asset_urls.get_untracked(),
+            )
+            .0
+            .dialogue
+            .overflow
+            .unwrapped(),
+    );
     let vertical_sig = signal(chrome.settings.with_untracked(|s| {
         let (sk, _) = scene_stage.effective_skin_and_urls_untracked(
             &OverlayId::Display,
@@ -89,12 +94,12 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
         OverlayId::Display.vertical_text(s, &sk)
     }));
     watch_effect(move || {
-        let sl = chrome.settings.with(|s| s.skin.single_line);
         let (sk, _) = scene_stage.effective_skin_and_urls(
             &OverlayId::Display,
             &display.skin.get(),
             &display.asset_urls.get(),
         );
+        let sl = sk.dialogue.overflow.unwrapped();
         let vert = chrome
             .settings
             .with(|s| OverlayId::Display.vertical_text(s, &sk));
@@ -146,12 +151,7 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             else {
                 return widget(Stack::column(0.0)).into_any();
             };
-            let params = scene_params(
-                &meta,
-                None,
-                Some(single_line_sig.get_untracked()),
-                overlay_params,
-            );
+            let params = scene_params(&meta, None, overlay_params);
             let scene = super::render_scene(super::SceneInput {
                 stage: *ui,
                 skin,
@@ -187,9 +187,16 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
     let log = ui.history;
 
     let single_line_sig = signal(
-        chrome
-            .settings
-            .with_untracked(|s| s.lyrics.single_line.resolve(s.skin.single_line)),
+        scene_stage
+            .effective_skin_and_urls_untracked(
+                &OverlayId::Lyrics,
+                &lyrics.skin.get_untracked(),
+                &lyrics.urls.get_untracked(),
+            )
+            .0
+            .dialogue
+            .overflow
+            .unwrapped(),
     );
     let vertical_sig = signal(chrome.settings.with_untracked(|s| {
         let (sk, _) = scene_stage.effective_skin_and_urls_untracked(
@@ -200,14 +207,12 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
         OverlayId::Lyrics.vertical_text(s, &sk)
     }));
     watch_effect(move || {
-        let sl = chrome
-            .settings
-            .with(|s| s.lyrics.single_line.resolve(s.skin.single_line));
         let (sk, _) = scene_stage.effective_skin_and_urls(
             &OverlayId::Lyrics,
             &lyrics.skin.get(),
             &lyrics.urls.get(),
         );
+        let sl = sk.dialogue.overflow.unwrapped();
         let vert = chrome
             .settings
             .with(|s| OverlayId::Lyrics.vertical_text(s, &sk));
@@ -262,11 +267,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             else {
                 return widget(Stack::column(0.0)).into_any();
             };
-
-            // Only the lyrics list reads the window's single-line switch as its mode.
-            let mode_opt = (meta.id == nanatype_template::TEMPLATE_LYRICS)
-                .then_some(single_line_sig.get_untracked());
-            let params = scene_params(&meta, Some(show_secondary), mode_opt, overlay_params);
+            let params = scene_params(&meta, Some(show_secondary), overlay_params);
 
             let scene = super::render_scene(super::SceneInput {
                 stage: ui.lyrics_display(),
@@ -385,10 +386,21 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                     .with_untracked(|s| s.get(&cid_build).copied())
                     .unwrap_or(initial_size),
             );
-            let params = scene_params(&meta, None, None, &cfg.overlay.template_params);
+            let params = scene_params(&meta, None, &cfg.overlay.template_params);
             let bg = chroma_paint(cfg.overlay.background);
             let (scene_stage_ctx, scene_display) =
                 custom_overlay_scene_bindings(&ui, mirror_stage, meta.uses_lyrics_stream);
+            // The dialogue box here draws with this window's own skin: its
+            // override, and a single-line bar exactly when its template asks.
+            let single_line = skin.dialogue.overflow.unwrapped();
+            let scene_stage_ctx = crate::ui::Stage {
+                display: crate::ui::DisplayStage {
+                    skin: signal(skin.clone()),
+                    asset_urls: signal(urls.clone()),
+                    ..scene_stage_ctx.display
+                },
+                ..scene_stage_ctx
+            };
             let cid_bg = cid_build.clone();
             let scene = super::render_scene(super::SceneInput {
                 stage: scene_stage_ctx,
@@ -401,7 +413,7 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                 display: scene_display,
                 history: log.rows,
                 size: size_sig,
-                single_line: signal(false),
+                single_line: signal(single_line),
                 is_vertical: vertical_sig,
                 dialogue_source: crate::ui::dialogue::Source::Display,
                 script_package: meta.script_package.clone(),
@@ -520,7 +532,7 @@ fn log_window(
             else {
                 return widget(Stack::column(0.0)).into_any();
             };
-            let params = scene_params(&meta, None, None, overlay_params);
+            let params = scene_params(&meta, None, overlay_params);
             let external = scene_stage_for_build.external_templates.get();
             let size_sig = signal(chrome.settings.with_untracked(|s| {
                 let (w, h) =
@@ -680,16 +692,15 @@ mod tests {
             .glyph_presentation(node)
             .cloned();
 
-        for (w, h, vertical, single_line) in [
-            (300, 600, true, false),
-            (400, 400, false, true),
-            (760, 220, true, true),
-            (760, 220, false, false),
+        for (w, h, vertical) in [
+            (300, 600, true),
+            (400, 400, false),
+            (760, 220, true),
+            (760, 220, false),
         ] {
             ui.chrome.settings.update(|s| {
                 let s = Arc::make_mut(s);
                 s.overlays.display.vertical_text = vertical;
-                s.skin.single_line = single_line;
             });
             session.set_viewport(w, h, 1.0).unwrap();
             session.flush().unwrap();
@@ -697,7 +708,7 @@ mod tests {
             assert_eq!(
                 ui.display.text_node.get_untracked(),
                 Some(node),
-                "display_window must not tear down dialogue text node on toggle ({w}x{h}, vertical={vertical}, single_line={single_line})"
+                "display_window must not tear down dialogue text node on toggle ({w}x{h}, vertical={vertical})"
             );
             assert_eq!(
                 ui.display.track.moving_until(),

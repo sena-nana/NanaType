@@ -40,7 +40,10 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
         for (case, single_line, vertical) in cases {
             let mut settings = Settings::default();
             settings.skin.id = entry.id.clone();
-            settings.skin.single_line = single_line;
+            if single_line {
+                settings.overlays.display.template =
+                    Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.to_owned());
+            }
             settings.overlays.display.vertical_text = vertical;
             settings.playback.typing = false;
             settings.playback.punctuation_pauses = false;
@@ -51,6 +54,8 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 &Default::default(),
                 "zh-CN",
             ));
+            let restore = skin.dialogue.overflow;
+            let skin = nanatype::skin_theme::for_window(skin, single_line, restore);
             let (w, h) = if vertical {
                 (320.0, 620.0)
             } else {

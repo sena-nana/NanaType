@@ -107,8 +107,7 @@ impl SettingsSections {
         if prev.skin.id != next.skin.id {
             s.insert(Self::SKIN);
         }
-        if prev.lyrics.single_line != next.lyrics.single_line
-            || prev.overlays.display.skin != next.overlays.display.skin
+        if prev.overlays.display.skin != next.overlays.display.skin
             || prev.overlays.display.template != next.overlays.display.template
             || prev.overlays.display.force_universal_template
                 != next.overlays.display.force_universal_template
@@ -178,9 +177,7 @@ impl SettingsSections {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
-        if prev.skin.overrides != next.skin.overrides
-            || prev.skin.single_line != next.skin.single_line
-        {
+        if prev.skin.overrides != next.skin.overrides {
             s.insert(Self::SKIN_LOOK);
         }
         if prev.skin.hot_reload != next.skin.hot_reload {
@@ -485,7 +482,7 @@ mod tests {
         next.general.close_action = nanatype_settings::CloseAction::Quit;
         next.history.show_avatar = !prev.history.show_avatar;
         next.tts.enabled = !prev.tts.enabled;
-        next.skin.single_line = !prev.skin.single_line;
+        next.overlays.display.template = Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.into());
         assert!(!SettingsSections::diff(&prev, &next).contains(SettingsSections::CORE_CONFIG));
     }
 

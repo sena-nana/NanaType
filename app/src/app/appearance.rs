@@ -319,7 +319,9 @@ impl super::App {
         }
     }
 
-    pub(super) fn apply_skin(&mut self) {
+    /// Prepare and install the active skin; false when it came out the same
+    /// as the one already installed (nothing was replaced).
+    pub(super) fn apply_skin(&mut self) -> bool {
         let (mut personalized, warnings) = crate::skin_theme::personalized_with_diagnostics(
             &self.appearance.loaded.skin,
             &self.settings,
@@ -355,10 +357,17 @@ impl super::App {
             &self.appearance.skin_families,
             self.ui.chrome.locale.get_untracked().tag(),
         ));
+        // The display window's template decides whether the typewriter runs
+        // as a single-line subtitle bar (ticker overflow).
+        let single_line = self.ui.scene.external_templates.with_untracked(|ext| {
+            OverlayId::Display.single_line(&self.settings, &skin, Some(ext.as_ref()))
+        });
+        let restore = skin.dialogue.overflow;
+        let skin = crate::skin_theme::for_window(skin, single_line, restore);
         // Recording the first per-skin window size may establish an otherwise
         // identical profile. Geometry alone must not replace the playing text.
         if skin.as_ref() == self.appearance.skin.as_ref() {
-            return;
+            return false;
         }
         self.appearance.skin = skin.clone();
         self.appearance.overlay_skins.clear();
@@ -374,6 +383,7 @@ impl super::App {
         self.refresh_external_template_owners();
         self.refresh_package_diagnostics();
         self.mark_dirty(super::shell::AppDirty::WINDOWS);
+        true
     }
 
     pub(super) fn resolve_overlay_skin(
@@ -458,36 +468,35 @@ impl super::App {
             .runtimes
             .with_untracked(|r| r.retain_valid(&all_overlays));
         let mut map = HashMap::new();
-        let single_line = self
-            .settings
-            .lyrics
-            .single_line
-            .resolve(self.settings.skin.single_line);
-        let global_single = self.settings.skin.single_line;
         let overflow_override = self.settings.skin.overrides.overflow;
+        let external = self.ui.scene.external_templates.get_untracked();
 
         for overlay in all_overlays {
             let override_id = overlay.skin_override(&self.settings).map(str::to_owned);
-            if overlay == OverlayId::Lyrics {
-                let (base_skin, base_urls, default_overflow) =
-                    self.resolve_overlay_skin(override_id.as_deref());
-                let skin = resolve_lyrics_overflow_skin(
-                    base_skin,
-                    global_single,
+            let (base, urls, default_overflow) = self.resolve_overlay_skin(override_id.as_deref());
+            // A window drawing the dialogue box draws it the way its own
+            // template asks: as a single-line subtitle bar or not, whatever
+            // the display window (whose skin is the fallback) does.
+            let line = overlay
+                .template(&self.settings, &base, Some(external.as_ref()))
+                .filter(|t| t.spec.uses_display_track())
+                .map(|t| t.spec.single_line_display());
+            let skin = match line {
+                Some(single_line) => crate::skin_theme::for_window(
+                    base,
                     single_line,
-                    overflow_override,
-                    default_overflow,
-                );
+                    overflow_override.unwrap_or(default_overflow),
+                ),
+                None => base,
+            };
+            if overlay == OverlayId::Lyrics {
                 if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
                     self.appearance.lyrics_skin = skin.clone();
                     self.ui.lyrics.skin.set(skin.clone());
                 }
-                self.ui.lyrics.urls.set_if_changed(base_urls.clone());
-                if override_id.is_some() || skin.as_ref() != self.appearance.skin.as_ref() {
-                    map.insert(overlay, (skin, base_urls));
-                }
-            } else if let Some(id) = override_id {
-                let (skin, urls, _) = self.resolve_overlay_skin(Some(&id));
+                self.ui.lyrics.urls.set_if_changed(urls.clone());
+            }
+            if override_id.is_some() || !Arc::ptr_eq(&skin, &self.appearance.skin) {
                 map.insert(overlay, (skin, urls));
             }
         }
@@ -681,62 +690,4 @@ fn register_skin_fonts(
         latin,
         errors,
     )
-}
-
-fn resolve_lyrics_overflow_skin(
-    base_skin: Arc<PreparedSkin>,
-    global_single_line: bool,
-    lyrics_single_line: bool,
-    overflow_override: Option<nanatype_model::Overflow>,
-    default_overflow: nanatype_model::Overflow,
-) -> Arc<PreparedSkin> {
-    if lyrics_single_line == global_single_line {
-        return base_skin;
-    }
-    let mut next = (*base_skin).clone();
-    next.dialogue.overflow = if lyrics_single_line {
-        nanatype_model::Overflow::Ticker
-    } else {
-        overflow_override.unwrap_or(default_overflow)
-    };
-    Arc::new(next)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nanatype_model::Overflow;
-
-    #[test]
-    fn lyrics_overflow_fallback_uses_override_skin_default_overflow() {
-        let mut override_skin = PreparedSkin::default();
-        override_skin.dialogue.overflow = Overflow::Ticker;
-        let base_skin = Arc::new(override_skin);
-
-        // Global single_line=true forced Ticker on base_skin, while lyrics wants multi-line
-        // and the override skin's own default_overflow is Scroll (not main skin's Wrap).
-        let resolved =
-            resolve_lyrics_overflow_skin(base_skin.clone(), true, false, None, Overflow::Scroll);
-        assert_eq!(resolved.dialogue.overflow, Overflow::Scroll);
-
-        // Explicit user overflow override still takes precedence over default_overflow.
-        let with_user_override = resolve_lyrics_overflow_skin(
-            base_skin.clone(),
-            true,
-            false,
-            Some(Overflow::Page),
-            Overflow::Scroll,
-        );
-        assert_eq!(with_user_override.dialogue.overflow, Overflow::Page);
-
-        // When lyrics wants single_line=true while global is false, it resolves to Ticker.
-        let forced_ticker = resolve_lyrics_overflow_skin(
-            base_skin,
-            false,
-            true,
-            Some(Overflow::Page),
-            Overflow::Scroll,
-        );
-        assert_eq!(forced_ticker.dialogue.overflow, Overflow::Ticker);
-    }
 }

@@ -439,7 +439,8 @@ impl App {
         let content = if hidden_by_state {
             RenderContent::Empty
         } else if let Some(track) = snap.track.as_ref() {
-            let single_line = cfg.single_line.resolve(self.settings.skin.single_line);
+            // The lyrics window's template draws a single-line bar: no second line.
+            let single_line = self.appearance.lyrics_skin.dialogue.overflow.unwrapped();
             let speaker_label = if cfg.show_nameplate && !track.display_label().is_empty() {
                 format!("♪ {}", track.display_label())
             } else {

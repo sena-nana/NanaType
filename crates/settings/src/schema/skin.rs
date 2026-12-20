@@ -196,9 +196,6 @@ pub struct SkinSettings {
     /// Typing and other glyph motion are not held to it.
     pub frame_rate: u32,
     pub id: String,
-    /// Display any skin as a single-line horizontally sliding subtitle bar,
-    /// hiding the name plate, portrait, and reply quote.
-    pub single_line: bool,
     pub overrides: SkinOverrides,
     /// An entry replaces legacy body overrides; None fields mean skin defaults.
     pub personalizations: BTreeMap<String, SkinPersonalization>,
@@ -213,7 +210,6 @@ impl Default for SkinSettings {
             motion: true,
             frame_rate: SKIN_FRAME_RATES[0],
             id: DEFAULT_SKIN.into(),
-            single_line: false,
             overrides: SkinOverrides::default(),
             personalizations: BTreeMap::new(),
             hot_reload: false,
@@ -412,6 +408,80 @@ impl Default for SceneOverlayConfig {
             label: String::new(),
             template: "nanatype.now_playing".into(),
             overlay: OverlayWindowConfig::default(),
+        }
+    }
+}
+
+/// The built-in template that draws the dialogue as a single-line subtitle
+/// bar (`nanatype_template::TEMPLATE_SUBTITLE_LINE`).
+const SUBTITLE_LINE_TEMPLATE: &str = "nanatype.subtitle_line";
+/// The built-in standard dialogue box template.
+const DIALOGUE_TEMPLATE: &str = "nanatype.dialogue";
+/// The built-in lyrics list template, whose `mode` the lyrics window's
+/// single-line switch used to set.
+const LYRICS_TEMPLATE: &str = "nanatype.lyrics";
+
+/// The single-line subtitle switches from before the subtitle bar was a
+/// template: `skin.single_line` (the display window) and `lyrics.single_line`
+/// (`follow` / `on` / `off`, the lyrics window). A window that showed the bar
+/// with the standard dialogue box now runs `nanatype.subtitle_line`; a lyrics
+/// window running the lyrics list keeps the `mode` the switch gave it.
+pub(crate) fn migrate_single_line(value: &mut Value) {
+    let Some(root) = value.as_object_mut() else {
+        return;
+    };
+    let take = |root: &mut serde_json::Map<String, Value>, section: &str| {
+        root.get_mut(section)
+            .and_then(Value::as_object_mut)
+            .and_then(|s| s.remove("single_line"))
+    };
+    let display = take(root, "skin").and_then(|v| v.as_bool());
+    let lyrics = take(root, "lyrics");
+    if display.is_none() && lyrics.is_none() {
+        return;
+    }
+    let display = display.unwrap_or(false);
+    let lyrics = match lyrics.as_ref().and_then(Value::as_str) {
+        Some("on") => true,
+        Some("off") => false,
+        _ => display,
+    };
+    let overlays = root
+        .entry("overlays")
+        .or_insert_with(|| Value::Object(Default::default()));
+    let Some(overlays) = overlays.as_object_mut() else {
+        return;
+    };
+    for (key, single_line) in [("display", display), ("lyrics", lyrics)] {
+        let overlay = overlays.entry(key).or_insert_with(|| {
+            let default = if key == "display" {
+                default_display_overlay()
+            } else {
+                OverlaySettings::default()
+            };
+            serde_json::to_value(default).unwrap_or_else(|_| Value::Object(Default::default()))
+        });
+        let Some(overlay) = overlay.as_object_mut() else {
+            continue;
+        };
+        let template = overlay
+            .get("template")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if template.is_empty() || template == DIALOGUE_TEMPLATE {
+            if single_line {
+                overlay.insert("template".into(), SUBTITLE_LINE_TEMPLATE.into());
+                overlay.remove("template_params");
+            }
+        } else if key == "lyrics" && template == LYRICS_TEMPLATE {
+            let params = overlay
+                .entry("template_params")
+                .or_insert_with(|| Value::Object(Default::default()));
+            if let Some(params) = params.as_object_mut() {
+                params
+                    .entry("mode")
+                    .or_insert_with(|| if single_line { "single" } else { "scroll" }.into());
+            }
         }
     }
 }
@@ -799,5 +869,94 @@ impl OutputSettings {
             dirty = true;
         }
         dirty
+    }
+}
+
+#[cfg(test)]
+mod single_line_migration_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn load(mut value: Value) -> crate::Settings {
+        crate::schema::migrate_legacy(&mut value);
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn display_switch_becomes_the_subtitle_line_template() {
+        let s = load(json!({ "skin": { "single_line": true } }));
+        assert_eq!(
+            s.overlays.display.template.as_deref(),
+            Some(SUBTITLE_LINE_TEMPLATE)
+        );
+        // "follow" (the default) followed the display window.
+        assert_eq!(
+            s.overlays.lyrics.template.as_deref(),
+            Some(SUBTITLE_LINE_TEMPLATE)
+        );
+        // A display overlay the file never wrote keeps its own defaults.
+        assert!(s.overlays.display.visible);
+
+        let off = load(json!({ "skin": { "single_line": false } }));
+        assert_eq!(off.overlays.display.template, None);
+        assert_eq!(off.overlays.lyrics.template, None);
+    }
+
+    #[test]
+    fn lyrics_switch_overrides_follow_and_keeps_other_templates() {
+        let s = load(json!({
+            "skin": { "single_line": true },
+            "lyrics": { "single_line": "off" },
+            "overlays": { "display": { "template": "acme.pkg/bar" } },
+        }));
+        assert_eq!(s.overlays.display.template.as_deref(), Some("acme.pkg/bar"));
+        assert_eq!(s.overlays.lyrics.template, None);
+
+        let on = load(json!({
+            "lyrics": { "single_line": "on" },
+            "overlays": { "lyrics": { "template": DIALOGUE_TEMPLATE } },
+        }));
+        assert_eq!(
+            on.overlays.lyrics.template.as_deref(),
+            Some(SUBTITLE_LINE_TEMPLATE)
+        );
+        assert_eq!(on.overlays.display.template, None);
+    }
+
+    #[test]
+    fn lyrics_list_keeps_the_mode_the_switch_gave_it() {
+        let mode = |s: &crate::Settings| s.overlays.lyrics.template_params.get("mode").cloned();
+        let single = load(json!({
+            "lyrics": { "single_line": "on" },
+            "overlays": { "lyrics": { "template": LYRICS_TEMPLATE } },
+        }));
+        assert_eq!(
+            single.overlays.lyrics.template.as_deref(),
+            Some(LYRICS_TEMPLATE)
+        );
+        assert_eq!(mode(&single), Some(ParamValue::Text("single".into())));
+
+        let scroll = load(json!({
+            "lyrics": { "single_line": "follow" },
+            "overlays": { "lyrics": { "template": LYRICS_TEMPLATE } },
+        }));
+        assert_eq!(mode(&scroll), Some(ParamValue::Text("scroll".into())));
+
+        let chosen = load(json!({
+            "lyrics": { "single_line": "on" },
+            "overlays": { "lyrics": {
+                "template": LYRICS_TEMPLATE,
+                "template_params": { "mode": "dual" },
+            } },
+        }));
+        assert_eq!(mode(&chosen), Some(ParamValue::Text("dual".into())));
+    }
+
+    #[test]
+    fn files_without_the_switches_are_left_alone() {
+        let mut value = json!({ "skin": { "id": "nanatype.halo" } });
+        let before = value.clone();
+        migrate_single_line(&mut value);
+        assert_eq!(value, before);
     }
 }

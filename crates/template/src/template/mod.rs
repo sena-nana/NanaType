@@ -8,6 +8,8 @@
 pub const MAX_TEMPLATE_SFC_BYTES: u64 = 512 * 1024;
 
 pub const TEMPLATE_DIALOGUE: &str = "nanatype.dialogue";
+/// The dialogue drawn as a single-line subtitle bar (`<DisplayTrack single-line>`).
+pub const TEMPLATE_SUBTITLE_LINE: &str = "nanatype.subtitle_line";
 pub const TEMPLATE_HISTORY: &str = "nanatype.history";
 /// The viewer danmaku log overlay.
 pub const TEMPLATE_DANMAKU: &str = "nanatype.danmaku";
@@ -257,11 +259,16 @@ pub fn resolve_template_parts<'a>(
 }
 
 /// The built-in templates: id, file name and Vue source.
-const BUILTIN_TEMPLATE_SOURCES: [(&str, &str, &str); 17] = [
+const BUILTIN_TEMPLATE_SOURCES: [(&str, &str, &str); 18] = [
     (
         TEMPLATE_DIALOGUE,
         "dialogue.vue",
         include_str!("../../templates/dialogue.vue"),
+    ),
+    (
+        TEMPLATE_SUBTITLE_LINE,
+        "subtitle_line.vue",
+        include_str!("../../templates/subtitle_line.vue"),
     ),
     (
         TEMPLATE_HISTORY,

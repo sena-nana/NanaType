@@ -240,7 +240,7 @@ fn resolve_node_mut<'a>(
                 | TemplateNodeKind::Row { children, .. }
                 | TemplateNodeKind::Column { children, .. }
                 | TemplateNodeKind::Marquee { children, .. }
-                | TemplateNodeKind::DisplayTrack { children }
+                | TemplateNodeKind::DisplayTrack { children, .. }
                 | TemplateNodeKind::LogFeed { children, .. },
             ) => children.get_mut(*idx)?,
             (NodeStep::ListItem, TemplateNodeKind::List { item, .. }) => item.as_mut(),

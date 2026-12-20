@@ -291,7 +291,7 @@ defineParams({
 | `NanaListItem` | リスト項目コンテナー |
 | `NanaAlert` | 強調通知・感謝アラート |
 | `NanaStat` | ラベル、値、差分 |
-| `DisplayTrack` / `RichTextReveal` | ホスト標準の台詞ボックスを描画する内蔵プリミティブ |
+| `DisplayTrack` / `RichTextReveal` | ホスト標準の台詞ボックスを描画する内蔵プリミティブ。`<DisplayTrack single-line>` と書くと、それを実行するウィンドウが1行字幕バーとして描画されます（内蔵テンプレート `nanatype.subtitle_line` がこの書き方です） |
 | `LogFeed` | ホスト標準の履歴・弾幕ログを描画する内蔵プリミティブ。`feed="history"` / `"danmaku"` |
 | `NanaCanvas` | `id` で参照する制限付き 2D キャンバス |
 
@@ -331,7 +331,7 @@ defineParams({
 | `param.*` | `defineParams` で宣言したテンプレートパラメーター |
 | `state.*` | このパッケージが `reactive` / `exportBinding` で出力した状態 |
 | `plugin.<パッケージID>.*` | 別の有効なスクリプトパッケージが出力した状態 |
-| `overlay.*` | 現在のオーバーレイの幅・高さ、横・縦・単一行状態 |
+| `overlay.*` | 現在のオーバーレイの幅・高さ、横・縦・単一行状態（ウィンドウのテンプレートに `<DisplayTrack single-line>` があれば単一行） |
 
 NULL になり得るオブジェクトには通常 `has_*` 真偽値が伴います（`media.has_cover`、`media.has_track`、`chat.has_superchats`、`chat.vote.has_timer`、`stream.has_todos` など）。`chat.supporters`、`chat.messages`、`chat.superchats`、`chat.keywords`、`chat.songs`、`chat.vote.options`、`stream.todos` の項目フィールドは型宣言を参照してください。`item.*` は対応する `v-for` サブツリー内だけで使えます。
 

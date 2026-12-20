@@ -385,7 +385,7 @@ fn collect_node_kit_shaders(
                 }
             }
         }
-        nanatype_template::TemplateNodeKind::DisplayTrack { children } => {
+        nanatype_template::TemplateNodeKind::DisplayTrack { children, .. } => {
             *uses_dialogue = true;
             for child in children {
                 collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
@@ -409,7 +409,8 @@ fn resolve_template_shaders(
     size: [f32; 2],
     force_universal: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let is_builtin_dialogue = tmpl.id == nanatype_template::TEMPLATE_DIALOGUE;
+    let is_builtin_dialogue = tmpl.id == nanatype_template::TEMPLATE_DIALOGUE
+        || tmpl.id == nanatype_template::TEMPLATE_SUBTITLE_LINE;
     let compat = check_skin_template_compat(skin, &tmpl.used_components);
     let can_render_kit = compat.compatible || force_universal;
     if !can_render_kit && !is_builtin_dialogue {

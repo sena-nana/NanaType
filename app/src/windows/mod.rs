@@ -350,6 +350,18 @@ impl OverlayId {
         }
     }
 
+    /// Whether this window's template draws the dialogue as a single-line
+    /// subtitle bar (`<DisplayTrack single-line>`, as `nanatype.subtitle_line` does).
+    pub fn single_line(
+        &self,
+        s: &Settings,
+        skin: &PreparedSkin,
+        external: Option<&BTreeMap<String, TemplateSpec>>,
+    ) -> bool {
+        self.template(s, skin, external)
+            .is_some_and(|t| t.spec.single_line_display())
+    }
+
     /// Vertical writing is the overlay's own switch; the skin only has to support it.
     pub fn vertical_text(&self, s: &Settings, skin: &Skin) -> bool {
         skin.dialogue.responsive.is_some() && self.window_config(s).is_some_and(|w| w.vertical_text)
@@ -439,6 +451,12 @@ impl OverlayId {
             .unwrap_or(skin);
         canvas::size_of_with_templates(self, eff_skin, s, Some(external_templates))
     }
+}
+
+/// Whether the display window shows the built-in single-line subtitle bar
+/// (`nanatype.subtitle_line`): what the single-line switches show and set.
+pub fn display_single_line(s: &Settings) -> bool {
+    s.overlays.display.template.as_deref() == Some(nanatype_template::TEMPLATE_SUBTITLE_LINE)
 }
 
 /// Every window managed by [`WindowManager`]: app chrome plus any [`OverlayId`].

@@ -290,8 +290,10 @@ pub fn apply_test_settings_msg(
         SettingsMsg::SetSkin(id) => {
             settings.skin.id = id;
         }
-        SettingsMsg::SetSkinSingleLine(single) => {
-            settings.skin.single_line = single;
+        SettingsMsg::SetDisplaySingleLine(single) => {
+            settings.overlays.display.template =
+                single.then(|| nanatype_template::TEMPLATE_SUBTITLE_LINE.to_owned());
+            settings.overlays.display.template_params.clear();
         }
         SettingsMsg::SetCharacterName { index, name } => {
             if let Some(c) = settings.general.characters.get_mut(index) {

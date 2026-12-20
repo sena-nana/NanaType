@@ -4,7 +4,7 @@ use super::*;
 use crate::msg::LyricsMsg;
 use nanatype_settings::{
     LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSingleLineMode,
+    LyricsSecondaryLine,
 };
 
 fn provider_label_key(provider: LyricsProvider) -> &'static str {
@@ -304,6 +304,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         &[
             ("classic", "lyrics-display-mode-classic"),
             (
+                nanatype_template::TEMPLATE_SUBTITLE_LINE,
+                "lyrics-display-mode-subtitle-line",
+            ),
+            (
                 nanatype_template::TEMPLATE_NOW_PLAYING,
                 "lyrics-display-mode-now-playing",
             ),
@@ -311,15 +315,6 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 nanatype_template::TEMPLATE_LYRICS,
                 "lyrics-display-mode-lyrics",
             ),
-        ],
-    );
-
-    let single_line_opts = select_keys(
-        ui,
-        &[
-            ("follow", "lyrics-single-line-follow"),
-            ("on", "lyrics-single-line-on"),
-            ("off", "lyrics-single-line-off"),
         ],
     );
 
@@ -589,24 +584,6 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 None,
             ),
             lyrics_compat_row,
-            (
-                row(
-                    ui,
-                    "lyrics-single-line",
-                    None,
-                    segmented(
-                        ui,
-                        single_line_opts,
-                        |s| s.lyrics.single_line.key().to_owned(),
-                        |v| {
-                            SettingsMsg::SetLyricsSingleLine(
-                                LyricsSingleLineMode::from_key(v).unwrap_or_default(),
-                            )
-                        },
-                    ),
-                ),
-                None,
-            ),
             (
                 row(
                     ui,

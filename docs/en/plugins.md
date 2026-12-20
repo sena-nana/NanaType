@@ -291,7 +291,7 @@ The **12 Skin Kit v1 host components** provide skin-owned surfaces, text roles, 
 | `NanaListItem` | List row container |
 | `NanaAlert` | Emphasis callout or thank-you alert |
 | `NanaStat` | Label, main value, and delta |
-| `DisplayTrack` / `RichTextReveal` | Built-in declarative host primitives for the standard dialogue box |
+| `DisplayTrack` / `RichTextReveal` | Built-in declarative host primitives for the standard dialogue box; `<DisplayTrack single-line>` makes the window running it draw a single-line subtitle bar (the built-in `nanatype.subtitle_line` template does this) |
 | `LogFeed` | Built-in declarative host primitive for the standard history or danmaku log; `feed` is `history` or `danmaku` |
 | `NanaCanvas` | Bounded 2D canvas addressed by `id` |
 
@@ -331,7 +331,7 @@ Templates read host snapshots, parameters, and script exports directly. These na
 | `param.*` | Template parameters declared by `defineParams` |
 | `state.*` | State exported by this package via `reactive` / `exportBinding` |
 | `plugin.<package-id>.*` | Exported state from another enabled script package |
-| `overlay.*` | Current overlay width/height and horizontal, vertical, or single-line state |
+| `overlay.*` | Current overlay width/height and horizontal, vertical, or single-line state (single-line when the window's template has `<DisplayTrack single-line>`) |
 
 Nullable objects normally pair with `has_*` booleans such as `media.has_cover`, `media.has_track`, `chat.has_superchats`, `chat.vote.has_timer`, and `stream.has_todos`. List item fields for `chat.supporters`, `chat.messages`, `chat.superchats`, `chat.keywords`, `chat.songs`, `chat.vote.options`, and `stream.todos` are declared in the type file. `item.*` is available only inside the matching `v-for` subtree.
 

@@ -1979,7 +1979,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 #[inline(never)]
 fn render_display_track_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let (id, when, layout) = (&node.id, &node.when, &node.layout);
-    let TemplateNodeKind::DisplayTrack { children } = &node.kind else {
+    let TemplateNodeKind::DisplayTrack { children, .. } = &node.kind else {
         unreachable!()
     };
     let children = Arc::new(children.clone());

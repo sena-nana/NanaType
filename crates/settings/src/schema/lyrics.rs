@@ -8,41 +8,6 @@ use super::clamp_ord;
 /// Maximum blocked player app identifiers retained in settings.
 pub const MAX_LYRICS_BLOCKED_APPS: usize = 64;
 
-/// How the lyrics window decides whether to render as a single-line subtitle bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LyricsSingleLineMode {
-    /// Follow `skin.single_line` from the main display settings.
-    #[default]
-    Follow,
-    On,
-    Off,
-}
-
-impl LyricsSingleLineMode {
-    pub const ALL: [Self; 3] = [Self::Follow, Self::On, Self::Off];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Follow => "follow",
-            Self::On => "on",
-            Self::Off => "off",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.key() == key)
-    }
-
-    pub fn resolve(self, display_single_line: bool) -> bool {
-        match self {
-            Self::Follow => display_single_line,
-            Self::On => true,
-            Self::Off => false,
-        }
-    }
-}
-
 /// Optional secondary line displayed under the active lyric line (suppressed in single-line mode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,11 +118,10 @@ impl LyricsInterludeBehavior {
 pub struct LyricsSettings {
     /// Master switch for SMTC / media session monitoring & lyrics fetching.
     pub enabled: bool,
-    /// Override single-line subtitle mode independently of the main display box.
-    pub single_line: LyricsSingleLineMode,
     /// Show `♪ Title - Artist` in the dialogue box's nameplate.
     pub show_nameplate: bool,
-    /// Secondary line below the current lyric (ignored when single-line is active).
+    /// Secondary line below the current lyric (ignored while the lyrics
+    /// window's template draws a single-line subtitle bar).
     pub secondary_line: LyricsSecondaryLine,
     /// Animation style when switching or singing lines.
     pub reveal_mode: LyricsRevealMode,
@@ -185,7 +149,6 @@ impl Default for LyricsSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            single_line: LyricsSingleLineMode::Follow,
             show_nameplate: true,
             secondary_line: LyricsSecondaryLine::Translation,
             reveal_mode: LyricsRevealMode::Smart,

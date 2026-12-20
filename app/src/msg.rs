@@ -11,8 +11,8 @@ use nanatype_settings::{
     BilibiliSource, CaptureBackground, ChatPanelStyle, ChatSource, ChromeAccent, ChromeMode,
     ContrastMode, HideLatest, HistoryDirection, HistorySync, Hotkey, InputMode, InputPresence,
     LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings, SpeechBackend,
-    SpeechDownloadSource, SpeechMode, SpeechModelPreset,
+    LyricsSecondaryLine, NameSide, Settings, SpeechBackend, SpeechDownloadSource, SpeechMode,
+    SpeechModelPreset,
 };
 
 use crate::windows::{AppWindow, OverlayId};
@@ -206,7 +206,9 @@ pub enum SettingsMsg {
     SetPerformanceCpuPerformanceCores(bool),
 
     SetSkin(String),
-    SetSkinSingleLine(bool),
+    /// Show the display window as a single-line subtitle bar (the built-in
+    /// `nanatype.subtitle_line` template), or as the standard dialogue box.
+    SetDisplaySingleLine(bool),
     SetSkinOverrideNameColor(Option<Rgba8>),
     SetSkinOverrideBoxColor(Option<Rgba8>),
     SetSkinOverrideAccent(Option<Rgba8>),
@@ -392,7 +394,6 @@ pub enum SettingsMsg {
         clear_pinned_if_match: bool,
     },
     RemoveLyricsBlockedApp(String),
-    SetLyricsSingleLine(LyricsSingleLineMode),
     SetLyricsShowNameplate(bool),
     SetLyricsSecondaryLine(LyricsSecondaryLine),
     SetLyricsRevealMode(LyricsRevealMode),

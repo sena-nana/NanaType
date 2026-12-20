@@ -129,11 +129,15 @@ pub(super) fn skins(ui: Ui) -> AnyView {
             "",
             vec![anchor_row(
                 "skins-single-line",
-                toggle_row!(
+                row(
                     ui,
                     "skins-single-line",
-                    skin.single_line,
-                    SettingsMsg::SetSkinSingleLine
+                    hint_key("skins-single-line").as_deref(),
+                    switch(
+                        ui,
+                        crate::windows::display_single_line,
+                        SettingsMsg::SetDisplaySingleLine,
+                    ),
                 ),
             )],
         ),
@@ -203,7 +207,11 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             |v| SettingsMsg::SetSkinOverrideOverflow(Overflow::from_key(v)),
                         ),
                     ),
-                    move || ui.chrome.settings.with(|s| !s.skin.single_line),
+                    move || {
+                        !ui.chrome
+                            .settings
+                            .with(|s| crate::windows::display_single_line(s))
+                    },
                 ),
                 shown_if(
                     row_tip(
@@ -222,7 +230,11 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             },
                         ),
                     ),
-                    move || ui.chrome.settings.with(|s| !s.skin.single_line),
+                    move || {
+                        !ui.chrome
+                            .settings
+                            .with(|s| crate::windows::display_single_line(s))
+                    },
                 ),
                 // The button says what it does; the row needs no label.
                 (

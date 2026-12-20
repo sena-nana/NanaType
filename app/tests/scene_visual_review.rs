@@ -22,15 +22,16 @@ use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
 use nanatype_plugins::{CanvasBuffer, DrawCommand};
-use nanatype_settings::{CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig};
+use nanatype_settings::{CaptureBackground, SceneOverlayConfig};
 use nanatype_skin::{PreparedSkin, SkinRegistry, resolve_template};
 use nanatype_template::{
     Anchor, AxisAlign, BindingPath, JustifyContent, KitComponent, KitPropValue, NodeLayout,
     PositionMode, RevealBindingMode, SizeSpec, SurfaceRole, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK,
     TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
     TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE,
-    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE,
-    TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor,
+    TEMPLATE_SUBTITLE_LINE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER,
+    TEMPLATE_TODO, TEMPLATE_VOTE, TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign,
+    TextRole, TextTemplate, ThemeColor,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -259,16 +260,20 @@ fn setup_lyrics_ui(
 ) -> (Ui, u32, u32) {
     let mut s = common::compact_settings();
     s.overlays.lyrics.template = Some(tmpl_id.to_owned());
-    s.lyrics.single_line = if single_line {
-        LyricsSingleLineMode::On
-    } else {
-        LyricsSingleLineMode::Off
-    };
     let resolved =
         resolve_template(tmpl_id, &skin, None).expect("resolved lyrics/now_playing template");
     let (w, h) = template_bounds(resolved.spec);
+    if resolved.spec.params.contains_key("mode") {
+        s.overlays.lyrics.template_params.insert(
+            "mode".to_owned(),
+            nanatype_model::ParamValue::Text(if single_line { "single" } else { "scroll" }.into()),
+        );
+    }
     if let Some(preset) = resolved.spec.presets.get(preset) {
-        s.overlays.lyrics.template_params = preset.values.clone();
+        s.overlays
+            .lyrics
+            .template_params
+            .extend(preset.values.clone());
     }
 
     let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
@@ -2216,8 +2221,8 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     let builtins = builtin_templates();
     assert_eq!(
         builtins.len(),
-        17,
-        "expected all 17 built-in .vue templates"
+        18,
+        "expected all 18 built-in .vue templates"
     );
 
     ensure_builtin_fonts();
@@ -2413,7 +2418,9 @@ fn skin_decor_never_paints_over_template_text() {
         let bare = Arc::new(without_foreground_decor(&skin));
         let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         for tmpl_id in builtins.keys() {
-            if tmpl_id == TEMPLATE_DIALOGUE {
+            // The dialogue box (whole or as the single-line bar) owns its
+            // decor around the text; it is checked on its own.
+            if tmpl_id == TEMPLATE_DIALOGUE || tmpl_id == TEMPLATE_SUBTITLE_LINE {
                 continue;
             }
             let resolved = resolve_template(tmpl_id, &skin, None).unwrap();

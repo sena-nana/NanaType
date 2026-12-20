@@ -53,7 +53,6 @@ pub struct SkinLoweringOptions {
     pub accent: Option<Rgba8>,
     pub overflow: Option<Overflow>,
     pub overflow_auto_ms: Option<u32>,
-    pub single_line: bool,
     pub name_visible: Option<bool>,
     pub name_scale: Option<f32>,
     pub decor_scale: Option<f32>,
@@ -68,7 +67,6 @@ impl SkinLoweringOptions {
             || self.accent.is_some()
             || self.overflow.is_some()
             || self.overflow_auto_ms.is_some()
-            || self.single_line
             || self.name_visible.is_some()
             || self.name_scale.is_some()
             || self.decor_scale.is_some()
@@ -877,9 +875,6 @@ fn apply_skin_options(
     }
     if options.overflow_auto_ms.is_some() {
         skin.dialogue.overflow_auto_ms = options.overflow_auto_ms;
-    }
-    if options.single_line {
-        skin.dialogue.overflow = Overflow::Ticker;
     }
     for (text, p) in [
         (&mut skin.dialogue.text, &options.display_text),
