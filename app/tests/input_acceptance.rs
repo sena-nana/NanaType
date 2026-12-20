@@ -2641,9 +2641,11 @@ fn ux_refactor_offscreen_review_captures() {
             "18-settings-platforms-twitch",
         ),
         (
-            nanatype::ui::settings::SettingsRoute::Characters,
+            nanatype::ui::settings::SettingsRoute::LookPlayback(
+                nanatype::ui::settings::LookPlaybackTab::Skins,
+            ),
             nanatype::ui::sources::PlatformTab::Bilibili,
-            "19-settings-profiles",
+            "19-settings-characters",
         ),
         (
             nanatype::ui::settings::SettingsRoute::AssetsVoice(
@@ -2655,6 +2657,11 @@ fn ux_refactor_offscreen_review_captures() {
     ] {
         settings_ui.settings_ui.route.set(route);
         settings_ui.settings_ui.platform_tab.set(platform);
+        // The characters are edited in the menu on Appearance & Playback.
+        settings_ui
+            .settings_ui
+            .character_menu
+            .set(shot == "19-settings-characters");
         for _ in 0..3 {
             settings_session.flush().unwrap();
         }

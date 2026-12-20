@@ -373,10 +373,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
                     (*count > 1).then(|| Type::Overline.view(ui.now_t("wb-character-switch"))),
                     kit::settings_link_button(ui.now_t("settings-characters"), move |cx| {
                         InputPopupPanel::None.show(cx);
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                            route: SettingsRoute::Characters,
-                            advanced: false,
-                        }));
+                        cx.dispatch_program_all(crate::ui::settings::open_characters(ui));
                     })
                     .key("input-character-open-settings"),
                 ),

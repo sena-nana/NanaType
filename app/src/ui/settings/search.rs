@@ -89,22 +89,22 @@ const ENTRIES: &[Entry] = &[
         advanced: true,
         anchor_id: "general-updates",
     },
-    // Characters
+    // Characters (the menu on Appearance & Playback) and backup (General)
     Entry {
         id: "general-characters",
         title_key: "general-characters",
         hint_key: Some("general-speaker-hint"),
         aliases: "character speaker avatar color name profile preset look skin switch 角色 说话人 名字 头像 颜色 配置方案 方案 预设 外观 キャラクター プロファイル",
-        route: SettingsRoute::Characters,
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
         advanced: false,
-        anchor_id: "general-characters",
+        anchor_id: "look-characters",
     },
     Entry {
         id: "general-backup",
         title_key: "general-backup",
         hint_key: Some("backup-export-hint"),
         aliases: "backup export import restore reset migration 备份 迁移 导出 导入 恢复 默认 バックアップ",
-        route: SettingsRoute::Characters,
+        route: SettingsRoute::General,
         advanced: false,
         anchor_id: "general-backup",
     },
@@ -635,6 +635,7 @@ pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
         "twitch" => tab.set(PlatformTab::Twitch),
         "bilibili" => tab.set(PlatformTab::Bilibili),
         "comet-port" => return Some(comet_port(ui, anchor)),
+        "general-characters" => ui.settings_ui.character_menu.set(true),
         _ => {}
     }
     Some(anchor)

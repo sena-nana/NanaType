@@ -18,6 +18,7 @@ mod about;
 mod assets;
 mod auto_match;
 mod backup;
+mod characters;
 mod chat_panel;
 mod general;
 mod history;
@@ -36,34 +37,12 @@ mod windows;
 
 pub use self::about::font_licence_panel;
 pub use self::backup::import_dialog;
+pub use self::characters::open as open_characters;
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
 pub(crate) use self::windows::{scene_template_params, scene_templates};
 
 use self::about::controls;
-
-fn active_circle_button(
-    ui: Ui,
-    active: bool,
-    active_key: &str,
-    inactive_key: &str,
-    on_activate: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    let key = if active { active_key } else { inactive_key };
-    let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
-    widget(
-        IconButton::new(glyph, ui.now_t(key))
-            .size(ControlSize::Small)
-            .selected(active)
-            .with_tooltip(ui.now_t(key)),
-    )
-    .on_cx(move |_, _: &Activate, cx| {
-        if !active {
-            cx.dispatch_program_all(on_activate());
-        }
-    })
-    .into_any()
-}
 
 fn icon_action(
     ui: Ui,
@@ -140,7 +119,6 @@ fn subtabs_bar(ui: Ui, page: Page) -> AnyView {
 pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
     let body: AnyView = match route {
         SettingsRoute::General => general::general(ui),
-        SettingsRoute::Characters => general::characters_page(ui),
         SettingsRoute::TypingHotkeys(tab) => {
             let content = match tab {
                 TypingHotkeysTab::Typing => crate::ui::kit::sections((

@@ -124,6 +124,9 @@ pub struct SettingsUi {
     /// The Skins page shows its skin library, a page under it, instead of
     /// the page itself; navigating to a page closes it.
     pub skins_library: Signal<bool>,
+    /// The character menu at the top of Appearance & Playback is open: its
+    /// own trigger, and every "edit characters" link elsewhere, open it.
+    pub character_menu: Signal<bool>,
     /// Which packages the Packages page lists; kept while the user visits
     /// other pages.
     pub packages_filter: Signal<plugins::PackageFilter>,
@@ -309,6 +312,7 @@ impl Ui {
                 advanced_open: settings_advanced_open,
                 skins_grid: signal(true),
                 skins_library: signal(false),
+                character_menu: signal(false),
                 packages_filter: signal(plugins::PackageFilter::All),
                 recording: signal(None),
                 hotkeys: signal(Arc::new(HashMap::new())),

@@ -35,7 +35,6 @@ enum SettingsTarget {
     Platforms,
     Voice,
     Integrations,
-    Profiles,
 }
 
 /// Isolated Settings target mapping so Wave 2B page consolidation routes directly.
@@ -46,7 +45,6 @@ fn settings_target(target: SettingsTarget) -> WindowMsg {
         SettingsTarget::Platforms => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
         SettingsTarget::Voice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
         SettingsTarget::Integrations => SettingsRoute::Stream(StreamTab::Integrations),
-        SettingsTarget::Profiles => SettingsRoute::Characters,
     };
     WindowMsg::SettingsTarget {
         route,
@@ -776,7 +774,7 @@ fn dispatch_card_action<V: nana_ui::runtime::View>(
         }
         CardActionKind::OpenProfilesSettings => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Profiles)));
+            cx.dispatch_program_all(crate::ui::settings::open_characters(ui));
         }
     }
 }

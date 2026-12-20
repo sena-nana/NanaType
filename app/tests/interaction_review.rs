@@ -730,7 +730,10 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.settings_ui.route.set(SettingsRoute::Characters);
+            ui.settings_ui
+                .route
+                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+            ui.settings_ui.character_menu.set(true);
             settings::settings_window(ui)
         },
     );

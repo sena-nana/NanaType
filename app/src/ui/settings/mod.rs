@@ -9,6 +9,7 @@ mod search;
 mod telegram;
 
 pub use controls::links_pulsing;
+pub use pages::open_characters;
 pub use pages::{action_name, font_licence_panel};
 pub(crate) use pages::{
     language_options, scene_template_params, scene_templates, skin_grid, spout_plugin,
@@ -167,7 +168,6 @@ impl StreamTab {
 pub enum SettingsRoute {
     #[default]
     General,
-    Characters,
     TypingHotkeys(TypingHotkeysTab),
     LookPlayback(LookPlaybackTab),
     AssetsVoice(AssetsVoiceTab),
@@ -181,7 +181,6 @@ impl SettingsRoute {
     /// Every settings route, in sidebar and sub-tab order.
     pub const ALL: &'static [Self] = &[
         Self::General,
-        Self::Characters,
         Self::TypingHotkeys(TypingHotkeysTab::Typing),
         Self::TypingHotkeys(TypingHotkeysTab::AutoMatch),
         Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
@@ -206,7 +205,6 @@ impl SettingsRoute {
     pub const fn page(self) -> Page {
         match self {
             Self::General => Page::General,
-            Self::Characters => Page::Characters,
             Self::TypingHotkeys(_) => Page::TypingHotkeys,
             Self::LookPlayback(_) => Page::LookPlayback,
             Self::AssetsVoice(_) => Page::AssetsVoice,
@@ -224,7 +222,7 @@ impl SettingsRoute {
             Self::AssetsVoice(tab) => Some(tab.label_key()),
             Self::DanmakuHistory(tab) => Some(tab.label_key()),
             Self::Stream(tab) => Some(tab.label_key()),
-            Self::General | Self::Characters | Self::Packages | Self::About => None,
+            Self::General | Self::Packages | Self::About => None,
         }
     }
 
@@ -236,7 +234,6 @@ impl SettingsRoute {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     General,
-    Characters,
     TypingHotkeys,
     LookPlayback,
     AssetsVoice,
@@ -247,10 +244,9 @@ pub enum Page {
 }
 
 impl Page {
-    /// The 8 primary pages shown in the main sidebar list.
-    pub const MAIN: [Self; 8] = [
+    /// The 7 primary pages shown in the main sidebar list.
+    pub const MAIN: [Self; 7] = [
         Self::General,
-        Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
@@ -260,9 +256,8 @@ impl Page {
     ];
 
     /// Every page, in sidebar order (including pinned About).
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::General,
-        Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
@@ -275,7 +270,6 @@ impl Page {
     pub const fn default_route(self) -> SettingsRoute {
         match self {
             Self::General => SettingsRoute::General,
-            Self::Characters => SettingsRoute::Characters,
             Self::TypingHotkeys => SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
             Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
             Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
@@ -316,14 +310,13 @@ impl Page {
                 SettingsRoute::Stream(StreamTab::Integrations),
                 SettingsRoute::Stream(StreamTab::Lyrics),
             ],
-            Self::General | Self::Characters | Self::Packages | Self::About => &[],
+            Self::General | Self::Packages | Self::About => &[],
         }
     }
 
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "settings-general",
-            Self::Characters => "settings-characters",
             Self::TypingHotkeys => "settings-typing-hotkeys",
             Self::LookPlayback => "settings-look-playback",
             Self::AssetsVoice => "settings-assets-voice",
@@ -341,7 +334,6 @@ impl Page {
     pub(crate) fn icon(self) -> nana_ui::runtime::Icon {
         match self {
             Self::General => ti::ADJUSTMENTS,
-            Self::Characters => ti::USERS,
             Self::TypingHotkeys => ti::KEYBOARD,
             Self::LookPlayback => ti::PALETTE,
             Self::AssetsVoice => ti::STICKER,

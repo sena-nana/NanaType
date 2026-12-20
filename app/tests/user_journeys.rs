@@ -136,15 +136,125 @@ impl Fixture {
     }
 }
 
+/// Appearance & Playback with the character menu open.
+fn character_menu(locale: Locale) -> Fixture {
+    let mut f = Fixture::new(
+        locale,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+    );
+    f.ui.settings_ui.character_menu.set(true);
+    f.session.flush().unwrap();
+    f
+}
+
+/// The character menu keeps the name field usable and its tools inside the
+/// window, in every locale and at the smallest window size.
 #[test]
-fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
+fn the_character_menu_fits_in_all_locales_and_window_sizes() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, SettingsRoute::Characters);
+        let mut f = character_menu(locale);
         for (w, h) in [(720, 480), (920, 660)] {
             f.session.set_viewport(w, h, 1.0).unwrap();
-            assert!(f.find("button", "general-speaker-hint").bounds.width > 0.0);
+            f.session.flush().unwrap();
+            let name = f.find("text-input", "general-speaker");
+            assert!(name.bounds.width >= 96.0, "{locale:?} {w}x{h}: {name:?}");
+            for key in ["look-character-new", "look-character-0"] {
+                let b = f.keyed(key).bounds;
+                assert!(
+                    b.width > 0.0 && b.x + b.width <= w as f32 && b.y + b.height <= h as f32,
+                    "{locale:?} {w}x{h}: {key} {b:?}"
+                );
+            }
         }
     }
+}
+
+/// Typing a name in the menu keeps it open and the field focused, and the
+/// trigger follows the new name.
+#[test]
+fn typing_a_name_in_the_character_menu_keeps_it_open() {
+    let mut f = character_menu(Locale::ZhCn);
+    let field = f.find("text-input", "general-speaker");
+    f.click(&field);
+    f.session.type_text("七").unwrap();
+    f.apply_edits();
+    f.session.flush().unwrap();
+    let id = StableNodeId::new(field.id).unwrap();
+    let world = f.session.document().context().world();
+    assert_eq!(world.focused(f.session.document().document()), Some(id));
+    assert!(f.ui.settings_ui.character_menu.get_untracked());
+    let name =
+        f.ui.chrome
+            .settings
+            .get_untracked()
+            .general
+            .active_character()
+            .name
+            .clone();
+    assert!(name.ends_with('七'), "{name}");
+}
+
+/// The name colour's picker opens over the menu, and pressing inside the
+/// picker leaves the menu open.
+#[test]
+fn the_name_colour_picker_opens_inside_the_character_menu() {
+    let mut f = character_menu(Locale::ZhCn);
+    let before = f.session.accessibility_dump().len();
+    let well = f.keyed("look-character-color");
+    // The swatch at the field's start opens the picker (the hex text does not).
+    let b = well.bounds.clone();
+    f.session
+        .click_xy(b.x + b.height / 2.0, b.y + b.height / 2.0)
+        .unwrap();
+    f.session.flush().unwrap();
+    assert!(
+        f.ui.settings_ui.character_menu.get_untracked(),
+        "menu closed"
+    );
+    let dump = f.session.accessibility_dump();
+    assert!(dump.len() > before, "the picker did not open");
+    // Press the picker's newest part, below the well.
+    let inner = dump
+        .iter()
+        .filter(|n| n.bounds.width > 0.0 && n.bounds.y > well.bounds.y + well.bounds.height)
+        .max_by(|a, b| a.id.cmp(&b.id))
+        .cloned()
+        .expect("picker content");
+    f.click(&inner);
+    f.session.flush().unwrap();
+    assert!(
+        f.ui.settings_ui.character_menu.get_untracked(),
+        "pressing in the picker closed the menu"
+    );
+}
+
+/// Other places that edit characters open Appearance & Playback with the
+/// menu open; there is no Characters page.
+#[test]
+fn editing_characters_elsewhere_opens_the_menu() {
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
+    let msg = nanatype::ui::settings::open_characters(f.ui);
+    assert!(f.ui.settings_ui.character_menu.get_untracked());
+    assert!(matches!(
+        msg,
+        Msg::Window(WindowMsg::SettingsTarget {
+            route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            advanced: false,
+        })
+    ));
+    f.ui.settings_ui
+        .route
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Sound));
+    assert!(matches!(
+        nanatype::ui::settings::open_characters(f.ui),
+        Msg::Window(WindowMsg::SettingsTarget {
+            route: SettingsRoute::LookPlayback(LookPlaybackTab::Sound),
+            ..
+        })
+    ));
+    f.session.flush().unwrap();
+    let _ = f.keyed("look-character-new");
 }
 
 /// The empty speaker field: a click focuses it with a caret, the focus fill
@@ -153,8 +263,8 @@ fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
 #[test]
 fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
     let palette = nanatype::ui::kit::theme::palette(false);
-    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::Characters);
-    let field = f.reach(650.0, 480.0, |f| f.find("text-input", "general-speaker"));
+    let mut f = character_menu(Locale::ZhCn);
+    let field = f.find("text-input", "general-speaker");
     f.click(&field);
     let id = StableNodeId::new(field.id).unwrap();
     let world = f.session.document().context().world();
@@ -310,7 +420,7 @@ fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
     assert!(f.ui.input.playbook_open.get_untracked());
     let _ = f.keyed("playbook-settings-view");
 
-    let roles = f.find("list-item", Page::Characters.label_key());
+    let roles = f.find("list-item", Page::LookPlayback.label_key());
     f.click(&roles);
     common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();

@@ -30,6 +30,6 @@ VTube Studio 标记（NanaLive 同样响应）：`[vts hotkey=挥手]`、`[vts e
 [@auto=1500 after=fade delay=800 per=20]
 ```
 
-`auto` 是自动推进延时；`after` 为 `hold`、`fade` 或 `clear`；`speaker` 可写角色名或 1 起始的角色序号。`[@speaker="Guest Star"]` 适用于含空格的名称。快捷短语支持 `{{name}}` 和 `{{time}}`。
+`auto` 是自动推进延时；`after` 为 `hold`、`fade` 或 `clear`；`speaker` 可写角色名或 1 起始的角色序号（即“设置 › 外观与播放”角色下拉框里的顺序）。`[@speaker="Guest Star"]` 适用于含空格的名称。快捷短语支持 `{{name}}` 和 `{{time}}`。
 
 “跟随皮肤”可清除覆盖，也可使用 `[size=inherit]…[/size]`、`[font=inherit]…[/font]`。像素字号范围为 4–400px，倍率为 0.5–3×。工具栏只处理文字外观；控制侧栏负责节奏、画面、音效和表情芯片。

@@ -441,37 +441,37 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
             ui,
             "hotkeys-phrases",
             "hotkeys-edit-phrases",
-            SettingsRoute::AssetsVoice(AssetsVoiceTab::Phrases),
+            || {
+                Msg::Window(WindowMsg::SettingsTarget {
+                    route: SettingsRoute::AssetsVoice(AssetsVoiceTab::Phrases),
+                    advanced: false,
+                })
+            },
             phrase_rows(ui),
         ),
         jump_section(
             ui,
             "hotkeys-characters",
-            "general-character-add",
-            SettingsRoute::Characters,
+            "hotkeys-edit-characters",
+            move || super::open_characters(ui),
             character_rows(ui),
         ),
     ))
 }
 
-/// A group of hotkeys for things edited on another page: Edit on its title
-/// opens that page.
+/// A group of hotkeys for things edited elsewhere: Edit on its title opens
+/// that place (`open`).
 fn jump_section(
     ui: Ui,
     title_key: &str,
     edit_key: &str,
-    route: SettingsRoute,
+    open: impl Fn() -> Msg + Send + 'static,
     rows: Row,
 ) -> AnyView {
     section_tools(
         ui,
         title_key,
-        vec![tool(ui, ti::EDIT, edit_key, move || {
-            Msg::Window(WindowMsg::SettingsTarget {
-                route,
-                advanced: false,
-            })
-        })],
+        vec![tool(ui, ti::EDIT, edit_key, open)],
         vec![(rows, None)],
     )
 }
