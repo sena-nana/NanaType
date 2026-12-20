@@ -602,7 +602,7 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::AssetsVoice(
-            settings::AssetsVoiceTab::Assets,
+            settings::AssetsVoiceTab::Stickers,
         ));
     let (_, packs) = l.telegram;
     let pack_url = format!("https://t.me/addstickers/{}", packs[0].0);

@@ -145,7 +145,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
     let open_assets_settings = move || {
         Msg::Window(WindowMsg::SettingsTarget {
             route: super::super::settings::SettingsRoute::AssetsVoice(
-                super::super::settings::AssetsVoiceTab::Assets,
+                super::super::settings::AssetsVoiceTab::Phrases,
             ),
             advanced: false,
         })

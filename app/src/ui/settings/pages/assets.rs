@@ -47,7 +47,8 @@ fn list_or_empty(ui: Ui, rows: Vec<Row>, empty_key: &str) -> Row {
     Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
 }
 
-pub(super) fn assets(ui: Ui) -> AnyView {
+/// The sticker page: size, the user's folders and Telegram import.
+pub(super) fn stickers(ui: Ui) -> AnyView {
     let dirs = dynamic(
         move || (ui.media.sticker_packs.get(), ui.chrome.locale.get()),
         move |(packs, _)| {
@@ -130,6 +131,22 @@ pub(super) fn assets(ui: Ui) -> AnyView {
             list_or_empty(ui, rows, "empty-stickers")
         },
     );
+    crate::ui::kit::sections((
+        anchor(
+            "assets-stickers",
+            section_tools(
+                ui,
+                "assets-stickers",
+                vec![add_folder(ui)],
+                vec![(sticker_size(ui), None), (Row::inset(dirs), None)],
+            ),
+        ),
+        crate::ui::settings::telegram::panel(ui),
+    ))
+}
+
+/// The quick phrase page.
+pub(super) fn phrases(ui: Ui) -> AnyView {
     let phrases = dynamic(
         move || ui.chrome.settings.with(|s| s.assets.phrases.len()),
         move |n| {
@@ -225,44 +242,13 @@ pub(super) fn assets(ui: Ui) -> AnyView {
             list_or_empty(ui, rows, "empty-phrases")
         },
     );
-    crate::ui::kit::sections((
-        anchor(
-            "assets-stickers",
-            section_tools(
-                ui,
-                "assets-stickers",
-                vec![add_folder(ui)],
-                vec![
-                    (sticker_size(ui), None),
-                    (
-                        row(
-                            ui,
-                            "assets-collab-packs",
-                            Some("assets-collab-packs-hint"),
-                            button(ui, "assets-open-packages", || {
-                                Msg::Window(crate::msg::WindowMsg::SettingsTarget {
-                                    route: crate::ui::settings::SettingsRoute::StreamExtend(
-                                        crate::ui::settings::StreamExtendTab::Packages,
-                                    ),
-                                    advanced: false,
-                                })
-                            }),
-                        ),
-                        None,
-                    ),
-                    (Row::inset(dirs), None),
-                ],
-            ),
-        ),
-        anchor(
+    anchor(
+        "assets-phrases",
+        section_tools(
+            ui,
             "assets-phrases",
-            section_tools(
-                ui,
-                "assets-phrases",
-                vec![add_phrase(ui)],
-                vec![(Row::inset(phrases), None)],
-            ),
+            vec![add_phrase(ui)],
+            vec![(Row::inset(phrases), None)],
         ),
-        crate::ui::settings::telegram::panel(ui),
-    ))
+    )
 }

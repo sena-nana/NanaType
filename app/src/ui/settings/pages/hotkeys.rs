@@ -441,7 +441,7 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
             ui,
             "hotkeys-phrases",
             "hotkeys-edit-phrases",
-            SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+            SettingsRoute::AssetsVoice(AssetsVoiceTab::Phrases),
             phrase_rows(ui),
         ),
         jump_section(

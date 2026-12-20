@@ -152,7 +152,7 @@ Lines are stored as BBCode-style markup, shared by quick phrases and templates. 
 
 ## Sticker packs
 
-In **Settings › Assets › Sticker packs** you can add a local image folder, an Echo-Live root folder (containing `res/data/emoji.js`) or an Echo-Live emote extension folder (containing `main.js`).
+In **Settings › Stickers & Voice › Stickers** you can add a local image folder, an Echo-Live root folder (containing `res/data/emoji.js`) or an Echo-Live emote extension folder (containing `main.js`).
 
 The **Sheep's pixel heads (static)** and **Sheep's animated emotes** presets are collab sticker packs, managed as sticker-pack plugins in **Settings › Plugins & packages** with a **Collab** label. They start out not downloaded and only go online when you click download; after that they use the same import and management flow as local folders.
 
@@ -174,7 +174,7 @@ The sticker area on the right of the input window has **All** and per-series sub
 
 The preset images come from [Echo-Live](https://github.com/sheep-realms/Echo-Live) and the [Sheep-realms animated emote extension](https://github.com/sheep-realms/Echo-Live-Sheep-realms-EmoteLab-Extension). Authors and image licenses are shown in the list, and the download folder keeps the source, definitions and license.
 
-**Settings › Assets › Telegram stickers** lets you sign in to a Telegram account and find sticker packs with the official search, or download a whole pack by entering its name or `https://t.me/addstickers/packname`.
+The Telegram section of **Settings › Stickers & Voice › Stickers** lets you sign in to a Telegram account and find sticker packs with the official search, or download a whole pack by entering its name or `https://t.me/addstickers/packname`.
 
 The first sign-in needs your own API ID and API Hash from [my.telegram.org](https://my.telegram.org), a phone number with country code, then the code you receive and your optional two-step verification password.
 

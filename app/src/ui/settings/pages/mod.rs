@@ -186,7 +186,8 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
         SettingsRoute::AssetsVoice(tab) => {
             // The speech page keeps its model and download options inline.
             let content = match tab {
-                AssetsVoiceTab::Assets => assets::assets(ui),
+                AssetsVoiceTab::Stickers => assets::stickers(ui),
+                AssetsVoiceTab::Phrases => assets::phrases(ui),
                 AssetsVoiceTab::Voice => speech::settings(ui),
             };
             crate::ui::kit::sections((subtabs_bar(ui, Page::AssetsVoice), content))

@@ -679,7 +679,12 @@ fn links(scene: &Scene, out: &std::path::Path) {
         (
             settings::Page::AssetsVoice,
             0,
-            settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Assets),
+            settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Stickers),
+        ),
+        (
+            settings::Page::AssetsVoice,
+            1,
+            settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Phrases),
         ),
     ] {
         ui.settings_ui.route.set(route);

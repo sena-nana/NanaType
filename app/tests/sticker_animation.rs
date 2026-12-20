@@ -55,7 +55,7 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
             ),
             (
                 "AssetsVoice",
-                settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Assets),
+                settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Stickers),
             ),
         ] {
             ui.settings_ui.route.set(route);

@@ -99,16 +99,18 @@ impl LookPlaybackTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AssetsVoiceTab {
     #[default]
-    Assets,
+    Stickers,
+    Phrases,
     Voice,
 }
 
 impl AssetsVoiceTab {
-    pub const ALL: &'static [Self] = &[Self::Assets, Self::Voice];
+    pub const ALL: &'static [Self] = &[Self::Stickers, Self::Phrases, Self::Voice];
 
     pub const fn label_key(self) -> &'static str {
         match self {
-            Self::Assets => "settings-subtab-assets",
+            Self::Stickers => "settings-subtab-stickers",
+            Self::Phrases => "settings-subtab-phrases",
             Self::Voice => "settings-subtab-voice",
         }
     }
@@ -193,7 +195,8 @@ impl SettingsRoute {
         Self::LookPlayback(LookPlaybackTab::Playback),
         Self::LookPlayback(LookPlaybackTab::Sound),
         Self::LookPlayback(LookPlaybackTab::Windows),
-        Self::AssetsVoice(AssetsVoiceTab::Assets),
+        Self::AssetsVoice(AssetsVoiceTab::Stickers),
+        Self::AssetsVoice(AssetsVoiceTab::Phrases),
         Self::AssetsVoice(AssetsVoiceTab::Voice),
         Self::DanmakuHistory(DanmakuHistoryTab::Platforms),
         Self::DanmakuHistory(DanmakuHistoryTab::ChatPanel),
@@ -277,7 +280,7 @@ impl Page {
             Self::Characters => SettingsRoute::Characters,
             Self::TypingHotkeys => SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
             Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
-            Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+            Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
             Self::DanmakuHistory => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
             Self::StreamExtend => SettingsRoute::StreamExtend(StreamExtendTab::Output),
             Self::About => SettingsRoute::About,
@@ -299,7 +302,8 @@ impl Page {
                 SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
             ],
             Self::AssetsVoice => &[
-                SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+                SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
+                SettingsRoute::AssetsVoice(AssetsVoiceTab::Phrases),
                 SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
             ],
             Self::DanmakuHistory => &[

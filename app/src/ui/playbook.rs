@@ -31,7 +31,7 @@ const FALLBACK_EFFECTS_SAMPLE: &str = "[wave]大家好！[/wave][wait=400][shake
 
 #[derive(Clone, Copy)]
 enum SettingsTarget {
-    Assets,
+    Stickers,
     Platforms,
     Voice,
     Integrations,
@@ -42,7 +42,7 @@ enum SettingsTarget {
 fn settings_target(target: SettingsTarget) -> WindowMsg {
     use crate::ui::settings::{AssetsVoiceTab, DanmakuHistoryTab, SettingsRoute, StreamExtendTab};
     let route = match target {
-        SettingsTarget::Assets => SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
+        SettingsTarget::Stickers => SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
         SettingsTarget::Platforms => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
         SettingsTarget::Voice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
         SettingsTarget::Integrations => SettingsRoute::StreamExtend(StreamExtendTab::Integrations),
@@ -706,7 +706,7 @@ fn dispatch_card_action<V: nana_ui::runtime::View>(
         }
         CardActionKind::OpenAssetsSettings => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Assets)));
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Stickers)));
         }
         CardActionKind::PlayEffectsSample => {
             close_overlay();
