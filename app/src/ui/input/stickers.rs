@@ -1,7 +1,7 @@
 //! The sidebar's stickers: search, pack tabs, the grid, and a folder-drop
 //! target that imports packs.
 use super::*;
-use crate::msg::{StickerMsg, WindowMsg};
+use crate::msg::StickerMsg;
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap};
 use nana_ui::runtime::{FileDropEvent, TabOption, Tabs, TabsEvent};
@@ -71,48 +71,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         move |(q, series, _)| {
             let stickers = ui.media.stickers.get_untracked();
             if stickers.is_empty() {
-                let insert_image = widget(
-                    Button::new(ui.now_t("wb-insert-image"))
-                        .icon(ti::PHOTO_PLUS)
-                        .kind(ButtonKind::Primary)
-                        .size(ControlSize::Small),
-                )
-                .key("input-dock-sticker-image")
-                .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
-                .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(cx);
-                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
-                })
-                .into_any();
-                let open_settings = widget(
-                    Button::new(ui.now_t("empty-stickers-action"))
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(cx);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                        route: crate::ui::settings::SettingsRoute::AssetsVoice(
-                            crate::ui::settings::AssetsVoiceTab::Assets,
-                        ),
-                        advanced: false,
-                    }));
-                })
-                .into_any();
-                let actions = widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .wrap(true)
-                        .justify(JustifySpec::Center),
-                )
-                .children((insert_image, open_settings))
-                .into_any();
-                return crate::ui::kit::empty_card_with_action_view(
+                return crate::ui::kit::empty_card(
                     ui,
                     ti::STICKER,
                     "wb-stickers-empty-title",
                     "tb-sticker-drop-hint",
-                    actions,
                 );
             }
             let q = q.to_lowercase();
