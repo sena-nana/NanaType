@@ -387,7 +387,7 @@ backup-section-update = Updates
 backup-section-enabled-plugins = Plugins
 
 ## Playback
-playback-speed = Typing speed
+playback-speed = Text playback speed
 playback-typing = Typewriter effect
 playback-punct = Punctuation pauses
 playback-entrance = Character entrance

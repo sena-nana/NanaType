@@ -384,7 +384,7 @@ backup-section-update = 更新
 backup-section-enabled-plugins = 外掛
 
 ## 播放
-playback-speed = 打字速度
+playback-speed = 文字播放速度
 playback-typing = 打字機效果
 playback-punct = 標點停頓
 playback-entrance = 文字出場

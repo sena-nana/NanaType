@@ -384,7 +384,7 @@ backup-section-update = アップデート
 backup-section-enabled-plugins = プラグイン
 
 ## 再生
-playback-speed = 文字送りの速さ
+playback-speed = テキスト再生速度
 playback-typing = タイプライター演出
 playback-punct = 句読点で間を取る
 playback-entrance = 文字の登場

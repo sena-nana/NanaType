@@ -4,7 +4,7 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{Activate, Button, Stack};
-use nana_ui_core::{ControlSize, LengthSpec, RadiusTier};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
@@ -112,20 +112,19 @@ pub(super) fn card(ui: Ui) -> AnyView {
 
     let help_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         widget(
-            Stack::column(0.0)
+            Stack::row(0.0)
                 .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center)
+                .wrap(true)
                 .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
                 .width(LengthSpec::Fill),
         )
         .children((
             Type::Overline.view(ui.now_t("wb-quick-help")),
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .wrap(true)
-                    .width(LengthSpec::Fill),
-            )
-            .children((playbook_btn, cheatsheet_btn, reopen_onboarding_btn)),
+            widget(Stack::spacer()),
+            playbook_btn,
+            cheatsheet_btn,
+            reopen_onboarding_btn,
         )),
     );
 
