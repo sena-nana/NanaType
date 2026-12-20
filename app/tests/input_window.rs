@@ -360,7 +360,18 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     ui.media.stickers.set(Arc::new(Vec::new()));
     settle(&mut session);
-    assert!(shown(&session, "input-dock-sticker-image"));
+    // Empty: only the drop hint is left, without buttons.
+    let hint = ui.now_t("tb-sticker-drop-hint");
+    assert!(
+        session
+            .accessibility_dump()
+            .iter()
+            .any(|n| [&n.label, &n.value, &n.description]
+                .iter()
+                .any(|t| t.as_deref() == Some(hint.as_str()))),
+        "empty stickers say where to drop a folder"
+    );
+    assert!(!shown(&session, "input-dock-sticker-image"));
     let port = keyed(&session, "input-dock-stickers-scroll").bounds;
     session
         .drop_files_xy(std::slice::from_ref(&folder), port.x + 8.0, port.y + 8.0)

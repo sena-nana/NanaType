@@ -289,7 +289,10 @@ fn journey_b_floating_popups_and_appearance_cards() {
     s.overlays.display.visible = true;
     let mut r = ReviewSession::new(Locale::ZhCn, false, 1.0, s.clone(), 680, 560, |ui| {
         ui.settings_ui.backup.update(|b| {
-            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
+            Arc::make_mut(b).profiles = vec![
+                ("p1".into(), "直播预设".into()),
+                ("p2".into(), "录播预设".into()),
+            ];
         });
         input::input_window(ui)
     });
@@ -334,8 +337,11 @@ fn journey_b_floating_popups_and_appearance_cards() {
     // 3. Character & Mode popups
     r.ui.input.popup.set(InputPopupPanel::Character);
     r.sync_popup_viewport();
-    r.assert_in_viewport("input-character-speaker");
-    r.assert_in_viewport("input-profiles-hint");
+    r.assert_in_viewport("input-character-choice-0");
+    r.assert_in_viewport("input-character-rename");
+    // Profiles to switch between show once there are two of them.
+    r.assert_in_viewport("input-profile-choice-p1");
+    r.assert_in_viewport("input-profile-choice-p2");
     r.capture("review_popup_character_light");
 
     r.ui.input.popup.set(InputPopupPanel::Mode);
