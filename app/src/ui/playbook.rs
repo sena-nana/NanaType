@@ -10,15 +10,23 @@ use nana_ui::runtime::{
     Activate, Button, Dialog, DialogCloseRequested, Icon, IconButton, IconGlyph, ScrollAxes,
     ScrollView, Stack, Text,
 };
-use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
+use nana_ui_core::{
+    AlignSpec, BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat,
+    ControlSize, DialogSize, LengthSpec, RadiusTier, SemanticColorRole,
+};
 use nanatype_core::Cmd;
 
 use super::{I18N, InputPopupPanel, Ui};
 use crate::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
+use crate::ui::kit::theme::Chrome;
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 use crate::windows::AppWindow;
 
-const PLAYBOOK_CARD_MIN_W: f32 = 280.0;
+mod art;
+
+const PLAYBOOK_CARD_MIN_W: f32 = 320.0;
+/// Height of a step's diagram tile; its width is a third of the card.
+const STEP_ART_H: f32 = 60.0;
 const FALLBACK_EFFECTS_SAMPLE: &str = "[wave]大家好！[/wave][wait=400][shake]哇～[/shake]";
 
 #[derive(Clone, Copy)]
@@ -67,8 +75,17 @@ enum CardActionKind {
 struct ActionSpec {
     key: &'static str,
     label_key: &'static str,
-    primary: bool,
+    /// `None`: the card's one text button. `Some`: an icon button whose
+    /// label is its tooltip.
+    icon: Option<Icon>,
     kind: CardActionKind,
+}
+
+/// One step of a scenario: a small diagram over a few words.
+#[derive(Clone, Copy)]
+struct StepSpec {
+    caption_key: &'static str,
+    art: art::Art,
 }
 
 #[derive(Clone, Copy)]
@@ -76,7 +93,7 @@ struct CardSpec {
     key: &'static str,
     icon: Icon,
     title_key: &'static str,
-    steps: [&'static str; 3],
+    steps: [StepSpec; 3],
     actions: &'static [ActionSpec],
 }
 
@@ -86,21 +103,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::STICKER,
         title_key: "playbook-stickers-title",
         steps: [
-            "playbook-stickers-step-1",
-            "playbook-stickers-step-2",
-            "playbook-stickers-step-3",
+            StepSpec {
+                caption_key: "playbook-stickers-step-1",
+                art: art::stickers_open,
+            },
+            StepSpec {
+                caption_key: "playbook-stickers-step-2",
+                art: art::stickers_formats,
+            },
+            StepSpec {
+                caption_key: "playbook-stickers-step-3",
+                art: art::stickers_insert,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-stickers-drawer",
                 label_key: "playbook-stickers-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::OpenStickersDrawer,
             },
             ActionSpec {
                 key: "playbook-action-stickers-settings",
                 label_key: "playbook-open-assets",
-                primary: false,
+                icon: Some(ti::SETTINGS),
                 kind: CardActionKind::OpenAssetsSettings,
             },
         ],
@@ -110,21 +136,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::SPARKLES,
         title_key: "playbook-effects-title",
         steps: [
-            "playbook-effects-step-1",
-            "playbook-effects-step-2",
-            "playbook-effects-step-3",
+            StepSpec {
+                caption_key: "playbook-effects-step-1",
+                art: art::effects_select,
+            },
+            StepSpec {
+                caption_key: "playbook-effects-step-2",
+                art: art::effects_pause,
+            },
+            StepSpec {
+                caption_key: "playbook-effects-step-3",
+                art: art::effects_slash,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-effects-sample",
                 label_key: "playbook-effects-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::PlayEffectsSample,
             },
             ActionSpec {
                 key: "playbook-action-effects-drawer",
                 label_key: "playbook-effects-drawer",
-                primary: false,
+                icon: Some(ti::WAND),
                 kind: CardActionKind::OpenEffectsDrawer,
             },
         ],
@@ -134,21 +169,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::MESSAGES,
         title_key: "playbook-danmaku-title",
         steps: [
-            "playbook-danmaku-step-1",
-            "playbook-danmaku-step-2",
-            "playbook-danmaku-step-3",
+            StepSpec {
+                caption_key: "playbook-danmaku-step-1",
+                art: art::danmaku_connect,
+            },
+            StepSpec {
+                caption_key: "playbook-danmaku-step-2",
+                art: art::danmaku_feed,
+            },
+            StepSpec {
+                caption_key: "playbook-danmaku-step-3",
+                art: art::danmaku_reply,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-danmaku-window",
                 label_key: "playbook-danmaku-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::OpenChatWindow,
             },
             ActionSpec {
                 key: "playbook-action-danmaku-settings",
                 label_key: "playbook-open-platforms",
-                primary: false,
+                icon: Some(ti::SETTINGS),
                 kind: CardActionKind::OpenPlatformsSettings,
             },
         ],
@@ -158,21 +202,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::MICROPHONE,
         title_key: "playbook-voice-title",
         steps: [
-            "playbook-voice-step-1",
-            "playbook-voice-step-2",
-            "playbook-voice-step-3",
+            StepSpec {
+                caption_key: "playbook-voice-step-1",
+                art: art::voice_mic,
+            },
+            StepSpec {
+                caption_key: "playbook-voice-step-2",
+                art: art::voice_autosend,
+            },
+            StepSpec {
+                caption_key: "playbook-voice-step-3",
+                art: art::voice_tts,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-voice-toggle",
                 label_key: "playbook-voice-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::ToggleSpeech,
             },
             ActionSpec {
                 key: "playbook-action-voice-settings",
                 label_key: "playbook-open-voice",
-                primary: false,
+                icon: Some(ti::SETTINGS),
                 kind: CardActionKind::OpenVoiceSettings,
             },
         ],
@@ -182,21 +235,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::FILE_TEXT,
         title_key: "playbook-script-title",
         steps: [
-            "playbook-script-step-1",
-            "playbook-script-step-2",
-            "playbook-script-step-3",
+            StepSpec {
+                caption_key: "playbook-script-step-1",
+                art: art::script_import,
+            },
+            StepSpec {
+                caption_key: "playbook-script-step-2",
+                art: art::script_enter,
+            },
+            StepSpec {
+                caption_key: "playbook-script-step-3",
+                art: art::script_jump,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-script-window",
                 label_key: "playbook-script-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::OpenScriptWindow,
             },
             ActionSpec {
                 key: "playbook-action-script-import",
                 label_key: "playbook-script-import",
-                primary: false,
+                icon: Some(ti::FILE_IMPORT),
                 kind: CardActionKind::OpenScriptImport,
             },
         ],
@@ -206,14 +268,23 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::LINK,
         title_key: "playbook-avatar-title",
         steps: [
-            "playbook-avatar-step-1",
-            "playbook-avatar-step-2",
-            "playbook-avatar-step-3",
+            StepSpec {
+                caption_key: "playbook-avatar-step-1",
+                art: art::avatar_link,
+            },
+            StepSpec {
+                caption_key: "playbook-avatar-step-2",
+                art: art::avatar_lipsync,
+            },
+            StepSpec {
+                caption_key: "playbook-avatar-step-3",
+                art: art::avatar_expr,
+            },
         ],
         actions: &[ActionSpec {
             key: "playbook-action-avatar-settings",
             label_key: "playbook-avatar-action",
-            primary: true,
+            icon: None,
             kind: CardActionKind::OpenIntegrationsSettings,
         }],
     },
@@ -222,21 +293,30 @@ const CARDS: [CardSpec; 7] = [
         icon: ti::BOLT,
         title_key: "playbook-profiles-title",
         steps: [
-            "playbook-profiles-step-1",
-            "playbook-profiles-step-2",
-            "playbook-profiles-step-3",
+            StepSpec {
+                caption_key: "playbook-profiles-step-1",
+                art: art::profiles_save,
+            },
+            StepSpec {
+                caption_key: "playbook-profiles-step-2",
+                art: art::profiles_summon,
+            },
+            StepSpec {
+                caption_key: "playbook-profiles-step-3",
+                art: art::profiles_autohide,
+            },
         ],
         actions: &[
             ActionSpec {
                 key: "playbook-action-quick-summon",
                 label_key: "playbook-profiles-action",
-                primary: true,
+                icon: None,
                 kind: CardActionKind::TriggerQuickInput,
             },
             ActionSpec {
                 key: "playbook-action-profiles-settings",
                 label_key: "playbook-open-profiles",
-                primary: false,
+                icon: Some(ti::SETTINGS),
                 kind: CardActionKind::OpenProfilesSettings,
             },
         ],
@@ -418,6 +498,42 @@ pub fn settings_view(ui: Ui) -> AnyView {
 }
 
 fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
+    // Every card's actions take one shape: icon buttons (settings, import…)
+    // named by tooltip, then a short text button that starts the feature,
+    // flush with the card's right edge so the text buttons line up.
+    let mut ordered = spec.actions.to_vec();
+    ordered.sort_by_key(|a| a.icon.is_none());
+    let actions: Vec<AnyView> = ordered
+        .iter()
+        .map(|action| {
+            let kind = action.kind;
+            let label = ui.now_t(action.label_key);
+            match action.icon {
+                None => widget(
+                    Button::new(label)
+                        .kind(ButtonKind::Subtle)
+                        .size(ControlSize::Small),
+                )
+                .key(action.key)
+                .on_cx(move |_, _: &Activate, cx| {
+                    dispatch_card_action(ui, kind, in_overlay, cx);
+                })
+                .into_any(),
+                Some(glyph) => widget(
+                    IconButton::new(glyph, label.clone())
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small)
+                        .with_tooltip(label),
+                )
+                .key(action.key)
+                .on_cx(move |_, _: &Activate, cx| {
+                    dispatch_card_action(ui, kind, in_overlay, cx);
+                })
+                .into_any(),
+            }
+        })
+        .collect();
+
     let header = widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
@@ -429,69 +545,26 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
         widget(Text::new(ui.now_t(spec.title_key)).style({
             let mut st = Type::Strong.style();
             let l = Arc::make_mut(&mut st.layout);
+            l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
             l.min_width = Some(LengthSpec::Px(0.0));
             st
         })),
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .key(format!("{}-actions", spec.key))
+        .children(actions),
     ));
 
     let steps: Vec<AnyView> = spec
         .steps
         .iter()
         .enumerate()
-        .map(|(i, key)| {
-            let mut style = Type::Caption.style();
-            Arc::make_mut(&mut style.layout).min_width = Some(LengthSpec::Px(0.0));
-            widget(
-                Text::new(format!("{}. {}", i + 1, ui.now_t(key)))
-                    .style(style)
-                    .color(SemanticColorRole::Muted),
-            )
-            .into_any()
-        })
-        .collect();
-
-    let buttons: Vec<AnyView> = spec
-        .actions
-        .iter()
-        .map(|action| {
-            let kind = action.kind;
-            let button_kind = if action.primary {
-                ButtonKind::Subtle
-            } else {
-                ButtonKind::Ghost
-            };
-            let btn = widget(
-                Button::new(ui.now_t(action.label_key))
-                    .kind(button_kind)
-                    .size(ControlSize::Small),
-            )
-            .key(action.key)
-            .on_cx(move |_, _: &Activate, cx| {
-                dispatch_card_action(ui, kind, in_overlay, cx);
-            });
-            if matches!(kind, CardActionKind::TriggerQuickInput) {
-                btn.bind(move |b: &mut Button| {
-                    let _ = ui.chrome.locale.get();
-                    let label =
-                        ui.chrome
-                            .settings
-                            .with(|s| match GlobalAction::QuickInput.get(s) {
-                                Some(hk) => ui.tr(
-                                    "playbook-profiles-action-key",
-                                    &[("key", hk.label(crate::ui::META_LABEL).into())],
-                                ),
-                                None => ui.now_t("playbook-profiles-action"),
-                            });
-                    if b.label != label {
-                        b.label = label;
-                    }
-                })
-                .into_any()
-            } else {
-                btn.into_any()
-            }
-        })
+        .map(|(i, step)| step_tile(ui, spec.key, i, *step))
         .collect();
 
     let mut card = kit::panel();
@@ -512,24 +585,111 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
         .key(spec.key)
         .children((
             header,
-            widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children(steps),
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)
-                    .wrap(true)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+                    .align(AlignSpec::Start)
+                    .width(LengthSpec::Fill),
             )
-            .children(buttons),
+            .children(steps),
         ))
         .into_any()
 }
 
-fn dispatch_card_action(
+/// One step: its diagram on a tinted tile, then its number and a few words.
+fn step_tile(ui: Ui, card_key: &'static str, index: usize, step: StepSpec) -> AnyView {
+    let art_fn = step.art;
+    let art = widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .height(LengthSpec::Px(STEP_ART_H))
+            .radius(RadiusTier::Md)
+            .surface(SemanticColorRole::Subtle),
+    )
+    .key(format!("{card_key}-step-{}-art", index + 1))
+    .bind(move |tile: &mut Stack| {
+        let url = art::data_url(
+            art_fn,
+            Chrome {
+                dark: ui.chrome.chrome_dark.get(),
+                accent: ui.chrome.chrome_accent.get(),
+                high_contrast: ui.chrome.chrome_contrast.get(),
+            },
+        );
+        let paint = &mut tile.layout_mut().paint;
+        let changed = !matches!(
+            paint.primary_background_image(),
+            Some(BackgroundImage::Url { url: current, .. }) if *current == url
+        );
+        if changed {
+            // Centred once: a tile wider than the drawing must not repeat it.
+            let mut layer = BackgroundImage::url_with_fit(url, BackgroundImageFit::Contain);
+            if let BackgroundImage::Url {
+                position, repeat, ..
+            } = &mut layer
+            {
+                *position = BackgroundPosition::center();
+                *repeat = BackgroundRepeat::NoRepeat;
+            }
+            paint.background_layers = vec![layer];
+        }
+    });
+
+    let mut number_style = Type::Strong.one_line();
+    {
+        let l = Arc::make_mut(&mut number_style.layout);
+        l.width = None;
+        l.flex_grow = Some(0.0);
+        l.flex_shrink = Some(0.0);
+    }
+    let number = widget(
+        Text::new((index + 1).to_string())
+            .style(number_style)
+            .color(SemanticColorRole::Accent),
+    );
+
+    let mut caption_style = Type::Small.style();
+    {
+        let l = Arc::make_mut(&mut caption_style.layout);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }
+    let caption = widget(
+        Text::new(ui.now_t(step.caption_key))
+            .style(caption_style)
+            .color(SemanticColorRole::Text),
+    );
+
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .with_layout(|l| {
+                l.width = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+            }),
+    )
+    .key(format!("{card_key}-step-{}", index + 1))
+    .children((
+        art,
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Start)
+                .width(LengthSpec::Fill),
+        )
+        .children((number, caption)),
+    ))
+    .into_any()
+}
+
+fn dispatch_card_action<V: nana_ui::runtime::View>(
     ui: Ui,
     kind: CardActionKind,
     in_overlay: bool,
-    cx: &mut nana_ui::runtime::ViewContext<'_, Button>,
+    cx: &mut nana_ui::runtime::ViewContext<'_, V>,
 ) {
     let mut close_overlay = || {
         if in_overlay {

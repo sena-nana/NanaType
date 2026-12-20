@@ -340,6 +340,42 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
         let node = h.keyed(key);
         assert!(node.bounds.width > 0.0 && node.bounds.height > 0.0);
         assert!(node.bounds.x + node.bounds.width <= 640.5, "{key} clipped");
+
+        // The actions sit in the card's top-right corner, above the steps.
+        let actions = h.keyed(&format!("{key}-actions")).bounds;
+        let card_right = node.bounds.x + node.bounds.width;
+        let first_step = h.keyed(&format!("{key}-step-1")).bounds;
+        assert!(
+            actions.x + actions.width <= card_right + 0.5
+                && actions.x + actions.width >= card_right - 32.0,
+            "{key} actions not right-aligned: {actions:?} in {:?}",
+            node.bounds
+        );
+        assert!(
+            actions.y + actions.height <= first_step.y + 0.5,
+            "{key} actions not above the steps"
+        );
+
+        // Three illustrated steps side by side, each inside its card.
+        let mut prev_right = node.bounds.x;
+        for step in 1..=3 {
+            let tile = h.keyed(&format!("{key}-step-{step}"));
+            let art = h.keyed(&format!("{key}-step-{step}-art"));
+            assert!(
+                tile.bounds.x >= prev_right - 0.5,
+                "{key} step {step} overlaps the one before it"
+            );
+            assert!(
+                tile.bounds.x + tile.bounds.width <= node.bounds.x + node.bounds.width + 0.5,
+                "{key} step {step} spills out of its card"
+            );
+            assert!(
+                art.bounds.width > 60.0 && art.bounds.height > 40.0,
+                "{key} step {step} illustration too small: {:?}",
+                art.bounds
+            );
+            prev_right = tile.bounds.x + tile.bounds.width;
+        }
     }
 
     // Helper to scroll an action button into view in the overlay scrollview before clicking.
@@ -478,8 +514,10 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
         let s = Harness::new(locale, dark, true, 720, 640, playbook::settings_view);
         let root = s.keyed("playbook-settings-view");
         assert!(root.bounds.width <= 720.5);
-        assert!(s.keyed("playbook-card-stickers").bounds.width >= 280.0);
+        assert!(s.keyed("playbook-card-stickers").bounds.width >= 320.0);
         assert!(s.keyed("playbook-card-profiles").bounds.height > 0.0);
+        let art = s.keyed("playbook-card-profiles-step-3-art").bounds;
+        assert!(art.width > 60.0 && art.height > 40.0, "{locale:?}: {art:?}");
     }
 }
 
