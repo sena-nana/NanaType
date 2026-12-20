@@ -47,10 +47,71 @@ fn avatar_preview(ui: Ui, i: usize) -> AnyView {
     .into_any()
 }
 
-/// The avatar preview beside "Pick avatar".
+/// The avatar preview, which is also the button that picks a new one.
 const AVATAR_PREVIEW: f32 = 32.0;
 
-/// Character `i` of `n` on one line: its avatar (pick, clear), name, name
+/// Character `i`'s avatar as a button: pointing at it (or focusing it) lays
+/// a dark wash and an open glyph over the picture, and its tooltip says it
+/// changes the avatar; pressing it picks a new picture.
+fn avatar_picker(ui: Ui, i: usize) -> AnyView {
+    let hovered = signal(false);
+    let focused = signal(false);
+    let mut st = nana_ui::runtime::NodeStyle::default();
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        l.position = nana_ui_core::PositionSpec::Absolute;
+        l.offset_left = Some(LengthSpec::Px(0.0));
+        l.offset_top = Some(LengthSpec::Px(0.0));
+        l.width = Some(LengthSpec::Px(AVATAR_PREVIEW));
+        l.height = Some(LengthSpec::Px(AVATAR_PREVIEW));
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+        l.padding_top = Some(LengthSpec::Px(0.0));
+        l.padding_bottom = Some(LengthSpec::Px(0.0));
+        l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb([0.0, 0.0, 0.0, 0.45]));
+        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb([1.0; 4]));
+        l.opacity = Some(0.0);
+    }
+    st.set_radius(Some(RadiusTier::Full));
+    let label = ui.now_t("general-avatar-change");
+    let button = widget(
+        IconButton::new(ti::FOLDER_OPEN, label.clone())
+            .size(ControlSize::Small)
+            .colors_from_style()
+            .with_tooltip(label)
+            .style(st),
+    )
+    .key(format!("general-avatar-pick:{i}"))
+    .on(move |e: &nana_ui::runtime::PointerHoverChanged| hovered.set(e.hovered))
+    .on(move |e: &nana_ui::runtime::FocusWithinChanged| focused.set(e.focused))
+    .bind(move |b: &mut IconButton| {
+        let want = if hovered.get() || focused.get() {
+            1.0
+        } else {
+            0.0
+        };
+        if b.style.layout.opacity != Some(want) {
+            Arc::make_mut(&mut b.style.layout).opacity = Some(want);
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::PickFile(FileTarget::Avatar(i)))
+    });
+    // The preview fills what it is given; it keeps its own size here.
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Px(AVATAR_PREVIEW))
+            .height(LengthSpec::Px(AVATAR_PREVIEW))
+            .with_layout(|l| {
+                l.position = nana_ui_core::PositionSpec::Relative;
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .children((avatar_preview(ui, i), button))
+    .into_any()
+}
+
+/// Character `i` of `n` on one line: its avatar (press to pick; clear), name, name
 /// colour (reset); then which one is in use, order and remove.
 fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
     let c = ui
@@ -82,28 +143,12 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
             .width(LengthSpec::Fill),
     )
     .children((
-        // The preview fills what it is given; it keeps its own size here.
-        widget(
-            Stack::row(0.0)
-                .width(LengthSpec::Px(AVATAR_PREVIEW))
-                .with_layout(|l| l.flex_shrink = Some(0.0)),
-        )
-        .children(avatar_preview(ui, i)),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
-        )
-        .children((
-            icon_action(ui, "general-avatar-pick", ti::FOLDER_OPEN, move || {
-                Msg::PickFile(FileTarget::Avatar(i))
-            }),
-            widget(Stack::row(0.0))
-                .visible(has(|c| c.avatar.is_some()))
-                .children(icon_action(ui, "general-avatar-clear", ti::X, move || {
-                    Msg::Settings(SettingsMsg::ClearCharacterAvatar(i))
-                })),
-        )),
+        avatar_picker(ui, i),
+        widget(Stack::row(0.0))
+            .visible(has(|c| c.avatar.is_some()))
+            .children(icon_action(ui, "general-avatar-clear", ti::X, move || {
+                Msg::Settings(SettingsMsg::ClearCharacterAvatar(i))
+            })),
         // The name gives way first when the page is narrow, so the tools
         // stay on the card.
         widget(

@@ -294,6 +294,7 @@ general-language-system = System default
 general-speaker = Name
 general-speaker-hint = Leave empty to hide the name plate
 general-avatar-pick = Choose image…
+general-avatar-change = Change avatar
 general-avatar-clear = Remove avatar
 general-characters = Character info
 general-character-unnamed = Character { $n }

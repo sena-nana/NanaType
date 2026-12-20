@@ -291,6 +291,7 @@ general-language-system = 跟随系统
 general-speaker = 名字
 general-speaker-hint = 留空则不显示名牌
 general-avatar-pick = 选择图片…
+general-avatar-change = 修改头像
 general-avatar-clear = 移除头像
 general-characters = 角色信息
 general-character-unnamed = 角色 { $n }

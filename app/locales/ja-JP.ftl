@@ -291,6 +291,7 @@ general-language-system = システムに従う
 general-speaker = 名前
 general-speaker-hint = 空欄にすると名前欄を隠します
 general-avatar-pick = 画像を選択…
+general-avatar-change = アバターを変更
 general-avatar-clear = アバターを削除
 general-characters = キャラクター情報
 general-character-unnamed = キャラクター { $n }
