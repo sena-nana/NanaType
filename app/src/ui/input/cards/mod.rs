@@ -113,18 +113,38 @@ impl Addable {
     }
 }
 
-/// The "+" on top of the stack: a menu of the cards not yet shown.
+/// The "+" on top of the stack: a menu of the cards not yet shown, with a
+/// scene card per template, each opening on that template's own params.
 fn add_button(ui: Ui) -> AnyView {
     let open = signal(false);
     let menu = dynamic(
-        move || (ui.chrome.locale.get(), Addable::read(ui)),
-        move |(_, can)| {
-            let can = *can;
+        move || {
+            (
+                ui.chrome.locale.get(),
+                Addable::read(ui),
+                // The templates a scene can show come from the skin and the
+                // installed packages.
+                ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize),
+                ui.scene
+                    .external_templates
+                    .with(|e| Arc::as_ptr(e) as usize),
+            )
+        },
+        move |&(locale, can, _, _)| {
             let label = ui.now_t("cards-add");
             let mut items: Vec<AnyView> = Vec::new();
-            let mut item = |key: &'static str, label_key: &'static str, m: fn() -> Msg| {
+            let mut item = |key: String,
+                            glyph: nana_ui::runtime::Icon,
+                            text: String,
+                            unusable: Option<String>,
+                            m: Box<dyn Fn() -> Msg + Send + Sync>| {
+                let mut entry = ActionMenuItem::new(text).leading(glyph);
+                if let Some(reason) = unusable {
+                    entry = entry.hint(reason);
+                    entry.disabled = true;
+                }
                 items.push(
-                    widget(ActionMenuItem::new(ui.now_t(label_key)))
+                    widget(entry)
                         .key(key)
                         .on_cx(move |_, _: &Activate, cx| {
                             open.set(false);
@@ -134,21 +154,40 @@ fn add_button(ui: Ui) -> AnyView {
                 );
             };
             if can.lyrics {
-                item("input-card-add-lyrics", "cards-add-lyrics", || {
-                    Msg::Lyrics(LyricsMsg::ToggleEnabled)
-                });
+                item(
+                    "input-card-add-lyrics".into(),
+                    ti::MUSIC,
+                    ui.now_t("cards-add-lyrics"),
+                    None,
+                    Box::new(|| Msg::Lyrics(LyricsMsg::ToggleEnabled)),
+                );
             }
             if can.script {
-                item("input-card-add-script", "cards-add-script", || {
-                    Msg::Settings(SettingsMsg::SetScript(true))
-                });
+                item(
+                    "input-card-add-script".into(),
+                    ti::FILE_TEXT,
+                    ui.now_t("cards-add-script"),
+                    None,
+                    Box::new(|| Msg::Settings(SettingsMsg::SetScript(true))),
+                );
             }
             if can.scene {
-                item("input-card-add-scene", "cards-add-scene", || {
-                    Msg::Settings(SettingsMsg::AddCustomOverlay {
-                        template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
-                    })
-                });
+                // A new scene follows the main skin, so that skin decides
+                // which templates it can draw.
+                let skin = ui.display.skin.get_untracked();
+                for t in crate::ui::settings::scene_templates(ui, &skin, false, locale) {
+                    item(
+                        format!("input-card-add-scene-{}", t.id),
+                        ti::LAYOUT_BOARD,
+                        ui.tr("cards-add-scene-template", &[("name", t.name.into())]),
+                        t.unusable,
+                        Box::new(move || {
+                            Msg::Settings(SettingsMsg::AddCustomOverlay {
+                                template: t.id.clone(),
+                            })
+                        }),
+                    );
+                }
             }
 
             let mut b =

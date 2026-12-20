@@ -38,7 +38,7 @@ pub use self::about::font_licence_panel;
 pub use self::backup::import_dialog;
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
-pub(crate) use self::windows::scene_template_select;
+pub(crate) use self::windows::{scene_template_params, scene_templates};
 
 use self::about::controls;
 

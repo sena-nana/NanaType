@@ -17,12 +17,22 @@ fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
     )
 }
 
-pub(super) fn custom_overlay_template_options(
+/// A template a custom scene can show: its id, its name in `locale` and,
+/// when `skin` cannot draw it, why.
+pub(crate) struct SceneTemplate {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) unusable: Option<String>,
+}
+
+/// Every template a custom scene can show (built in, then the skin's, then
+/// installed packages'), with what `skin` makes of each.
+pub(crate) fn scene_templates(
     ui: Ui,
     skin: &nanatype_skin::PreparedSkin,
     force_universal: bool,
     locale: Locale,
-) -> Vec<SelectOption> {
+) -> Vec<SceneTemplate> {
     let mut ids: Vec<String> = nanatype_template::builtin_templates()
         .keys()
         .cloned()
@@ -49,20 +59,39 @@ pub(super) fn custom_overlay_template_options(
                 Some(&*external),
                 force_universal,
             );
-            let label = resolved
+            let name = resolved
                 .as_ref()
                 .map(|r| nanatype_pkg::localized(&r.spec.name, tag, ""))
                 .filter(|s| !s.is_empty())
-                .map(|n| format!("{n} ({id})"))
                 .unwrap_or_else(|| id.clone());
-            let mut opt = SelectOption::new(id, label);
-            if let Some(r) = resolved {
+            let unusable = resolved.and_then(|r| {
                 let compat = crate::ui::scene::check_skin_template(skin, r.spec);
-                if let Some(reason) = crate::ui::scene::format_compat_short(&compat, locale) {
-                    opt = opt.hint(reason).disabled(true);
-                }
+                crate::ui::scene::format_compat_short(&compat, locale)
+            });
+            SceneTemplate { id, name, unusable }
+        })
+        .collect()
+}
+
+pub(super) fn custom_overlay_template_options(
+    ui: Ui,
+    skin: &nanatype_skin::PreparedSkin,
+    force_universal: bool,
+    locale: Locale,
+) -> Vec<SelectOption> {
+    scene_templates(ui, skin, force_universal, locale)
+        .into_iter()
+        .map(|t| {
+            let label = if t.name == t.id {
+                t.id.clone()
+            } else {
+                format!("{} ({})", t.name, t.id)
+            };
+            let opt = SelectOption::new(t.id, label);
+            match t.unusable {
+                Some(reason) => opt.hint(reason).disabled(true),
+                None => opt,
             }
-            opt
         })
         .collect()
 }
@@ -135,7 +164,7 @@ fn effective_custom_skin(
 
 /// The template picker of custom scene `custom_id`: lists what its skin can
 /// draw and refuses a template that skin cannot.
-pub(crate) fn template_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
+fn template_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let (init_template, init_skin_id, init_force_universal) =
         ui.chrome.settings.with_untracked(|s| {
             s.overlays
@@ -607,7 +636,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
 
 /// The params the overlay's template declares, rebuilt when the overlay
 /// switches template or skin.
-fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
+pub(crate) fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
     let read_id = custom_id.clone();
     dynamic(
         move || {

@@ -684,14 +684,20 @@ fn onboarding_cards_step_adds_custom_scene_cards() {
     settle(&mut h.session);
     assert!(h.maybe_keyed("onboard-step-3").is_some());
 
-    // The "+" the step points at adds a custom scene card.
+    // The "+" the step points at adds a custom scene card, one entry per
+    // template; the card shows the template picked.
     h.click_keyed("input-card-add");
     h.apply_edits();
-    h.click_keyed("input-card-add-scene");
+    assert!(
+        h.maybe_keyed("input-card-add-scene-nanatype.clock")
+            .is_some()
+    );
+    h.click_keyed("input-card-add-scene-nanatype.now_playing");
     h.apply_edits();
     assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom.len() == 1
             && s.overlays.custom[0].id == "scene-1"
+            && s.overlays.custom[0].template == nanatype_template::TEMPLATE_NOW_PLAYING
             && s.overlays.custom[0].overlay.visible
     }));
     assert!(h.maybe_keyed("input-card-scene-scene-1").is_some());
@@ -707,6 +713,8 @@ fn onboarding_cards_step_adds_custom_scene_cards() {
         h.ui.input.scene_card.get_untracked().as_deref(),
         Some("scene-1")
     );
+    // The card carries its template's own params.
+    assert!(h.maybe_keyed("overlay-params-custom.scene-1").is_some());
     h.click_keyed("input-scene-card-window");
     h.apply_edits();
     assert!(

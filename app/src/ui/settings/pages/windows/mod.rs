@@ -3,7 +3,7 @@ use super::*;
 mod custom;
 mod standard;
 
-pub(crate) use custom::template_select as scene_template_select;
+pub(crate) use custom::{custom_overlay_params as scene_template_params, scene_templates};
 
 pub(super) fn windows(ui: Ui) -> AnyView {
     let mut groups: Vec<AnyView> = standard::OVERLAYS

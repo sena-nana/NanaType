@@ -1,6 +1,7 @@
-//! A card per custom scene (`overlays.custom`): its name and whether it is
-//! on screen or sent out in the capsule; window, output, lock, template and
-//! removal in its panel.
+//! A card per custom scene (`overlays.custom`), one for each template added
+//! from the "+" menu: its name and whether it is on screen or sent out in
+//! the capsule; the template's own params, window, output, lock and removal
+//! in its panel.
 
 use super::*;
 use crate::windows::OverlayId;
@@ -27,6 +28,29 @@ fn scene_name(ui: Ui, id: &str) -> String {
         .map(|r| nanatype_pkg::localized(&r.spec.name, tag, ""))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| id.to_owned())
+}
+
+/// Whether the template scene `id` shows declares any params.
+fn template_has_params(ui: Ui, id: &str) -> bool {
+    let (template, force_universal) = ui.chrome.settings.with(|s| {
+        s.overlays
+            .custom
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| (c.template.clone(), c.overlay.force_universal_template))
+            .unwrap_or_default()
+    });
+    let skin = ui
+        .scene
+        .overlay_skins
+        .with(|m| {
+            m.get(&OverlayId::Custom(id.to_owned()))
+                .map(|(sk, _)| sk.clone())
+        })
+        .unwrap_or_else(|| ui.display.skin.get());
+    let external = ui.scene.external_templates.get();
+    crate::canvas::resolve_overlay_template(&template, &skin, Some(&*external), force_universal)
+        .is_some_and(|r| !r.spec.params.is_empty())
 }
 
 fn scene_tone(ui: Ui, id: &str) -> Tone {
@@ -219,21 +243,14 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
             ),
         ]));
 
-    let template = widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        Type::Label.view(ui.now_t("windows-custom-template")),
-        widget(Stack::row(0.0).width(LengthSpec::Fill)).children(
-            crate::ui::settings::scene_template_select(
-                ui,
-                id.clone(),
-                ui.chrome.locale.get_untracked(),
-            ),
-        ),
-    ));
+    // The card is its template's: what to show is set by the template's own
+    // params, and the template itself is picked when the card is added.
+    let params = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
+        .visible({
+            let id = id.clone();
+            move || template_has_params(ui, &id)
+        })
+        .children(crate::ui::settings::scene_template_params(ui, id.clone()));
 
     let title_id = id.clone();
     let title = widget(
@@ -266,8 +283,8 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
             })
             .key("input-scene-card-settings"),
         ),
-        template,
         switches,
+        params,
     ))
     .into_any();
 
