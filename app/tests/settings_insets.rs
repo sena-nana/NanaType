@@ -45,16 +45,19 @@ fn settings_rows_keep_the_card_inset() {
                 let top = body.map(|n| n.bounds.y).fold(f32::MAX, f32::min);
                 let title_x = left + nana_ui_core::space::XS;
                 // A page-level control (sub-tab bar or platform switch) heads the page,
-                // where no card row can start; what is inside it goes with it.
+                // where no card row can start; what is inside it goes with it. The
+                // Advanced line is one too: it runs across the page above the cards
+                // it opens, its chevron in line with the groups' titles.
                 let parents: HashMap<u64, Option<u64>> =
                     nodes.iter().map(|n| (n.id, n.parent)).collect();
                 let heads: HashSet<u64> = nodes
                     .iter()
                     .filter(|n| {
                         n.role != "generic" && (n.bounds.y - top).abs() < 0.5
-                            || n.agent_path
-                                .as_deref()
-                                .is_some_and(|p| p.ends_with("settings-platform-tabs"))
+                            || n.agent_path.as_deref().is_some_and(|p| {
+                                p.ends_with("settings-platform-tabs")
+                                    || p.ends_with("settings-advanced-toggle")
+                            })
                     })
                     .map(|n| n.id)
                     .collect();

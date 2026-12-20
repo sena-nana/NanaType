@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{
-    AnyView, IntoView, collapse, disclosure_toggle, keyed, signal, widget,
+    AnyView, IntoView, StyledComponent, collapse, disclosure_toggle, keyed, signal, widget,
 };
 use nana_ui::runtime::{Activate, Button, Stack, Text};
-use nana_ui_core::{ControlSize, LengthSpec};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole, TextWeight};
 use nanatype_settings::Settings;
 
 use crate::msg::Msg;
-use crate::ui::kit::{self, Row, Shown, Type, block, gap, hint};
+use crate::ui::kit::{self, Row, Shown, Type, gap, hint};
 use crate::ui::{I18N, Ui};
 
 /// Attach a stable search/reveal anchor key (`"anchor:<id>"`) to `view`.
@@ -71,15 +73,21 @@ pub fn toggled_section<M: IntoView, V: IntoView>(
     )
 }
 
-/// An expandable Advanced settings section card, collapsed by default and
-/// automatically expanded when `ui.settings_ui.advanced_open` is set.
+/// The page's Advanced part: a divider line that heads the cards below it,
+/// collapsed by default and expanded when `ui.settings_ui.advanced_open` is
+/// set.
+///
+/// What it opens is a run of whole cards, so the toggle is not a card of its
+/// own: it is a heading across the page (chevron, title, a hairline to the
+/// far end, then Expand/Collapse) and the cards hang under it. Put it last
+/// on a page: everything after the line belongs to it.
 pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> AnyView {
     let local_open = signal(ui.settings_ui.advanced_open.get_untracked());
     let expanded = move || local_open.get() || ui.settings_ui.advanced_open.get();
     let state = widget(
         Text::new(ui.now_t("settings-advanced-expand"))
             .style(Type::Caption.style())
-            .color(nana_ui_core::SemanticColorRole::Muted),
+            .color(SemanticColorRole::Muted),
     )
     .bind(move |t: &mut Text| {
         let k = if expanded() {
@@ -92,18 +100,38 @@ pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> Any
             t.value = next;
         }
     });
+    // The hairline runs from the title to the state word, so the line reads
+    // as a break in the page rather than a control boxed on its own. It is
+    // the button's decoration, not a separator of its own: painted, not
+    // announced.
+    let mut rule = Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.height = Some(LengthSpec::Px(kit::HAIRLINE));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.align_self = Some(AlignSpec::Center);
+    });
+    rule.node_style_mut()
+        .set_background(Some(SemanticColorRole::BorderSoft));
+    let trailing = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((widget(rule), state));
     let toggle = keyed(
         "settings-advanced-toggle",
         disclosure_toggle(ui.now_t(title_key), expanded)
-            .trailing(state)
+            .label_style(|t| {
+                let mut t = t.weight(TextWeight::Semibold);
+                Arc::make_mut(&mut t.style.layout).flex_grow = Some(0.0);
+                t
+            })
+            .trailing(trailing)
             .on_toggle(move |next| {
                 local_open.set(next);
                 ui.settings_ui.advanced_open.set(next);
             }),
     );
-
-    let header_card = widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
-        .children(block(toggle));
 
     let content = keyed(
         "settings-advanced-body",
@@ -118,13 +146,15 @@ pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> Any
         ),
     );
 
+    // A group's gap, not a control's: the line heads groups that bring
+    // their own titles, and those must not sit on it.
     widget(
         Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::GROUP)
             .width(LengthSpec::Fill),
     )
     .key("settings-advanced-section")
-    .children((header_card, content))
+    .children((toggle, content))
     .into_any()
 }
 
