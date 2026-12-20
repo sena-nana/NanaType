@@ -40,7 +40,8 @@ const CAPSULE_PAD_X: f32 = inset::CHIP_X;
 const BADGE_DOT_OFFSET: f32 = inset::CHIP_Y;
 pub(super) const SKIN_LABEL_MAX_W: f32 = 68.0;
 
-/// Whether any broadcast overlay (`Display`, `History`, `Danmaku`) is locked.
+/// Whether any broadcast overlay (display, history, danmaku, lyrics or a
+/// custom scene) is locked.
 pub(super) fn any_overlay_locked(s: &Settings) -> bool {
     s.overlays.any_locked()
 }

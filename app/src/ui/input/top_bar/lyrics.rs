@@ -165,7 +165,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                 },
             ),
             kit::switch_row(
-                ui.now_t("windows-lock"),
+                ui.now_t("overlay-menu-lock"),
                 "input-lyrics-lock-toggle",
                 move || {
                     ui.chrome
