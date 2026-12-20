@@ -15,7 +15,7 @@ use nanatype::i18n::Locale;
 use nanatype::msg::{ChatMsg, Msg, ScriptMsg, WindowMsg};
 use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
-    settings::{self, LookPlaybackTab, SettingsRoute, StreamExtendTab},
+    settings::{self, LookPlaybackTab, SettingsRoute, StreamTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE};
 use nanatype_core::{DisplayView, HistoryRow, script::LineState};
@@ -663,7 +663,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     r.apply_edits();
     assert_eq!(
         r.ui.settings_ui.route.get_untracked(),
-        SettingsRoute::StreamExtend(StreamExtendTab::Output)
+        SettingsRoute::Stream(StreamTab::Output)
     );
     assert!(r.ui.settings_ui.advanced_open.get_untracked());
     assert!(r.ui.settings_ui.search.get_untracked().is_empty());

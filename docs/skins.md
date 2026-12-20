@@ -1163,7 +1163,7 @@ defineParams({
 
 同一页还有计数器、弹幕关键词、倒计时、待办清单和字幕停留时间；计数器、待办与倒计时长度会保存在设置里。「快捷键 → 直播互动」可以绑定开始/结束投票、下一首、开始/暂停倒计时和计数器 ±1。
 
-`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `when = "stream.obs.scene == 聊天"`；需要先在「直播与扩展」里连上 OBS。
+`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `when = "stream.obs.scene == 聊天"`；需要先在「直播 › OBS 与输出」里连上 OBS。
 
 上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max_bind` 从绑定读取上限，例如 `max_bind = "param.goal"`。
 

@@ -144,27 +144,20 @@ impl DanmakuHistoryTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum StreamExtendTab {
+pub enum StreamTab {
     #[default]
     Output,
     Integrations,
-    Packages,
     Lyrics,
 }
 
-impl StreamExtendTab {
-    pub const ALL: &'static [Self] = &[
-        Self::Output,
-        Self::Integrations,
-        Self::Packages,
-        Self::Lyrics,
-    ];
+impl StreamTab {
+    pub const ALL: &'static [Self] = &[Self::Output, Self::Integrations, Self::Lyrics];
 
     pub const fn label_key(self) -> &'static str {
         match self {
             Self::Output => "settings-subtab-output",
             Self::Integrations => "settings-subtab-integrations",
-            Self::Packages => "settings-subtab-packages",
             Self::Lyrics => "settings-subtab-lyrics",
         }
     }
@@ -179,7 +172,8 @@ pub enum SettingsRoute {
     LookPlayback(LookPlaybackTab),
     AssetsVoice(AssetsVoiceTab),
     DanmakuHistory(DanmakuHistoryTab),
-    StreamExtend(StreamExtendTab),
+    Stream(StreamTab),
+    Packages,
     About,
 }
 
@@ -202,10 +196,10 @@ impl SettingsRoute {
         Self::DanmakuHistory(DanmakuHistoryTab::ChatPanel),
         Self::DanmakuHistory(DanmakuHistoryTab::History),
         Self::DanmakuHistory(DanmakuHistoryTab::Interaction),
-        Self::StreamExtend(StreamExtendTab::Output),
-        Self::StreamExtend(StreamExtendTab::Integrations),
-        Self::StreamExtend(StreamExtendTab::Packages),
-        Self::StreamExtend(StreamExtendTab::Lyrics),
+        Self::Stream(StreamTab::Output),
+        Self::Stream(StreamTab::Integrations),
+        Self::Stream(StreamTab::Lyrics),
+        Self::Packages,
         Self::About,
     ];
 
@@ -217,7 +211,8 @@ impl SettingsRoute {
             Self::LookPlayback(_) => Page::LookPlayback,
             Self::AssetsVoice(_) => Page::AssetsVoice,
             Self::DanmakuHistory(_) => Page::DanmakuHistory,
-            Self::StreamExtend(_) => Page::StreamExtend,
+            Self::Stream(_) => Page::Stream,
+            Self::Packages => Page::Packages,
             Self::About => Page::About,
         }
     }
@@ -228,8 +223,8 @@ impl SettingsRoute {
             Self::LookPlayback(tab) => Some(tab.label_key()),
             Self::AssetsVoice(tab) => Some(tab.label_key()),
             Self::DanmakuHistory(tab) => Some(tab.label_key()),
-            Self::StreamExtend(tab) => Some(tab.label_key()),
-            Self::General | Self::Characters | Self::About => None,
+            Self::Stream(tab) => Some(tab.label_key()),
+            Self::General | Self::Characters | Self::Packages | Self::About => None,
         }
     }
 
@@ -246,31 +241,34 @@ pub enum Page {
     LookPlayback,
     AssetsVoice,
     DanmakuHistory,
-    StreamExtend,
+    Stream,
+    Packages,
     About,
 }
 
 impl Page {
-    /// The 7 primary pages shown in the main sidebar list.
-    pub const MAIN: [Self; 7] = [
+    /// The 8 primary pages shown in the main sidebar list.
+    pub const MAIN: [Self; 8] = [
         Self::General,
         Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
         Self::DanmakuHistory,
-        Self::StreamExtend,
+        Self::Stream,
+        Self::Packages,
     ];
 
     /// Every page, in sidebar order (including pinned About).
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::General,
         Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
         Self::DanmakuHistory,
-        Self::StreamExtend,
+        Self::Stream,
+        Self::Packages,
         Self::About,
     ];
 
@@ -282,7 +280,8 @@ impl Page {
             Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
             Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
             Self::DanmakuHistory => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
-            Self::StreamExtend => SettingsRoute::StreamExtend(StreamExtendTab::Output),
+            Self::Stream => SettingsRoute::Stream(StreamTab::Output),
+            Self::Packages => SettingsRoute::Packages,
             Self::About => SettingsRoute::About,
         }
     }
@@ -312,13 +311,12 @@ impl Page {
                 SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
                 SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Interaction),
             ],
-            Self::StreamExtend => &[
-                SettingsRoute::StreamExtend(StreamExtendTab::Output),
-                SettingsRoute::StreamExtend(StreamExtendTab::Integrations),
-                SettingsRoute::StreamExtend(StreamExtendTab::Packages),
-                SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+            Self::Stream => &[
+                SettingsRoute::Stream(StreamTab::Output),
+                SettingsRoute::Stream(StreamTab::Integrations),
+                SettingsRoute::Stream(StreamTab::Lyrics),
             ],
-            Self::General | Self::Characters | Self::About => &[],
+            Self::General | Self::Characters | Self::Packages | Self::About => &[],
         }
     }
 
@@ -330,7 +328,8 @@ impl Page {
             Self::LookPlayback => "settings-look-playback",
             Self::AssetsVoice => "settings-assets-voice",
             Self::DanmakuHistory => "settings-danmaku-history",
-            Self::StreamExtend => "settings-stream-extend",
+            Self::Stream => "settings-stream",
+            Self::Packages => "settings-packages",
             Self::About => "settings-about",
         }
     }
@@ -347,7 +346,8 @@ impl Page {
             Self::LookPlayback => ti::PALETTE,
             Self::AssetsVoice => ti::STICKER,
             Self::DanmakuHistory => ti::MESSAGES,
-            Self::StreamExtend => ti::BROADCAST,
+            Self::Stream => ti::BROADCAST,
+            Self::Packages => ti::PACKAGES,
             Self::About => ti::INFO_CIRCLE,
         }
     }

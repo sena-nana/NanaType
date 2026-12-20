@@ -99,7 +99,7 @@ use nanatype_settings::{
 
 use super::controls::*;
 use super::{
-    AssetsVoiceTab, DanmakuHistoryTab, LookPlaybackTab, Page, SettingsRoute, StreamExtendTab,
+    AssetsVoiceTab, DanmakuHistoryTab, LookPlaybackTab, Page, SettingsRoute, StreamTab,
     TypingHotkeysTab,
 };
 use crate::msg::SettingsMsg;
@@ -208,9 +208,9 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
             };
             crate::ui::kit::sections((subtabs_bar(ui, Page::DanmakuHistory), content))
         }
-        SettingsRoute::StreamExtend(tab) => {
+        SettingsRoute::Stream(tab) => {
             let content = match tab {
-                StreamExtendTab::Output => crate::ui::kit::sections((
+                StreamTab::Output => crate::ui::kit::sections((
                     output::output(ui),
                     collapsible_advanced(
                         ui,
@@ -218,7 +218,7 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
                         output::output_advanced(ui),
                     ),
                 )),
-                StreamExtendTab::Integrations => crate::ui::kit::sections((
+                StreamTab::Integrations => crate::ui::kit::sections((
                     integrations::integrations(ui),
                     collapsible_advanced(
                         ui,
@@ -226,11 +226,11 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
                         integrations::integrations_advanced(ui),
                     ),
                 )),
-                StreamExtendTab::Packages => anchor("packages", crate::ui::plugins::settings(ui)),
-                StreamExtendTab::Lyrics => lyrics::lyrics(ui),
+                StreamTab::Lyrics => lyrics::lyrics(ui),
             };
-            crate::ui::kit::sections((subtabs_bar(ui, Page::StreamExtend), content))
+            crate::ui::kit::sections((subtabs_bar(ui, Page::Stream), content))
         }
+        SettingsRoute::Packages => anchor("packages", crate::ui::plugins::settings(ui)),
         SettingsRoute::About => about::about(ui),
     };
     body
@@ -281,19 +281,17 @@ pub fn actions(ui: Ui, route: SettingsRoute) -> Option<AnyView> {
                 ),
                 history::page_link(
                     ui,
-                    SettingsRoute::StreamExtend(StreamExtendTab::Output),
+                    SettingsRoute::Stream(StreamTab::Output),
                     "settings-subtab-output",
                 ),
             )))
         }
-        SettingsRoute::StreamExtend(StreamExtendTab::Output) => {
+        SettingsRoute::Stream(StreamTab::Output) => {
             Some(tool(ui, ti::PLAYER_PLAY, "output-sample", || {
                 Msg::PlaySample
             }))
         }
-        SettingsRoute::StreamExtend(StreamExtendTab::Packages) => {
-            Some(crate::ui::plugins::actions(ui))
-        }
+        SettingsRoute::Packages => Some(crate::ui::plugins::actions(ui)),
         _ => None,
     }
 }

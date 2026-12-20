@@ -131,7 +131,7 @@ fn separate_danmaku_settings_rows_leave_their_copy_room() {
         &[
             settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::History),
             settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Windows),
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
+            settings::SettingsRoute::Stream(settings::StreamTab::Output),
         ],
         |s| {
             s.history.chat.separate = true;
@@ -205,12 +205,12 @@ fn settings_cards_omit_internal_separators() {
     for &(route, obs_enabled, vts_enabled) in &[
         (settings::SettingsRoute::General, false, false),
         (
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
+            settings::SettingsRoute::Stream(settings::StreamTab::Output),
             true,
             false,
         ),
         (
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+            settings::SettingsRoute::Stream(settings::StreamTab::Integrations),
             false,
             true,
         ),
@@ -254,11 +254,11 @@ fn settings_cards_omit_internal_separators() {
                         .is_some_and(|p| p.starts_with(&col_prefix))
             })
             .collect();
-        if route == settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations) {
+        if route == settings::SettingsRoute::Stream(settings::StreamTab::Integrations) {
             assert_eq!(
                 inner_seps.len(),
                 1,
-                "StreamExtend[Integrations] should keep its single structural table-header separator: {inner_seps:#?}"
+                "Stream[Integrations] should keep its single structural table-header separator: {inner_seps:#?}"
             );
         } else {
             assert!(
@@ -459,7 +459,7 @@ fn narrow_lyrics_and_voice_rows_never_overlap_controls() {
     for locale in Locale::ALL {
         for width in [720u32, 920] {
             for route in [
-                settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Lyrics),
+                settings::SettingsRoute::Stream(settings::StreamTab::Lyrics),
                 settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Voice),
             ] {
                 let mut s = Settings::default();

@@ -49,10 +49,7 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
         });
         ui.media.sticker_packs.set(Arc::new(rows));
         for (label, route) in [
-            (
-                "StreamExtend",
-                settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Packages),
-            ),
+            ("Packages", settings::SettingsRoute::Packages),
             (
                 "AssetsVoice",
                 settings::SettingsRoute::AssetsVoice(settings::AssetsVoiceTab::Stickers),
@@ -70,7 +67,7 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
                 .unwrap();
             let nodes = session.accessibility_dump();
             let has = |label: &str| nodes.iter().any(|n| n.label.as_deref() == Some(label));
-            if matches!(route, settings::SettingsRoute::StreamExtend(_)) {
+            if route == settings::SettingsRoute::Packages {
                 for label in presets.into_iter().chain(["联动", "表情包", "下载"]) {
                     assert!(has(label), "missing {label}");
                 }

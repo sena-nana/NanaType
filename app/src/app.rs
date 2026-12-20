@@ -1242,12 +1242,7 @@ impl App {
                                 .contains(&nanatype_pkg::PackageCapability::Script)
                     });
                 if has_script && !self.settings.enabled_plugins.contains(&id) {
-                    self.open_settings_target(
-                        crate::ui::settings::SettingsRoute::StreamExtend(
-                            crate::ui::settings::StreamExtendTab::Packages,
-                        ),
-                        false,
-                    );
+                    self.open_settings_target(crate::ui::settings::SettingsRoute::Packages, false);
                     self.package_msg(PackageMsg::RequestActivation(id));
                 }
             }

@@ -135,7 +135,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let obs_btn = kit::settings_link_button(ui.now_t("wb-open-output-settings"), move |cx| {
         InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
+            route: SettingsRoute::Stream(StreamTab::Output),
             advanced: false,
         }));
     })

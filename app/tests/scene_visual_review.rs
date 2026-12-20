@@ -1742,9 +1742,7 @@ fn render_all_scenes_for_visual_review() {
                 .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
             ui.settings_ui
                 .route
-                .set(settings::SettingsRoute::StreamExtend(
-                    settings::StreamExtendTab::Lyrics,
-                ));
+                .set(settings::SettingsRoute::Stream(settings::StreamTab::Lyrics));
             let mut session = common::session()
                 .themed(dark)
                 .scale(SCALE)

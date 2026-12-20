@@ -52,8 +52,8 @@ impl Action {
             Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
                 route: match &target {
-                    OverlayId::Lyrics => crate::ui::settings::SettingsRoute::StreamExtend(
-                        crate::ui::settings::StreamExtendTab::Lyrics,
+                    OverlayId::Lyrics => crate::ui::settings::SettingsRoute::Stream(
+                        crate::ui::settings::StreamTab::Lyrics,
                     ),
                     OverlayId::Custom(_) => crate::ui::settings::SettingsRoute::LookPlayback(
                         crate::ui::settings::LookPlaybackTab::Windows,

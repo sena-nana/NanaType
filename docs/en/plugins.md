@@ -126,7 +126,7 @@ redraw();
 
 Import and inspect:
 
-1. Open **Settings › Stream & Extend › Packages** and choose the package folder or `.ntpkg` with **Import package**. Import validates; it never executes scripts.
+1. Open **Settings › Plugins & packages** and choose the package folder or `.ntpkg` with **Import package**. Import validates; it never executes scripts.
 2. Turn on the package switch. Review origin, author, license, declared data, commands, bindings, and the content fingerprint, then confirm the source is trusted and choose **Consent and start this plugin**.
 3. Once enabled, the **Packages** page shows command buttons and a template preview. To run a template in its own overlay, add it under **Settings › Look & Playback › Windows › Custom scene overlays › Add overlay**. Per-overlay template parameters are stored there.
 

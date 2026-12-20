@@ -14,7 +14,7 @@ use super::{Ui, overlay_card_shell};
 use crate::app::lyrics::UiState;
 use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, Tone, Type, gap, inset};
-use crate::ui::settings::{SettingsRoute, StreamExtendTab};
+use crate::ui::settings::{SettingsRoute, StreamTab};
 use crate::ui::{I18N, InputPopupPanel};
 
 pub(in crate::ui::input) fn lyrics_tone(ui: Ui) -> Tone {
@@ -494,7 +494,7 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
             kit::settings_link_button(ui.now_t("lyrics-open-settings"), |cx| {
                 InputPopupPanel::None.show(cx);
                 cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                    route: SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+                    route: SettingsRoute::Stream(StreamTab::Lyrics),
                     advanced: false,
                 }));
             })

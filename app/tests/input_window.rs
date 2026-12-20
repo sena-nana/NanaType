@@ -11,7 +11,7 @@ use nanatype::i18n::Locale;
 use nanatype::msg::{EditorMsg, LyricsMsg, Msg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{
     InputPopupPanel, Ui, input,
-    settings::{SettingsRoute, StreamExtendTab},
+    settings::{SettingsRoute, StreamTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
 use nanatype_settings::{InputMode, Lock};
@@ -445,7 +445,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(msgs.into_iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
-            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
+            route: SettingsRoute::Stream(StreamTab::Output),
             ..
         })
     )));

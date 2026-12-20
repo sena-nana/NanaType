@@ -16,7 +16,7 @@ use nanatype::{
         Ui,
         settings::{
             self, AssetsVoiceTab, DanmakuHistoryTab, LookPlaybackTab, Page, SettingsRoute,
-            StreamExtendTab,
+            StreamTab,
         },
     },
 };
@@ -199,7 +199,7 @@ fn subtabs_switch_within_merged_pages() {
         (Page::LookPlayback, 4),
         (Page::AssetsVoice, 3),
         (Page::DanmakuHistory, 4),
-        (Page::StreamExtend, 4),
+        (Page::Stream, 3),
     ] {
         assert_eq!(page.subtab_routes().len(), expected_tabs);
         let mut f = Fixture::new(Locale::ZhCn, false, page.default_route());
@@ -259,7 +259,7 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
     f.session.flush().unwrap();
     assert_eq!(
         f.ui.settings_ui.route.get_untracked(),
-        SettingsRoute::StreamExtend(StreamExtendTab::Output)
+        SettingsRoute::Stream(StreamTab::Output)
     );
     assert!(f.ui.settings_ui.advanced_open.get_untracked());
     assert!(f.ui.settings_ui.search.get_untracked().is_empty());
@@ -267,7 +267,7 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
-            route: SettingsRoute::StreamExtend(StreamExtendTab::Output),
+            route: SettingsRoute::Stream(StreamTab::Output),
             advanced: true
         })
     )));
@@ -632,11 +632,7 @@ fn saved_history_pages_back_through_a_long_session() {
 #[cfg(any(windows, target_os = "macos"))]
 fn obs_guide_enables_output_before_selecting_the_sender() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(
-            locale,
-            false,
-            SettingsRoute::StreamExtend(StreamExtendTab::Output),
-        );
+        let mut f = Fixture::new(locale, false, SettingsRoute::Stream(StreamTab::Output));
         f.session.flush().unwrap();
         // The wizard names the sender it turns on: Spout on Windows, Syphon on macOS.
         let (enable_key, enabled_key) = if cfg!(windows) {
@@ -1050,7 +1046,7 @@ fn obs_wizard_window_capture_opens_scrolled_to_capture_background() {
     let mut f = Fixture::new(
         Locale::ZhCn,
         false,
-        SettingsRoute::StreamExtend(StreamExtendTab::Output),
+        SettingsRoute::Stream(StreamTab::Output),
     );
     reveal(&mut f, settings::SettingsAnchor::WINDOW_CAPTURE);
     let shown = titled(&f, "windows-background").unwrap().bounds;
@@ -1142,7 +1138,7 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
     let mut f = Fixture::new(
         Locale::ZhCn,
         false,
-        SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+        SettingsRoute::Stream(StreamTab::Lyrics),
     );
     f.session.flush().unwrap();
 

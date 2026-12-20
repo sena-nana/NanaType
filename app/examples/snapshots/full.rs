@@ -528,14 +528,14 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.status.output.set(Arc::new(outputs));
     for (page, subtab, route) in [
         (
-            settings::Page::StreamExtend,
+            settings::Page::Stream,
             1,
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+            settings::SettingsRoute::Stream(settings::StreamTab::Integrations),
         ),
         (
-            settings::Page::StreamExtend,
+            settings::Page::Stream,
             0,
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Output),
+            settings::SettingsRoute::Stream(settings::StreamTab::Output),
         ),
     ] {
         ui.settings_ui.route.set(route);
@@ -593,9 +593,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.status.links.set(Arc::new(links));
     ui.settings_ui
         .route
-        .set(settings::SettingsRoute::StreamExtend(
-            settings::StreamExtendTab::Output,
-        ));
+        .set(settings::SettingsRoute::Stream(settings::StreamTab::Output));
     shot(
         "settings-Output-obs",
         out,
@@ -672,9 +670,9 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.status.output.set(Arc::new(outputs));
     for (page, subtab, route) in [
         (
-            settings::Page::StreamExtend,
+            settings::Page::Stream,
             1,
-            settings::SettingsRoute::StreamExtend(settings::StreamExtendTab::Integrations),
+            settings::SettingsRoute::Stream(settings::StreamTab::Integrations),
         ),
         (
             settings::Page::AssetsVoice,
