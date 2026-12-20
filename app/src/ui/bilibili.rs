@@ -220,7 +220,7 @@ fn saved_link(ui: Ui) -> AnyView {
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
-            .wrap(true),
+            .shrink(0.0),
     )
     .children((
         widget(
@@ -268,12 +268,14 @@ fn saved_link(ui: Ui) -> AnyView {
             cx.dispatch_program_all(Msg::BliveFeed(BliveFeedMsg::ClearLink));
         }),
     ));
+    // 地址在左侧占剩余宽度（过长时自行换行），操作按钮固定在同一行末尾。
     widget(
-        Stack::column(0.0)
+        Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
-    .children((label, actions))
+    .children((widget(kit::grow_column(0.0)).children(label), actions))
     .into_any()
 }
 

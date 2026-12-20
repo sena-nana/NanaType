@@ -186,25 +186,6 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         })
                     },
                 ),
-                shown_if(
-                    row_tip(
-                        ui,
-                        "speech-download-proxy",
-                        "speech-download-proxy-hint",
-                        code_text(
-                            ui,
-                            ui.now_t("speech-download-proxy-placeholder"),
-                            field::LG,
-                            |s| s.speech.download_proxy.clone(),
-                            SettingsMsg::SetSpeechDownloadProxy,
-                        ),
-                    ),
-                    move || {
-                        ui.chrome.settings.with(|s| {
-                            matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
-                        })
-                    },
-                ),
                 (footprint_row(ui), None),
                 shown_if(
                     row(
@@ -421,22 +402,7 @@ fn preset_manage_row(ui: Ui) -> Row {
                 ]
             };
 
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
-                hint(status_text),
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .wrap(true)
-                        .align(AlignSpec::Center),
-                )
-                .children(actions),
-            ))
-            .into_any()
+            hint_with_actions(status_text, actions)
         },
     ))
 }
@@ -594,31 +560,41 @@ fn style_summary_row(ui: Ui) -> Row {
                     ("limit", (*limit as u64).into()),
                 ],
             );
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
-                hint(summary),
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .wrap(true)
-                        .align(AlignSpec::Center),
-                )
-                .children((
+            hint_with_actions(
+                summary,
+                (
                     button(ui, "speech-style-refresh", || {
                         Msg::Speech(SpeechMsg::RefreshStyleFromHistory)
                     }),
                     button(ui, "speech-style-clear", || {
                         Msg::Speech(SpeechMsg::ClearLearnedStyle)
                     }),
-                )),
-            ))
-            .into_any()
+                ),
+            )
         },
     ))
+}
+
+/// A hint and its buttons on one line: the hint takes the room left and wraps
+/// when long, the buttons keep their size at the end.
+fn hint_with_actions(text: String, actions: impl nana_ui::runtime::view::IntoView) -> AnyView {
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        widget(crate::ui::kit::grow_column(0.0)).children(hint(text)),
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .shrink(0.0),
+        )
+        .children(actions),
+    ))
+    .into_any()
 }
 
 /// Reading sent lines aloud: the switch, then the voices (a default one and

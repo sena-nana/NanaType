@@ -183,19 +183,17 @@ fn deliveries(ui: Ui) -> AnyView {
                     });
                     let mut chat_style = Type::Chat.style();
                     kit::wrap_anywhere(&mut chat_style);
-                    let mut row = vec![
-                        widget(Text::new(d.chunks.concat()).style(chat_style)).into_any(),
-                        hint(format!("{label} · {}/{}", d.completed, d.chunks.len())),
-                    ];
-                    if !d.detail.is_empty() {
-                        row.push(hint(d.detail.clone()));
-                    }
+                    let status = hint(format!("{label} · {}/{}", d.completed, d.chunks.len()));
+                    let mut row =
+                        vec![widget(Text::new(d.chunks.concat()).style(chat_style)).into_any()];
+                    // 状态和操作按钮同一行；详情放在其下。
+                    let mut actions: Vec<AnyView> = Vec::new();
                     if matches!(d.state, DeliveryState::Failed | DeliveryState::Uncertain) {
-                        let mut actions = vec![kit::tool(
+                        actions.push(kit::tool(
                             nana_ui::icons_tabler::COPY,
                             ui.now_t("tw-copy-remaining"),
                             move || Msg::CopyText(remaining.clone()),
-                        )];
+                        ));
                         if d.blocked {
                             actions.push(button(ui, "tw-retry", move || {
                                 Msg::Twitch(TwitchMsg::Retry(line))
@@ -204,17 +202,25 @@ fn deliveries(ui: Ui) -> AnyView {
                                 Msg::Twitch(TwitchMsg::SkipFailed(line))
                             }));
                         }
+                    }
+                    if actions.is_empty() {
+                        row.push(status);
+                    } else {
                         row.push(
                             widget(
                                 Stack::row(0.0)
                                     .gap_step(gap::step::CONTROL)
                                     .align(AlignSpec::Center)
                                     .wrap(true)
+                                    .width(LengthSpec::Fill)
                                     .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
                             )
-                            .children(actions)
+                            .children((status, kit::spacer(), actions))
                             .into_any(),
                         );
+                    }
+                    if !d.detail.is_empty() {
+                        row.push(hint(d.detail.clone()));
                     }
                     widget(
                         Stack::column(0.0)

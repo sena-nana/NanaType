@@ -346,47 +346,32 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
         }
     });
 
+    // 标签、读数和微调按钮同一行；卡片过窄时按钮整体折到下一行。
     let offset_row = widget(
-        Stack::column(0.0)
+        Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
+            .wrap(true)
+            .align(AlignSpec::Center)
             .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
             .width(LengthSpec::Fill),
     )
     .children((
+        Type::Label.view(ui.now_t("lyrics-offset-label")),
+        offset_readout,
+        kit::spacer(),
+        offset_button("-500", "input-lyrics-offset-m500", -500),
+        offset_button("-100", "input-lyrics-offset-m100", -100),
+        offset_button("+100", "input-lyrics-offset-p100", 100),
+        offset_button("+500", "input-lyrics-offset-p500", 500),
         widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
+            IconButton::new(ti::ARROW_BACK_UP, ui.now_t("lyrics-offset-reset"))
+                .size(ControlSize::Small)
+                .with_tooltip(ui.now_t("lyrics-offset-reset")),
         )
-        .children((
-            Type::Label.view(ui.now_t("lyrics-offset-label")),
-            kit::spacer(),
-            offset_readout,
-        )),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .wrap(true)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            offset_button("-500", "input-lyrics-offset-m500", -500),
-            offset_button("-100", "input-lyrics-offset-m100", -100),
-            offset_button("+100", "input-lyrics-offset-p100", 100),
-            offset_button("+500", "input-lyrics-offset-p500", 500),
-            kit::spacer(),
-            widget(
-                IconButton::new(ti::ARROW_BACK_UP, ui.now_t("lyrics-offset-reset"))
-                    .size(ControlSize::Small)
-                    .with_tooltip(ui.now_t("lyrics-offset-reset")),
-            )
-            .key("input-lyrics-offset-reset")
-            .on_cx(|_, _: &Activate, cx| {
-                cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::ResetOffset));
-            }),
-        )),
+        .key("input-lyrics-offset-reset")
+        .on_cx(|_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::ResetOffset));
+        }),
     ));
 
     let sync_card =
@@ -435,65 +420,60 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
         }
     });
 
-    let actions_row = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        widget(
-            Button::new(ui.now_t("lyrics-refresh-search"))
-                .icon(ti::REFRESH)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-lyrics-refresh")
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::RefreshSearch));
-        }),
-        widget(
-            Button::new(ui.now_t("lyrics-import-lrc"))
-                .icon(ti::FILE_MUSIC)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-lyrics-import-lrc")
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::PickFile(FileTarget::LyricsFile));
-        }),
-        widget(
-            Button::new(ui.now_t("lyrics-clear-manual"))
-                .icon(ti::X)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-lyrics-clear-manual")
-        .visible(move || ui.media.lyrics.with(|st| st.manual_lrc_path.is_some()))
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::ClearManualFile));
-        }),
-    ));
+    // 候选下拉占满剩余宽度，操作收成同一行的图标按钮（文字放进提示）。
+    let action_button =
+        |icon: nana_ui_core::Icon, label: String, key: &'static str, msg: fn() -> Msg| {
+            widget(
+                IconButton::new(icon, label.clone())
+                    .size(ControlSize::Small)
+                    .with_tooltip(label),
+            )
+            .key(key)
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(msg());
+            })
+        };
 
     let source_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         widget(
-            Stack::column(0.0)
+            Stack::row(0.0)
                 .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center)
                 .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
                 .width(LengthSpec::Fill),
         )
         .children((
-            widget(
-                Text::new(ui.now_t("lyrics-no-candidates"))
-                    .style(Type::Small.style())
-                    .color(SemanticColorRole::Muted),
+            widget(kit::grow_column(0.0)).children((
+                widget(
+                    Text::new(ui.now_t("lyrics-no-candidates"))
+                        .style(Type::Small.style())
+                        .color(SemanticColorRole::Muted)
+                        .truncating(),
+                )
+                .visible(move || ui.media.lyrics.with(|st| st.candidates.is_empty())),
+                widget(Stack::row(0.0).width(LengthSpec::Fill))
+                    .visible(move || ui.media.lyrics.with(|st| !st.candidates.is_empty()))
+                    .children(candidate_select),
+            )),
+            action_button(
+                ti::REFRESH,
+                ui.now_t("lyrics-refresh-search"),
+                "input-lyrics-refresh",
+                || Msg::Lyrics(LyricsMsg::RefreshSearch),
+            ),
+            action_button(
+                ti::FILE_MUSIC,
+                ui.now_t("lyrics-import-lrc"),
+                "input-lyrics-import-lrc",
+                || Msg::PickFile(FileTarget::LyricsFile),
+            ),
+            action_button(
+                ti::X,
+                ui.now_t("lyrics-clear-manual"),
+                "input-lyrics-clear-manual",
+                || Msg::Lyrics(LyricsMsg::ClearManualFile),
             )
-            .visible(move || ui.media.lyrics.with(|st| st.candidates.is_empty())),
-            widget(Stack::row(0.0).width(LengthSpec::Fill))
-                .visible(move || ui.media.lyrics.with(|st| !st.candidates.is_empty()))
-                .children(candidate_select),
-            actions_row,
+            .visible(move || ui.media.lyrics.with(|st| st.manual_lrc_path.is_some())),
         )),
     );
 

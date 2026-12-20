@@ -358,7 +358,18 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Type::Caption.text(typography_current(ui, &current))).key("size-current"),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    widget(Type::Caption.text(typography_current(ui, &current)))
+                        .key("size-current"),
+                    kit::spacer(),
+                    inherit_btn,
+                )),
                 widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(presets),
                 widget(
                     Stack::column(0.0)
@@ -414,7 +425,6 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     ),
                     apply_pixels,
                 )),
-                inherit_btn,
             ))
             .into_any()
         },
@@ -738,60 +748,44 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
         dy: 0.0,
         blur: 8.0,
     };
+    // 标题和按钮同一行；面板过窄时按钮折到下一行。
+    let line = || {
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .wrap(true)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+    };
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::TIGHT)
-                .width(LengthSpec::Fill),
-        )
-        .children((
+        widget(line()).children((
             caption(ui.now_t("tb-stroke")),
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .wrap(true)
-                    .align(AlignSpec::Center),
-            )
-            .children((
-                swatches,
-                press(
-                    small("tb-stroke-none", ButtonKind::Ghost),
-                    Tool::Stroke(None),
-                ),
-            )),
+            kit::spacer(),
+            swatches,
+            press(
+                small("tb-stroke-none", ButtonKind::Ghost),
+                Tool::Stroke(None),
+            ),
         )),
-        widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::TIGHT)
-                .width(LengthSpec::Fill),
-        )
-        .children((
+        widget(line()).children((
             caption(ui.now_t("tb-shadow")),
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .wrap(true)
-                    .align(AlignSpec::Center),
-            )
-            .children((
-                press(
-                    small("tb-shadow-drop", ButtonKind::Subtle),
-                    Tool::Shadow(Some(drop)),
-                ),
-                press(
-                    small("tb-shadow-glow", ButtonKind::Subtle).icon(ti::SPARKLES),
-                    Tool::Shadow(Some(glow)),
-                ),
-                press(
-                    small("tb-shadow-none", ButtonKind::Ghost),
-                    Tool::Shadow(None),
-                ),
-            )),
+            kit::spacer(),
+            press(
+                small("tb-shadow-drop", ButtonKind::Subtle),
+                Tool::Shadow(Some(drop)),
+            ),
+            press(
+                small("tb-shadow-glow", ButtonKind::Subtle).icon(ti::SPARKLES),
+                Tool::Shadow(Some(glow)),
+            ),
+            press(
+                small("tb-shadow-none", ButtonKind::Ghost),
+                Tool::Shadow(None),
+            ),
         )),
     ))
     .into_any()
