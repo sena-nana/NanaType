@@ -146,15 +146,6 @@ fn compact_meta(ui: Ui, source: RowSource) -> Option<CompactMeta> {
 
 pub use crate::ui::avatar::{asset_avatar, reactive_picture};
 
-pub(super) fn action(
-    ui: Ui,
-    icon: nana_ui::runtime::Icon,
-    key: &str,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    crate::ui::kit::icon_action(icon, ui.now_t(key), true, msg)
-}
-
 pub(super) fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
     let hovered = signal(false);
     let focused = signal(false);

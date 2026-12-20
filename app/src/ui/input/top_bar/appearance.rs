@@ -74,18 +74,6 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
         },
     );
 
-    let skins_header = super::overlay_card_header(
-        Some(Type::Overline.view(ui.now_t("settings-skins"))),
-        kit::settings_link_button(ui.now_t("wb-open-skins-settings"), move |cx| {
-            InputPopupPanel::None.show(cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
-                advanced: false,
-            }));
-        })
-        .key("input-appearance-open-skins"),
-    );
-
     let single_line_row =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(kit::switch_row(
             ui.now_t("skins-single-line"),
@@ -103,10 +91,20 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
-    .children((skins_header, single_line_row, skins_list))
+    .children((single_line_row, skins_list))
     .into_any();
 
-    overlay_card_shell("input-overlay-appearance", body)
+    let head = CardHead::new(ti::PALETTE, ui.now_t("wb-appearance")).settings(
+        "input-appearance-open-skins",
+        ui.now_t("wb-open-skins-settings"),
+        || {
+            Msg::Window(WindowMsg::SettingsTarget {
+                route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+                advanced: false,
+            })
+        },
+    );
+    overlay_card_shell("input-overlay-appearance", head, body)
 }
 
 fn skin_choice_card(
@@ -368,17 +366,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
                     .gap_step(gap::step::TIGHT)
                     .width(LengthSpec::Fill),
             )
-            .children((
-                super::overlay_card_header(
-                    (*count > 1).then(|| Type::Overline.view(ui.now_t("wb-character-switch"))),
-                    kit::settings_link_button(ui.now_t("settings-characters"), move |cx| {
-                        InputPopupPanel::None.show(cx);
-                        cx.dispatch_program_all(crate::ui::settings::open_characters(ui));
-                    })
-                    .key("input-character-open-settings"),
-                ),
-                rows,
-            ))
+            .children(rows)
             .into_any()
         },
     );
@@ -396,7 +384,12 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     .children(characters_list)
     .into_any();
 
-    overlay_card_shell("input-overlay-character", body)
+    let head = CardHead::new(ti::USER, ui.now_t("wb-character-switch")).settings(
+        "input-character-open-settings",
+        ui.now_t("wb-open-character-settings"),
+        move || crate::ui::settings::open_characters(ui),
+    );
+    overlay_card_shell("input-overlay-character", head, body)
 }
 
 pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {

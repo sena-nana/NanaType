@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{I18N, input::popup, kit, settings, twitch};
+use crate::ui::{I18N, input::popup, settings, twitch};
 
 fn filter_toggle(
     ui: Ui,
@@ -269,14 +269,6 @@ pub fn chat_filter_button(ui: Ui) -> AnyView {
 
 /// What the list lets through and how it looks, behind the titlebar's filter popover.
 pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
-    let connect_btn = kit::settings_link_button(ui.now_t("wb-chat-connect-platform"), move |cx| {
-        crate::ui::InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            route: settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::Platforms),
-            advanced: false,
-        }));
-    })
-    .key("input-chat-filter-connect");
     widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
         .children((
             widget(
@@ -320,7 +312,6 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                     .key("input-chat-filter-style")
                     .children(settings::chat_panel_style(ui)),
-                action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
             )),
             crate::ui::kit::rule(),
             widget(
@@ -328,7 +319,7 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill)
                     .align(AlignSpec::Center),
             )
-            .children((chat_status_strip(ui), widget(Stack::spacer()), connect_btn)),
+            .children(chat_status_strip(ui)),
         ))
         .into_any()
 }

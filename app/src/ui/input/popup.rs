@@ -3,15 +3,16 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use nana_ui::ButtonKind;
+use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, computed, dynamic, on_mount, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconButton, MutationQueue, NodeStyle, Popover, PopoverAlignment,
-    PopoverClosed, PopoverPlacement, PopoverToggled, SemanticPaint, Stack,
+    Activate, IconButton, MutationQueue, NodeStyle, Popover, PopoverAlignment, PopoverClosed,
+    PopoverPlacement, PopoverToggled, SemanticPaint, Stack,
 };
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec, SemanticColorRole};
+use nana_ui_core::{LengthSpec, OverflowSpec, SemanticColorRole};
 
 use super::Ui;
+use super::top_bar::{CARD_HEAD_H, CardHead, card_frame, head_action, overlay_card_shell};
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, gap, inset};
@@ -114,10 +115,55 @@ pub(super) fn popover_max_height(
         _ => POPOVER_TOOLBAR_CLEARANCE,
     };
     let available_h = (input_h - reserved).max(POPOVER_MIN_HEIGHT);
-    panel.size().1.min(available_h)
+    (panel.size().1 + head_allowance(panel)).min(available_h)
 }
 
-fn authoring_popup_shell(key: &'static str, body: AnyView) -> AnyView {
+/// Room a panel's [`CardHead`] takes on top of the body its size was
+/// chosen for: every card has one but the mode switch.
+fn head_allowance(panel: InputPopupPanel) -> f32 {
+    match panel {
+        InputPopupPanel::None | InputPopupPanel::Playbook | InputPopupPanel::Mode => 0.0,
+        _ => CARD_HEAD_H,
+    }
+}
+
+/// The head of a toolbar panel: the tool's glyph and name and, when it was
+/// reached through "More tools", the way back there.
+fn tool_head(ui: Ui, panel: InputPopupPanel) -> CardHead {
+    let (glyph, title) = match panel {
+        InputPopupPanel::Stickers => (ti::STICKER, "dock-stickers"),
+        InputPopupPanel::Effects => (ti::SPARKLES, "wb-effects"),
+        InputPopupPanel::Color => (ti::COLOR_SWATCH, "tb-color"),
+        InputPopupPanel::Size => (ti::TEXT_SIZE, "tb-size"),
+        InputPopupPanel::Font => (ti::TYPOGRAPHY, "tb-font"),
+        InputPopupPanel::Align => (ti::ALIGN_CENTER, "tb-align"),
+        InputPopupPanel::Stroke => (ti::BORDER_OUTER, "tb-stroke"),
+        InputPopupPanel::Ruby => (ti::LANGUAGE_HIRAGANA, "tb-ruby"),
+        InputPopupPanel::CheatSheet => (ti::HELP, "tb-cheatsheet"),
+        _ => (ti::DOTS, "tb-more"),
+    };
+    let head = CardHead::new(glyph, ui.now_t(title));
+    let layout = super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get_untracked());
+    if !layout.overflows_panel(panel) {
+        return head;
+    }
+    let label = ui.now_t("tb-more-back");
+    head.back(
+        widget(kit::icon_button_small(ti::ARROW_LEFT, label, true))
+            .key("input-popup-more-back")
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::MoreTools.show(cx);
+            }),
+    )
+}
+
+/// A card whose body scrolls itself (the sticker grid, the effects list).
+fn authoring_popup_shell(
+    ui: Ui,
+    key: &'static str,
+    panel: InputPopupPanel,
+    body: AnyView,
+) -> AnyView {
     let body_wrap = widget(
         Stack::column(0.0)
             .width(LengthSpec::Fill)
@@ -129,82 +175,51 @@ fn authoring_popup_shell(key: &'static str, body: AnyView) -> AnyView {
             }),
     )
     .children(body);
-
-    widget(
-        Stack::column(0.0)
-            .width(LengthSpec::Fill)
-            .surface(SemanticColorRole::Background)
-            .with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(1.0);
-            }),
-    )
-    .key(key)
-    .children(body_wrap)
-    .into_any()
+    card_frame(key, tool_head(ui, panel), body_wrap.into_any())
 }
 
-fn overflow_subpanel_shell(
-    ui: Ui,
-    key: &'static str,
-    panel: InputPopupPanel,
-    body: AnyView,
-) -> AnyView {
-    let layout = super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get_untracked());
-    if !layout.overflows_panel(panel) {
-        return super::top_bar::overlay_card_shell(key, body);
-    }
-    let back_bar = widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Fill)
-            .padding_step(inset::step::CARD, inset::step::CHIP_Y)
-            .align(AlignSpec::Center)
-            .with_layout(|l| l.flex_shrink = Some(0.0)),
-    )
-    .children(
-        widget(
-            Button::new(ui.now_t("tb-more-back"))
-                .icon(nana_ui::icons_tabler::ARROW_LEFT)
-                .icon_size(crate::ui::kit::icon::SM)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-popup-more-back")
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::MoreTools.show(cx);
-        }),
-    );
-    let inner = super::top_bar::overlay_card_shell(key, body);
-    widget(
-        Stack::column(0.0)
-            .width(LengthSpec::Fill)
-            .surface(SemanticColorRole::Background)
-            .with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(1.0);
-            }),
-    )
-    .key(format!("{key}-shell"))
-    .children((back_bar, kit::rule(), inner))
-    .into_any()
+/// A toolbar panel's card, headed by its tool.
+fn tool_shell(ui: Ui, key: &'static str, panel: InputPopupPanel, body: AnyView) -> AnyView {
+    overlay_card_shell(key, tool_head(ui, panel), body)
 }
 
 /// Content view for an anchored [`InputPopupPanel`].
 pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
     match panel {
         InputPopupPanel::None | InputPopupPanel::Playbook => widget(Stack::row(0.0)).into_any(),
-        InputPopupPanel::ChatFilter => super::top_bar::overlay_card_shell(
+        InputPopupPanel::ChatFilter => overlay_card_shell(
             "input-popup-chat-filter",
+            CardHead::new(ti::FILTER, ui.now_t("chat-filter"))
+                .action(head_action(
+                    "input-chat-filter-clear",
+                    ti::TRASH,
+                    ui.now_t("chat-clear"),
+                    false,
+                    || Msg::Chat(crate::msg::ChatMsg::Clear),
+                ))
+                .settings(
+                    "input-chat-filter-connect",
+                    ui.now_t("wb-chat-connect-platform"),
+                    || {
+                        Msg::Window(WindowMsg::SettingsTarget {
+                            route: crate::ui::settings::SettingsRoute::DanmakuHistory(
+                                crate::ui::settings::DanmakuHistoryTab::Platforms,
+                            ),
+                            advanced: false,
+                        })
+                    },
+                ),
             super::super::danmaku::filters_body(ui),
         ),
-        InputPopupPanel::Stickers => {
-            authoring_popup_shell("input-popup-stickers", super::stickers::panel(ui))
-        }
+        InputPopupPanel::Stickers => authoring_popup_shell(
+            ui,
+            "input-popup-stickers",
+            panel,
+            super::stickers::panel(ui),
+        ),
         InputPopupPanel::Phrases => super::workspace::phrases(ui),
         InputPopupPanel::Effects => {
-            authoring_popup_shell("input-popup-effects", super::controls::panel(ui))
+            authoring_popup_shell(ui, "input-popup-effects", panel, super::controls::panel(ui))
         }
         InputPopupPanel::VoiceOptions => {
             let body = widget(
@@ -213,50 +228,52 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                // The mode switch, with the settings link on its right.
-                super::top_bar::overlay_card_header(
-                    Some(crate::ui::speech::mode(ui)),
-                    kit::settings_link_button(ui.now_t("speech-settings"), move |cx| {
-                        InputPopupPanel::None.show(cx);
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                            route: crate::ui::settings::SettingsRoute::AssetsVoice(
-                                crate::ui::settings::AssetsVoiceTab::Voice,
-                            ),
-                            advanced: false,
-                        }));
-                    })
-                    .key("input-voice-open-settings"),
-                ),
+                crate::ui::speech::mode(ui),
                 crate::ui::speech::resume_only_action(ui),
             ))
             .into_any();
-            super::top_bar::overlay_card_shell("input-popup-voice-options", body)
+            let head = CardHead::new(ti::MICROPHONE, ui.now_t("speech-options")).settings(
+                "input-voice-open-settings",
+                ui.now_t("speech-settings"),
+                || {
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        route: crate::ui::settings::SettingsRoute::AssetsVoice(
+                            crate::ui::settings::AssetsVoiceTab::Voice,
+                        ),
+                        advanced: false,
+                    })
+                },
+            );
+            overlay_card_shell("input-popup-voice-options", head, body)
         }
-        InputPopupPanel::Color => {
-            super::top_bar::overlay_card_shell("input-popup-color", super::panels::color_panel(ui))
-        }
+        InputPopupPanel::Color => tool_shell(
+            ui,
+            "input-popup-color",
+            panel,
+            super::panels::color_panel(ui),
+        ),
         InputPopupPanel::Size => {
-            super::top_bar::overlay_card_shell("input-popup-size", super::panels::size_panel(ui))
+            tool_shell(ui, "input-popup-size", panel, super::panels::size_panel(ui))
         }
         InputPopupPanel::Font => {
-            overflow_subpanel_shell(ui, "input-popup-font", panel, super::panels::font_panel(ui))
+            tool_shell(ui, "input-popup-font", panel, super::panels::font_panel(ui))
         }
-        InputPopupPanel::Align => overflow_subpanel_shell(
+        InputPopupPanel::Align => tool_shell(
             ui,
             "input-popup-align",
             panel,
             super::panels::alignment_panel(ui),
         ),
-        InputPopupPanel::Stroke => overflow_subpanel_shell(
+        InputPopupPanel::Stroke => tool_shell(
             ui,
             "input-popup-stroke",
             panel,
             super::panels::stroke_panel(ui),
         ),
         InputPopupPanel::Ruby => {
-            overflow_subpanel_shell(ui, "input-popup-ruby", panel, super::panels::ruby_panel(ui))
+            tool_shell(ui, "input-popup-ruby", panel, super::panels::ruby_panel(ui))
         }
-        InputPopupPanel::CheatSheet => overflow_subpanel_shell(
+        InputPopupPanel::CheatSheet => tool_shell(
             ui,
             "input-popup-cheatsheet",
             panel,

@@ -132,15 +132,6 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let spout_plugin_btn = cfg!(windows)
         .then(|| crate::ui::settings::spout_plugin_with(ui, "wb-spout-plugin-download", true));
 
-    let obs_btn = kit::settings_link_button(ui.now_t("wb-open-output-settings"), move |cx| {
-        InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            route: SettingsRoute::Stream(StreamTab::Output),
-            advanced: false,
-        }));
-    })
-    .key("input-output-open-settings");
-
     let window_rows = kit::rows(vec![
         kit::switch_row(
             ui.now_t("window-history"),
@@ -168,26 +159,35 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let windows_card =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(window_rows);
 
-    let lock_btn = widget(
-        Button::new(ui.now_t("wb-lock-all"))
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
+    let lock_btn = widget(kit::icon_button_small(
+        ti::LOCK,
+        ui.now_t("wb-lock-all"),
+        true,
+    ))
     .key("input-win-lock-toggle")
-    .bind(move |b: &mut Button| {
+    .bind(move |b: &mut IconButton| {
         let locked = ui.chrome.settings.with(|s| any_overlay_locked(s));
-        let label = I18N.t_in(
-            ui.chrome.locale.get(),
-            if locked {
-                "wb-unlock-all"
-            } else {
-                "wb-lock-all"
-            },
-        );
+        let label: Arc<str> = I18N
+            .t_in(
+                ui.chrome.locale.get(),
+                if locked {
+                    "wb-unlock-all"
+                } else {
+                    "wb-lock-all"
+                },
+            )
+            .into();
         if b.label != label {
-            b.label = label;
+            b.label = Arc::clone(&label);
+            b.tooltip = Some(nana_ui::runtime::IconButtonTooltip {
+                label,
+                config: Default::default(),
+            });
         }
-        b.icon = Some(if locked { ti::LOCK_OPEN } else { ti::LOCK });
+        let glyph = if locked { ti::LOCK_OPEN } else { ti::LOCK };
+        if b.icon != glyph {
+            b.icon = glyph;
+        }
     })
     .on_cx(move |_, _: &Activate, cx| {
         let any_locked = ui.chrome.settings.with_untracked(|s| any_overlay_locked(s));
@@ -197,32 +197,14 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
 
     // Asked twice: mid-stream, moving every overlay back breaks a window
     // capture in OBS.
-    let reset_btn = crate::ui::kit::confirm(
-        *ui,
-        ui.now_t("wb-reset-positions-confirm"),
+    let reset_btn = super::head_confirm(
+        ui,
+        "input-win-reset-positions",
+        ti::REFRESH,
         ui.now_t("wb-reset-positions"),
-        move |armed| {
-            widget(
-                Button::new(ui.now_t("wb-reset-positions"))
-                    .icon(ti::REFRESH)
-                    .kind(ButtonKind::Ghost)
-                    .size(ControlSize::Small),
-            )
-            .key("input-win-reset-positions")
-            .on(move |_: &Activate| armed.set(true))
-            .into_any()
-        },
+        ui.now_t("wb-reset-positions-confirm"),
         || Msg::Window(WindowMsg::ResetFloating),
     );
-
-    let footer_actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((lock_btn, reset_btn));
 
     let body = widget(
         Stack::column(0.0)
@@ -236,10 +218,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 .width(LengthSpec::Fill),
         )
         .children((
-            super::overlay_card_header(
-                Some(Type::Overline.view(ui.now_t("wb-output-section"))),
-                obs_btn,
-            ),
+            Type::Overline.view(ui.now_t("wb-output-section")),
             spout_plugin_btn,
             statuses,
             obs_card,
@@ -257,11 +236,20 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    overlay_card_shell_with_footer(
-        "input-overlay-output",
-        body,
-        Some(footer_actions.into_any()),
-    )
+    let head = CardHead::new(ti::BROADCAST, ui.now_t("wb-live-tooltip"))
+        .action(lock_btn)
+        .action(reset_btn)
+        .settings(
+            "input-output-open-settings",
+            ui.now_t("wb-open-output-settings"),
+            || {
+                Msg::Window(WindowMsg::SettingsTarget {
+                    route: SettingsRoute::Stream(StreamTab::Output),
+                    advanced: false,
+                })
+            },
+        );
+    overlay_card_shell("input-overlay-output", head, body)
 }
 
 fn overlay_status_badge(

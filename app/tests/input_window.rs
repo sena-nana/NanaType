@@ -456,10 +456,12 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-overlay-appearance"));
     let app_box = keyed(&session, "input-overlay-appearance").bounds;
     for _ in 0..8 {
-        let node = keyed(&session, "input-skin-choice-nanatype.night");
-        if node.bounds.y >= app_box.y + 4.0
-            && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
-        {
+        // The skin grid is virtual: off-screen rows are not built yet.
+        let node = common::maybe_keyed(&session, "input-skin-choice-nanatype.night");
+        if let Some(node) = node.filter(|node| {
+            node.bounds.y >= app_box.y + 4.0
+                && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
+        }) {
             click_node(&mut session, node);
             break;
         }

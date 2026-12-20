@@ -252,69 +252,33 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
         })
         .children(crate::ui::settings::scene_template_params(ui, id.clone()));
 
-    let title_id = id.clone();
-    let title = widget(
-        Text::new(scene_name(ui, &id))
-            .style(Type::Strong.style())
-            .truncating(),
-    )
-    .key("input-scene-card-title")
-    .bind(move |t: &mut Text| {
-        let next = scene_name(ui, &title_id);
-        if t.value != next {
-            t.value = next;
-        }
-    });
-
     let body = widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
     .key("input-scene-card")
-    .children((
-        super::super::top_bar::overlay_card_header(
-            Some(title.into_any()),
-            kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), move |cx| {
-                InputPopupPanel::None.show(cx);
-                cx.dispatch_program_all(
-                    crate::ui::settings::SettingsAnchor::CUSTOM_OVERLAYS.open(ui),
-                );
-            })
-            .key("input-scene-card-settings"),
-        ),
-        switches,
-        params,
-    ))
+    .children((switches, params))
     .into_any();
 
+    // The head names the scene, follows a rename, and holds its removal
+    // (asked twice: it takes the scene's window too) and its settings.
+    let title_id = id.clone();
     let remove_id = id.clone();
-    let remove = crate::ui::kit::confirm(
-        *ui,
-        ui.now_t("cards-scene-remove-confirm"),
-        ui.now_t("cards-remove"),
-        move |armed| {
-            widget(
-                Button::new(ui.now_t("cards-remove"))
-                    .icon(ti::X)
-                    .icon_size(icon::SM)
-                    .kind(ButtonKind::Ghost)
-                    .size(ControlSize::Small),
-            )
-            .key("input-scene-card-remove")
-            .on(move |_: &Activate| armed.set(true))
-            .into_any()
-        },
-        move || Msg::Settings(SettingsMsg::RemoveCustomOverlay(remove_id.clone())),
-    );
-    let footer = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children(remove)
-    .into_any();
-    super::super::top_bar::overlay_card_shell_with_footer("input-overlay-scene", body, Some(footer))
+    let head = super::super::top_bar::CardHead::new(ti::LAYOUT_BOARD, scene_name(ui, &id))
+        .title_with(move || scene_name(ui, &title_id))
+        .action(super::super::top_bar::head_confirm(
+            ui,
+            "input-scene-card-remove",
+            ti::X,
+            ui.now_t("cards-remove"),
+            ui.now_t("cards-scene-remove-confirm"),
+            move || Msg::Settings(SettingsMsg::RemoveCustomOverlay(remove_id.clone())),
+        ))
+        .settings(
+            "input-scene-card-settings",
+            ui.now_t("wb-manage-custom-overlays"),
+            move || crate::ui::settings::SettingsAnchor::CUSTOM_OVERLAYS.open(ui),
+        );
+    super::super::top_bar::overlay_card_shell("input-overlay-scene", head, body)
 }

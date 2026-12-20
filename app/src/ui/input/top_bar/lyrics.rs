@@ -10,12 +10,12 @@ use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColor
 use nanatype_lyrics::{FetchStatus, LyricSource, PlaybackState};
 use nanatype_settings::Lock;
 
-use super::{Ui, overlay_card_shell};
+use super::{CardHead, Ui, overlay_card_shell};
 use crate::app::lyrics::UiState;
 use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
+use crate::ui::I18N;
 use crate::ui::kit::{self, Tone, Type, gap, inset};
 use crate::ui::settings::{SettingsRoute, StreamTab};
-use crate::ui::{I18N, InputPopupPanel};
 
 pub(in crate::ui::input) fn lyrics_tone(ui: Ui) -> Tone {
     ui.media.lyrics.with(|st| {
@@ -155,12 +155,6 @@ fn offset_input(ui: Ui) -> AnyView {
 pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     let toggles_card =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(kit::rows(vec![
-            kit::switch_row(
-                ui.now_t("lyrics-enabled"),
-                "input-lyrics-enabled-toggle",
-                move || ui.chrome.settings.with(|s| s.lyrics.enabled),
-                |_| Msg::Lyrics(LyricsMsg::ToggleEnabled),
-            ),
             kit::switch_row(
                 ui.now_t("window-lyrics"),
                 "input-lyrics-window-toggle",
@@ -489,17 +483,6 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        super::overlay_card_header(
-            None,
-            kit::settings_link_button(ui.now_t("lyrics-open-settings"), |cx| {
-                InputPopupPanel::None.show(cx);
-                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                    route: SettingsRoute::Stream(StreamTab::Lyrics),
-                    advanced: false,
-                }));
-            })
-            .key("input-lyrics-open-settings"),
-        ),
         unsupported_banner,
         toggles_card,
         now_playing_card,
@@ -508,5 +491,24 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    overlay_card_shell("input-overlay-lyrics", body)
+    // Removing the card turns lyrics off; the "+" brings it back.
+    let head = CardHead::new(ti::MUSIC, ui.now_t("wb-lyrics"))
+        .action(super::head_action(
+            "input-lyrics-card-remove",
+            ti::X,
+            ui.now_t("cards-remove"),
+            true,
+            || Msg::Lyrics(LyricsMsg::ToggleEnabled),
+        ))
+        .settings(
+            "input-lyrics-open-settings",
+            ui.now_t("lyrics-open-settings"),
+            || {
+                Msg::Window(WindowMsg::SettingsTarget {
+                    route: SettingsRoute::Stream(StreamTab::Lyrics),
+                    advanced: false,
+                })
+            },
+        );
+    overlay_card_shell("input-overlay-lyrics", head, body)
 }

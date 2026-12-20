@@ -228,10 +228,13 @@ impl Fixture {
     }
     fn wheel(&mut self, delta: f32) {
         let b = self.visible_bounds();
+        self.wheel_at(b.x + b.width / 2.0, b.y + b.height / 2.0, delta);
+    }
+    fn wheel_at(&mut self, x: f32, y: f32, delta: f32) {
         self.event(InputPayload::Wheel(WheelInput {
             pointer_id: nana_ui_platform::PointerId(0),
-            x: b.x + b.width / 2.0,
-            y: b.y + b.height / 2.0,
+            x,
+            y,
             delta_x: 0.0,
             delta_y: delta,
             unit: WheelUnit::Pixels,
@@ -2390,9 +2393,24 @@ fn ux_refactor_offscreen_review_captures() {
         f.ui.input.popup.get_untracked(),
         nanatype::ui::InputPopupPanel::MoreTools
     );
+    // The compact popover is shorter than its list: scroll the stroke row
+    // out from under the card's edge before clicking it.
+    let card_b = find_key(&f.session, "input-popup-more-tools")
+        .expect("input-popup-more-tools")
+        .bounds;
+    f.wheel_at(
+        card_b.x + card_b.width / 2.0,
+        card_b.y + card_b.height / 2.0,
+        -400.0,
+    );
+    f.settle(100);
     let stroke_b = find_key(&f.session, "input-more-stroke")
         .expect("input-more-stroke")
         .bounds;
+    assert!(
+        stroke_b.y + stroke_b.height <= card_b.y + card_b.height,
+        "stroke row must scroll into the card"
+    );
     f.click(
         stroke_b.x + stroke_b.width / 2.0,
         stroke_b.y + stroke_b.height / 2.0,

@@ -7,7 +7,7 @@ use nana_ui::runtime::{Activate, Button, Stack};
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
 
 use super::Ui;
-use super::top_bar::overlay_card_shell;
+use super::top_bar::{CardHead, overlay_card_shell};
 use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap, inset};
@@ -92,13 +92,6 @@ pub(super) fn card(ui: Ui) -> AnyView {
         cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
     });
 
-    let full_settings_btn =
-        kit::settings_link_button(ui.now_t("wb-open-full-settings"), move |cx| {
-            InputPopupPanel::None.show(cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
-        })
-        .key("input-quick-open-settings");
-
     let help_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         widget(
             Stack::row(0.0)
@@ -113,7 +106,6 @@ pub(super) fn card(ui: Ui) -> AnyView {
             widget(Stack::spacer()),
             playbook_btn,
             reopen_onboarding_btn,
-            full_settings_btn,
         )),
     );
 
@@ -125,5 +117,10 @@ pub(super) fn card(ui: Ui) -> AnyView {
     .children((main_card, help_card))
     .into_any();
 
-    overlay_card_shell("input-overlay-quick-settings", body)
+    let head = CardHead::new(ti::ADJUSTMENTS, ui.now_t("wb-settings")).settings(
+        "input-quick-open-settings",
+        ui.now_t("wb-open-full-settings"),
+        || Msg::Window(WindowMsg::OpenSettings),
+    );
+    overlay_card_shell("input-overlay-quick-settings", head, body)
 }

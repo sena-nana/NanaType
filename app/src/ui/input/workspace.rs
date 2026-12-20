@@ -139,7 +139,8 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
     .into_any()
 }
 
-/// Saved phrases, with search and a unified footer link to Settings to add or edit them.
+/// Saved phrases, with search; the card's head leads to Settings to add or
+/// edit them.
 pub(super) fn phrases(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let open_assets_settings = move || {
@@ -223,31 +224,18 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                     }),
             )
             .children((
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill),
-                )
-                .visible(move || !ui.chrome.settings.with(|s| s.assets.phrases.is_empty()))
-                .children((
-                    widget(Stack::row(0.0).with_layout(|l| {
-                        l.flex_grow = Some(1.0);
-                        l.flex_shrink = Some(1.0);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                    }))
+                widget(Stack::row(0.0).width(LengthSpec::Fill))
+                    .visible(move || !ui.chrome.settings.with(|s| s.assets.phrases.is_empty()))
                     .children(search),
-                    // The card's settings link, in its top-right corner.
-                    kit::settings_link_button(ui.now_t("dock-phrases-manage"), move |cx| {
-                        InputPopupPanel::None.show(cx);
-                        cx.dispatch_program_all(open_assets_settings());
-                    })
-                    .key("input-phrases-manage"),
-                )),
                 list,
             ))
             .into_any();
-            super::top_bar::overlay_card_shell("input-popup-phrases", body)
+            let head = super::top_bar::CardHead::new(ti::QUOTE, ui.now_t("tb-phrases")).settings(
+                "input-phrases-manage",
+                ui.now_t("wb-open-phrases-settings"),
+                open_assets_settings,
+            );
+            super::top_bar::overlay_card_shell("input-popup-phrases", head, body)
         },
     )
     .into_any()

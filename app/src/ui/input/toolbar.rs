@@ -519,7 +519,11 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
     .children(items)
     .into_any();
 
-    super::top_bar::overlay_card_shell("input-popup-more-tools", body)
+    super::top_bar::overlay_card_shell(
+        "input-popup-more-tools",
+        super::top_bar::CardHead::new(ti::DOTS, ui.now_t("tb-more")),
+        body,
+    )
 }
 
 /// How the text looks and inserts: Stickers, Phrases, Effects, Voice split-button,

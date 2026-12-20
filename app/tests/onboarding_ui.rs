@@ -179,9 +179,13 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     // Appearance popover picks skin directly; Character popover edits speaker name directly.
     let app_box = h.keyed("input-overlay-appearance").bounds;
     for _ in 0..8 {
-        let b = h.keyed("input-skin-choice-nanatype.forest").bounds;
-        if b.y >= app_box.y + 4.0 && b.y + b.height <= app_box.y + app_box.height - 4.0 {
-            h.click_node(&h.keyed("input-skin-choice-nanatype.forest"));
+        // The skin grid is virtual: off-screen rows are not built yet.
+        let node = h.maybe_keyed("input-skin-choice-nanatype.forest");
+        if let Some(node) = node.filter(|n| {
+            n.bounds.y >= app_box.y + 4.0
+                && n.bounds.y + n.bounds.height <= app_box.y + app_box.height - 4.0
+        }) {
+            h.click_node(&node);
             break;
         }
         h.session

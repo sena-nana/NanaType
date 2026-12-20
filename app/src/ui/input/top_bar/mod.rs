@@ -298,37 +298,185 @@ pub(super) fn toggle_popup_msg(ui: Ui, panel: InputPopupPanel) -> Msg {
     panel.toggled(ui).show_msg()
 }
 
-/// Shared scrollable card shell for floating popup panels.
-pub(super) fn overlay_card_shell(key: &'static str, body: AnyView) -> AnyView {
-    overlay_card_shell_with_footer(key, body, None)
+/// Height a [`CardHead`] adds on top of a card's body: a small control,
+/// the head's padding and its rule.
+pub(in crate::ui) const CARD_HEAD_H: f32 = 28.0 + 2.0 * inset::BAR_Y + kit::HAIRLINE;
+
+/// What a popup card shows in its head, pinned at its top whichever way
+/// the popup opens: a glyph and a title naming the card, and on the right
+/// its important actions (remove, lock, open its window) with the way to
+/// its full settings last.
+pub(in crate::ui) struct CardHead {
+    glyph: nana_ui::runtime::Icon,
+    title: String,
+    bound_title: Option<Box<dyn Fn() -> String + Send + Sync>>,
+    back: Option<AnyView>,
+    actions: Vec<AnyView>,
 }
 
-/// Header row of a popup card: `leading` (its title, or nothing) on the
-/// left and the card's "open full settings" link in the top-right corner.
-pub(super) fn overlay_card_header(leading: Option<AnyView>, link: impl IntoView) -> AnyView {
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        widget(Stack::row(0.0).align(AlignSpec::Center).with_layout(|l| {
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-        }))
-        .children(leading),
-        link,
-    ))
-    .into_any()
+impl CardHead {
+    pub(in crate::ui) fn new(glyph: nana_ui::runtime::Icon, title: String) -> Self {
+        Self {
+            glyph,
+            title,
+            bound_title: None,
+            back: None,
+            actions: Vec::new(),
+        }
+    }
+
+    /// A title that follows `read` (a scene's name, which can change while
+    /// its card is open).
+    pub(in crate::ui) fn title_with(
+        mut self,
+        read: impl Fn() -> String + Send + Sync + 'static,
+    ) -> Self {
+        self.bound_title = Some(Box::new(read));
+        self
+    }
+
+    /// A control before the glyph, such as the way back to "More tools".
+    pub(in crate::ui) fn back(mut self, back: impl IntoView) -> Self {
+        self.back = Some(back.into_any());
+        self
+    }
+
+    /// One of the card's actions, in the order added.
+    pub(in crate::ui) fn action(mut self, action: impl IntoView) -> Self {
+        self.actions.push(action.into_any());
+        self
+    }
+
+    /// The way to the card's full settings, after its other actions: a gear
+    /// labelled `label` that closes the popup and sends `msg`.
+    pub(in crate::ui) fn settings(
+        self,
+        key: &'static str,
+        label: String,
+        msg: impl Fn() -> Msg + Send + 'static,
+    ) -> Self {
+        self.action(head_action(key, ti::SETTINGS, label, true, msg))
+    }
+
+    fn view(self, key: &'static str) -> AnyView {
+        let title = widget(
+            Text::new(self.title)
+                .style({
+                    let mut st = Type::Strong.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })
+                .truncating(),
+        )
+        .key(format!("{key}-title"));
+        let title = match self.bound_title {
+            Some(read) => title
+                .bind(move |t: &mut Text| {
+                    let next = read();
+                    if t.value != next {
+                        t.value = next;
+                    }
+                })
+                .into_any(),
+            None => title.into_any(),
+        };
+        let actions = widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::HAIR)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .key(format!("{key}-actions"))
+        .children(self.actions);
+        widget(
+            Stack::column(0.0)
+                .width(LengthSpec::Fill)
+                .surface(SemanticColorRole::Surface)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .key(format!("{key}-head"))
+        .children((
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .padding_step(inset::step::CARD, inset::step::BAR_Y)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| {
+                        l.min_height = Some(LengthSpec::Px(CARD_HEAD_H - kit::HAIRLINE));
+                    }),
+            )
+            .children((
+                self.back,
+                widget(
+                    IconGlyph::new(self.glyph)
+                        .size(icon::SM)
+                        .role(SemanticColorRole::Muted)
+                        .decorative(),
+                ),
+                title,
+                actions,
+            )),
+            kit::rule(),
+        ))
+        .into_any()
+    }
 }
 
-/// Shared scrollable card shell with an optional pinned bottom action bar.
-pub(super) fn overlay_card_shell_with_footer(
+/// A small icon action in a card's head, labelled and tooltipped with
+/// `label`; `close` shuts the popup first (for actions that open something
+/// else or take the card away).
+pub(in crate::ui) fn head_action(
     key: &'static str,
+    glyph: nana_ui::runtime::Icon,
+    label: String,
+    close: bool,
+    msg: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    widget(kit::icon_button_small(glyph, label, true))
+        .key(key)
+        .on_cx(move |_, _: &Activate, cx| {
+            if close {
+                InputPopupPanel::None.show(cx);
+            }
+            cx.dispatch_program_all(msg());
+        })
+        .into_any()
+}
+
+/// A destructive head action asked twice: the icon arms it, then the
+/// question and its buttons take the head's right side.
+pub(in crate::ui) fn head_confirm(
+    ui: Ui,
+    key: &'static str,
+    glyph: nana_ui::runtime::Icon,
+    label: String,
+    question: String,
+    msg: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    kit::confirm(
+        *ui,
+        question,
+        label.clone(),
+        move |armed| {
+            widget(kit::icon_button_small(glyph, label, true))
+                .key(key)
+                .on(move |_: &Activate| armed.set(true))
+                .into_any()
+        },
+        msg,
+    )
+}
+
+/// Shared card shell for floating popup panels: `head` pinned at the top
+/// and `body` scrolling under it.
+pub(in crate::ui) fn overlay_card_shell(
+    key: &'static str,
+    head: CardHead,
     body: AnyView,
-    footer: Option<AnyView>,
 ) -> AnyView {
     let scroll = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
         l.width = Some(LengthSpec::Fill);
@@ -344,7 +492,12 @@ pub(super) fn overlay_card_shell_with_footer(
         )
         .children(body),
     );
+    card_frame(key, head, scroll.into_any())
+}
 
+/// The frame every popup card shares: `head` over `content`, which owns
+/// its own scrolling.
+pub(in crate::ui) fn card_frame(key: &'static str, head: CardHead, content: AnyView) -> AnyView {
     widget(
         Stack::column(0.0)
             .width(LengthSpec::Fill)
@@ -356,28 +509,7 @@ pub(super) fn overlay_card_shell_with_footer(
             }),
     )
     .key(key)
-    .children((
-        scroll,
-        footer.map(|f| {
-            widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Fill)
-                    .surface(SemanticColorRole::Surface)
-                    .with_layout(|l| {
-                        l.flex_shrink = Some(0.0);
-                    }),
-            )
-            .children((
-                kit::rule(),
-                widget(
-                    Stack::row(0.0)
-                        .padding_step(inset::step::CARD, inset::step::BAR_Y)
-                        .width(LengthSpec::Fill),
-                )
-                .children(f),
-            ))
-        }),
-    ))
+    .children((head.view(key), content))
     .into_any()
 }
 

@@ -296,31 +296,22 @@ pub(in crate::ui::input) fn script_card(ui: Ui) -> AnyView {
     )
     .into_any();
 
-    let footer = widget(wrap_row())
-        .children((
-            widget(
-                Button::new(ui.now_t("wb-open-script-window"))
-                    .icon(ti::EXTERNAL_LINK)
-                    .icon_size(icon::SM)
-                    .kind(ButtonKind::Subtle)
-                    .size(ControlSize::Small),
-            )
-            .key("input-script-card-window")
-            .on_cx(|_, _: &Activate, cx| {
-                InputPopupPanel::None.show(cx);
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
-            }),
-            kit::spacer(),
-            remove_button(ui, "input-script-card-remove", || {
-                Msg::Settings(SettingsMsg::SetScript(false))
-            }),
+    let head = super::super::top_bar::CardHead::new(ti::FILE_TEXT, ui.now_t("cards-add-script"))
+        .action(super::super::top_bar::head_action(
+            "input-script-card-window",
+            ti::EXTERNAL_LINK,
+            ui.now_t("wb-open-script-window"),
+            true,
+            || Msg::Window(WindowMsg::Show(AppWindow::Script)),
         ))
-        .into_any();
-    super::super::top_bar::overlay_card_shell_with_footer(
-        "input-overlay-script",
-        body,
-        Some(footer),
-    )
+        .action(super::super::top_bar::head_action(
+            "input-script-card-remove",
+            ti::X,
+            ui.now_t("cards-remove"),
+            true,
+            || Msg::Settings(SettingsMsg::SetScript(false)),
+        ));
+    super::super::top_bar::overlay_card_shell("input-overlay-script", head, body)
 }
 
 fn step_button(
@@ -341,21 +332,4 @@ fn step_button(
         .key(key)
         .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg(m())))
         .into_any()
-}
-
-/// "Remove card": turns the card's feature off, which takes the card away.
-pub(super) fn remove_button(ui: Ui, key: &'static str, m: fn() -> Msg) -> AnyView {
-    widget(
-        Button::new(ui.now_t("cards-remove"))
-            .icon(ti::X)
-            .icon_size(icon::SM)
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .key(key)
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(m());
-    })
-    .into_any()
 }
