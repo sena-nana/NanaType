@@ -1,9 +1,9 @@
 use nanatype_model::Rgba8;
 use serde::{Deserialize, Serialize};
 
-use super::{Hotkey, clamp_f32, set_if, trim_take};
+use super::{CharacterSetup, Hotkey, clamp_f32, set_if, trim_take};
 
-/// Most characters a profile keeps.
+/// Most characters kept.
 pub const MAX_CHARACTERS: usize = 32;
 /// How many steps the first-run guide has.
 pub const ONBOARDING_STEPS: u8 = 5;
@@ -142,20 +142,10 @@ impl AccessibilitySettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateSettings {
-    /// An extra file proxy, tried first; the built-in ones are always tried.
-    pub proxy: String,
     /// A release the user chose not to be reminded of.
     pub skipped_version: Option<String>,
     /// The last automatic check, in Unix seconds.
     pub last_check: Option<u64>,
-}
-
-impl UpdateSettings {
-    pub(crate) fn sanitize(&mut self) -> bool {
-        let mut dirty = false;
-        trim_take(&mut self.proxy, 512, &mut dirty);
-        dirty
-    }
 }
 
 /// Logging (docs/logging.md). Read once at launch, before the window opens.
@@ -214,8 +204,17 @@ pub struct General {
     /// Whether the one-time system-tray startup guide has already been shown.
     pub tray_hint_shown: bool,
     pub check_updates: bool,
-    /// The profile last switched to (profiles/<id>.json); its sections are
-    /// saved back into it before another is switched to.
+    /// The one network proxy every download uses (updates, speech models,
+    /// stickers, plugins): an `http://` or `socks5://` proxy, or a GitHub
+    /// mirror prefix (`https://.../`), which only GitHub downloads use. Empty
+    /// falls back to the environment and system proxy.
+    pub proxy: String,
+    /// The id of the character whose look is in use (see
+    /// [`crate::CharacterSetup`]); `None` when it is nobody's.
+    pub look: Option<String>,
+    /// Legacy: the profile in use before looks moved to the characters.
+    /// Read once by [`crate::migrate_profiles`], which clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
 }
 
@@ -223,7 +222,11 @@ impl Default for General {
     fn default() -> Self {
         Self {
             locale: None,
-            characters: vec![Character::default()],
+            characters: vec![Character {
+                id: "c1".into(),
+                own: true,
+                ..Character::default()
+            }],
             character: 0,
             input_presence: InputPresence::Resident,
             input_mode: InputMode::Compose,
@@ -236,6 +239,8 @@ impl Default for General {
             onboarding_step: 0,
             tray_hint_shown: false,
             check_updates: true,
+            proxy: String::new(),
+            look: Some("c1".into()),
             profile: None,
         }
     }
@@ -271,12 +276,61 @@ pub fn character_named<'a>(characters: &'a [Character], key: &str) -> Option<&'a
 /// `general.input_mode = "script"` from before script became its own
 /// switch: compose with [`General::script`] on.
 pub(crate) fn migrate_legacy(value: &mut serde_json::Value) {
+    migrate_proxies(value);
     let Some(general) = value.get_mut("general").and_then(|g| g.as_object_mut()) else {
         return;
     };
     if general.get("input_mode").and_then(|m| m.as_str()) == Some("script") {
         general.insert("input_mode".into(), "compose".into());
         general.insert("script".into(), true.into());
+    }
+}
+
+/// The separate proxies of Telegram (`assets.telegram.proxy`), speech model
+/// downloads (`speech.download_proxy`) and updates (`update.proxy`) became
+/// [`General::proxy`]. The first one set moves over, Telegram's first since it
+/// was always a real proxy, which also reaches GitHub; the old keys go away.
+fn migrate_proxies(value: &mut serde_json::Value) {
+    let Some(root) = value.as_object_mut() else {
+        return;
+    };
+    let mut first = None;
+    for (section, key) in [
+        ("assets", "telegram"),
+        ("speech", "download_proxy"),
+        ("update", "proxy"),
+    ] {
+        let Some(old) = root
+            .get_mut(section)
+            .and_then(|s| s.as_object_mut())
+            .and_then(|s| s.remove(key))
+        else {
+            continue;
+        };
+        let text = match old {
+            serde_json::Value::Object(t) => {
+                t.get("proxy").and_then(|p| p.as_str()).map(str::to_owned)
+            }
+            serde_json::Value::String(s) => Some(s),
+            _ => None,
+        };
+        if first.is_none() {
+            first = text.filter(|t| !t.trim().is_empty());
+        }
+    }
+    let Some(first) = first else {
+        return;
+    };
+    let general = root
+        .entry("general")
+        .or_insert_with(|| serde_json::Value::Object(Default::default()));
+    if let Some(general) = general.as_object_mut()
+        && general
+            .get("proxy")
+            .and_then(|p| p.as_str())
+            .is_none_or(|p| p.trim().is_empty())
+    {
+        general.insert("proxy".into(), first.into());
     }
 }
 
@@ -290,21 +344,6 @@ impl General {
     /// ignoring case), else by its number in the list from 1.
     pub fn character_named(&self, key: &str) -> Option<&Character> {
         character_named(&self.characters, key)
-    }
-
-    /// Make character `i` the active one; out of range does nothing.
-    pub fn select_character(&mut self, i: usize) {
-        if i < self.characters.len() {
-            self.character = i;
-        }
-    }
-
-    /// Step the active character by `step`, wrapping around the list.
-    pub fn cycle_character(&mut self, step: i32) {
-        let n = self.characters.len() as i64;
-        if n > 0 {
-            self.character = (self.character as i64 + i64::from(step)).rem_euclid(n) as usize;
-        }
     }
 
     /// Remove character `i`, keeping the last one and the active choice.
@@ -354,6 +393,7 @@ impl General {
             self.onboarding_step = 0;
             dirty = true;
         }
+        trim_take(&mut self.proxy, 2048, &mut dirty);
         if self.characters.len() > MAX_CHARACTERS {
             self.characters.truncate(MAX_CHARACTERS);
             dirty = true;
@@ -374,15 +414,20 @@ impl General {
             self.character = 0;
             dirty = true;
         }
+        dirty |= self.sanitize_characters();
         dirty
     }
 }
 
 /// A persona lines can be said by: the name on the plate and in the
-/// history, with its own picture and name colour.
+/// history, with its own picture and name colour, and the look (skin and
+/// settings) it brings when switched to.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Character {
+    /// Stable within the list (`c1`, `c2`…), for OBS scene rules; given by
+    /// sanitizing.
+    pub id: String,
     pub name: String,
     /// Avatar image for history rows (absolute path).
     pub avatar: Option<String>,
@@ -393,6 +438,13 @@ pub struct Character {
     /// The system voice its lines are read aloud with; `None` uses
     /// [`crate::TtsSettings::voice`].
     pub voice: Option<String>,
+    /// Switching to it brings its own look; without one it keeps the look
+    /// in use.
+    pub own: bool,
+    /// Its own look while another's is in use; `None` while its own is the
+    /// one in use (the live sections) or it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Box<CharacterSetup>>,
 }
 
 impl Character {
@@ -427,7 +479,6 @@ pub struct AssetSettings {
     /// (within [`STICKER_SCALE`]).
     pub sticker_scale: f32,
     pub phrases: Vec<QuickPhrase>,
-    pub telegram: TelegramSettings,
 }
 
 impl Default for AssetSettings {
@@ -436,7 +487,6 @@ impl Default for AssetSettings {
             sticker_dirs: Vec::new(),
             sticker_scale: 1.0,
             phrases: Vec::new(),
-            telegram: TelegramSettings::default(),
         }
     }
 }
@@ -451,19 +501,8 @@ impl AssetSettings {
             STICKER_SCALE.1,
             &mut dirty,
         );
-        trim_take(&mut self.telegram.proxy, 2048, &mut dirty);
         dirty
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TelegramSettings {
-    /// Optional HTTP/SOCKS5 proxy URL for Telegram Bot API downloads. Bot
-    /// tokens live in `nanatype-platform::secrets`, never in settings; a proxy's own
-    /// `user:password@` part does, so the hint tells users to prefer an
-    /// unauthenticated local proxy or leave empty to use the system proxy.
-    pub proxy: String,
 }
 
 /// Most words one list holds; an imported list is cut off past this.

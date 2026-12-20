@@ -107,7 +107,7 @@ impl Service {
     pub fn start(
         &mut self,
         settings: SpeechConfig,
-        fallback_proxy: String,
+        proxy: String,
         language: String,
         data_dir: PathBuf,
         style: Arc<RwLock<style::SpeechStyleProfile>>,
@@ -128,7 +128,7 @@ impl Service {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     worker::run(worker::RunContext {
                         settings,
-                        fallback_proxy,
+                        proxy,
                         language,
                         data_dir,
                         style,

@@ -169,7 +169,7 @@ impl StreamExtendTab {
 pub enum SettingsRoute {
     #[default]
     General,
-    RolesProfiles,
+    Characters,
     TypingHotkeys(TypingHotkeysTab),
     LookPlayback(LookPlaybackTab),
     AssetsVoice(AssetsVoiceTab),
@@ -182,7 +182,7 @@ impl SettingsRoute {
     /// Every settings route, in sidebar and sub-tab order.
     pub const ALL: &'static [Self] = &[
         Self::General,
-        Self::RolesProfiles,
+        Self::Characters,
         Self::TypingHotkeys(TypingHotkeysTab::Typing),
         Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
         Self::LookPlayback(LookPlaybackTab::Skins),
@@ -205,7 +205,7 @@ impl SettingsRoute {
     pub const fn page(self) -> Page {
         match self {
             Self::General => Page::General,
-            Self::RolesProfiles => Page::RolesProfiles,
+            Self::Characters => Page::Characters,
             Self::TypingHotkeys(_) => Page::TypingHotkeys,
             Self::LookPlayback(_) => Page::LookPlayback,
             Self::AssetsVoice(_) => Page::AssetsVoice,
@@ -222,7 +222,7 @@ impl SettingsRoute {
             Self::AssetsVoice(tab) => Some(tab.label_key()),
             Self::DanmakuHistory(tab) => Some(tab.label_key()),
             Self::StreamExtend(tab) => Some(tab.label_key()),
-            Self::General | Self::RolesProfiles | Self::About => None,
+            Self::General | Self::Characters | Self::About => None,
         }
     }
 
@@ -234,7 +234,7 @@ impl SettingsRoute {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     General,
-    RolesProfiles,
+    Characters,
     TypingHotkeys,
     LookPlayback,
     AssetsVoice,
@@ -247,7 +247,7 @@ impl Page {
     /// The 7 primary pages shown in the main sidebar list.
     pub const MAIN: [Self; 7] = [
         Self::General,
-        Self::RolesProfiles,
+        Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
@@ -258,7 +258,7 @@ impl Page {
     /// Every page, in sidebar order (including pinned About).
     pub const ALL: [Self; 8] = [
         Self::General,
-        Self::RolesProfiles,
+        Self::Characters,
         Self::TypingHotkeys,
         Self::LookPlayback,
         Self::AssetsVoice,
@@ -270,7 +270,7 @@ impl Page {
     pub const fn default_route(self) -> SettingsRoute {
         match self {
             Self::General => SettingsRoute::General,
-            Self::RolesProfiles => SettingsRoute::RolesProfiles,
+            Self::Characters => SettingsRoute::Characters,
             Self::TypingHotkeys => SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
             Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
             Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Assets),
@@ -309,14 +309,14 @@ impl Page {
                 SettingsRoute::StreamExtend(StreamExtendTab::Packages),
                 SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
             ],
-            Self::General | Self::RolesProfiles | Self::About => &[],
+            Self::General | Self::Characters | Self::About => &[],
         }
     }
 
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "settings-general",
-            Self::RolesProfiles => "settings-roles-profiles",
+            Self::Characters => "settings-characters",
             Self::TypingHotkeys => "settings-typing-hotkeys",
             Self::LookPlayback => "settings-look-playback",
             Self::AssetsVoice => "settings-assets-voice",
@@ -333,7 +333,7 @@ impl Page {
     pub(crate) fn icon(self) -> nana_ui::runtime::Icon {
         match self {
             Self::General => ti::ADJUSTMENTS,
-            Self::RolesProfiles => ti::BOOKMARKS,
+            Self::Characters => ti::USERS,
             Self::TypingHotkeys => ti::KEYBOARD,
             Self::LookPlayback => ti::PALETTE,
             Self::AssetsVoice => ti::STICKER,

@@ -29,7 +29,7 @@ Proxies use the prefix form: `<proxy>https://github.com/sena-nana/NanaType/relea
 | gh.llkk.cc, mirror.ghproxy.com | Unreachable | Not included |
 | jsDelivr | Doesn't support Release files | Not included |
 
-These are all free services run by individuals and may throttle, change domains or shut down, so they are used only as transport. **Settings › General › Updates › Custom proxy** lets you add one more prefix starting with `https://`, which is tried first.
+These are all free services run by individuals and may throttle, change domains or shut down, so they are used only as transport. **Settings › General › Advanced › Network › Proxy** is the one proxy setting the whole app shares (updates, speech models, stickers and the OBS plugin all use it): a prefix starting with `https://` is tried first; an `http://` or `socks5://` proxy carries requests to GitHub itself; empty uses environment variables or the system proxy.
 
 ## Checking and installing
 

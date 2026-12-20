@@ -139,7 +139,7 @@ impl Fixture {
 #[test]
 fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, SettingsRoute::RolesProfiles);
+        let mut f = Fixture::new(locale, false, SettingsRoute::Characters);
         for (w, h) in [(720, 480), (920, 660)] {
             f.session.set_viewport(w, h, 1.0).unwrap();
             assert!(f.find("button", "general-speaker-hint").bounds.width > 0.0);
@@ -153,7 +153,7 @@ fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
 #[test]
 fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
     let palette = nanatype::ui::kit::theme::palette(false);
-    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::RolesProfiles);
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::Characters);
     let field = f.reach(650.0, 480.0, |f| f.find("text-input", "general-speaker"));
     f.click(&field);
     let id = StableNodeId::new(field.id).unwrap();
@@ -224,7 +224,7 @@ fn collapsible_advanced_expands_and_collapses_on_click() {
     let mut f = Fixture::new(Locale::EnUs, false, SettingsRoute::General);
     assert!(!f.ui.settings_ui.advanced_open.get_untracked());
     let has_proxy = |f: &Fixture| {
-        let label = f.ui.now_t("general-update-proxy");
+        let label = f.ui.now_t("general-proxy");
         f.session
             .accessibility_dump()
             .iter()
@@ -310,7 +310,7 @@ fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
     assert!(f.ui.input.playbook_open.get_untracked());
     let _ = f.keyed("playbook-settings-view");
 
-    let roles = f.find("list-item", Page::RolesProfiles.label_key());
+    let roles = f.find("list-item", Page::Characters.label_key());
     f.click(&roles);
     common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();

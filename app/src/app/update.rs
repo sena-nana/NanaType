@@ -79,7 +79,7 @@ impl App {
         }
         self.integrations
             .updater
-            .check(&self.settings.update, delay, manual);
+            .check(&self.settings.general.proxy, delay, manual);
     }
 
     fn update_event(&mut self, event: Event) {

@@ -717,31 +717,36 @@ pub struct ObsLink {
     /// Send each line as it starts playing to OBS's own stream captions
     /// (CEA-608, sent with the stream while it is live).
     pub captions: bool,
-    /// Switch to a profile when OBS's program scene changes to a scene named
-    /// here; other scenes leave the profile as it is.
-    pub scene_profiles: Vec<SceneProfile>,
+    /// Switch to a character when OBS's program scene changes to a scene
+    /// named here; other scenes leave the character as it is.
+    #[serde(alias = "scene_profiles")]
+    pub scene_characters: Vec<SceneCharacter>,
 }
 
 /// Most scene rules kept.
-pub const MAX_SCENE_PROFILES: usize = 64;
+pub const MAX_SCENE_RULES: usize = 64;
 
-/// One OBS scene and the profile it brings.
+/// One OBS scene and the character it brings.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SceneProfile {
+pub struct SceneCharacter {
     /// The scene's name in OBS.
     pub scene: String,
-    /// The profile's id (`profiles/<id>.json`).
+    /// The character's id ([`crate::Character::id`]).
+    pub character: String,
+    /// Legacy: the profile the rule brought before looks moved to the
+    /// characters; [`crate::migrate_profiles`] turns it into `character`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub profile: String,
 }
 
 impl ObsLink {
-    /// The profile `scene` brings, if a rule names it.
-    pub fn profile_for(&self, scene: &str) -> Option<&str> {
-        self.scene_profiles
+    /// The character `scene` brings, if a rule names one.
+    pub fn character_for(&self, scene: &str) -> Option<&str> {
+        self.scene_characters
             .iter()
-            .find(|r| r.scene == scene && !r.profile.is_empty())
-            .map(|r| r.profile.as_str())
+            .find(|r| r.scene == scene && !r.character.is_empty())
+            .map(|r| r.character.as_str())
     }
 }
 
@@ -752,7 +757,7 @@ impl Default for ObsLink {
             host: "127.0.0.1".into(),
             port: 4455,
             captions: false,
-            scene_profiles: Vec::new(),
+            scene_characters: Vec::new(),
         }
     }
 }
@@ -852,16 +857,17 @@ impl OutputSettings {
             dirty = true;
         }
         super::trim_take(&mut self.obs.host, 255, &mut dirty);
-        if self.obs.scene_profiles.len() > MAX_SCENE_PROFILES {
-            self.obs.scene_profiles.truncate(MAX_SCENE_PROFILES);
+        if self.obs.scene_characters.len() > MAX_SCENE_RULES {
+            self.obs.scene_characters.truncate(MAX_SCENE_RULES);
             dirty = true;
         }
-        for rule in &mut self.obs.scene_profiles {
+        for rule in &mut self.obs.scene_characters {
             // Scene names keep their spaces: OBS matches them exactly.
             if rule.scene.chars().count() > 255 {
                 rule.scene = rule.scene.chars().take(255).collect();
                 dirty = true;
             }
+            super::trim_take(&mut rule.character, 32, &mut dirty);
             super::trim_take(&mut rule.profile, 64, &mut dirty);
         }
         if self.obs.port == 0 {

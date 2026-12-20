@@ -54,6 +54,14 @@ pub enum SettingsMsg {
         delta: i8,
     },
     RemoveCharacter(usize),
+    /// Give character `index` a look of its own (a copy of the one in use)
+    /// or take it away.
+    SetCharacterOwn {
+        index: usize,
+        own: bool,
+    },
+    /// A copy of character `index` after it, switched to.
+    DuplicateCharacter(usize),
     SetCharacterName {
         index: usize,
         name: String,
@@ -87,7 +95,8 @@ pub enum SettingsMsg {
     SetUiScaleFollowsSystem(bool),
     SetUiScale(u32),
     SetCheckUpdates(bool),
-    SetUpdateProxy(String),
+    /// The one network proxy (or GitHub mirror prefix) every download uses.
+    SetProxy(String),
     SetDiagnosticsVerbose(bool),
     SetOnboardingStep(u8),
     CompleteOnboarding,
@@ -95,8 +104,6 @@ pub enum SettingsMsg {
     SetCloseAction(nanatype_settings::CloseAction),
     RestartOnboarding,
     ClaimFirstTrayHint,
-    SetActiveProfile(Option<String>),
-    SetProfileHotkeys(Vec<nanatype_settings::ProfileHotkey>),
 
     ToggleAllOverlays,
     ToggleOverlaysLock,
@@ -187,19 +194,20 @@ pub enum SettingsMsg {
     SetObsHost(String),
     SetObsPort(u16),
     SetObsCaptions(bool),
-    AddObsSceneProfile {
+    /// A rule switching to a character (by id) when OBS shows `scene`.
+    AddObsSceneRule {
         scene: String,
-        profile: String,
+        character: String,
     },
-    SetObsSceneProfileScene {
+    SetObsSceneRuleScene {
         index: usize,
         scene: String,
     },
-    SetObsSceneProfileProfile {
+    SetObsSceneRuleCharacter {
         index: usize,
-        profile: String,
+        character: String,
     },
-    RemoveObsSceneProfile(usize),
+    RemoveObsSceneRule(usize),
     SetPerformanceGpuAdapter(Option<String>),
     SetPerformanceGpuHigh(bool),
     SetPerformanceCpuHigh(bool),
@@ -257,7 +265,6 @@ pub enum SettingsMsg {
         index: usize,
         send: bool,
     },
-    SetTelegramProxy(String),
 
     SetTextMatchAlert(bool),
     SetTextMatchSkipSymbols(bool),
@@ -362,7 +369,6 @@ pub enum SettingsMsg {
     SetSpeechBackend(SpeechBackend),
     SetSpeechPreset(SpeechModelPreset),
     SetSpeechDownloadSource(SpeechDownloadSource),
-    SetSpeechDownloadProxy(String),
     SetSpeechDevice(Option<String>),
     SetSpeechLanguage(Option<String>),
     SetSpeechStyleEnabled(bool),
@@ -569,7 +575,6 @@ pub enum Msg {
     Update(UpdateMsg),
     History(HistoryMsg),
     Backup(BackupMsg),
-    Profile(ProfileMsg),
     Lyrics(LyricsMsg),
 }
 
@@ -960,23 +965,6 @@ pub enum BackupMsg {
     /// Back to the settings before the last import, reset or restore.
     Restore,
     Restored(Result<Box<Settings>, String>),
-}
-
-/// Named snapshots of the profile-scoped settings (Settings › General).
-pub enum ProfileMsg {
-    /// Save the current settings as a new profile with this name.
-    SaveAs(String),
-    /// Save the current settings into this profile.
-    Update(String),
-    Switch(String),
-    /// Switch to the profile after the active one in the list.
-    Next,
-    Rename {
-        id: String,
-        name: String,
-    },
-    Duplicate(String),
-    Delete(String),
 }
 
 /// A toolbar or shortcut action on the draft, applied to the rich editor's

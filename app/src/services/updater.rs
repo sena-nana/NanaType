@@ -1,6 +1,5 @@
 //! Update checks and downloads off the UI thread (`nanatype_update`).
 
-use nanatype_settings::UpdateSettings;
 use nanatype_update::{Asset, Checked, Client, Error, Kind, Progress, Target, default_mirrors};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,9 +44,10 @@ impl Updater {
         }
     }
 
-    /// Check after `delay` (startup checks wait for the app to settle).
-    pub fn check(&self, settings: &UpdateSettings, delay: Duration, manual: bool) {
-        let proxy = settings.proxy.trim().to_owned();
+    /// Check after `delay` (startup checks wait for the app to settle),
+    /// through `proxy`, the app's one proxy setting.
+    pub fn check(&self, proxy: &str, delay: Duration, manual: bool) {
+        let proxy = proxy.trim().to_owned();
         *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) = proxy.clone();
         // A user's own proxy/mirror first, then GitHub and the built-in ones at once.
         let sources = default_mirrors(&proxy);

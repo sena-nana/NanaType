@@ -576,16 +576,23 @@ fn style_summary_row(ui: Ui) -> Row {
 }
 
 /// A hint and its buttons on one line: the hint takes the room left and wraps
-/// when long, the buttons keep their size at the end.
+/// when long, the buttons keep their size at the end. When the hint would be
+/// narrower than [`field::SM`] the buttons move to the next line instead of
+/// squeezing it into a column.
 fn hint_with_actions(text: String, actions: impl nana_ui::runtime::view::IntoView) -> AnyView {
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(crate::ui::kit::grow_column(0.0)).children(hint(text)),
+        widget(
+            crate::ui::kit::grow_column(0.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::SM))),
+        )
+        .children(hint(text)),
         widget(
             Stack::row(0.0)
                 .gap_step(gap::step::CONTROL)

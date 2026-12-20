@@ -231,6 +231,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     },
                 )),
         )),
+        own_look_switch(ui, i, c.own),
         crate::ui::kit::spacer(),
         widget(
             Stack::row(0.0)
@@ -240,6 +241,13 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         )
         .children((
             in_use,
+            icon_action_when(
+                ui,
+                ti::COPY,
+                "general-character-duplicate",
+                n < nanatype_settings::MAX_CHARACTERS,
+                move || Msg::Settings(SettingsMsg::DuplicateCharacter(i)),
+            ),
             icon_action_when(ui, ti::ARROW_UP, "general-character-up", i > 0, move || {
                 Msg::Settings(SettingsMsg::MoveCharacter {
                     index: i,
@@ -267,6 +275,46 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         )),
     ));
     block(line)
+}
+
+/// Whether switching to character `i` brings its own look (skin and
+/// Appearance & Playback settings). The last character with one keeps it.
+fn own_look_switch(ui: Ui, i: usize, own: bool) -> AnyView {
+    let label = ui.now_t("general-character-own");
+    let mut sw = crate::ui::kit::compact_switch(own);
+    sw.accessible_name = Some(label.as_str().into());
+    sw.accessible_description = Some(ui.now_t("general-character-own-hint").into());
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
+    )
+    .children((
+        widget(Type::Caption.text(label)),
+        widget(sw)
+            .key(format!("general-character-own-{i}"))
+            .bind(move |sw: &mut Switch| {
+                let (on, last) = ui.chrome.settings.with(|s| {
+                    let on = s.general.characters.get(i).is_some_and(|c| c.own);
+                    let owners = s.general.characters.iter().filter(|c| c.own).count();
+                    (on, on && owners <= 1)
+                });
+                if sw.checked != on {
+                    sw.checked = on;
+                }
+                if sw.disabled != last {
+                    sw.disabled = last;
+                }
+            })
+            .on_cx(move |_, e: &ToggleChanged, cx| {
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetCharacterOwn {
+                    index: i,
+                    own: e.checked,
+                }));
+            }),
+    ))
+    .into_any()
 }
 
 /// The characters lines can be said by. Adding, removing, reordering or
@@ -502,30 +550,32 @@ fn settings_body(ui: Ui) -> AnyView {
             ],
         ),
         accessibility(ui),
-        crate::UPDATES.then(|| {
-            collapsible_advanced(
-                ui,
-                "settings-advanced-title",
+        collapsible_advanced(
+            ui,
+            "settings-advanced-title",
+            crate::ui::kit::sections((
                 anchor(
-                    "general-updates",
-                    section_with(ui, "general-updates", updates(ui)),
+                    "general-network",
+                    section_with(ui, "general-network", network(ui)),
                 ),
-            )
-        }),
+                crate::UPDATES.then(|| {
+                    anchor(
+                        "general-updates",
+                        section_with(ui, "general-updates", updates(ui)),
+                    )
+                }),
+            )),
+        ),
     ))
 }
 
 /// Profiles, and carrying the settings to another machine.
-pub(super) fn roles_profiles_page(ui: Ui) -> AnyView {
+pub(super) fn characters_page(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
         characters_section(ui),
         anchor(
-            "general-profiles",
-            section_with(ui, "general-profiles", super::profiles::profiles(ui)),
-        ),
-        anchor(
             "general-backup",
-            section_with(ui, "general-backup", super::profiles::backup(ui)),
+            section_with(ui, "general-backup", super::backup::backup(ui)),
         ),
     ))
 }
@@ -664,32 +714,38 @@ pub(super) fn mirror_stagger_row(ui: Ui) -> Row {
     )
 }
 
-/// Automatic checks, and an extra proxy for reaching GitHub.
-fn updates(ui: Ui) -> Vec<(Row, Shown)> {
-    vec![
-        (
-            toggle_row!(
-                ui,
-                "general-check-updates",
-                general.check_updates,
-                SettingsMsg::SetCheckUpdates
-            ),
-            None,
-        ),
-        (
+/// The one proxy every download goes through: updates, speech models,
+/// Telegram stickers, sticker packs and the Spout plugin.
+fn network(ui: Ui) -> Vec<(Row, Shown)> {
+    vec![(
+        anchor_row(
+            "general-proxy",
             row_tip(
                 ui,
-                "general-update-proxy",
-                "general-update-proxy-hint",
+                "general-proxy",
+                "general-proxy-hint",
                 code_text(
                     ui,
-                    "https://example.com/".into(),
-                    field::MD,
-                    |s| s.update.proxy.clone(),
-                    SettingsMsg::SetUpdateProxy,
+                    ui.now_t("general-proxy-placeholder"),
+                    field::LG,
+                    |s| s.general.proxy.clone(),
+                    SettingsMsg::SetProxy,
                 ),
             ),
-            None,
         ),
-    ]
+        None,
+    )]
+}
+
+/// Automatic checks.
+fn updates(ui: Ui) -> Vec<(Row, Shown)> {
+    vec![(
+        toggle_row!(
+            ui,
+            "general-check-updates",
+            general.check_updates,
+            SettingsMsg::SetCheckUpdates
+        ),
+        None,
+    )]
 }

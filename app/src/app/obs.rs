@@ -93,13 +93,16 @@ pub fn box_size(item: &ObsItem, out: &SpoutOutput, window: Option<[f32; 2]>) -> 
 
 impl App {
     /// OBS went to `scene` (or was found there on connecting): switch to
-    /// the profile a rule gives it, unless it is the one in use.
-    fn obs_scene_profile(&mut self, scene: &str) {
-        let Some(id) = self.settings.output.obs.profile_for(scene) else {
+    /// the character a rule gives it, unless it is the one in use.
+    fn obs_scene_character(&mut self, scene: &str) {
+        let Some(id) = self.settings.output.obs.character_for(scene) else {
             return;
         };
-        if self.settings.general.profile.as_deref() != Some(id) {
-            self.switch_profile(id.to_owned());
+        let Some(i) = self.settings.general.character_index(id) else {
+            return;
+        };
+        if i != self.settings.general.character {
+            self.select_character(i);
         }
     }
 
@@ -146,7 +149,7 @@ impl App {
         let ctx = self.ctx.clone();
         spout_plugin::download(
             self.shell.paths.cache.join("obs-spout2"),
-            &self.settings.update.proxy,
+            &self.settings.general.proxy,
             move |e| ctx.dispatch(crate::msg::Msg::Obs(ObsMsg::SpoutPlugin(e))),
         );
     }
@@ -204,7 +207,7 @@ impl App {
                 if let Some(name) = now
                     && before.as_ref() != Some(&name)
                 {
-                    self.obs_scene_profile(&name);
+                    self.obs_scene_character(&name);
                 }
                 self.sync_obs_fanout(true, true);
             }

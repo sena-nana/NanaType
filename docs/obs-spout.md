@@ -23,7 +23,7 @@ NanaType 可以把展示框、历史记录、歌词展示框、独立弹幕窗�
 | 歌词展示框 | `NanaType Lyrics` |
 | 自定义场景叠加层 | 按叠加层 ID 独立配置（保存在全局 `settings.output.custom`） |
 
-名称必须互不重复。自定义场景叠加层的输出配置在 Settings Schema 16 中保存在全局 `settings.output.custom`（而非方案内），因此切换配置方案不会覆盖其发送端名称与 OBS 联动设置。
+名称必须互不重复。自定义场景叠加层的输出配置在 Settings Schema 16 中保存在全局 `settings.output.custom`（而非角色外观内），因此切换角色不会覆盖其发送端名称与 OBS 联动设置。
 
 ## macOS：使用 Syphon
 

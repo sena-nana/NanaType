@@ -60,13 +60,6 @@ pub fn action_name(locale: Locale, s: &Settings, action: Shortcut) -> String {
             .map(|p| p.label.trim().to_owned())
             .filter(|l| !l.is_empty())
             .unwrap_or_else(|| I18N.t_in(locale, "assets-phrases")),
-        Shortcut::Global(GlobalAction::Profile(i)) => s
-            .hotkeys
-            .profiles
-            .get(i)
-            .map(|p| p.name.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| I18N.t_in(locale, "general-profiles")),
         Shortcut::Global(GlobalAction::Character(i)) => s
             .general
             .characters
@@ -405,17 +398,6 @@ fn character_rows(ui: Ui) -> Row {
     )
 }
 
-/// One row per saved profile; saving, renaming or deleting one in
-/// Settings › General rebuilds the list.
-fn profile_rows(ui: Ui) -> Row {
-    dynamic_shortcut_rows(
-        ui,
-        |s| s.hotkeys.profiles.iter().map(|p| p.name.clone()).collect(),
-        Some("hotkeys-profiles-empty"),
-        |len| (0..len).map(GlobalAction::Profile).collect(),
-    )
-}
-
 /// Live controls for votes, songs, the countdown and the counter
 /// (Danmaku & History › Interaction), listed in their own section.
 const STREAM_ACTIONS: [GlobalAction; 5] = [
@@ -466,15 +448,8 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
             ui,
             "hotkeys-characters",
             "general-character-add",
-            SettingsRoute::RolesProfiles,
+            SettingsRoute::Characters,
             character_rows(ui),
-        ),
-        jump_section(
-            ui,
-            "hotkeys-profiles",
-            "hotkeys-edit-profiles",
-            SettingsRoute::RolesProfiles,
-            profile_rows(ui),
         ),
     ))
 }

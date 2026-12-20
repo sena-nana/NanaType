@@ -293,12 +293,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     let mut s = compact_settings();
     s.overlays.display.visible = true;
     let mut r = ReviewSession::new(Locale::ZhCn, false, 1.0, s.clone(), 680, 560, |ui| {
-        ui.settings_ui.backup.update(|b| {
-            Arc::make_mut(b).profiles = vec![
-                ("p1".into(), "直播预设".into()),
-                ("p2".into(), "录播预设".into()),
-            ];
-        });
         input::input_window(ui)
     });
 
@@ -319,7 +313,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     }
     r.capture("review_popup_output_light");
 
-    // 2. Appearance popup (Light & Dark) -> 3-column real thumbnail grid + profiles
+    // 2. Appearance popup (Light & Dark) -> 3-column real thumbnail grid
     r.ui.input.popup.set(InputPopupPanel::Appearance);
     r.sync_popup_viewport();
     let halo_thumb = r.keyed("input-skin-choice-nanatype.halo").bounds;
@@ -330,9 +324,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.capture("review_popup_appearance_light");
 
     let mut app_dark = ReviewSession::new(Locale::ZhCn, true, 1.0, s.clone(), 680, 560, |ui| {
-        ui.settings_ui.backup.update(|b| {
-            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-        });
         ui.input.popup.set(InputPopupPanel::Appearance);
         input::input_window(ui)
     });
@@ -343,9 +334,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.sync_popup_viewport();
     r.assert_in_viewport("input-character-choice-0");
     r.assert_in_viewport("input-character-rename");
-    // Profiles to switch between show once there are two of them.
-    r.assert_in_viewport("input-profile-choice-p1");
-    r.assert_in_viewport("input-profile-choice-p2");
     r.capture("review_popup_character_light");
 
     r.ui.input.popup.set(InputPopupPanel::Mode);
@@ -743,7 +731,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.settings_ui.route.set(SettingsRoute::RolesProfiles);
+            ui.settings_ui.route.set(SettingsRoute::Characters);
             settings::settings_window(ui)
         },
     );

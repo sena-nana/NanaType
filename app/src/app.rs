@@ -1299,7 +1299,6 @@ impl App {
             Msg::Obs(m) => self.obs_msg(m),
             Msg::History(m) => self.history_msg(m),
             Msg::Backup(m) => self.backup_msg(m),
-            Msg::Profile(m) => self.profile_msg(m),
             Msg::Lyrics(m) => self.lyrics_msg(m),
             #[cfg(feature = "updates")]
             Msg::Update(m) => self.update_msg(m),
@@ -1907,7 +1906,6 @@ impl App {
             | GlobalAction::ToggleLyrics
             | GlobalAction::NextCharacter
             | GlobalAction::PrevCharacter
-            | GlobalAction::NextProfile
             | GlobalAction::ToggleVote
             | GlobalAction::NextSong
             | GlobalAction::ToggleCountdown
@@ -1916,12 +1914,6 @@ impl App {
             | GlobalAction::Character(_) => {
                 if let Some(msg) = action.message() {
                     self.update(msg);
-                }
-            }
-            GlobalAction::Profile(i) => {
-                if let Some(p) = self.settings.hotkeys.profiles.get(i) {
-                    let id = p.id.clone();
-                    self.profile_msg(crate::msg::ProfileMsg::Switch(id));
                 }
             }
         }
@@ -2530,16 +2522,39 @@ impl App {
 
         match msg {
             SettingsMsg::CycleCharacter(delta) => {
-                self.edit_settings(Settings::sanitize_general, |s| {
-                    s.general.cycle_character(i32::from(delta));
-                    true
-                })
+                let n = self.settings.general.characters.len() as i64;
+                if n == 0 {
+                    return false;
+                }
+                let at = self.settings.general.character as i64 + i64::from(delta);
+                self.select_character(at.rem_euclid(n) as usize);
+                true
             }
             SettingsMsg::SelectCharacter(index) => {
-                self.edit_settings(Settings::sanitize_general, |s| {
-                    s.general.select_character(index);
-                    true
-                })
+                self.select_character(index);
+                true
+            }
+            SettingsMsg::SetCharacterOwn { index, own } => {
+                let mut next = self.settings.clone();
+                next.set_character_own(index, own);
+                next.sanitize();
+                self.apply_look(next);
+                true
+            }
+            SettingsMsg::DuplicateCharacter(index) => {
+                let Some(source) = self.settings.general.characters.get(index) else {
+                    return false;
+                };
+                let name = crate::ui::character_name(self.ui, index, source);
+                let name = self.ui.tr("character-copy-name", &[("name", name.into())]);
+                let mut next = self.settings.clone();
+                let Some(copy) = next.duplicate_character(index, name) else {
+                    return false;
+                };
+                next.sanitize();
+                self.apply_settings(next);
+                self.select_character(copy);
+                true
             }
             SettingsMsg::AddCharacter => self.edit_settings(
                 |s| s.sanitize_general() | s.sanitize_hotkeys(),
@@ -2558,13 +2573,13 @@ impl App {
                     true
                 },
             ),
-            SettingsMsg::RemoveCharacter(index) => self.edit_settings(
-                |s| s.sanitize_general() | s.sanitize_hotkeys(),
-                |s| {
-                    s.general.remove_character(index);
-                    true
-                },
-            ),
+            SettingsMsg::RemoveCharacter(index) => {
+                let mut next = self.settings.clone();
+                next.remove_character(index);
+                next.sanitize();
+                self.apply_look(next);
+                true
+            }
             SettingsMsg::SetCharacterName { index, name } => {
                 self.edit_settings(Settings::sanitize_general, |s| {
                     match s.general.characters.get_mut(index) {
@@ -2706,12 +2721,10 @@ impl App {
                     true
                 })
             }
-            SettingsMsg::SetUpdateProxy(proxy) => {
-                self.edit_settings(Settings::sanitize_update, |s| {
-                    s.update.proxy = proxy;
-                    true
-                })
-            }
+            SettingsMsg::SetProxy(proxy) => self.edit_settings(Settings::sanitize_general, |s| {
+                s.general.proxy = proxy;
+                true
+            }),
             SettingsMsg::SetDiagnosticsVerbose(verbose) => {
                 self.edit_settings(Settings::sanitize_diagnostics, |s| {
                     s.diagnostics.verbose = verbose;
@@ -2749,18 +2762,6 @@ impl App {
             ),
             SettingsMsg::ClaimFirstTrayHint => {
                 self.edit_settings(Settings::sanitize_general, Self::claim_first_tray_hint)
-            }
-            SettingsMsg::SetActiveProfile(id) => {
-                self.edit_settings(Settings::sanitize_general, |s| {
-                    s.general.profile = id;
-                    true
-                })
-            }
-            SettingsMsg::SetProfileHotkeys(keys) => {
-                self.edit_settings(Settings::sanitize_hotkeys, |s| {
-                    s.hotkeys.profiles = keys;
-                    true
-                })
             }
             SettingsMsg::ToggleAllOverlays => {
                 self.edit_settings(Settings::sanitize_overlays, toggle_all_overlays_in)
@@ -2996,21 +2997,25 @@ impl App {
                     true
                 })
             }
-            SettingsMsg::AddObsSceneProfile { scene, profile } => {
+            SettingsMsg::AddObsSceneRule { scene, character } => {
                 self.edit_settings(Settings::sanitize_output, |s| {
-                    if s.output.obs.scene_profiles.len() >= nanatype_settings::MAX_SCENE_PROFILES {
+                    if s.output.obs.scene_characters.len() >= nanatype_settings::MAX_SCENE_RULES {
                         return false;
                     }
                     s.output
                         .obs
-                        .scene_profiles
-                        .push(nanatype_settings::SceneProfile { scene, profile });
+                        .scene_characters
+                        .push(nanatype_settings::SceneCharacter {
+                            scene,
+                            character,
+                            ..Default::default()
+                        });
                     true
                 })
             }
-            SettingsMsg::SetObsSceneProfileScene { index, scene } => {
+            SettingsMsg::SetObsSceneRuleScene { index, scene } => {
                 self.edit_settings(Settings::sanitize_output, |s| {
-                    match s.output.obs.scene_profiles.get_mut(index) {
+                    match s.output.obs.scene_characters.get_mut(index) {
                         Some(r) => {
                             r.scene = scene;
                             true
@@ -3019,23 +3024,23 @@ impl App {
                     }
                 })
             }
-            SettingsMsg::SetObsSceneProfileProfile { index, profile } => {
+            SettingsMsg::SetObsSceneRuleCharacter { index, character } => {
                 self.edit_settings(Settings::sanitize_output, |s| {
-                    match s.output.obs.scene_profiles.get_mut(index) {
+                    match s.output.obs.scene_characters.get_mut(index) {
                         Some(r) => {
-                            r.profile = profile;
+                            r.character = character;
                             true
                         }
                         None => false,
                     }
                 })
             }
-            SettingsMsg::RemoveObsSceneProfile(index) => {
+            SettingsMsg::RemoveObsSceneRule(index) => {
                 self.edit_settings(Settings::sanitize_output, |s| {
-                    if index >= s.output.obs.scene_profiles.len() {
+                    if index >= s.output.obs.scene_characters.len() {
                         return false;
                     }
-                    s.output.obs.scene_profiles.remove(index);
+                    s.output.obs.scene_characters.remove(index);
                     true
                 })
             }
@@ -3334,12 +3339,6 @@ impl App {
                         }
                         None => false,
                     }
-                })
-            }
-            SettingsMsg::SetTelegramProxy(proxy) => {
-                self.edit_settings(Settings::sanitize_assets, |s| {
-                    s.assets.telegram.proxy = proxy;
-                    true
                 })
             }
             SettingsMsg::SetTextMatchAlert(alert) => {
@@ -3856,12 +3855,6 @@ impl App {
             SettingsMsg::SetSpeechDownloadSource(source) => {
                 self.edit_settings(Settings::sanitize_speech, |s| {
                     s.speech.download_source = source;
-                    true
-                })
-            }
-            SettingsMsg::SetSpeechDownloadProxy(proxy) => {
-                self.edit_settings(Settings::sanitize_speech, |s| {
-                    s.speech.download_proxy = proxy;
                     true
                 })
             }

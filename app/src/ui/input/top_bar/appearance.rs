@@ -37,8 +37,8 @@ fn skin_thumb_card_style(active: bool) -> NodeStyle {
     st
 }
 
-/// Overlay card ②: Quick Skin switching. Profiles live with the characters:
-/// switching one changes characters and windows too, not only the look.
+/// Overlay card ②: Quick Skin switching, for the look in use (the active
+/// character's, see `nanatype_settings::CharacterSetup`).
 pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     let skins_list = dynamic(
         move || {
@@ -207,85 +207,6 @@ fn skin_choice_card(
             }
         })
         .into_any()
-}
-
-/// Saved profile switching.
-fn profiles_section(ui: Ui) -> AnyView {
-    let profiles_list = dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.settings_ui.backup.with(|b| b.profiles.clone()),
-                ui.chrome.settings.with(|s| s.general.profile.clone()),
-            )
-        },
-        move |(_, profiles, active)| {
-            let buttons: Vec<AnyView> = profiles
-                .iter()
-                .map(|(id, name)| {
-                    let id = id.clone();
-                    let is_active = active.as_deref() == Some(id.as_str());
-                    let b = Button::new("")
-                        .accessible_name(name.clone())
-                        .kind(ButtonKind::Ghost)
-                        .size(ControlSize::Small)
-                        .style(choice_card_style(is_active));
-                    widget(b)
-                        .key(format!("input-profile-choice-{id}"))
-                        .children(
-                            widget(
-                                Stack::row(0.0)
-                                    .gap_step(gap::step::TIGHT)
-                                    .align(AlignSpec::Center),
-                            )
-                            .children((
-                                widget(
-                                    Text::new(name.clone())
-                                        .decorative()
-                                        .style({
-                                            let mut st = Type::Small.style();
-                                            Arc::make_mut(&mut st.layout).min_width =
-                                                Some(LengthSpec::Px(0.0));
-                                            st
-                                        })
-                                        .truncating(),
-                                ),
-                                is_active.then(|| {
-                                    widget(
-                                        IconGlyph::new(ti::CHECK)
-                                            .size(icon::SM)
-                                            .role(SemanticColorRole::AccentOnSoft)
-                                            .decorative(),
-                                    )
-                                }),
-                            )),
-                        )
-                        .on_cx(move |_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::Profile(ProfileMsg::Switch(id.clone())));
-                        })
-                        .into_any()
-                })
-                .collect();
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .wrap(true)
-                    .width(LengthSpec::Fill),
-            )
-            .children(buttons)
-            .into_any()
-        },
-    );
-
-    let profiles_header = Type::Overline.view(ui.now_t("general-profiles"));
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
-    )
-    .visible(move || ui.settings_ui.backup.with(|b| b.profiles.len() >= 2))
-    .children((profiles_header, profiles_list))
-    .into_any()
 }
 
 fn character_row(
@@ -474,10 +395,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     )
     .children((
         kit::spacer(),
-        kit::settings_link_button(ui.now_t("settings-roles-profiles"), move |cx| {
+        kit::settings_link_button(ui.now_t("settings-characters"), move |cx| {
             InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                route: SettingsRoute::RolesProfiles,
+                route: SettingsRoute::Characters,
                 advanced: false,
             }));
         })
@@ -495,7 +416,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             renaming.set_if_changed(None);
         }
     })
-    .children((characters_list, profiles_section(ui)))
+    .children(characters_list)
     .into_any();
 
     overlay_card_shell_with_footer("input-overlay-character", body, Some(footer))

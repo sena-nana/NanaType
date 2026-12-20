@@ -72,8 +72,9 @@ fn acquire_in_flight(data_dir: &Path, key: &str, cancel: &AtomicBool) -> Result<
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownloadOptions {
     pub source: SpeechDownloadSource,
-    pub proxy_or_mirror: String,
-    pub fallback_proxy: String,
+    /// The app's one proxy setting: a transport proxy or a GitHub mirror
+    /// prefix; empty uses the environment and system proxy.
+    pub proxy: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +118,7 @@ pub fn ensure_preset_downloaded(
         return Err(Error::key("speech-download-cancelled"));
     }
 
-    let net = resolve_network_proxy(&[&opts.proxy_or_mirror, &opts.fallback_proxy]);
+    let net = resolve_network_proxy(&[&opts.proxy]);
     let tmp_root = catalog::models_root(data_dir).join(".tmp");
     std::fs::create_dir_all(&tmp_root).map_err(|e| Error::detail("speech-download-failed", e))?;
 

@@ -46,7 +46,7 @@ fn settings_target(target: SettingsTarget) -> WindowMsg {
         SettingsTarget::Platforms => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
         SettingsTarget::Voice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Voice),
         SettingsTarget::Integrations => SettingsRoute::StreamExtend(StreamExtendTab::Integrations),
-        SettingsTarget::Profiles => SettingsRoute::RolesProfiles,
+        SettingsTarget::Profiles => SettingsRoute::Characters,
     };
     WindowMsg::SettingsTarget {
         route,

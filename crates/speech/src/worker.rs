@@ -128,7 +128,7 @@ fn local_worker(
 
 pub(crate) struct RunContext<'a> {
     pub settings: SpeechConfig,
-    pub fallback_proxy: String,
+    pub proxy: String,
     pub language: String,
     pub data_dir: PathBuf,
     pub style: Arc<RwLock<SpeechStyleProfile>>,
@@ -142,7 +142,7 @@ pub(crate) struct RunContext<'a> {
 pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
     let RunContext {
         settings,
-        fallback_proxy,
+        proxy,
         language,
         data_dir,
         style,
@@ -209,8 +209,7 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
             .build_hotwords(&settings.style, None);
         let dl_opts = download::DownloadOptions {
             source: settings.download_source,
-            proxy_or_mirror: settings.download_proxy.clone(),
-            fallback_proxy,
+            proxy,
         };
         let paths = match catalog::preset_status(&data_dir, settings.preset) {
             ModelStatus::Ready(paths) => paths,

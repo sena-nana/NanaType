@@ -47,20 +47,43 @@ fn old_enabled_ids_do_not_create_trust_and_revoked_approvals_are_removed() {
 }
 
 #[test]
-fn telegram_download_preferences_are_backward_compatible_and_contain_no_login_secrets() {
-    let mut settings: Settings = serde_json::from_str(
-        r#"{"assets":{"sticker_dirs":["stickers/cats"],"telegram":{"api_id":12345}}}"#,
-    )
-    .unwrap();
-    assert!(settings.assets.telegram.proxy.is_empty());
-    settings.assets.telegram.proxy = " socks5://127.0.0.1:7890 ".into();
-    settings.sanitize();
-    let value = serde_json::to_value(&settings).unwrap();
-    let preferences = value["assets"]["telegram"].as_object().unwrap();
-    assert_eq!(preferences.len(), 1);
-    assert_eq!(preferences["proxy"], "socks5://127.0.0.1:7890");
-    let restored: Settings = serde_json::from_value(value).unwrap();
-    assert_eq!(restored.assets, settings.assets);
+fn separate_proxies_move_into_the_one_general_proxy() {
+    let migrate = |text: &str| {
+        let mut value: serde_json::Value = serde_json::from_str(text).unwrap();
+        crate::schema::migrate_legacy(&mut value);
+        value
+    };
+    // Telegram's proxy wins: it was always a real proxy, which reaches GitHub too.
+    let value = migrate(
+        r#"{"assets":{"sticker_dirs":["a"],"telegram":{"proxy":"socks5://127.0.0.1:7890"}},
+            "speech":{"download_proxy":"https://gh-proxy.com/"},
+            "update":{"proxy":"https://mirror.example/","last_check":5}}"#,
+    );
+    assert_eq!(value["general"]["proxy"], "socks5://127.0.0.1:7890");
+    assert!(value["assets"].get("telegram").is_none());
+    assert!(value["speech"].get("download_proxy").is_none());
+    assert!(value["update"].get("proxy").is_none());
+    assert_eq!(value["update"]["last_check"], 5);
+    let s: Settings = serde_json::from_value(value).unwrap();
+    assert_eq!(s.general.proxy, "socks5://127.0.0.1:7890");
+    assert_eq!(s.assets.sticker_dirs, vec!["a"]);
+
+    // Empty ones are skipped; the next one set moves over.
+    let value = migrate(
+        r#"{"assets":{"telegram":{"proxy":" "}},"update":{"proxy":"https://mirror.example/"}}"#,
+    );
+    assert_eq!(value["general"]["proxy"], "https://mirror.example/");
+
+    // A general proxy already set is kept.
+    let value = migrate(
+        r#"{"general":{"proxy":"http://127.0.0.1:1"},"update":{"proxy":"https://mirror.example/"}}"#,
+    );
+    assert_eq!(value["general"]["proxy"], "http://127.0.0.1:1");
+    assert!(value["update"].get("proxy").is_none());
+
+    // Nothing set: no proxy appears.
+    let value = migrate(r#"{"general":{"script":false}}"#);
+    assert!(value["general"].get("proxy").is_none());
 }
 
 #[test]
@@ -415,12 +438,6 @@ fn accessibility_defaults_load_into_older_files_and_stay_global() {
         s.sanitize();
         assert_eq!(s.accessibility.ui_scale, kept, "{written}%");
     }
-    // The settings window's look follows the computer, not the profile.
-    assert!(
-        !crate::transfer::PROFILE_SCOPE
-            .iter()
-            .any(|p| p.starts_with("/accessibility"))
-    );
 }
 
 #[test]
@@ -859,6 +876,9 @@ fn tts_is_off_by_default_and_older_files_load_without_it() {
     assert!(!settings.tts.enabled && !settings.tts.chat);
     assert_eq!((settings.tts.rate, settings.tts.volume), (1.0, 1.0));
     assert_eq!(settings.general.characters[0].voice, None);
+    // An older file's characters get their ids once.
+    assert!(settings.sanitize());
+    assert_eq!(settings.general.characters[0].id, "c1");
     assert!(!settings.sanitize());
 
     settings.tts.rate = 9.0;
@@ -879,24 +899,29 @@ fn tts_is_off_by_default_and_older_files_load_without_it() {
 }
 
 #[test]
-fn character_voices_switch_with_profiles_and_tts_stays_global() {
-    let mut base = Settings::default();
-    base.general.characters[0].voice = Some("narrator".into());
-    let mut singing = base.clone();
-    singing.general.characters[0].voice = Some("singer".into());
-    singing.tts.rate = 1.5;
-    let profile = Profile::capture("p1".into(), "歌回".into(), &singing);
-    assert!(profile.settings.get("tts").is_none());
-
-    let mut here = base.clone();
-    here.tts.enabled = true;
-    let switched = profile.apply(&here).unwrap();
+fn character_voices_stay_with_their_character_and_tts_stays_global() {
+    let mut s = Settings::default();
+    s.general.characters[0].voice = Some("narrator".into());
+    s.general.characters.push(Character {
+        name: "Singer".into(),
+        voice: Some("singer".into()),
+        ..Character::default()
+    });
+    s.sanitize();
+    s.set_character_own(1, true);
+    s.tts.enabled = true;
+    let before = s.clone();
+    s.select_character(1);
     assert_eq!(
-        switched.general.characters[0].voice.as_deref(),
+        s.general.active_character().voice.as_deref(),
         Some("singer")
     );
-    assert_eq!(switched.tts, here.tts);
-    assert_eq!(changed_sections(&base, &here), vec!["tts"]);
+    assert_eq!(s.tts, before.tts);
+    s.select_character(0);
+    assert_eq!(
+        s.general.active_character().voice.as_deref(),
+        Some("narrator")
+    );
 }
 
 #[test]
@@ -1014,31 +1039,33 @@ fn sanitize_hands_enter_back_to_the_send_key() {
 
 #[test]
 fn characters_switch_wrap_and_keep_the_last_one() {
-    let mut g = General::default();
+    let mut s = Settings::default();
     for name in ["A", "B", "C"] {
-        g.characters.push(Character {
+        s.general.characters.push(Character {
             name: name.into(),
             ..Character::default()
         });
     }
-    g.characters.remove(0);
-    g.select_character(2);
-    assert_eq!(g.active_character().name, "C");
-    g.cycle_character(1);
-    assert_eq!(g.active_character().name, "A");
-    g.cycle_character(-1);
-    assert_eq!(g.active_character().name, "C");
-    g.select_character(9);
-    assert_eq!(g.character, 2);
+    s.general.characters.remove(0);
+    s.sanitize();
+    s.select_character(2);
+    assert_eq!(s.general.active_character().name, "C");
+    s.cycle_character(1);
+    assert_eq!(s.general.active_character().name, "A");
+    s.cycle_character(-1);
+    assert_eq!(s.general.active_character().name, "C");
+    s.select_character(9);
+    assert_eq!(s.general.character, 2);
     // The active character moves and survives removals before it.
-    g.move_character(2, -1);
+    s.general.move_character(2, -1);
+    let g = &s.general;
     assert_eq!((g.character, g.active_character().name.as_str()), (1, "C"));
-    g.remove_character(0);
-    assert_eq!(g.active_character().name, "C");
-    g.remove_character(0);
-    assert_eq!(g.active_character().name, "B");
-    g.remove_character(0);
-    assert_eq!(g.characters.len(), 1, "the last character stays");
+    s.remove_character(0);
+    assert_eq!(s.general.active_character().name, "C");
+    s.remove_character(0);
+    assert_eq!(s.general.active_character().name, "B");
+    s.remove_character(0);
+    assert_eq!(s.general.characters.len(), 1, "the last character stays");
     // A hand-edited file cannot leave the list empty or point past it.
     let mut s = Settings::default();
     s.general.characters.clear();
@@ -1059,7 +1086,8 @@ fn the_active_character_survives_a_restart() {
         hotkey: Some(Hotkey::ctrl("Digit2")),
         ..Character::default()
     });
-    s.general.select_character(1);
+    s.select_character(1);
+    s.sanitize();
     save_json(&path, &s).unwrap();
     let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Loaded));
@@ -1079,7 +1107,7 @@ fn busy_settings() -> Settings {
     s.overlays.display.always_on_top = false;
     s.hotkeys.summon = Some(Hotkey::ctrl("KeyJ"));
     s.integrations.twitch.channel = "nana".into();
-    s.update.proxy = "http://user:pass@proxy.example:8080/".into();
+    s.general.proxy = "http://user:pass@proxy.example:8080/".into();
     s.assets.phrases.push(QuickPhrase {
         label: "hi".into(),
         markup: "hello".into(),
@@ -1122,14 +1150,14 @@ fn export_then_import_round_trips_without_credentials() {
     assert_eq!(merged.general.locale, s.general.locale);
     assert_eq!(merged.integrations.twitch.channel, "nana");
     assert_eq!(merged.sound.device, None);
-    assert_eq!(merged.update.proxy, "http://proxy.example:8080/");
+    assert_eq!(merged.general.proxy, "http://proxy.example:8080/");
     // Back onto itself, nothing changes.
     let mut same = s.clone();
-    same.update.proxy = "http://proxy.example:8080/".into();
+    same.general.proxy = "http://proxy.example:8080/".into();
     for mode in [ImportMode::Replace, ImportMode::Merge] {
         assert_eq!(incoming.apply(&s, mode).unwrap().settings, same, "{mode:?}");
     }
-    assert_eq!(changed_sections(&s, &same), vec!["update"]);
+    assert_eq!(changed_sections(&s, &same), vec!["general"]);
 }
 
 #[test]
@@ -1250,7 +1278,14 @@ fn merge_keeps_what_the_file_lacks_and_joins_characters_and_phrases() {
     assert_eq!(merged.settings.sound.master, 0.3, "not in the file: kept");
 
     let replaced = incoming.apply(&here, ImportMode::Replace).unwrap().settings;
-    assert_eq!(replaced.general.characters, theirs.general.characters);
+    let who = |s: &Settings| -> Vec<(String, Option<String>)> {
+        s.general
+            .characters
+            .iter()
+            .map(|c| (c.name.clone(), c.voice.clone()))
+            .collect()
+    };
+    assert_eq!(who(&replaced), who(&theirs));
     assert_eq!(replaced.general.character, 1);
     assert_eq!(replaced.assets.phrases, theirs.assets.phrases);
     assert_eq!(
@@ -1367,65 +1402,185 @@ fn reset_keeps_language_onboarding_and_crash_seen() {
 }
 
 #[test]
-fn switching_profiles_changes_only_profile_sections() {
-    let base = busy_settings();
-    let mut singing = base.clone();
-    singing.skin.id = "nanatype.parchment".into();
-    singing.playback.speed_scale = 0.5;
-    singing.sound.master = 0.9;
-    singing.general.characters[0].name = "Utaite".into();
-    singing.assets.phrases.clear();
-    let profile = Profile::capture("p1".into(), "歌回".into(), &singing);
-    assert!(profile.settings.pointer("/sound/device").is_none());
-    assert!(profile.settings.get("hotkeys").is_none());
+fn switching_characters_brings_their_own_look_only() {
+    let mut s = busy_settings();
+    s.sanitize();
+    let base = s.clone();
+    s.general.characters.push(Character {
+        name: "Utaite".into(),
+        ..Character::default()
+    });
+    s.sanitize();
+    let singer = s.general.characters.len() - 1;
+    // A look of its own starts as a copy of the one in use.
+    s.set_character_own(singer, true);
+    s.select_character(singer);
+    assert_eq!(s.skin, base.skin);
+    s.skin.id = "nanatype.parchment".into();
+    s.playback.speed_scale = 0.5;
+    s.sound.master = 0.9;
+    s.assets.phrases.clear();
+    // Global settings change under either look.
+    s.hotkeys.summon = Some(Hotkey::ctrl("KeyK"));
+    s.general.locale = Some("en-US".into());
+    s.sound.device = Some("Headset".into());
+    s.history.archive.keep_days = 3;
+    s.accessibility.chrome = ChromeMode::Dark;
+    let singing = s.clone();
 
-    let mut here = base.clone();
-    here.hotkeys.summon = Some(Hotkey::ctrl("KeyK"));
-    here.general.locale = Some("en-US".into());
-    here.sound.device = Some("Headset".into());
-    here.history.archive.keep_days = 3;
-    here.accessibility.chrome = ChromeMode::Dark;
-    let switched = profile.apply(&here).unwrap();
-    assert_eq!(switched.skin.id, "nanatype.parchment");
-    assert_eq!(switched.playback.speed_scale, 0.5);
-    assert_eq!(switched.sound.master, 0.9);
-    assert_eq!(switched.general.characters[0].name, "Utaite");
-    assert!(switched.assets.phrases.is_empty());
-    // Global sections are untouched.
-    assert_eq!(switched.hotkeys, here.hotkeys);
-    assert_eq!(switched.general.locale, here.general.locale);
-    assert_eq!(switched.integrations, here.integrations);
-    assert_eq!(switched.sound.device, here.sound.device);
-    assert_eq!(switched.history.archive, here.history.archive);
-    assert_eq!(switched.accessibility.chrome, ChromeMode::Dark);
+    s.select_character(0);
+    assert_eq!(s.skin.id, base.skin.id);
+    assert_eq!(s.playback, base.playback);
+    assert_eq!(s.assets.phrases, base.assets.phrases);
+    assert_eq!(s.hotkeys, singing.hotkeys);
+    assert_eq!(s.general.locale, singing.general.locale);
+    assert_eq!(s.sound.device, singing.sound.device);
+    assert_eq!(s.history, singing.history);
+    assert_eq!(s.accessibility, singing.accessibility);
     assert_eq!(
-        changed_sections(&here, &switched),
+        changed_sections(&singing, &s),
         vec!["general", "playback", "sound", "skin", "assets"]
     );
+    s.select_character(singer);
+    assert_eq!(s.skin.id, "nanatype.parchment");
+    assert_eq!(s.sound.device.as_deref(), Some("Headset"));
+    // Settings round-trip with the stored look.
+    s.sanitize();
+    let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(back, s);
+
+    // A character without a look of its own keeps the one in use.
+    s.general.characters.push(Character {
+        name: "Guest".into(),
+        ..Character::default()
+    });
+    s.sanitize();
+    let owner = s.general.look.clone();
+    s.select_character(s.general.characters.len() - 1);
+    assert_eq!(s.skin.id, "nanatype.parchment");
+    assert_eq!(s.general.look, owner);
+    // The last character with a look of its own keeps it.
+    s.set_character_own(0, false);
+    s.set_character_own(singer, false);
+    assert_eq!(s.general.characters.iter().filter(|c| c.own).count(), 1);
 }
 
 #[test]
-fn profiles_are_saved_and_listed_from_their_folder() {
+fn old_profiles_load_from_their_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join(PROFILE_DIR);
-    let a = Profile::capture("pa".into(), "杂谈".into(), &busy_settings());
-    let b = Profile::capture("pb".into(), "歌回".into(), &Settings::default());
-    for p in [&a, &b] {
-        save_json(&Profile::path(&dir, &p.id), &p.file(1)).unwrap();
-    }
+    fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str, settings: &Settings| serde_json::json!({ "name": name, "saved_at": 1, "settings": settings });
+    save_json(&dir.join("pa.json"), &file("杂谈", &busy_settings())).unwrap();
+    save_json(&dir.join("pb.json"), &file("歌回", &Settings::default())).unwrap();
     fs::write(dir.join("broken.json"), "{").unwrap();
     fs::write(dir.join("Bad Name.json"), "{}").unwrap();
-    let mut newer = b.file(1);
-    newer.settings["schema"] = (SETTINGS_SCHEMA + 1).into();
-    save_json(&Profile::path(&dir, "pnew"), &newer).unwrap();
+    let mut newer = file("新", &Settings::default());
+    newer["settings"]["schema"] = (SETTINGS_SCHEMA + 1).into();
+    save_json(&dir.join("pnew.json"), &newer).unwrap();
     let (profiles, skipped) = load_profiles(&dir);
     let names: Vec<&str> = profiles.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["杂谈", "歌回"]);
-    assert_eq!(profiles[0], a);
+    assert_eq!(profiles[0].id, "pa");
     assert_eq!(skipped.len(), 2, "{skipped:?}");
-    let id = new_profile_id(0xa, |id| id == "pa");
-    assert_eq!(id, "pb");
-    assert!(valid_profile_id(&id) && !valid_profile_id("../x"));
+}
+
+#[test]
+fn profiles_move_into_the_characters_once() {
+    let mut s = Settings::default();
+    s.general.characters[0].name = "A".into();
+    s.general.characters.push(Character {
+        name: "B".into(),
+        ..Character::default()
+    });
+    s.general.profile = Some("pa".into());
+    let one = Hotkey::ctrl("Digit1");
+    let two = Hotkey::ctrl("Digit2");
+    let next = Hotkey::ctrl("KeyN");
+    s.hotkeys.profiles = vec![
+        ProfileHotkey {
+            id: "pa".into(),
+            name: "杂谈".into(),
+            hotkey: Some(one.clone()),
+        },
+        ProfileHotkey {
+            id: "pb".into(),
+            name: "歌回".into(),
+            hotkey: Some(two.clone()),
+        },
+    ];
+    s.hotkeys.next_profile = Some(next.clone());
+    for (scene, profile) in [("Sing", "pb"), ("Talk", "pa"), ("Gone", "px")] {
+        s.output.obs.scene_characters.push(SceneCharacter {
+            scene: scene.into(),
+            profile: profile.into(),
+            ..Default::default()
+        });
+    }
+    s.sanitize();
+    assert!(has_legacy_profiles(&s));
+    let talking = s.skin.clone();
+
+    let mut singing = Settings::default();
+    singing.general.characters = vec![
+        Character {
+            name: "A".into(),
+            voice: Some("singer".into()),
+            ..Character::default()
+        },
+        Character {
+            name: "C".into(),
+            ..Character::default()
+        },
+    ];
+    singing.skin.id = "nanatype.parchment".into();
+    let profiles = [
+        Profile {
+            id: "pa".into(),
+            name: "杂谈".into(),
+            settings: serde_json::to_value(&s).unwrap(),
+        },
+        Profile {
+            id: "pb".into(),
+            name: "歌回".into(),
+            settings: serde_json::to_value(&singing).unwrap(),
+        },
+    ];
+    migrate_profiles(&mut s, &profiles);
+
+    let names: Vec<&str> = s
+        .general
+        .characters
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["A", "B", "C", "A · 歌回"]);
+    let own: Vec<bool> = s.general.characters.iter().map(|c| c.own).collect();
+    assert_eq!(own, [true, false, false, true]);
+    let a = s.general.characters[0].id.clone();
+    let sing = s.general.characters[3].id.clone();
+    assert_eq!(s.general.look.as_deref(), Some(a.as_str()));
+    assert_eq!(s.general.characters[0].hotkey.as_ref(), Some(&one));
+    assert_eq!(s.general.characters[3].hotkey.as_ref(), Some(&two));
+    assert_eq!(s.general.characters[3].voice.as_deref(), Some("singer"));
+    assert_eq!(s.hotkeys.next_character.as_ref(), Some(&next));
+    let rules: Vec<&str> = s
+        .output
+        .obs
+        .scene_characters
+        .iter()
+        .map(|r| r.character.as_str())
+        .collect();
+    assert_eq!(rules, [sing.as_str(), a.as_str(), ""]);
+    assert!(!has_legacy_profiles(&s));
+    let raw = serde_json::to_value(&s).unwrap();
+    assert!(raw.pointer("/general/profile").is_none());
+    assert!(raw.pointer("/hotkeys/profiles").is_none());
+
+    s.select_character(3);
+    assert_eq!(s.skin.id, "nanatype.parchment");
+    s.select_character(0);
+    assert_eq!(s.skin, talking);
 }
 
 #[test]
@@ -1713,12 +1868,9 @@ fn speech_legacy_whisper_falls_back_and_download_network_settings_round_trip() {
 
     let mut s = Settings::default();
     s.speech.download_source = SpeechDownloadSource::ChinaMirror;
-    s.speech.download_proxy = "  socks5://user:secret@127.0.0.1:7890  ".into();
+    s.general.proxy = "  socks5://user:secret@127.0.0.1:7890  ".into();
     assert!(s.sanitize());
-    assert_eq!(
-        s.speech.download_proxy,
-        "socks5://user:secret@127.0.0.1:7890"
-    );
+    assert_eq!(s.general.proxy, "socks5://user:secret@127.0.0.1:7890");
 
     let json = serde_json::to_value(&s).unwrap();
     let restored: Settings = serde_json::from_value(json).unwrap();
@@ -1727,13 +1879,13 @@ fn speech_legacy_whisper_falls_back_and_download_network_settings_round_trip() {
         SpeechDownloadSource::ChinaMirror
     );
     assert_eq!(
-        restored.speech.download_proxy,
+        restored.general.proxy,
         "socks5://user:secret@127.0.0.1:7890"
     );
 
     let exported = export(&s, "0.6.0", 0);
     assert_eq!(
-        exported.envelope.settings["speech"]["download_proxy"],
+        exported.envelope.settings["general"]["proxy"],
         "socks5://127.0.0.1:7890"
     );
 }
@@ -1916,12 +2068,7 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
 }
 
 #[test]
-fn profile_switch_preserves_local_custom_output_and_malformed_transfer_fails_explicitly() {
-    let mut staged = Settings::default();
-    let staged_id = staged.overlays.add_custom("nanatype.clock").unwrap();
-    assert_eq!(staged_id, "scene-1");
-    let profile = Profile::capture("p1".into(), "Stage".into(), &staged);
-
+fn custom_outputs_stay_while_a_look_has_their_overlay_and_malformed_transfer_fails() {
     let mut here = Settings::default();
     let id = here.overlays.add_custom("nanatype.now_playing").unwrap();
     here.output.custom.insert(
@@ -1932,29 +2079,31 @@ fn profile_switch_preserves_local_custom_output_and_malformed_transfer_fails_exp
             ..Default::default()
         },
     );
-    let switched = profile.apply(&here).unwrap();
-    assert_eq!(switched.overlays.custom[0].template, "nanatype.clock");
+    here.general.characters.push(Character {
+        name: "Stage".into(),
+        ..Character::default()
+    });
+    here.sanitize();
+    here.set_character_own(1, true);
+    here.select_character(1);
+    here.overlays.custom.clear();
+    here.sanitize();
+    assert!(
+        here.output.custom.contains_key(&id),
+        "another character's look still has the overlay"
+    );
+    here.select_character(0);
+    assert_eq!(here.overlays.custom[0].template, "nanatype.now_playing");
     assert_eq!(
-        switched.output.custom.get(&id).map(|o| o.name.as_str()),
+        here.output.custom.get(&id).map(|o| o.name.as_str()),
         Some("Local Custom")
     );
-
-    let clean = Profile::capture("p2".into(), "Clean".into(), &Settings::default());
-    let switched_clean = clean.apply(&here).unwrap();
+    here.overlays.custom.clear();
+    here.sanitize();
     assert!(
-        !switched_clean.output.custom.contains_key(&id),
-        "orphan custom output must be pruned when target profile omits its overlay"
+        !here.output.custom.contains_key(&id),
+        "an output no look has an overlay for is pruned"
     );
-
-    let bad_profile = Profile {
-        id: "bad".into(),
-        name: "Bad".into(),
-        settings: serde_json::json!({ "playback": "not-an-object" }),
-    };
-    assert!(matches!(
-        bad_profile.apply(&here),
-        Err(ImportError::Unreadable(_))
-    ));
 
     let bad_import = Incoming {
         exported_at: None,
@@ -2176,9 +2325,9 @@ fn section_scoped_sanitize_methods_validate_independently() {
     s.assets.sticker_scale = 99.0;
     assert!(s.sanitize_assets());
 
-    s.update.proxy = "  http://proxy  ".into();
-    assert!(s.sanitize_update());
-    assert_eq!(s.update.proxy, "http://proxy");
+    s.general.proxy = "  http://proxy  ".into();
+    assert!(s.sanitize_general());
+    assert_eq!(s.general.proxy, "http://proxy");
 
     s.text_match.alert_words = vec!["  word  ".into(), "".into()];
     assert!(s.sanitize_text_match());

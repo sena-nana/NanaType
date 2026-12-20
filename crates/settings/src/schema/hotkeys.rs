@@ -239,7 +239,9 @@ pub struct HotkeySettings {
     pub toggle_lyrics: Option<Hotkey>,
     pub next_character: Option<Hotkey>,
     pub prev_character: Option<Hotkey>,
-    /// Switch to the next profile in the list.
+    /// Legacy: "next profile", from before looks moved to the characters.
+    /// [`crate::migrate_profiles`] moves it to [`Self::next_character`].
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub next_profile: Option<Hotkey>,
     /// Start a danmaku vote, or end the one running.
     pub toggle_vote: Option<Hotkey>,
@@ -249,14 +251,16 @@ pub struct HotkeySettings {
     pub toggle_countdown: Option<Hotkey>,
     pub counter_up: Option<Hotkey>,
     pub counter_down: Option<Hotkey>,
-    /// Switch to one profile, by its id. Global like every hotkey here (a
-    /// profile never brings or takes these); one entry per saved profile.
+    /// Legacy: the hotkeys that switched to a saved profile.
+    /// [`crate::migrate_profiles`] gives each to the character that took
+    /// that profile's place.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<ProfileHotkey>,
     /// Keys handled by the input window itself, not registered system-wide.
     pub input: InputKeys,
 }
 
-/// The hotkey that switches to a saved profile.
+/// Legacy: the hotkey that switched to a saved profile.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileHotkey {
@@ -295,7 +299,7 @@ impl Default for HotkeySettings {
 }
 
 impl HotkeySettings {
-    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 18] {
+    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 17] {
         [
             &mut self.summon,
             &mut self.quick_input,
@@ -309,7 +313,6 @@ impl HotkeySettings {
             &mut self.toggle_lyrics,
             &mut self.next_character,
             &mut self.prev_character,
-            &mut self.next_profile,
             &mut self.toggle_vote,
             &mut self.next_song,
             &mut self.toggle_countdown,

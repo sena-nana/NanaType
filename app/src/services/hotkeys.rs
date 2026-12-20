@@ -327,7 +327,6 @@ mod win {
             GlobalAction::ToggleLyrics => 16,
             GlobalAction::NextCharacter => 12,
             GlobalAction::PrevCharacter => 13,
-            GlobalAction::NextProfile => 14,
             GlobalAction::ToggleVote => 17,
             GlobalAction::NextSong => 18,
             GlobalAction::ToggleCountdown => 19,
@@ -335,7 +334,6 @@ mod win {
             GlobalAction::CounterDown => 21,
             GlobalAction::Phrase(index) => 1000 + index as u64,
             GlobalAction::Character(index) => 2000 + index as u64,
-            GlobalAction::Profile(index) => 3000 + index as u64,
         }
     }
 

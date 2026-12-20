@@ -1,7 +1,7 @@
 //! Settings management (Settings › General): export everything but what
 //! fits only this computer to a file, import one after asking whether to
 //! merge it into these settings or replace them, reset to defaults, and
-//! profiles. An import, reset
+//! moving the old profiles into the characters. An import, reset
 //! or restore first keeps the settings as they were in
 //! `settings.previous.json`, so "Restore previous settings" undoes it.
 //! Secrets stay in the system's secret store throughout.
@@ -9,12 +9,12 @@ use std::path::PathBuf;
 
 use nanatype_settings::{
     GeometryStore, ImportError, ImportMode, Incoming, LoadNote, PREVIOUS_FILE, PROFILE_DIR,
-    Profile, Settings,
+    Settings,
 };
 
 use super::App;
 use crate::bg::background;
-use crate::msg::{BackupMsg, FileTarget, GlobalAction, Msg, ProfileMsg, Shortcut};
+use crate::msg::{BackupMsg, FileTarget, GlobalAction, Msg, Shortcut};
 
 /// Where imported avatars are written, under the data folder.
 const AVATAR_DIR: &str = "avatars";
@@ -26,7 +26,6 @@ pub(super) struct Backup {
     /// The settings before the last import, reset or restore, while their
     /// file may still be on its way to disk.
     previous: Option<Box<Settings>>,
-    profiles: Vec<Profile>,
 }
 
 /// What the page shows.
@@ -36,8 +35,6 @@ pub struct View {
     pub pending: Option<Pending>,
     /// Whether there are earlier settings to go back to.
     pub has_previous: bool,
-    /// `(id, name)`, in list order.
-    pub profiles: Vec<(String, String)>,
 }
 
 /// An import's summary, for its confirmation.
@@ -124,16 +121,12 @@ impl App {
         self.shell.paths.config.join(PROFILE_DIR)
     }
 
-    /// Read the profiles and whether a backup is there.
+    /// Move any old profiles into the characters and see whether a backup
+    /// is there.
     pub(super) fn backup_start(&mut self) {
-        let (profiles, skipped) = nanatype_settings::load_profiles(&self.profile_dir());
-        for problem in skipped {
-            nanatype_diag::report!(crate::diag::PERSIST_FAILED; "profile skipped: {problem}");
-        }
-        self.shell.backup.profiles = profiles;
+        self.migrate_profiles();
         let has_previous = self.previous_path().exists();
         self.edit_backup_view(|v| v.has_previous = has_previous);
-        self.sync_profiles();
     }
 
     fn edit_backup_view(&self, f: impl FnOnce(&mut View)) {
@@ -158,7 +151,6 @@ impl App {
         self.shell.backup.previous = Some(Box::new(self.settings.clone()));
         self.edit_backup_view(|v| v.has_previous = true);
         self.apply_settings(next);
-        self.sync_profiles();
     }
 
     pub(super) fn backup_msg(&mut self, msg: BackupMsg) {
@@ -359,168 +351,44 @@ impl App {
         });
     }
 
-    // ---- profiles -------------------------------------------------------------
+    // ---- characters' looks ----------------------------------------------------
 
-    fn save_profile(&self, profile: &Profile) {
-        self.shell.persist.json(
-            Profile::path(&self.profile_dir(), &profile.id),
-            &profile.file(nanatype_model::unix_millis()),
-        );
-    }
-
-    fn new_profile_id(&self) -> String {
-        nanatype_settings::new_profile_id(nanatype_model::unix_millis(), |id| {
-            self.shell.backup.profiles.iter().any(|p| p.id == id)
-        })
-    }
-
-    /// Save the current settings into profile `id`; returns its name.
-    fn store_profile(&mut self, id: &str) -> Option<String> {
-        let settings = nanatype_settings::profile_sections(&self.settings);
-        let p = self.shell.backup.profiles.iter_mut().find(|p| p.id == id)?;
-        p.settings = settings;
-        let p = p.clone();
-        self.save_profile(&p);
-        Some(p.name)
-    }
-
-    /// The page's list, the tray's submenu and the profile hotkeys follow
-    /// the profiles.
-    fn sync_profiles(&mut self) {
-        let list: Vec<(String, String)> = self
-            .shell
-            .backup
-            .profiles
-            .iter()
-            .map(|p| (p.id.clone(), p.name.clone()))
-            .collect();
-        let keys = profile_hotkeys(&self.settings.hotkeys.profiles, &list);
-        if keys != self.settings.hotkeys.profiles {
-            self.settings_msg(crate::msg::SettingsMsg::SetProfileHotkeys(keys));
+    /// Move the profiles of earlier versions into the characters
+    /// ([`nanatype_settings::migrate_profiles`]), then set their folder aside
+    /// so it happens once.
+    fn migrate_profiles(&mut self) {
+        if self.shell.readonly_settings {
+            return;
         }
-        self.edit_backup_view(|v| v.profiles = list);
-    }
-
-    fn profile_name(&self, name: &str) -> String {
-        let name: String = name.trim().chars().take(64).collect();
-        if !name.is_empty() {
-            return name;
+        let dir = self.profile_dir();
+        let (profiles, skipped) = nanatype_settings::load_profiles(&dir);
+        for problem in skipped {
+            nanatype_diag::report!(crate::diag::PERSIST_FAILED; "profile skipped: {problem}");
         }
-        let n = self.shell.backup.profiles.len() as u64 + 1;
-        self.ui.tr("profile-unnamed", &[("n", n.into())])
-    }
-
-    pub(super) fn profile_msg(&mut self, msg: ProfileMsg) {
-        match msg {
-            ProfileMsg::SaveAs(name) => {
-                let id = self.new_profile_id();
-                let name = self.profile_name(&name);
-                let profile = Profile::capture(id.clone(), name, &self.settings);
-                self.save_profile(&profile);
-                self.shell.backup.profiles.push(profile);
-                // The settings in use are now this profile's.
-                self.settings_msg(crate::msg::SettingsMsg::SetActiveProfile(Some(id)));
-                self.sync_profiles();
-            }
-            ProfileMsg::Update(id) => {
-                if let Some(name) = self.store_profile(&id) {
-                    let text = self.ui.tr("profile-updated", &[("name", name.into())]);
-                    self.notice(text, false);
-                }
-            }
-            ProfileMsg::Switch(id) => {
-                self.switch_profile(id);
-            }
-            ProfileMsg::Next => {
-                let profiles = &self.shell.backup.profiles;
-                if profiles.is_empty() {
-                    return;
-                }
-                let active = self.settings.general.profile.as_deref();
-                let next = profiles
-                    .iter()
-                    .position(|p| Some(p.id.as_str()) == active)
-                    .map_or(0, |i| (i + 1) % profiles.len());
-                let id = profiles[next].id.clone();
-                self.switch_profile(id);
-            }
-            ProfileMsg::Rename { id, name } => {
-                let name = self.profile_name(&name);
-                if let Some(p) = self.shell.backup.profiles.iter_mut().find(|p| p.id == id) {
-                    p.name = name;
-                    let p = p.clone();
-                    self.save_profile(&p);
-                    self.sync_profiles();
-                }
-            }
-            ProfileMsg::Duplicate(id) => {
-                let Some(source) = self.shell.backup.profiles.iter().find(|p| p.id == id) else {
-                    return;
-                };
-                let name = self.ui.tr(
-                    "profile-copy-name",
-                    &[("name", source.name.as_str().into())],
+        if profiles.is_empty() && !nanatype_settings::has_legacy_profiles(&self.settings) {
+            return;
+        }
+        let mut next = self.settings.clone();
+        nanatype_settings::migrate_profiles(&mut next, &profiles);
+        self.apply_settings(next);
+        // The characters are on disk before the profiles go.
+        self.save_settings();
+        self.shell.persist.flush(std::time::Duration::from_secs(2));
+        if dir.exists() {
+            let aside = dir.with_file_name(format!("{PROFILE_DIR}.migrated"));
+            if let Err(e) = std::fs::rename(&dir, &aside) {
+                nanatype_diag::report!(
+                    crate::diag::PERSIST_FAILED;
+                    "profiles not set aside: {e}"
                 );
-                let copy = Profile {
-                    id: self.new_profile_id(),
-                    name,
-                    settings: source.settings.clone(),
-                };
-                self.save_profile(&copy);
-                let at = self
-                    .shell
-                    .backup
-                    .profiles
-                    .iter()
-                    .position(|p| p.id == id)
-                    .map_or(self.shell.backup.profiles.len(), |i| i + 1);
-                self.shell.backup.profiles.insert(at, copy);
-                self.sync_profiles();
-            }
-            ProfileMsg::Delete(id) => {
-                self.shell.backup.profiles.retain(|p| p.id != id);
-                self.shell
-                    .persist
-                    .remove(Profile::path(&self.profile_dir(), &id));
-                if self.settings.general.profile.as_deref() == Some(id.as_str()) {
-                    self.settings_msg(crate::msg::SettingsMsg::SetActiveProfile(None));
-                }
-                self.sync_profiles();
             }
         }
     }
 
-    pub(super) fn switch_profile(&mut self, id: String) {
-        if self.refuse_readonly() {
-            return;
-        }
-        let Some(target) = self
-            .shell
-            .backup
-            .profiles
-            .iter()
-            .find(|p| p.id == id)
-            .cloned()
-        else {
-            return;
-        };
-        // What changed under the active profile goes back into it.
-        if let Some(active) = self.settings.general.profile.clone()
-            && active != id
-        {
-            self.store_profile(&active);
-        }
-        let mut next = match target.apply(&self.settings) {
-            Ok(next) => next,
-            Err(error) => {
-                let text = self.import_error_text(error);
-                self.notice(text, true);
-                return;
-            }
-        };
-        next.general.profile = Some(id);
-        // Hotkeys the profile brings that clash stay unregistered
-        // (`hotkey_bindings`); say which, once.
+    /// Put `next` in use after a change of look (switching characters, or a
+    /// character's look given or taken), saying which hotkeys of the phrases
+    /// it brings clash and stay unregistered (`hotkey_bindings`).
+    pub(super) fn apply_look(&mut self, next: Settings) {
         let brought: Vec<String> = GlobalAction::new_clashes(&self.settings, &next)
             .into_iter()
             .map(|action| {
@@ -532,61 +400,27 @@ impl App {
             })
             .collect();
         self.apply_settings(next);
-        self.sync_profiles();
-        let text = self
-            .ui
-            .tr("profile-switched", &[("name", target.name.into())]);
-        self.notice(text, false);
         if !brought.is_empty() {
             let names = brought.join(&self.ui.now_t("peer-name-separator"));
             let text = self
                 .ui
-                .tr("profile-hotkeys-clash", &[("names", names.into())]);
+                .tr("character-hotkeys-clash", &[("names", names.into())]);
             self.notice(text, true);
         }
     }
-}
 
-/// One hotkey entry per profile in `list` (id, name), in its order: kept
-/// bindings, current names, none for a new profile and none for one gone.
-fn profile_hotkeys(
-    keys: &[nanatype_settings::ProfileHotkey],
-    list: &[(String, String)],
-) -> Vec<nanatype_settings::ProfileHotkey> {
-    list.iter()
-        .map(|(id, name)| nanatype_settings::ProfileHotkey {
-            id: id.clone(),
-            name: name.clone(),
-            hotkey: keys
-                .iter()
-                .find(|k| &k.id == id)
-                .and_then(|k| k.hotkey.clone()),
-        })
-        .collect()
+    /// Switch to character `i`, bringing its look when it has one of its own.
+    pub(super) fn select_character(&mut self, i: usize) {
+        let mut next = self.settings.clone();
+        next.select_character(i);
+        next.sanitize();
+        self.apply_look(next);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_settings::{Hotkey, ProfileHotkey};
-
-    #[test]
-    fn profile_hotkeys_follow_the_profiles() {
-        let key = |id: &str, name: &str, hotkey: Option<&str>| ProfileHotkey {
-            id: id.into(),
-            name: name.into(),
-            hotkey: hotkey.map(Hotkey::bare),
-        };
-        let keys = [key("a", "Old", Some("F2")), key("gone", "Gone", Some("F3"))];
-        let list = [
-            ("b".to_owned(), "New".to_owned()),
-            ("a".to_owned(), "Renamed".to_owned()),
-        ];
-        assert_eq!(
-            profile_hotkeys(&keys, &list),
-            [key("b", "New", None), key("a", "Renamed", Some("F2"))]
-        );
-    }
 
     #[test]
     fn every_settings_top_level_key_maps_to_non_fallback_localization_key() {

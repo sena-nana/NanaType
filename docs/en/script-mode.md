@@ -66,7 +66,7 @@ Click the script card to open its full panel, which holds:
 
 ## Saving and resuming
 
-The script and how far you have read are saved only on this computer, in the configuration folder (`script.json`), and resume after a restart. Profiles do not switch scripts, and settings exports do not include them.
+The script and how far you have read are saved only on this computer, in the configuration folder (`script.json`), and resume after a restart. Switching characters does not switch scripts, and settings exports do not include them.
 
 With Script off, the script stays in the sidebar outline. An untouched line in the editor is cleared; anything you changed or typed stays. Changing the input mode leaves the script alone.
 

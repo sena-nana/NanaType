@@ -12,7 +12,7 @@ impl App {
                 if let crate::stickers::telegram::Command::Download { proxy, .. } = &mut command
                     && proxy.trim().is_empty()
                 {
-                    *proxy = self.settings.assets.telegram.proxy.clone();
+                    *proxy = self.settings.general.proxy.clone();
                 }
                 if matches!(command, crate::stickers::telegram::Command::Cancel) {
                     let _ = self.media.telegram.send(command);
@@ -76,7 +76,7 @@ impl App {
                 {
                     self.media
                         .sticker_manager
-                        .set_proxy(&self.settings.update.proxy);
+                        .set_proxy(&self.settings.general.proxy);
                     self.media.sticker_manager.start(&root, Some(preset));
                     self.publish_sticker_packs();
                 }

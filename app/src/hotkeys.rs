@@ -2,8 +2,7 @@ use nanatype_core::Cmd;
 use nanatype_settings::{Hotkey, InputKey, Refusal, Settings};
 
 use crate::msg::{
-    ChatMsg, EditorMsg, InteractMsg, LyricsMsg, Msg, ProfileMsg, ScriptMsg, SettingsMsg, Tool,
-    WindowMsg,
+    ChatMsg, EditorMsg, InteractMsg, LyricsMsg, Msg, ScriptMsg, SettingsMsg, Tool, WindowMsg,
 };
 use crate::windows::{AppWindow, OverlayId};
 
@@ -23,7 +22,6 @@ pub enum GlobalAction {
     ToggleHistory,
     NextCharacter,
     PrevCharacter,
-    NextProfile,
     ToggleLyrics,
     /// Start a danmaku vote, or end the one running.
     ToggleVote,
@@ -38,14 +36,11 @@ pub enum GlobalAction {
     Phrase(usize),
     /// Switch to character `n` (Settings › General). Not in [`Self::ALL`].
     Character(usize),
-    /// Switch to the profile of hotkey entry `n` (`hotkeys.profiles`). Not
-    /// in [`Self::ALL`].
-    Profile(usize),
 }
 
 impl GlobalAction {
     /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::Summon,
         Self::QuickInput,
         Self::ShowChat,
@@ -58,7 +53,6 @@ impl GlobalAction {
         Self::ToggleLyrics,
         Self::NextCharacter,
         Self::PrevCharacter,
-        Self::NextProfile,
         Self::ToggleVote,
         Self::NextSong,
         Self::ToggleCountdown,
@@ -93,7 +87,6 @@ impl GlobalAction {
             Self::ToggleLyrics => "hotkeys-toggle-lyrics",
             Self::NextCharacter => "hotkeys-next-character",
             Self::PrevCharacter => "hotkeys-prev-character",
-            Self::NextProfile => "hotkeys-next-profile",
             Self::ToggleVote => "hotkeys-toggle-vote",
             Self::NextSong => "hotkeys-next-song",
             Self::ToggleCountdown => "hotkeys-toggle-countdown",
@@ -101,29 +94,27 @@ impl GlobalAction {
             Self::CounterDown => "hotkeys-counter-down",
             Self::Phrase(_) => "assets-phrase-hotkey",
             Self::Character(_) => "general-character-hotkey",
-            Self::Profile(_) => "profile-hotkey",
         }
     }
 
-    /// Every action a chord can be bound to: the fixed ones and one per
-    /// profile (all global), then one per quick phrase and one per character
-    /// (which come with the profile in use).
+    /// Every action a chord can be bound to: the fixed ones, then one per
+    /// quick phrase (which come with the look in use) and one per character.
     pub fn all_in(s: &Settings) -> impl Iterator<Item = Self> + '_ {
         Self::ALL
             .into_iter()
-            .chain((0..s.hotkeys.profiles.len()).map(Self::Profile))
             .chain((0..s.assets.phrases.len()).map(Self::Phrase))
             .chain((0..s.general.characters.len()).map(Self::Character))
     }
 
-    /// The bindings a profile brings, its phrases' and characters'.
-    fn comes_with_profile(self) -> bool {
+    /// The bindings that give way on a clash: phrases' (which a look
+    /// brings) and characters'.
+    fn yields_on_clash(self) -> bool {
         matches!(self, Self::Phrase(_) | Self::Character(_))
     }
 
-    /// The profile's bindings whose chord an earlier one has: global
-    /// hotkeys win, then phrases and characters in list order. They stay in
-    /// the settings but are not registered while the clash lasts.
+    /// The phrase and character bindings whose chord an earlier one has:
+    /// global hotkeys win, then phrases and characters in list order. They
+    /// stay in the settings but are not registered while the clash lasts.
     pub fn clashes(s: &Settings) -> Vec<(Self, Hotkey)> {
         let mut taken = std::collections::HashSet::new();
         let mut clashes = Vec::new();
@@ -131,14 +122,14 @@ impl GlobalAction {
             let Some(chord) = action.get(s) else {
                 continue;
             };
-            if !taken.insert(chord.clone()) && action.comes_with_profile() {
+            if !taken.insert(chord.clone()) && action.yields_on_clash() {
                 clashes.push((action, chord.clone()));
             }
         }
         clashes
     }
 
-    /// The clashes `next` has that `before` did not: what a profile switch
+    /// The clashes `next` has that `before` did not: what a switch of look
     /// brings.
     pub fn new_clashes(before: &Settings, next: &Settings) -> Vec<Self> {
         let before = Self::clashes(before);
@@ -161,7 +152,6 @@ impl GlobalAction {
             Self::NextCharacter => Msg::Settings(SettingsMsg::CycleCharacter(1)),
             Self::PrevCharacter => Msg::Settings(SettingsMsg::CycleCharacter(-1)),
             Self::Character(i) => Msg::Settings(SettingsMsg::SelectCharacter(i)),
-            Self::NextProfile => Msg::Profile(ProfileMsg::Next),
             Self::ToggleVote => Msg::Interact(InteractMsg::ToggleVote),
             Self::NextSong => Msg::Interact(InteractMsg::NextSong),
             Self::ToggleCountdown => Msg::Interact(InteractMsg::ToggleCountdown),
@@ -186,7 +176,6 @@ impl GlobalAction {
             Self::ToggleLyrics => h.toggle_lyrics.as_ref(),
             Self::NextCharacter => h.next_character.as_ref(),
             Self::PrevCharacter => h.prev_character.as_ref(),
-            Self::NextProfile => h.next_profile.as_ref(),
             Self::ToggleVote => h.toggle_vote.as_ref(),
             Self::NextSong => h.next_song.as_ref(),
             Self::ToggleCountdown => h.toggle_countdown.as_ref(),
@@ -194,14 +183,13 @@ impl GlobalAction {
             Self::CounterDown => h.counter_down.as_ref(),
             Self::Phrase(i) => s.assets.phrases.get(i)?.hotkey.as_ref(),
             Self::Character(i) => s.general.characters.get(i)?.hotkey.as_ref(),
-            Self::Profile(i) => s.hotkeys.profiles.get(i)?.hotkey.as_ref(),
         }
     }
 
     /// The binding a fresh install has.
     pub fn default_binding(self) -> Option<Hotkey> {
         match self {
-            Self::Phrase(_) | Self::Character(_) | Self::Profile(_) => None,
+            Self::Phrase(_) | Self::Character(_) => None,
             _ => Self::get(self, &Settings::default()).cloned(),
         }
     }
@@ -219,12 +207,6 @@ impl GlobalAction {
             }
             return;
         }
-        if let Self::Profile(i) = self {
-            if let Some(p) = s.hotkeys.profiles.get_mut(i) {
-                p.hotkey = value;
-            }
-            return;
-        }
         let h = &mut s.hotkeys;
         *match self {
             Self::Summon => &mut h.summon,
@@ -239,13 +221,12 @@ impl GlobalAction {
             Self::ToggleLyrics => &mut h.toggle_lyrics,
             Self::NextCharacter => &mut h.next_character,
             Self::PrevCharacter => &mut h.prev_character,
-            Self::NextProfile => &mut h.next_profile,
             Self::ToggleVote => &mut h.toggle_vote,
             Self::NextSong => &mut h.next_song,
             Self::ToggleCountdown => &mut h.toggle_countdown,
             Self::CounterUp => &mut h.counter_up,
             Self::CounterDown => &mut h.counter_down,
-            Self::Phrase(_) | Self::Character(_) | Self::Profile(_) => {
+            Self::Phrase(_) | Self::Character(_) => {
                 unreachable!("handled above")
             }
         } = value;
@@ -383,15 +364,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn global_hotkeys_win_over_a_profile_s_phrases_and_characters() {
+    fn global_hotkeys_win_over_phrases_and_characters() {
         let mut s = Settings::default();
         let f8 = Hotkey::bare("F8");
-        let f2 = Hotkey::bare("F2");
-        s.hotkeys.profiles.push(nanatype_settings::ProfileHotkey {
-            id: "p1".into(),
-            name: "Karaoke".into(),
-            hotkey: Some(f2.clone()),
-        });
         s.assets.phrases = vec![
             nanatype_settings::QuickPhrase {
                 label: "hi".into(),
@@ -408,20 +383,19 @@ mod tests {
         ];
         s.general.characters[0].hotkey = Some(Hotkey::bare("F3"));
         s.general.characters.push(nanatype_settings::Character {
-            hotkey: Some(f2.clone()),
+            hotkey: Some(f8.clone()),
             ..Default::default()
         });
-        // Summon keeps F8 and the profile F2; between the phrase and the
-        // character the earlier in the list keeps F3.
+        // Summon keeps F8; between the phrase and the character the earlier
+        // in the list keeps F3.
         assert_eq!(
             GlobalAction::clashes(&s),
             [
-                (GlobalAction::Phrase(0), f8),
+                (GlobalAction::Phrase(0), f8.clone()),
                 (GlobalAction::Character(0), Hotkey::bare("F3")),
-                (GlobalAction::Character(1), f2.clone()),
+                (GlobalAction::Character(1), f8),
             ]
         );
-        assert_eq!(GlobalAction::Profile(0).get(&s), Some(&f2));
         let mut none = s.clone();
         none.assets.phrases.clear();
         none.general.characters.truncate(1);
@@ -435,8 +409,8 @@ mod tests {
             ]
         );
         assert!(GlobalAction::new_clashes(&s, &s).is_empty());
-        GlobalAction::Profile(0).set(&mut s, None);
-        assert_eq!(s.hotkeys.profiles[0].hotkey, None);
+        GlobalAction::Character(1).set(&mut s, None);
+        assert_eq!(s.general.characters[1].hotkey, None);
         assert_eq!(GlobalAction::clashes(&s).len(), 2);
     }
 
@@ -471,10 +445,6 @@ mod tests {
         assert!(matches!(
             GlobalAction::CounterDown.message(),
             Some(Msg::Settings(SettingsMsg::BumpCounter(-1)))
-        ));
-        assert!(matches!(
-            GlobalAction::NextProfile.message(),
-            Some(Msg::Profile(ProfileMsg::Next))
         ));
         // Raising and playback actions are the app's own.
         assert!(GlobalAction::Summon.message().is_none());

@@ -427,7 +427,12 @@ fn redact_secrets(text: &str, token: &str, proxy: &str) -> String {
 }
 
 fn build_http_client(proxy: &str, use_system_proxy: bool) -> Result<HttpClient, String> {
-    let explicit = validate_proxy(proxy)?;
+    // The app's one proxy setting may hold a GitHub mirror prefix instead,
+    // which means nothing to Telegram: fall back to the system proxy then.
+    let explicit = match classify_proxy_or_mirror(proxy) {
+        Some(ProxyInput::MirrorPrefix(_)) => None,
+        _ => validate_proxy(proxy)?,
+    };
     let proxy_source = if let Some(url) = explicit {
         ProxySource::Resolve {
             inputs: vec![url],
@@ -889,6 +894,10 @@ mod tests {
         ] {
             assert!(validate_proxy(bad).is_err(), "{bad}");
         }
+        // The shared proxy setting may hold a GitHub mirror prefix: Telegram
+        // then goes through the system proxy instead of failing.
+        assert!(build_http_client("https://gh-proxy.com/", true).is_ok());
+        assert!(build_http_client("socks5://localhost", true).is_err());
     }
 
     #[test]

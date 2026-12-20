@@ -17,7 +17,7 @@ use nana_ui_core::{
 use nanatype_settings::{InputMode, Settings};
 
 use super::Ui;
-use crate::msg::{GlobalAction, Msg, ProfileMsg, SettingsMsg, WindowMsg};
+use crate::msg::{GlobalAction, Msg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{LookPlaybackTab, SettingsRoute, StreamExtendTab, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};

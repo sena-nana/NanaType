@@ -2641,7 +2641,7 @@ fn ux_refactor_offscreen_review_captures() {
             "18-settings-platforms-twitch",
         ),
         (
-            nanatype::ui::settings::SettingsRoute::RolesProfiles,
+            nanatype::ui::settings::SettingsRoute::Characters,
             nanatype::ui::sources::PlatformTab::Bilibili,
             "19-settings-profiles",
         ),

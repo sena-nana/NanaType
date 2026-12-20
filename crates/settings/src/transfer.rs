@@ -1,5 +1,5 @@
-//! Moving settings between installs, resetting them, and named snapshots of
-//! them (profiles).
+//! Moving settings between installs, resetting them, and moving the old
+//! named snapshots of them (profiles) into the characters.
 //!
 //! An export is a JSON envelope (see [`Envelope`]) around the settings
 //! document, so an import goes through the same schema check as
@@ -12,7 +12,7 @@
 //! ([`ImportMode`]).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -21,10 +21,7 @@ use serde_json::{Map, Value};
 
 use crate::gate::{SchemaError, check_schema};
 use crate::geometry::GeometryStore;
-use crate::schema::{
-    Character, HistorySettings, MAX_CHARACTERS, Overlays, PlaybackSettings, QuickPhrase,
-    SETTINGS_SCHEMA, Settings, SkinSettings, SoundSettings,
-};
+use crate::schema::{Character, MAX_CHARACTERS, QuickPhrase, SETTINGS_SCHEMA, Settings};
 
 /// The `app` of every export.
 pub const EXPORT_APP: &str = "NanaType";
@@ -32,15 +29,15 @@ pub const EXPORT_APP: &str = "NanaType";
 pub const EXPORT_FORMAT: u32 = 1;
 /// Avatars larger than this stay behind (and are counted as missing).
 pub const MAX_AVATAR_BYTES: u64 = 4 * 1024 * 1024;
-/// The folder beside settings.json that holds the profiles.
+/// The folder beside settings.json that held the profiles, before looks
+/// moved to the characters ([`migrate_profiles`]).
 pub const PROFILE_DIR: &str = "profiles";
 /// Where the settings before the last import, reset or restore are kept.
 pub const PREVIOUS_FILE: &str = "settings.previous.json";
 
 /// Never exported, and kept from this install on import: what belongs to this
 /// computer (plugin consent, devices, GPU and log choices, update reminders,
-/// sticker folders on its disks, the profiles here: the active one and their
-/// hotkeys).
+/// sticker folders on its disks, and what is left of the old profiles).
 const LOCAL_PATHS: &[&[&str]] = &[
     &["enabled_plugins"],
     &["disabled_packages"],
@@ -55,25 +52,6 @@ const LOCAL_PATHS: &[&[&str]] = &[
     &["hotkeys", "profiles"],
     &["assets", "sticker_dirs"],
     &["lyrics", "local_dir"],
-];
-
-/// What a profile holds: how a stream looks, sounds and reads — the
-/// characters, playback, sounds, the skin and its adjustments, the overlay
-/// windows (visibility, lock, size; not their positions on screen), the
-/// history overlay and the quick phrases. Everything else is global: the
-/// language, hotkeys, input behaviour, integrations and their endpoints,
-/// outputs (including custom overlay Spout outputs), speech input and text
-/// to speech (each character's voice travels with the characters), updates,
-/// plugins and devices.
-pub const PROFILE_SCOPE: &[&str] = &[
-    "/general/characters",
-    "/general/character",
-    "/playback",
-    "/sound",
-    "/skin",
-    "/overlays",
-    "/history",
-    "/assets/phrases",
 ];
 
 /// What an export carries besides the settings themselves. Every export
@@ -148,9 +126,7 @@ pub struct Exported {
 /// fits this computer, with the characters' avatars read into it.
 pub fn export(settings: &Settings, version: &str, now: u64) -> Exported {
     let mut scrubbed = settings.clone();
-    scrubbed.update.proxy = without_userinfo(&scrubbed.update.proxy);
-    scrubbed.assets.telegram.proxy = without_userinfo(&scrubbed.assets.telegram.proxy);
-    scrubbed.speech.download_proxy = without_userinfo(&scrubbed.speech.download_proxy);
+    scrubbed.general.proxy = without_userinfo(&scrubbed.general.proxy);
 
     let mut doc = to_object(&scrubbed);
     for path in LOCAL_PATHS {
@@ -334,7 +310,6 @@ impl Incoming {
         if !self.includes.integrations {
             next.integrations = current.integrations.clone();
             next.output.obs = current.output.obs.clone();
-            next.assets.telegram = current.assets.telegram.clone();
         }
         next.sanitize();
         next.schema = SETTINGS_SCHEMA;
@@ -356,10 +331,11 @@ impl Incoming {
             .ok_or(ImportError::NotSettings)?;
 
         let characters = take_typed::<Vec<Character>>(&mut file, "general", "characters")?;
-        // The active character stays the one here: the file's index is
-        // into its own list.
+        // The active character, and whose look is in use, stay the ones
+        // here: the file's are into its own list.
         if let Some(Value::Object(general)) = file.get_mut("general") {
             general.remove("character");
+            general.remove("look");
         }
         let phrases = take_typed::<Vec<QuickPhrase>>(&mut file, "assets", "phrases")?;
 
@@ -380,12 +356,26 @@ impl Incoming {
         };
 
         let slots = match characters {
-            Some(incoming) => join_by_key(
-                &mut next.general.characters,
-                incoming,
-                |c| c.name.trim().to_owned(),
-                MAX_CHARACTERS,
-            ),
+            Some(incoming) => {
+                let ids: Vec<String> = next
+                    .general
+                    .characters
+                    .iter()
+                    .map(|c| c.id.clone())
+                    .collect();
+                let slots = join_by_key(
+                    &mut next.general.characters,
+                    incoming,
+                    |c| c.name.trim().to_owned(),
+                    MAX_CHARACTERS,
+                );
+                // One that takes the place of one here keeps its id, so rules
+                // and the look in use still find it; the others get new ones.
+                for (slot, c) in next.general.characters.iter_mut().enumerate() {
+                    c.id = ids.get(slot).cloned().unwrap_or_default();
+                }
+                slots
+            }
             None => BTreeMap::new(),
         };
         if let Some(incoming) = phrases {
@@ -541,141 +531,24 @@ impl Settings {
     }
 }
 
-/// A named snapshot of the profile-scoped settings ([`PROFILE_SCOPE`]).
+/// A profile from before looks moved to the characters: a named snapshot
+/// of the sections a look holds, with the characters of its day. Only read,
+/// by [`migrate_profiles`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     /// Its file stem in [`PROFILE_DIR`].
     pub id: String,
     pub name: String,
-    /// The scoped sections, settings-shaped and at [`SETTINGS_SCHEMA`].
+    /// Its sections, settings-shaped and at [`SETTINGS_SCHEMA`].
     pub settings: Value,
 }
 
 /// A profile on disk.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProfileFile {
-    pub name: String,
-    /// Unix milliseconds.
-    #[serde(default)]
-    pub saved_at: u64,
-    /// The scoped sections, with their `schema`.
-    pub settings: Value,
-}
-
-impl Profile {
-    /// A profile of `settings` as they are now.
-    pub fn capture(id: String, name: String, settings: &Settings) -> Self {
-        Self {
-            id,
-            name,
-            settings: profile_sections(settings),
-        }
-    }
-
-    /// `current` with this profile's sections.
-    pub fn apply(&self, current: &Settings) -> Result<Settings, ImportError> {
-        let obj = self.settings.as_object().ok_or(ImportError::NotSettings)?;
-
-        #[derive(Default, Deserialize)]
-        #[serde(default)]
-        struct ProfileGeneral {
-            characters: Vec<Character>,
-            character: usize,
-        }
-
-        #[derive(Default, Deserialize)]
-        #[serde(default)]
-        struct ProfileAssets {
-            phrases: Vec<QuickPhrase>,
-        }
-
-        let mut next = current.clone();
-        if let Some(general) = parse_opt::<ProfileGeneral>(obj.get("general"))? {
-            next.general.characters = general.characters;
-            next.general.character = general.character;
-        } else {
-            next.general.characters = Settings::default().general.characters;
-            next.general.character = 0;
-        }
-        next.playback = parse_opt::<PlaybackSettings>(obj.get("playback"))?.unwrap_or_default();
-
-        let saved_device = current.sound.device.clone();
-        next.sound = parse_opt::<SoundSettings>(obj.get("sound"))?.unwrap_or_default();
-        next.sound.device = saved_device;
-
-        let saved_hot_reload = current.skin.hot_reload;
-        next.skin = parse_opt::<SkinSettings>(obj.get("skin"))?.unwrap_or_default();
-        next.skin.hot_reload = saved_hot_reload;
-
-        next.overlays = parse_opt::<Overlays>(obj.get("overlays"))?.unwrap_or_default();
-
-        let saved_archive = current.history.archive.clone();
-        next.history = parse_opt::<HistorySettings>(obj.get("history"))?.unwrap_or_default();
-        next.history.archive = saved_archive;
-
-        if let Some(assets) = parse_opt::<ProfileAssets>(obj.get("assets"))? {
-            next.assets.phrases = assets.phrases;
-        } else {
-            next.assets.phrases.clear();
-        }
-
-        next.sanitize();
-        next.schema = SETTINGS_SCHEMA;
-        Ok(next)
-    }
-
-    pub fn file(&self, now: u64) -> ProfileFile {
-        ProfileFile {
-            name: self.name.clone(),
-            saved_at: now,
-            settings: self.settings.clone(),
-        }
-    }
-
-    pub fn path(dir: &Path, id: &str) -> PathBuf {
-        dir.join(format!("{id}.json"))
-    }
-}
-
-fn parse_opt<T: DeserializeOwned>(value: Option<&Value>) -> Result<Option<T>, ImportError> {
-    value
-        .map(|v| {
-            serde_json::from_value(v.clone()).map_err(|e| ImportError::Unreadable(e.to_string()))
-        })
-        .transpose()
-}
-
-/// The profile-scoped part of `settings`, with its schema.
-pub fn profile_sections(settings: &Settings) -> Value {
-    let mut out = Map::new();
-    out.insert("schema".into(), SETTINGS_SCHEMA.into());
-
-    let mut general = Map::new();
-    general.insert("characters".into(), to_value(&settings.general.characters));
-    general.insert("character".into(), settings.general.character.into());
-    out.insert("general".into(), Value::Object(general));
-
-    out.insert("playback".into(), to_value(&settings.playback));
-
-    let mut sound = to_map(&settings.sound);
-    sound.remove("device");
-    out.insert("sound".into(), Value::Object(sound));
-
-    let mut skin = to_map(&settings.skin);
-    skin.remove("hot_reload");
-    out.insert("skin".into(), Value::Object(skin));
-
-    out.insert("overlays".into(), to_value(&settings.overlays));
-
-    let mut history = to_map(&settings.history);
-    history.remove("archive");
-    out.insert("history".into(), Value::Object(history));
-
-    let mut assets = Map::new();
-    assets.insert("phrases".into(), to_value(&settings.assets.phrases));
-    out.insert("assets".into(), Value::Object(assets));
-
-    Value::Object(out)
+#[derive(Debug, Clone, Deserialize)]
+struct ProfileFile {
+    name: String,
+    /// Its sections, with their `schema`.
+    settings: Value,
 }
 
 /// The profiles in `dir`, by name. A damaged file, or one from a newer
@@ -724,7 +597,7 @@ fn read_profile(path: &Path) -> Result<(String, Value), ImportError> {
 }
 
 /// Profile ids are file stems: short, lowercase and safe on every system.
-pub fn valid_profile_id(id: &str) -> bool {
+fn valid_profile_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
         && id
@@ -732,12 +605,135 @@ pub fn valid_profile_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A fresh profile id, not in `taken`.
-pub fn new_profile_id(now: u64, taken: impl Fn(&str) -> bool) -> String {
-    (0u64..)
-        .map(|n| format!("p{:x}", now.wrapping_add(n)))
-        .find(|id| !taken(id))
-        .expect("an unused id")
+/// Whether `settings` still has something from the days of profiles.
+pub fn has_legacy_profiles(settings: &Settings) -> bool {
+    settings.general.profile.is_some()
+        || settings.hotkeys.next_profile.is_some()
+        || !settings.hotkeys.profiles.is_empty()
+        || settings
+            .output
+            .obs
+            .scene_characters
+            .iter()
+            .any(|r| !r.profile.is_empty())
+}
+
+/// Move the profiles into the characters, once: each profile's look goes to
+/// its active character — the one with that name that has no look of its
+/// own yet, else a new one named after both — and the other characters it
+/// had join the list by name. The settings in use are the active profile's,
+/// so its active character owns them. A profile's hotkey and scene rules go
+/// to its character and "next profile" becomes "next character" where that
+/// is free. Profiles past [`MAX_CHARACTERS`] are dropped.
+pub fn migrate_profiles(settings: &mut Settings, profiles: &[Profile]) {
+    settings.general.sanitize();
+    let active_profile = settings.general.profile.take();
+    let mut owner: BTreeMap<String, String> = BTreeMap::new();
+
+    if active_profile.is_some() || !profiles.is_empty() {
+        // The live settings are the active profile's, or nobody's: either
+        // way they stay with the active character.
+        settings.store_look();
+        let active = settings.general.character;
+        if let Some(c) = settings.general.characters.get_mut(active)
+            && !c.own
+        {
+            c.own = true;
+            c.setup = None;
+        }
+        if let Some(c) = settings.general.characters.get(active) {
+            settings.general.look = Some(c.id.clone());
+            if let Some(id) = &active_profile {
+                owner.insert(id.clone(), c.id.clone());
+            }
+        }
+    }
+
+    for profile in profiles {
+        if Some(&profile.id) == active_profile.as_ref() {
+            continue;
+        }
+        let Ok(snapshot) = serde_json::from_value::<Settings>(profile.settings.clone()) else {
+            continue;
+        };
+        let setup = crate::CharacterSetup::capture(&snapshot);
+        let theirs = &snapshot.general.characters;
+        let chosen = snapshot
+            .general
+            .character
+            .min(theirs.len().saturating_sub(1));
+        let characters = &mut settings.general.characters;
+        for (i, c) in theirs.iter().enumerate() {
+            if i == chosen || characters.len() >= MAX_CHARACTERS {
+                continue;
+            }
+            let name = c.name.trim();
+            if !characters.iter().any(|h| h.name.trim() == name) {
+                characters.push(Character {
+                    id: crate::schema::fresh_character_id(characters),
+                    own: false,
+                    setup: None,
+                    hotkey: None,
+                    ..c.clone()
+                });
+            }
+        }
+        let Some(theirs) = theirs.get(chosen) else {
+            continue;
+        };
+        let name = theirs.name.trim();
+        let slot = characters
+            .iter()
+            .position(|h| h.name.trim() == name && !h.own);
+        let slot = match slot {
+            Some(j) => j,
+            None if characters.len() < MAX_CHARACTERS => {
+                let name = if name.is_empty() {
+                    profile.name.clone()
+                } else {
+                    format!("{name} · {}", profile.name)
+                };
+                characters.push(Character {
+                    id: crate::schema::fresh_character_id(characters),
+                    name,
+                    hotkey: None,
+                    setup: None,
+                    ..theirs.clone()
+                });
+                characters.len() - 1
+            }
+            None => continue,
+        };
+        let c = &mut characters[slot];
+        c.own = true;
+        c.setup = Some(Box::new(setup));
+        owner.insert(profile.id.clone(), c.id.clone());
+    }
+
+    for entry in std::mem::take(&mut settings.hotkeys.profiles) {
+        let (Some(hotkey), Some(id)) = (entry.hotkey, owner.get(&entry.id)) else {
+            continue;
+        };
+        if let Some(c) = settings.general.characters.iter_mut().find(|c| &c.id == id)
+            && c.hotkey.is_none()
+        {
+            c.hotkey = Some(hotkey);
+        }
+    }
+    if let Some(next) = settings.hotkeys.next_profile.take()
+        && settings.hotkeys.next_character.is_none()
+    {
+        settings.hotkeys.next_character = Some(next);
+    }
+    for rule in &mut settings.output.obs.scene_characters {
+        if !rule.profile.is_empty() {
+            let profile = std::mem::take(&mut rule.profile);
+            if rule.character.is_empty() {
+                rule.character = owner.get(&profile).cloned().unwrap_or_default();
+            }
+        }
+    }
+    settings.sanitize();
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {

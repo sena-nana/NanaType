@@ -312,7 +312,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     row(
                         ui,
                         "playback-device",
-                        None,
+                        Some("playback-device-hint"),
                         live_select(
                             ui,
                             move || {

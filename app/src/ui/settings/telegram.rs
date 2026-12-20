@@ -1,7 +1,7 @@
-use super::controls::{anchor, anchor_row, code_text, row, row_tip, section};
+use super::controls::{anchor, row, row_tip, section};
 use crate::ui::kit::{self, Type, field, gap};
 use crate::{
-    msg::{Msg, SettingsMsg, StickerMsg},
+    msg::{Msg, StickerMsg},
     stickers::telegram::Command,
     ui::Ui,
 };
@@ -159,14 +159,7 @@ fn pack_row(ui: Ui, token_draft: Signal<String>, pack: Signal<String>) -> crate:
     let download_cmd = move || {
         let token =
             token_draft.with_untracked(|t| (!t.trim().is_empty()).then(|| t.trim().to_owned()));
-        let proxy = ui
-            .chrome
-            .settings
-            .get_untracked()
-            .assets
-            .telegram
-            .proxy
-            .clone();
+        let proxy = ui.chrome.settings.get_untracked().general.proxy.clone();
         Command::Download {
             pack: pack.get_untracked(),
             token,
@@ -260,28 +253,6 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     )
 }
 
-pub(super) fn advanced_section(ui: Ui) -> AnyView {
-    section(
-        ui,
-        "telegram-stickers",
-        vec![anchor_row(
-            "telegram-proxy",
-            row_tip(
-                ui,
-                "telegram-proxy",
-                "telegram-proxy-hint",
-                code_text(
-                    ui,
-                    "http://127.0.0.1:7890".into(),
-                    field::MD,
-                    |s| s.assets.telegram.proxy.clone(),
-                    SettingsMsg::SetTelegramProxy,
-                ),
-            ),
-        )],
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,7 +272,7 @@ mod tests {
                 .unwrap()
                 .skin;
             let mut settings = nanatype_settings::Settings::default();
-            settings.assets.telegram.proxy = "socks5://127.0.0.1:7890".into();
+            settings.general.proxy = "socks5://127.0.0.1:7890".into();
             let ui = Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
             ui.media.telegram.set(Arc::new(State {
                 token_saved,

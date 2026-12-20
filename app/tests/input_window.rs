@@ -8,7 +8,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
-use nanatype::msg::{EditorMsg, LyricsMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
+use nanatype::msg::{EditorMsg, LyricsMsg, Msg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{
     InputPopupPanel, Ui, input,
     settings::{SettingsRoute, StreamExtendTab},
@@ -324,9 +324,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     ui.media
         .skins
         .set(Arc::new(nanatype::ui::skin_rows(&registry, Locale::ZhCn)));
-    ui.settings_ui.backup.update(|b| {
-        Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-    });
     ui.media
         .stickers
         .set(Arc::new(vec![nanatype::ui::StickerRow {
@@ -453,7 +450,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         })
     )));
 
-    // 5. Appearance popup (profiles + skins)
+    // 5. Appearance popup (skins)
     ui.input.popup.set(InputPopupPanel::Appearance);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-appearance"));
@@ -482,8 +479,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         }
     }
     assert_eq!(s.skin.id, "nanatype.night");
-    // Profiles moved to the character popup: they change characters too.
-    assert!(!shown(&session, "input-profile-choice-p1"));
 
     // 6. Character popup (rename & switch)
     ui.input.popup.set(InputPopupPanel::Character);
@@ -502,37 +497,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.general.active_character().name, "Miku");
     ui.chrome.settings.set(Arc::new(s.clone()));
     settle(&mut session);
-    assert!(!shown(&session, "input-profile-choice-p1"));
-    ui.settings_ui.backup.update(|b| {
-        Arc::make_mut(b)
-            .profiles
-            .push(("p2".into(), "备用方案".into()));
-    });
-    settle(&mut session);
-    assert!(shown(&session, "input-profile-choice-p2"));
-    let char_box = keyed(&session, "input-overlay-character").bounds;
-    for _ in 0..8 {
-        let node = keyed(&session, "input-profile-choice-p1");
-        if node.bounds.y >= char_box.y + 4.0
-            && node.bounds.y + node.bounds.height <= char_box.y + char_box.height - 4.0
-        {
-            click_node(&mut session, node);
-            break;
-        }
-        session
-            .scroll_by(
-                char_box.x + char_box.width / 2.0,
-                char_box.y + char_box.height / 2.0,
-                0.0,
-                -180.0,
-            )
-            .unwrap();
-        settle(&mut session);
-    }
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Profile(ProfileMsg::Switch(ref id)) if id == "p1"
-    )));
     // Opened again with a named character, the name sits behind Rename.
     ui.input.popup.set(InputPopupPanel::None);
     settle(&mut session);

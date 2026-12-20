@@ -2,6 +2,7 @@
 //! by an older build loads with new fields at their defaults, and fields this
 //! build does not know are kept in `unknown` and written back unchanged.
 
+mod character;
 mod general;
 mod hotkeys;
 mod integrations;
@@ -15,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use character::CharacterSetup;
+pub(crate) use character::fresh_character_id;
 /// Move settings files from before a format change over to it, on load
 /// and import.
 pub(crate) fn migrate_legacy(value: &mut Value) {
@@ -25,8 +28,8 @@ pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
     ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,
     MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings,
-    QuickPhrase, STICKER_SCALE, TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
-    active_character, character_named,
+    QuickPhrase, STICKER_SCALE, TextMatchSettings, UI_SCALE, UpdateSettings, active_character,
+    character_named,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{
@@ -55,9 +58,9 @@ pub use playback::{
 pub(crate) use skin::valid_template_id;
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, InputWindowSettings, Lock, MAX_CUSTOM_OVERLAYS,
-    MAX_SCENE_PROFILES, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN,
+    MAX_SCENE_RULES, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN,
     ObsLink, OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays, SKIN_FRAME_RATES,
-    SKIN_PART_SCALE, SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization,
+    SKIN_PART_SCALE, SceneCharacter, SceneOverlayConfig, SkinOverrides, SkinPersonalization,
     SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
 };
 
@@ -168,7 +171,13 @@ impl Settings {
                 dirty = true;
             }
         }
-        for phrase in &mut self.assets.phrases {
+        let stored = self
+            .general
+            .characters
+            .iter_mut()
+            .filter_map(|c| c.setup.as_mut())
+            .flat_map(|s| s.phrases.iter_mut());
+        for phrase in self.assets.phrases.iter_mut().chain(stored) {
             if phrase.hotkey.as_ref().is_some_and(Hotkey::is_send_chord) {
                 phrase.hotkey = None;
                 dirty = true;
@@ -236,9 +245,9 @@ impl Settings {
     pub fn sanitize_output(&mut self) -> bool {
         let mut dirty = self.output.sanitize();
         let before = self.output.custom.len();
-        self.output
-            .custom
-            .retain(|id, _| self.overlays.custom.iter().any(|c| &c.id == id));
+        // A custom overlay's output stays while any character's look has it.
+        let ids: BTreeSet<String> = self.custom_overlay_ids().map(str::to_owned).collect();
+        self.output.custom.retain(|id, _| ids.contains(id));
         dirty |= self.output.custom.len() != before;
         dirty
     }
@@ -270,7 +279,8 @@ impl Settings {
     }
 
     pub fn sanitize_update(&mut self) -> bool {
-        self.update.sanitize()
+        let _ = self;
+        false
     }
 
     pub fn sanitize_text_match(&mut self) -> bool {

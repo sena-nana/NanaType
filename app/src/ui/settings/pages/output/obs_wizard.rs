@@ -124,31 +124,38 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
         ),
         row(
             ui,
-            "obs-scene-profiles",
-            Some("obs-scene-profiles-hint"),
-            add_scene_profile(ui),
+            "obs-scene-rules",
+            Some("obs-scene-rules-hint"),
+            add_scene_rule(ui),
         ),
-        scene_profiles(ui),
+        scene_rules(ui),
     ]
 }
 
-/// "Add a rule": the scene on air now (else OBS's first) and the profile in
-/// use (else the first). Off until there are profiles to switch to.
-fn add_scene_profile(ui: Ui) -> AnyView {
+/// Every character, as `(id, name)`, for the rules' pickers.
+fn character_options(ui: Ui, s: &Settings) -> Vec<(String, String)> {
+    s.general
+        .characters
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.id.clone(), crate::ui::character_name(ui, i, c)))
+        .collect()
+}
+
+/// "Add a rule": the scene on air now (else OBS's first) and the active
+/// character. Off until OBS has listed its scenes.
+fn add_scene_rule(ui: Ui) -> AnyView {
     let reason = dynamic(
         move || {
             let _ = ui.chrome.locale.get();
-            let no_profiles = ui.settings_ui.backup.with(|b| b.profiles.is_empty());
-            let no_scenes = ui.status.obs.with(|o| o.scenes.is_empty());
-            match (no_profiles, no_scenes) {
-                (true, _) => Some("obs-scene-rule-need-profile"),
-                (false, true) => Some("obs-scene-rule-need-obs"),
-                (false, false) => None,
-            }
+            ui.status.obs.with(|o| o.scenes.is_empty())
         },
-        move |key| {
-            key.map(|k| hint(ui.now_t(k)))
-                .unwrap_or_else(|| widget(Stack::row(0.0)).into_any())
+        move |no_scenes| {
+            if *no_scenes {
+                hint(ui.now_t("obs-scene-rule-need-obs"))
+            } else {
+                widget(Stack::row(0.0)).into_any()
+            }
         },
     );
     widget(
@@ -158,13 +165,12 @@ fn add_scene_profile(ui: Ui) -> AnyView {
     )
     .children((
         widget(
-            Button::new(ui.now_t("obs-scene-profile-add"))
+            Button::new(ui.now_t("obs-scene-rule-add"))
                 .icon(ti::PLUS)
                 .size(ControlSize::Small),
         )
         .bind(move |b: &mut Button| {
-            let none = ui.settings_ui.backup.with(|b| b.profiles.is_empty())
-                || ui.status.obs.with(|o| o.scenes.is_empty());
+            let none = ui.status.obs.with(|o| o.scenes.is_empty());
             if b.disabled != none {
                 b.disabled = none;
             }
@@ -177,48 +183,41 @@ fn add_scene_profile(ui: Ui) -> AnyView {
                 .map(|s| s.name.clone())
                 .or_else(|| obs.scenes.first().cloned())
                 .unwrap_or_default();
-            let first = ui
-                .settings_ui
-                .backup
-                .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
-            let profile = ui
+            let character = ui
                 .chrome
                 .settings
-                .with_untracked(|s| s.general.profile.clone())
-                .or(first);
-            if let Some(profile) = profile {
-                cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddObsSceneProfile {
-                    scene,
-                    profile,
-                }));
-            }
+                .with_untracked(|s| s.general.active_character().id);
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddObsSceneRule {
+                scene,
+                character,
+            }));
         }),
         reason,
     ))
     .into_any()
 }
 
-/// The rules, one line each: scene → profile, and a way to drop it. A scene
-/// OBS no longer lists, or a profile since deleted, still shows (marked) so
-/// the rule can be fixed rather than silently lost.
-fn scene_profiles(ui: Ui) -> Row {
+/// The rules, one line each: scene → character, and a way to drop it. A
+/// scene OBS no longer lists, or a character since deleted, still shows
+/// (marked) so the rule can be fixed rather than silently lost.
+fn scene_rules(ui: Ui) -> Row {
     let rules = move || {
         ui.chrome
             .settings
-            .with(|s| s.output.obs.scene_profiles.len())
+            .with(|s| s.output.obs.scene_characters.len())
     };
     Row::inset(dynamic(
         move || {
             (
                 rules(),
                 ui.status.obs.with(|o| o.scenes.clone()),
-                ui.settings_ui.backup.with(|b| b.profiles.clone()),
+                ui.chrome.settings.with(|s| character_options(ui, s)),
                 ui.chrome.locale.get(),
             )
         },
-        move |(count, scenes, profiles, locale)| {
+        move |(count, scenes, characters, locale)| {
             let lines: Vec<AnyView> = (0..*count)
-                .map(|i| scene_profile_line(ui, i, scenes, profiles, *locale))
+                .map(|i| scene_rule_line(ui, i, scenes, characters, *locale))
                 .collect();
             widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
                 .visible(move || rules() > 0)
@@ -228,41 +227,41 @@ fn scene_profiles(ui: Ui) -> Row {
     ))
 }
 
-fn scene_profile_line(
+fn scene_rule_line(
     ui: Ui,
     i: usize,
     scenes: &[String],
-    profiles: &[(String, String)],
+    characters: &[(String, String)],
     locale: Locale,
 ) -> AnyView {
     let rule = ui
         .chrome
         .settings
-        .with_untracked(|s| s.output.obs.scene_profiles.get(i).cloned())
+        .with_untracked(|s| s.output.obs.scene_characters.get(i).cloned())
         .unwrap_or_default();
     let mut scene_options: Vec<(String, String)> =
         scenes.iter().map(|n| (n.clone(), n.clone())).collect();
     if !scenes.contains(&rule.scene) {
         let label = if rule.scene.is_empty() {
-            I18N.tr_in(locale, "obs-scene-profile-pick", &[])
+            I18N.tr_in(locale, "obs-scene-rule-pick", &[])
         } else if scenes.is_empty() {
             rule.scene.clone()
         } else {
             I18N.tr_in(
                 locale,
-                "obs-scene-profile-missing-scene",
+                "obs-scene-rule-missing-scene",
                 &[("name", rule.scene.as_str().into())],
             )
         };
         scene_options.insert(0, (rule.scene.clone(), label));
     }
-    let mut profile_options: Vec<(String, String)> = profiles.to_vec();
-    if !profiles.iter().any(|(id, _)| *id == rule.profile) {
-        profile_options.insert(
+    let mut character_options: Vec<(String, String)> = characters.to_vec();
+    if !characters.iter().any(|(id, _)| *id == rule.character) {
+        character_options.insert(
             0,
             (
-                rule.profile.clone(),
-                I18N.tr_in(locale, "obs-scene-profile-missing-profile", &[]),
+                rule.character.clone(),
+                I18N.tr_in(locale, "obs-scene-rule-missing-character", &[]),
             ),
         );
     }
@@ -280,12 +279,12 @@ fn scene_profile_line(
             move |s| {
                 s.output
                     .obs
-                    .scene_profiles
+                    .scene_characters
                     .get(i)
                     .map(|r| r.scene.clone())
                     .unwrap_or_default()
             },
-            move |v| SettingsMsg::SetObsSceneProfileScene {
+            move |v| SettingsMsg::SetObsSceneRuleScene {
                 index: i,
                 scene: v.to_owned(),
             },
@@ -298,22 +297,22 @@ fn scene_profile_line(
         ),
         select(
             ui,
-            profile_options,
+            character_options,
             move |s| {
                 s.output
                     .obs
-                    .scene_profiles
+                    .scene_characters
                     .get(i)
-                    .map(|r| r.profile.clone())
+                    .map(|r| r.character.clone())
                     .unwrap_or_default()
             },
-            move |v| SettingsMsg::SetObsSceneProfileProfile {
+            move |v| SettingsMsg::SetObsSceneRuleCharacter {
                 index: i,
-                profile: v.to_owned(),
+                character: v.to_owned(),
             },
         ),
-        icon_action(ui, "obs-scene-profile-remove", ti::TRASH, move || {
-            Msg::Settings(SettingsMsg::RemoveObsSceneProfile(i))
+        icon_action(ui, "obs-scene-rule-remove", ti::TRASH, move || {
+            Msg::Settings(SettingsMsg::RemoveObsSceneRule(i))
         }),
     ))
     .into_any()
@@ -331,7 +330,7 @@ pub(in crate::ui::settings::pages) fn obs_address(ui: Ui) -> AnyView {
 /// The obs-websocket link: on, where, and the password.
 pub(super) fn obs_link(ui: Ui) -> AnyView {
     let mut fields = obs_link_fields(ui);
-    let profiles_row = fields.pop();
+    let rules_row = fields.pop();
     let enabled = |s: &Settings| s.output.obs.enabled;
     let mut rows = vec![
         (
@@ -349,11 +348,11 @@ pub(super) fn obs_link(ui: Ui) -> AnyView {
         ),
         when_on(ui, enabled, fields),
     ];
-    if let Some(profiles_row) = profiles_row {
-        rows.push(shown_if(profiles_row, move || {
+    if let Some(rules_row) = rules_row {
+        rows.push(shown_if(rules_row, move || {
             ui.chrome
                 .settings
-                .with(|s| enabled(s) && !s.output.obs.scene_profiles.is_empty())
+                .with(|s| enabled(s) && !s.output.obs.scene_characters.is_empty())
         }));
     }
     section_with(ui, "output-obs-link", rows)

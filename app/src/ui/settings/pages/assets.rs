@@ -266,7 +266,3 @@ pub(super) fn assets(ui: Ui) -> AnyView {
         crate::ui::settings::telegram::panel(ui),
     ))
 }
-
-pub(super) fn assets_advanced(ui: Ui) -> AnyView {
-    crate::ui::settings::telegram::advanced_section(ui)
-}

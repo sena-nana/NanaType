@@ -22,7 +22,6 @@ pub use store::{
 };
 pub use transfer::{
     Applied, EXPORT_APP, EXPORT_FORMAT, EmbeddedFile, Envelope, ExportOptions, Exported,
-    ImportError, ImportMode, Incoming, MAX_AVATAR_BYTES, PREVIOUS_FILE, PROFILE_DIR, PROFILE_SCOPE,
-    Profile, ProfileFile, changed_sections, export, load_profiles, new_profile_id, parse_import,
-    profile_sections, valid_profile_id,
+    ImportError, ImportMode, Incoming, MAX_AVATAR_BYTES, PREVIOUS_FILE, PROFILE_DIR, Profile,
+    changed_sections, export, has_legacy_profiles, load_profiles, migrate_profiles, parse_import,
 };

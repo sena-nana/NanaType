@@ -314,7 +314,7 @@ impl App {
             .unwrap_or_else(|| self.ui.chrome.locale.get_untracked().tag().to_string());
         self.session.speech.service.start(
             self.settings.speech.clone(),
-            self.settings.update.proxy.clone(),
+            self.settings.general.proxy.clone(),
             language,
             self.shell.paths.data.clone(),
             self.session.speech.style.clone(),
@@ -447,8 +447,7 @@ impl App {
     fn download_options(&self) -> DownloadOptions {
         DownloadOptions {
             source: self.settings.speech.download_source,
-            proxy_or_mirror: self.settings.speech.download_proxy.clone(),
-            fallback_proxy: self.settings.update.proxy.clone(),
+            proxy: self.settings.general.proxy.clone(),
         }
     }
 

@@ -168,8 +168,6 @@ pub struct SpeechConfig {
     pub language: Option<String>,
     pub silence_seconds: u32,
     pub download_source: SpeechDownloadSource,
-    /// Optional explicit proxy URL (`http://...`, `socks5://...`) or GitHub mirror prefix (`https://.../`).
-    pub download_proxy: String,
     pub style: SpeechStyleConfig,
 }
 
@@ -184,7 +182,6 @@ impl Default for SpeechConfig {
             language: None,
             silence_seconds: 3,
             download_source: SpeechDownloadSource::default(),
-            download_proxy: String::new(),
             style: SpeechStyleConfig::default(),
         }
     }
@@ -205,11 +202,6 @@ impl SpeechConfig {
                 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         }) {
             self.language = None;
-            dirty = true;
-        }
-        let next_proxy: String = self.download_proxy.trim().chars().take(512).collect();
-        if self.download_proxy != next_proxy {
-            self.download_proxy = next_proxy;
             dirty = true;
         }
         dirty |= self.style.sanitize();
@@ -234,7 +226,6 @@ mod tests {
         let mut cfg = SpeechConfig {
             silence_seconds: 99,
             language: Some("invalid lang!".into()),
-            download_proxy: "  http://127.0.0.1:7890  ".into(),
             style: SpeechStyleConfig {
                 max_vocab_size: 2,
                 custom_hotwords: vec![" alpha ".into(), "alpha".into(), "".into()],
@@ -250,7 +241,6 @@ mod tests {
         assert!(cfg.sanitize());
         assert_eq!(cfg.silence_seconds, 10);
         assert_eq!(cfg.language, None);
-        assert_eq!(cfg.download_proxy, "http://127.0.0.1:7890");
         assert_eq!(cfg.style.max_vocab_size, MIN_SPEECH_VOCAB_LIMIT);
         assert_eq!(cfg.style.custom_hotwords, vec!["alpha"]);
         assert_eq!(

@@ -16,17 +16,18 @@ macro_rules! toggle_row {
 
 mod about;
 mod assets;
+mod backup;
 mod chat_panel;
 mod general;
 mod history;
 mod hotkeys;
 mod integrations;
 mod interaction;
+mod look;
 mod lyrics;
 mod output;
 mod platforms;
 mod playback;
-mod profiles;
 pub(crate) mod skin_grid;
 mod skins;
 mod speech;
@@ -34,9 +35,9 @@ mod text_match;
 mod windows;
 
 pub use self::about::font_licence_panel;
+pub use self::backup::import_dialog;
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
-pub use self::profiles::import_dialog;
 pub(crate) use self::windows::scene_template_select;
 
 use self::about::controls;
@@ -139,7 +140,7 @@ fn subtabs_bar(ui: Ui, page: Page) -> AnyView {
 pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
     let body: AnyView = match route {
         SettingsRoute::General => general::general(ui),
-        SettingsRoute::RolesProfiles => general::roles_profiles_page(ui),
+        SettingsRoute::Characters => general::characters_page(ui),
         SettingsRoute::TypingHotkeys(tab) => {
             let content = match tab {
                 TypingHotkeysTab::Typing => crate::ui::kit::sections((
@@ -186,20 +187,13 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
                         ),
                     )),
                 };
-                crate::ui::kit::sections((subtabs_bar(ui, Page::LookPlayback), content))
+                crate::ui::kit::sections((look::look_bar(ui), look::look_notice(ui), content))
             }
         }
         SettingsRoute::AssetsVoice(tab) => {
             // The speech page keeps its model and download options inline.
             let content = match tab {
-                AssetsVoiceTab::Assets => crate::ui::kit::sections((
-                    assets::assets(ui),
-                    collapsible_advanced(
-                        ui,
-                        "settings-advanced-title",
-                        assets::assets_advanced(ui),
-                    ),
-                )),
+                AssetsVoiceTab::Assets => assets::assets(ui),
                 AssetsVoiceTab::Voice => speech::settings(ui),
             };
             crate::ui::kit::sections((subtabs_bar(ui, Page::AssetsVoice), content))
