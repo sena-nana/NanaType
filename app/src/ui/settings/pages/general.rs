@@ -349,56 +349,6 @@ fn accessibility(ui: Ui) -> AnyView {
     )
 }
 
-/// A small in-settings rendering of the quick input bar, so opacity changes
-/// are visible without summoning a separate window.
-fn quick_preview_row(ui: Ui) -> Row {
-    block((
-        Type::Label.view(ui.now_t("general-quick-preview")),
-        quick_preview(ui),
-    ))
-}
-
-fn quick_preview(ui: Ui) -> AnyView {
-    widget(
-        Stack::fill_row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
-            .align(AlignSpec::Center)
-            .surface(SemanticColorRole::Surface)
-            .border(SemanticColorRole::Border, crate::ui::kit::HAIRLINE)
-            .radius(RadiusTier::Full)
-            .with_layout(|l| {
-                l.min_height = Some(LengthSpec::Px(crate::windows::QUICK_SIZE.1));
-            }),
-    )
-    .bind(move |bar: &mut Stack| {
-        bar.layout_mut().opacity =
-            Some(ui.chrome.settings.with(|s| s.general.quick_opacity).clamp(
-                nanatype_settings::INPUT_OPACITY.0,
-                nanatype_settings::INPUT_OPACITY.1,
-            ));
-    })
-    .children((
-        widget({
-            let mut g = IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative();
-            Arc::make_mut(&mut g.style.layout).flex_shrink = Some(0.0);
-            g
-        })
-        .bind(|g: &mut IconGlyph| {
-            g.style.set_foreground(Some(SemanticColorRole::Accent));
-        }),
-        widget(Text::new(ui.now_t("general-quick-preview-text")).style({
-            let mut st = Type::Body.style();
-            let l = Arc::make_mut(&mut st.layout);
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-            st
-        })),
-    ))
-    .into_any()
-}
-
 fn settings_body(ui: Ui) -> AnyView {
     use nanatype_settings::CloseAction;
     let close_options = select_keys(
@@ -647,7 +597,6 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                     ),
                 ),
             ),
-            quick_preview_row(ui),
         ],
     )
 }
