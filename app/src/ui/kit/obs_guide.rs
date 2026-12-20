@@ -1,5 +1,4 @@
-//! Shared OBS / Spout2 / Syphon setup guide used by both the Input Output
-//! popover card and Settings → Output.
+//! OBS / Spout2 / Syphon setup guide for Settings → Output.
 
 use std::sync::Arc;
 
@@ -13,7 +12,7 @@ use nana_ui_core::{
 };
 
 use super::hint;
-use super::tokens::{Tone, Type, gap, inset};
+use super::tokens::{Type, gap, inset};
 use crate::msg::{Msg, SettingsMsg};
 use crate::ui::Ui;
 use crate::windows::OverlayId;
@@ -23,10 +22,6 @@ const STEP_DOT: f32 = 22.0;
 
 /// Rendering mode for [`obs_spout_guide`].
 pub enum ObsGuideMode {
-    /// Compact callout + action row for the Input Output popover card.
-    CompactPopover {
-        make_sample_button: Box<dyn Fn() -> AnyView + Send + Sync>,
-    },
     /// Full numbered steps + fallback capture drawer for Settings → Output.
     WizardSteps {
         sender_tag: AnyView,
@@ -105,111 +100,6 @@ pub fn obs_spout_guide(ui: Ui, mode: ObsGuideMode) -> AnyView {
     };
 
     match mode {
-        ObsGuideMode::CompactPopover { make_sample_button } => dynamic(
-            move || {
-                (
-                    ui.chrome.locale.get(),
-                    ui.chrome.settings.with(|s| {
-                        (
-                            s.output.display.enabled,
-                            s.output.display.name.clone(),
-                            s.output.display.straight_alpha,
-                        )
-                    }),
-                )
-            },
-            move |(_, (enabled, sender_name, straight_alpha))| {
-                let sample_btn = make_sample_button();
-                if !*enabled {
-                    let preview_key = if mac {
-                        "wb-obs-preview-hint-mac"
-                    } else {
-                        "wb-obs-preview-hint"
-                    };
-                    let enable_btn = widget(
-                        Button::new(ui.now_t(enable_key))
-                            .icon(ti::BROADCAST)
-                            .icon_size(super::tokens::icon::SM)
-                            .kind(ButtonKind::Primary)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-output-enable-spout")
-                    .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
-                            target: OverlayId::Display,
-                            enabled: true,
-                        }));
-                    });
-                    return widget(
-                        Stack::column(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .width(LengthSpec::Fill),
-                    )
-                    .children((
-                        super::callout(Tone::Accent, ui.now_t(preview_key)),
-                        widget(
-                            Stack::row(0.0)
-                                .gap_step(gap::step::TIGHT)
-                                .wrap(true)
-                                .align(AlignSpec::Center),
-                        )
-                        .children((
-                            enable_btn,
-                            cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
-                            sample_btn,
-                        )),
-                    ))
-                    .into_any();
-                }
-                let step1 = ui.tr(
-                    if mac {
-                        "wb-obs-step-1-mac"
-                    } else {
-                        "wb-obs-step-1"
-                    },
-                    &[("name", sender_name.as_str().into())],
-                );
-                let step2 = ui.now_t(if *straight_alpha {
-                    "output-obs-step-alpha-straight"
-                } else {
-                    "output-obs-step-alpha"
-                });
-                let note = ui.now_t("wb-output-hide-display-note");
-                let sender = sender_name.clone();
-                widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .width(LengthSpec::Fill),
-                )
-                .children((
-                    super::callout(Tone::Accent, format!("{step1} · {step2}\n{note}")),
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .wrap(true)
-                            .align(AlignSpec::Center),
-                    )
-                    .children((
-                        widget(
-                            Button::new(
-                                ui.tr("wb-copy-sender", &[("name", sender_name.as_str().into())]),
-                            )
-                            .icon(ti::COPY)
-                            .kind(ButtonKind::Subtle)
-                            .size(ControlSize::Small),
-                        )
-                        .key("input-output-copy-sender")
-                        .on_cx(move |_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::CopyText(sender.clone()));
-                        }),
-                        cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
-                        sample_btn,
-                    )),
-                ))
-                .into_any()
-            },
-        )
-        .into_any(),
         ObsGuideMode::WizardSteps {
             sender_tag,
             output_badge,

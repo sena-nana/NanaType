@@ -10,7 +10,7 @@ mod telegram;
 
 pub use controls::links_pulsing;
 pub use pages::{action_name, font_licence_panel};
-pub(crate) use pages::{language_options, skin_grid, spout_plugin};
+pub(crate) use pages::{language_options, skin_grid, spout_plugin, spout_plugin_with};
 pub use search::{open_result as open_search_result, result_ids as search_result_ids};
 
 use std::sync::Arc;

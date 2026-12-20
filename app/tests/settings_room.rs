@@ -439,11 +439,11 @@ fn single_line_settings_rows_keep_uniform_pitch() {
     let obs_center = obs.bounds.y + obs.bounds.height / 2.0;
     let delta1 = display_center - spout_center;
     let delta2 = obs_center - display_center;
+    // The OBS size link sits in its own card below, so only its distance
+    // from the last output row includes the gap between the cards.
     assert!(
-        (34.0..=42.0).contains(&delta1)
-            && (34.0..=42.0).contains(&delta2)
-            && (delta1 - delta2).abs() <= 2.0,
-        "Output card rows should have uniform single-line pitch across switch and badge-only rows: delta1={delta1}, delta2={delta2}"
+        (34.0..=42.0).contains(&delta1) && delta2 > delta1,
+        "Output card rows should keep a single-line pitch, with the OBS link card below: delta1={delta1}, delta2={delta2}"
     );
     assert!(
         (spout.bounds.height - display.bounds.height).abs() <= 0.5 && obs.bounds.height >= 34.0,

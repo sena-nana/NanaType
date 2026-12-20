@@ -3,7 +3,7 @@ mod obs_wizard;
 mod performance;
 mod spout;
 
-pub(crate) use spout::spout_plugin;
+pub(crate) use spout::{spout_plugin, spout_plugin_with};
 
 use crate::windows::OverlayId;
 

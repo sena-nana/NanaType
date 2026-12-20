@@ -54,7 +54,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             ))
             .into_any(),
             kit::switch_row(
-                ui.now_t("window-display"),
+                ui.now_t("wb-window-preview"),
                 "input-output-display-toggle",
                 move || ui.chrome.settings.with(|s| s.overlays.display.visible),
                 |v| {
@@ -64,45 +64,73 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                     })
                 },
             ),
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
-                    .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.min_height = Some(LengthSpec::Px(kit::COMPACT_ROW_MIN_H))),
+        ]));
+
+    // OBS size linking reads the Spout2 sender's bounding box, so it only
+    // means something while that output runs and OBS's WebSocket answers.
+    let obs_notice = move || -> Option<String> {
+        let spout_on = ui.chrome.settings.with(|s| s.output.display.enabled);
+        if !spout_on {
+            return Some(ui.now_t(if cfg!(target_os = "macos") {
+                "wb-obs-link-needs-syphon"
+            } else {
+                "wb-obs-link-needs-spout"
+            }));
+        }
+        let refused = ui.status.obs.with(|o| {
+            matches!(
+                o.status,
+                nanatype_bridge::obs::ObsStatus::Error(nanatype_model::LinkFault::Refused)
             )
-            .key("input-output-obs-row")
+        });
+        refused.then(|| ui.now_t("wb-obs-link-no-ws"))
+    };
+    let obs_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
+        .key("input-output-obs-card")
+        .children(kit::rows(vec![
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
+                    .width(LengthSpec::Fill),
+            )
             .children((
-                widget(Text::new(ui.now_t("output-obs-link-short")).style({
-                    let mut st = Type::Label.style();
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                    st
-                })),
-                overlay_status_badge(ui, move || ui.status.links.with(|l| l.obs.clone())),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill)
+                        .with_layout(|l| {
+                            l.min_height = Some(LengthSpec::Px(kit::COMPACT_ROW_MIN_H))
+                        }),
+                )
+                .key("input-output-obs-row")
+                .children((
+                    widget(Text::new(ui.now_t("output-obs-link-short")).style({
+                        let mut st = Type::Label.style();
+                        let l = Arc::make_mut(&mut st.layout);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        st
+                    })),
+                    overlay_status_badge(ui, move || ui.status.links.with(|l| l.obs.clone())),
+                )),
+                widget(Stack::column(0.0).width(LengthSpec::Fill))
+                    .key("input-output-obs-notice")
+                    .visible(move || obs_notice().is_some())
+                    .children(dynamic(
+                        move || (ui.chrome.locale.get(), obs_notice()),
+                        move |(_, text)| {
+                            kit::callout(Tone::Warning, text.clone().unwrap_or_default())
+                        },
+                    )),
             ))
             .into_any(),
         ]));
 
-    let obs_steps = kit::obs_spout_guide(
-        ui,
-        kit::ObsGuideMode::CompactPopover {
-            make_sample_button: Box::new(move || {
-                widget(
-                    Button::new(ui.now_t("output-sample"))
-                        .icon(ti::PLAYER_PLAY)
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-output-play-sample")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample))
-                .into_any()
-            }),
-        },
-    );
+    let spout_plugin_btn = cfg!(windows)
+        .then(|| crate::ui::settings::spout_plugin_with(ui, "wb-spout-plugin-download", true));
 
     let obs_btn = kit::settings_link_button(ui.now_t("wb-open-output-settings"), move |cx| {
         InputPopupPanel::None.show(cx);
@@ -227,8 +255,9 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         )
         .children((
             Type::Overline.view(ui.now_t("wb-output-section")),
+            spout_plugin_btn,
             statuses,
-            obs_steps,
+            obs_card,
         )),
         kit::rule(),
         widget(

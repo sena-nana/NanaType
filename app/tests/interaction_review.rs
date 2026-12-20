@@ -300,7 +300,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     for key in [
         "input-output-spout-toggle",
         "input-output-display-toggle",
-        "input-output-play-sample",
+        "input-output-obs-row",
         "input-output-open-settings",
         "input-win-toggle-history",
         "input-win-toggle-danmaku",

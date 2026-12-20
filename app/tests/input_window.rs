@@ -431,12 +431,10 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
             .into_iter()
             .any(|m| matches!(m, Msg::Window(WindowMsg::ResetFloating)))
     );
-    click_keyed(&mut session, "input-output-play-sample");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::PlaySample))
-    );
+    assert!(!shown(&session, "input-output-play-sample"));
+    assert!(shown(&session, "input-output-obs-card"));
+    // Spout2 is off by default: the size link says it needs that output.
+    assert!(shown(&session, "input-output-obs-notice"));
     click_keyed(&mut session, "input-output-open-settings");
     let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);

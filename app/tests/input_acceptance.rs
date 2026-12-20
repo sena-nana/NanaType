@@ -2338,20 +2338,21 @@ fn ux_refactor_offscreen_review_captures() {
         .set(nanatype_core::PlaybackStatus::Idle);
     f.settle(250);
 
-    // Output popover when Spout2 is OFF still shows OBS guidance + Primary enable button.
+    // Output popover: the switch is the only way to turn Spout2 on.
     let output_b = find_key(&f.session, "input-status-output").unwrap().bounds;
     f.click(
         output_b.x + output_b.width / 2.0,
         output_b.y + output_b.height / 2.0,
     );
     f.settle(300);
-    assert!(find_key(&f.session, "input-output-enable-spout").is_some());
+    assert!(find_key(&f.session, "input-output-spout-toggle").is_some());
+    assert!(find_key(&f.session, "input-output-enable-spout").is_none());
     save_shot(&mut f.session, "10a-popover-output-spout-off-480x560");
     f.ui.chrome.settings.update(|s| {
         Arc::make_mut(s).output.display.enabled = true;
     });
     f.settle(250);
-    assert!(find_key(&f.session, "input-output-copy-sender").is_some());
+    assert!(find_key(&f.session, "input-output-obs-card").is_some());
     save_shot(&mut f.session, "10b-popover-output-spout-on-480x560");
     f.ui.input.popup.set(nanatype::ui::InputPopupPanel::None);
     f.settle(300);

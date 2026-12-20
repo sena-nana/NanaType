@@ -215,11 +215,17 @@ fn size_editor(ui: Ui, id: OverlayId) -> AnyView {
 /// Downloads Off World Live's Spout2 plugin installer and starts it, with
 /// progress on the button and what went wrong beside it.
 pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
+    spout_plugin_with(ui, "output-obs-plugin-download", false)
+}
+
+/// [`spout_plugin`] with its own idle label; `wide` stretches the button
+/// across its column and puts the note under it.
+pub(crate) fn spout_plugin_with(ui: Ui, idle_key: &'static str, wide: bool) -> AnyView {
     use crate::services::spout_plugin::State;
     let label = move |state: &State| -> String {
         let locale = ui.chrome.locale.get();
         match state {
-            State::Idle => I18N.t_in(locale, "output-obs-plugin-download"),
+            State::Idle => I18N.t_in(locale, idle_key),
             State::Downloading { done, total } => I18N.tr_in(
                 locale,
                 "output-obs-plugin-downloading",
@@ -244,33 +250,35 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
             _ => String::new(),
         }
     };
-    (
-        widget(
-            Button::new(ui.now_t("output-obs-plugin-download"))
-                .icon(ti::DOWNLOAD)
-                .size(ControlSize::Small),
-        )
-        .key("output-spout-plugin-btn")
-        .bind(move |b: &mut Button| {
-            let state = ui.status.spout_plugin.get();
-            let enabled = ui.chrome.settings.with(|s| s.output.display.enabled);
-            let text = label(&state);
-            if b.label != text {
-                b.label = text;
-            }
-            let kind = if enabled && matches!(*state, State::Idle | State::Failed(_)) {
-                ButtonKind::Primary
-            } else {
-                ButtonKind::Subtle
-            };
-            if b.kind != kind {
-                b.kind = kind;
-            }
-            b.disabled = matches!(*state, State::Downloading { .. });
-        })
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Obs(ObsMsg::InstallSpoutPlugin));
-        }),
+    let mut button = Button::new(ui.now_t(idle_key))
+        .icon(ti::DOWNLOAD)
+        .size(ControlSize::Small);
+    if wide {
+        Arc::make_mut(&mut button.style.layout).width = Some(LengthSpec::Fill);
+    }
+    let parts = (
+        widget(button)
+            .key("output-spout-plugin-btn")
+            .bind(move |b: &mut Button| {
+                let state = ui.status.spout_plugin.get();
+                let enabled = ui.chrome.settings.with(|s| s.output.display.enabled);
+                let text = label(&state);
+                if b.label != text {
+                    b.label = text;
+                }
+                let kind = if enabled && matches!(*state, State::Idle | State::Failed(_)) {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Subtle
+                };
+                if b.kind != kind {
+                    b.kind = kind;
+                }
+                b.disabled = matches!(*state, State::Downloading { .. });
+            })
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Obs(ObsMsg::InstallSpoutPlugin));
+            }),
         widget(
             Text::new(String::new())
                 .style({
@@ -287,8 +295,17 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
                 t.value = text;
             }
         }),
-    )
-        .into_any()
+    );
+    if wide {
+        return widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children(parts)
+        .into_any();
+    }
+    parts.into_any()
 }
 
 pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
