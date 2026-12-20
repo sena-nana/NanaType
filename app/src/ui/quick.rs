@@ -108,26 +108,17 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         l.min_width = Some(nana_ui_core::LengthSpec::Px(0.0));
     }
     let input = input.style(st);
-    let quick_alerts = computed(move || {
-        use nanatype_speech::textmatch::{Matcher, Options};
-        let list = ui.chrome.settings.with(|s| {
-            let t = &s.text_match;
-            t.alert
-                .then(|| (t.alert_words.clone(), t.skip_symbols))
-                .filter(|(words, _)| !words.is_empty())
-        });
-        let Some((words, skip_symbols)) = list else {
-            return Vec::new();
-        };
-        let matcher = Matcher::new(&words, Options { skip_symbols });
-        ui.input.quick_text.with(|text| {
-            matcher
-                .found_words(text)
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
+    let quick_alerts = {
+        let rules = crate::ui::state::alert_rules(ui.chrome.settings);
+        computed(move || {
+            let rules = rules.get();
+            rules.alerts_any()
+                && ui
+                    .input
+                    .quick_text
+                    .with(|text| !rules.alerts(text).is_empty())
         })
-    });
+    };
     let view = widget(
         Stack::fill_row(0.0)
             .gap_step(gap::step::CONTROL)
@@ -140,7 +131,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     )
     .key("quick-window")
     .border(move || {
-        Some(if quick_alerts.with(|a| !a.is_empty()) {
+        Some(if quick_alerts.get() {
             SemanticColorRole::Warning
         } else {
             SemanticColorRole::Border
@@ -164,7 +155,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             g
         })
         .bind(move |g: &mut IconGlyph| {
-            let has_alert = quick_alerts.with(|a| !a.is_empty());
+            let has_alert = quick_alerts.get();
             g.icon = if has_alert {
                 ti::ALERT_TRIANGLE
             } else {

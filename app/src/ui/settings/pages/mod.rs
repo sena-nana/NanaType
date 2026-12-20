@@ -16,6 +16,7 @@ macro_rules! toggle_row {
 
 mod about;
 mod assets;
+mod auto_match;
 mod backup;
 mod chat_panel;
 mod general;
@@ -31,7 +32,6 @@ mod playback;
 pub(crate) mod skin_grid;
 mod skins;
 mod speech;
-mod text_match;
 mod windows;
 
 pub use self::about::font_licence_panel;
@@ -145,20 +145,13 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
             let content = match tab {
                 TypingHotkeysTab::Typing => crate::ui::kit::sections((
                     general::input_page(ui),
-                    text_match::text_match(ui),
                     collapsible_advanced(
                         ui,
                         "settings-advanced-title",
-                        section(
-                            ui,
-                            "",
-                            vec![
-                                general::mirror_stagger_row(ui),
-                                text_match::skip_symbols_row(ui),
-                            ],
-                        ),
+                        section(ui, "", vec![general::mirror_stagger_row(ui)]),
                     ),
                 )),
+                TypingHotkeysTab::AutoMatch => auto_match::page(ui),
                 TypingHotkeysTab::Hotkeys => hotkeys::hotkeys(ui),
             };
             crate::ui::kit::sections((subtabs_bar(ui, Page::TypingHotkeys), content))

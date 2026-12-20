@@ -8,6 +8,7 @@ description = "NanaType BBCode-style dialogue markup: parse, serialize, template
 
 [dependencies]
 nanatype-model.workspace = true
+regex = "1.13"
 serde.workspace = true
 
 [dev-dependencies]

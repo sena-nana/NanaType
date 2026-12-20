@@ -42,8 +42,8 @@ pub struct InputUi {
     /// Monotonic draft mutation & IME composition fence shared across routing,
     /// `DraftController`, and speech dictation.
     pub draft_fence: Signal<crate::app::draft::DraftFence>,
-    /// The sensitive words in the draft, as the list spells them; empty
-    /// while the alert is off.
+    /// What alerting auto-match rules find in the draft; empty while none
+    /// alerts.
     pub draft_alerts: Computed<Arc<Vec<String>>>,
     /// Whether the input window is shown by the application's presence policy.
     pub shown: Signal<bool>,
@@ -369,45 +369,38 @@ impl Ui {
     }
 }
 
-/// The sensitive words in `draft`. The word list compiles again only when
-/// it (or how it matches) changes, not on every other settings edit.
+/// The auto-match rules that point text out while typing, compiled again
+/// only when the rules change, not on every other settings edit.
+pub(crate) fn alert_rules(
+    settings: Signal<Arc<Settings>>,
+) -> Computed<Arc<nanatype_markup::rules::Rules>> {
+    use nanatype_markup::rules::{RuleSpec, Rules};
+    // Settings change often (every slider step); the rules themselves rarely.
+    let source = computed(move || settings.with(|s| s.text_match.clone()));
+    computed(move || {
+        Arc::new(source.with(|t| {
+            Rules::new(t.active_rules().filter(|r| r.alert).map(|r| RuleSpec {
+                pattern: &r.pattern,
+                ignore_case: r.ignore_case,
+                look: &r.look,
+                alert: true,
+            }))
+        }))
+    })
+}
+
+/// What the alerting auto-match rules find in `draft`, distinct and in
+/// order; empty when none alerts.
 fn draft_alerts(
     settings: Signal<Arc<Settings>>,
     draft: Signal<Arc<nanatype_model::Document>>,
 ) -> Computed<Arc<Vec<String>>> {
-    use nanatype_speech::textmatch::{Matcher, Options};
-    // Settings change often (every slider step); the list itself rarely.
-    let list = computed(move || {
-        settings.with(|s| {
-            let t = &s.text_match;
-            t.alert
-                .then(|| (t.alert_words.clone(), t.skip_symbols))
-                .filter(|(words, _)| !words.is_empty())
-        })
-    });
-    let matcher = computed(move || {
-        Arc::new(list.with(|list| match list {
-            Some((words, skip_symbols)) => Matcher::new(
-                words,
-                Options {
-                    skip_symbols: *skip_symbols,
-                },
-            ),
-            None => Matcher::default(),
-        }))
-    });
+    let rules = alert_rules(settings);
     computed(move || {
-        let matcher = matcher.get();
-        if matcher.is_empty() {
+        let rules = rules.get();
+        if !rules.alerts_any() {
             return Arc::new(Vec::new());
         }
-        let text = draft.with(|d| d.plain_text());
-        Arc::new(
-            matcher
-                .found_words(&text)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        )
+        Arc::new(draft.with(|d| rules.alerts(&d.plain_text())))
     })
 }

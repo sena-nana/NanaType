@@ -2132,7 +2132,7 @@ fn changed_sections_covers_lyrics_interaction_text_match_diagnostics_and_perform
     assert_eq!(changed_sections(&base, &s), vec!["interaction"]);
 
     let mut s = base.clone();
-    s.text_match.alert = !base.text_match.alert;
+    s.text_match.enabled = !base.text_match.enabled;
     assert_eq!(changed_sections(&base, &s), vec!["text_match"]);
 
     let mut s = base.clone();
@@ -2329,9 +2329,19 @@ fn section_scoped_sanitize_methods_validate_independently() {
     assert!(s.sanitize_general());
     assert_eq!(s.general.proxy, "http://proxy");
 
-    s.text_match.alert_words = vec!["  word  ".into(), "".into()];
+    s.text_match.rules = vec![
+        crate::MatchRule {
+            look: "x".repeat(crate::MAX_MATCH_LOOK_CHARS + 1),
+            ..Default::default()
+        };
+        crate::MAX_MATCH_RULES + 1
+    ];
     assert!(s.sanitize_text_match());
-    assert_eq!(s.text_match.alert_words, vec!["word"]);
+    assert_eq!(s.text_match.rules.len(), crate::MAX_MATCH_RULES);
+    assert_eq!(
+        s.text_match.rules[0].look.chars().count(),
+        crate::MAX_MATCH_LOOK_CHARS
+    );
 
     s.lyrics.pause_hide_secs = 999;
     assert!(s.sanitize_lyrics());
@@ -2349,4 +2359,27 @@ fn section_scoped_sanitize_methods_validate_independently() {
         changed_sections(&Settings::default(), &changed),
         vec!["input"]
     );
+}
+
+#[test]
+fn old_sensitive_word_lists_become_an_alert_rule() {
+    let mut s: Settings = serde_json::from_value(serde_json::json!({
+        "text_match": {
+            "alert": false,
+            "alert_words": [" bad ", "敏感", "a.b", ""],
+            "skip_symbols": true
+        }
+    }))
+    .unwrap();
+    assert!(s.sanitize_text_match());
+    let rules = &s.text_match.rules;
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].pattern, r"\bbad\b|敏感|a\.b");
+    assert!(rules[0].alert && rules[0].ignore_case && !rules[0].enabled);
+    assert!(rules[0].look.is_empty());
+    // Read once: saved without the old fields, and not migrated again.
+    let saved = serde_json::to_value(&s.text_match).unwrap();
+    assert!(saved.get("alert_words").is_none());
+    assert!(!s.sanitize_text_match());
+    assert_eq!(s.text_match.rules.len(), 1);
 }

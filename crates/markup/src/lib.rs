@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod parse;
+pub mod rules;
 mod serialize;
 pub mod split;
 mod template;

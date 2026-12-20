@@ -22,6 +22,8 @@ pub struct CoreConfig {
     pub history_cap: usize,
     pub history_sync: HistorySync,
     pub separate_danmaku: bool,
+    /// Auto-match rules dressing what is sent (`nanatype_markup::rules`).
+    pub text_rules: std::sync::Arc<nanatype_markup::rules::Rules>,
 }
 
 impl From<&Settings> for CoreConfig {
@@ -37,8 +39,21 @@ impl From<&Settings> for CoreConfig {
             history_cap: s.history.max_items.max(1) as usize,
             history_sync: s.history.sync,
             separate_danmaku: s.history.chat.separate,
+            text_rules: std::sync::Arc::new(text_rules(s)),
         }
     }
+}
+
+/// The auto-match rules in effect, compiled.
+pub fn text_rules(s: &Settings) -> nanatype_markup::rules::Rules {
+    nanatype_markup::rules::Rules::new(s.text_match.active_rules().map(|r| {
+        nanatype_markup::rules::RuleSpec {
+            pattern: &r.pattern,
+            ignore_case: r.ignore_case,
+            look: &r.look,
+            alert: r.alert,
+        }
+    }))
 }
 
 impl CoreConfig {

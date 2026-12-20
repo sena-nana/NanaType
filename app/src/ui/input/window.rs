@@ -40,7 +40,7 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
             if alerts.len() > SHOWN {
                 words.push_str(&format!(" +{}", alerts.len() - SHOWN));
             }
-            Line::Alert(I18N.tr_in(locale, "text-match-alert-chip", &[("words", words.into())]))
+            Line::Alert(I18N.tr_in(locale, "auto-match-alert-chip", &[("words", words.into())]))
         } else {
             Line::Empty
         };

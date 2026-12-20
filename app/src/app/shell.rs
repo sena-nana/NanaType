@@ -318,6 +318,7 @@ impl SettingsSections {
             || prev.history.max_items != next.history.max_items
             || prev.history.sync != next.history.sync
             || prev.history.chat.separate != next.history.chat.separate
+            || prev.text_match != next.text_match
         {
             s.insert(Self::CORE_CONFIG);
         }

@@ -1,8 +1,10 @@
 //! Text matching: find the words of a list in a piece of text.
 //!
-//! One building block for every place that looks for words: the input box's
-//! sensitive-word alert today, replacements on recognised speech or chat
-//! read aloud later. Matching is forgiving the way people dodge filters:
+//! One building block for every place that looks for words: the speech
+//! style profile today, replacements on recognised speech or chat read
+//! aloud later. Auto-match in the input box uses regular expressions
+//! instead (`nanatype_markup::rules`). Matching is forgiving the way people
+//! dodge filters:
 //!
 //! - width and case fold, so `ＡＢＣ`, `abc` and `ABC` are one word;
 //! - with [`Options::skip_symbols`], spaces and punctuation typed between the

@@ -36,9 +36,9 @@ The editor supports scrolling with the wheel / trackpad and PageUp / PageDown na
 
 A separate **Script** switch works with either mode: import long text cut at full stops and send it line by line; the editor always holds the next line. See [Script](script-mode.md).
 
-### Sensitive words
+### Auto-match
 
-Add words under **Settings › Input › Sensitive words** (several at once, separated by commas or one per line). When the draft holds one, the input window's bottom bar names it; it is only a hint, and the line can still be sent. Matching ignores case and full-width forms; with **Look through inserted symbols** on, a word with spaces or punctuation typed inside it is caught too, and English words match whole words only, so they never fire inside a longer word.
+Add rules under **Settings › Typing & Hotkeys › Auto-match**. Each rule is a regular expression and a style: opening [markup](markup.md) tags such as `[color=#e86a92][shake]`, put on the matched text when a line is sent (quick phrases and other ways of sending included). Tags you typed yourself win, and an earlier rule wins over a later one; a style holds opening tags only, with no text and no point tags such as `[wait]`. A rule with **Point out while typing** names its matches in the input window's bottom bar; it is only a hint, and the line can still be sent. A rule whose pattern or tags are wrong shows why under it and is skipped; the rest still run. An old sensitive-word list becomes one such alerting rule.
 
 ### Twitch chat and sending lines
 

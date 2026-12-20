@@ -68,7 +68,7 @@ fn try_section_key(section: &str) -> Option<&'static str> {
         "lyrics" => Some("backup-section-lyrics"),
         "assets" => Some("backup-section-assets"),
         "update" => Some("backup-section-update"),
-        "text_match" => Some("text-match"),
+        "text_match" => Some("auto-match"),
         "interaction" => Some("settings-subtab-interaction"),
         "diagnostics" => Some("about-diagnostics"),
         "performance" => Some("output-performance"),

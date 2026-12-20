@@ -27,9 +27,9 @@ pub(crate) fn migrate_legacy(value: &mut Value) {
 pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
     ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,
-    MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings,
-    QuickPhrase, STICKER_SCALE, TextMatchSettings, UI_SCALE, UpdateSettings, active_character,
-    character_named,
+    MAX_CHARACTERS, MAX_MATCH_LOOK_CHARS, MAX_MATCH_PATTERN_BYTES, MAX_MATCH_RULES, MatchRule,
+    ONBOARDING_STEPS, PerformanceSettings, QuickPhrase, STICKER_SCALE, TextMatchSettings, UI_SCALE,
+    UpdateSettings, active_character, character_named,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{

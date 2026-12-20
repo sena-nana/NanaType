@@ -24,7 +24,7 @@ mod scramble_tests;
 mod tests;
 
 pub use crate::core::{Cmd, Core, CueBatch, Effects, Event, UiSound, Wake};
-pub use config::{CoreConfig, DEFAULT_TYPING_VARIANTS, SkinCapabilities};
+pub use config::{CoreConfig, DEFAULT_TYPING_VARIANTS, SkinCapabilities, text_rules};
 pub use draft::Draft;
 pub use feed::{
     ExternalDelete, ExternalDeleteScope, ExternalItem, ExternalMessageKind, ExternalMessageMeta,

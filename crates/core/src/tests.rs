@@ -1820,3 +1820,28 @@ fn external_feed_index_stays_bounded_at_cap_and_handles_clears_scopes_and_duplic
     core.handle(Cmd::ClearHistory, 1_008);
     assert_eq!(core.feed().index_lens(), (0, 0));
 }
+
+#[test]
+fn auto_match_rules_dress_sent_lines_only_while_enabled() {
+    let rule = nanatype_settings::MatchRule {
+        pattern: r"\d+".into(),
+        look: "[b]".into(),
+        ..Default::default()
+    };
+    let mut core = core_with(|s| s.text_match.rules.push(rule.clone()));
+    let fx = type_and_send(&mut core, "a1", 1000);
+    let line = submitted(&fx)[0];
+    assert_eq!(nanatype_markup::serialize(&line.doc), "a[b]1[/b]");
+    let fx = core.handle(Cmd::SendMarkup("b22".into()), 2000);
+    assert_eq!(
+        nanatype_markup::serialize(&submitted(&fx)[0].doc),
+        "b[b]22[/b]"
+    );
+
+    let mut core = core_with(|s| {
+        s.text_match.rules.push(rule.clone());
+        s.text_match.enabled = false;
+    });
+    let fx = type_and_send(&mut core, "a1", 1000);
+    assert_eq!(nanatype_markup::serialize(&submitted(&fx)[0].doc), "a1");
+}

@@ -505,54 +505,148 @@ impl AssetSettings {
     }
 }
 
-/// Most words one list holds; an imported list is cut off past this.
-pub const MAX_MATCH_WORDS: usize = 5000;
-/// Longest a listed word can be, in characters.
-pub const MAX_MATCH_WORD_CHARS: usize = 64;
+/// Most auto-match rules kept; more are dropped.
+pub const MAX_MATCH_RULES: usize = 200;
+/// Longest a rule's pattern can be, in bytes.
+pub const MAX_MATCH_PATTERN_BYTES: usize = 64 * 1024;
+/// Longest a rule's look (its markup tags) can be, in characters.
+pub const MAX_MATCH_LOOK_CHARS: usize = 512;
 
-/// Word lists the text matcher looks for (`nanatype_speech::textmatch`).
+/// One auto-match rule: text a regular expression finds takes a look, and
+/// can be pointed out while typing (`nanatype_markup::rules`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatchRule {
+    pub enabled: bool,
+    /// A regular expression; blank does nothing.
+    pub pattern: String,
+    pub ignore_case: bool,
+    /// Opening markup tags dressing each match when sent, such as
+    /// `[color=#e86a92][shake]`; blank for none.
+    pub look: String,
+    /// Point matches out in the input box while typing.
+    pub alert: bool,
+}
+
+impl Default for MatchRule {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            pattern: String::new(),
+            ignore_case: true,
+            look: String::new(),
+            alert: false,
+        }
+    }
+}
+
+/// Auto-match: rules that style or point out text as it is typed and sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextMatchSettings {
-    /// Point out sensitive words in the draft while typing.
-    pub alert: bool,
-    /// The sensitive words, one per entry, as the user wrote them.
-    pub alert_words: Vec<String>,
-    /// Look through spaces and punctuation typed between a word's characters.
-    pub skip_symbols: bool,
+    /// Every rule at once.
+    pub enabled: bool,
+    pub rules: Vec<MatchRule>,
+    /// Before rules: the sensitive-word alert's switch, list and symbol
+    /// skipping. Read once and turned into a rule by `sanitize`.
+    #[serde(skip_serializing)]
+    alert: Option<bool>,
+    #[serde(skip_serializing)]
+    alert_words: Vec<String>,
+    #[serde(skip_serializing)]
+    skip_symbols: Option<bool>,
 }
 
 impl Default for TextMatchSettings {
     fn default() -> Self {
         Self {
-            alert: true,
+            enabled: true,
+            rules: Vec::new(),
+            alert: None,
             alert_words: Vec::new(),
-            skip_symbols: true,
+            skip_symbols: None,
         }
     }
 }
 
 impl TextMatchSettings {
-    /// Add `words`, trimmed and without repeats; returns how many were new.
-    pub fn add_words<'a>(&mut self, words: impl IntoIterator<Item = &'a str>) -> usize {
-        let mut added = 0;
-        for word in words {
-            let word: String = word.trim().chars().take(MAX_MATCH_WORD_CHARS).collect();
-            if word.is_empty()
-                || self.alert_words.len() >= MAX_MATCH_WORDS
-                || self.alert_words.contains(&word)
-            {
-                continue;
+    /// The rules in effect: none while switched off, and only enabled ones.
+    pub fn active_rules(&self) -> impl Iterator<Item = &MatchRule> {
+        self.rules.iter().filter(move |r| self.enabled && r.enabled)
+    }
+
+    /// Turn an old sensitive-word list into alerting rules: the words as
+    /// literal alternatives, ignoring case, English words whole.
+    fn migrate_words(&mut self) -> bool {
+        let words = std::mem::take(&mut self.alert_words);
+        let enabled = self.alert.take().unwrap_or(true);
+        self.skip_symbols = None;
+        let mut pattern = String::new();
+        let mut migrated = Vec::new();
+        for word in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+            let mut alt = String::new();
+            let ascii = word.chars().all(|c| c.is_ascii_alphanumeric());
+            if ascii {
+                alt.push_str(r"\b");
             }
-            self.alert_words.push(word);
-            added += 1;
+            escape_regex_into(word, &mut alt);
+            if ascii {
+                alt.push_str(r"\b");
+            }
+            if !pattern.is_empty() && pattern.len() + alt.len() + 1 > MAX_MATCH_PATTERN_BYTES {
+                migrated.push(std::mem::take(&mut pattern));
+            }
+            if !pattern.is_empty() {
+                pattern.push('|');
+            }
+            pattern.push_str(&alt);
         }
-        added
+        if !pattern.is_empty() {
+            migrated.push(pattern);
+        }
+        let changed = !words.is_empty();
+        self.rules
+            .extend(migrated.into_iter().map(|pattern| MatchRule {
+                enabled,
+                pattern,
+                ignore_case: true,
+                look: String::new(),
+                alert: true,
+            }));
+        changed
     }
 
     pub(crate) fn sanitize(&mut self) -> bool {
-        let before = std::mem::take(&mut self.alert_words);
-        self.add_words(before.iter().map(String::as_str));
-        self.alert_words != before
+        let mut dirty = self.migrate_words() | self.alert.take().is_some();
+        dirty |= self.skip_symbols.take().is_some();
+        if self.rules.len() > MAX_MATCH_RULES {
+            self.rules.truncate(MAX_MATCH_RULES);
+            dirty = true;
+        }
+        for rule in &mut self.rules {
+            if rule.pattern.len() > MAX_MATCH_PATTERN_BYTES {
+                let mut end = MAX_MATCH_PATTERN_BYTES;
+                while !rule.pattern.is_char_boundary(end) {
+                    end -= 1;
+                }
+                rule.pattern.truncate(end);
+                dirty = true;
+            }
+            if rule.look.chars().count() > MAX_MATCH_LOOK_CHARS {
+                rule.look = rule.look.chars().take(MAX_MATCH_LOOK_CHARS).collect();
+                dirty = true;
+            }
+        }
+        dirty
+    }
+}
+
+/// `text` with regular-expression syntax escaped, appended to `out`.
+fn escape_regex_into(text: &str, out: &mut String) {
+    for c in text.chars() {
+        if r"\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
     }
 }

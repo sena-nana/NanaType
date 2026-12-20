@@ -58,15 +58,17 @@ pub(crate) fn chat_panel_style(ui: Ui) -> AnyView {
 pub enum TypingHotkeysTab {
     #[default]
     Typing,
+    AutoMatch,
     Hotkeys,
 }
 
 impl TypingHotkeysTab {
-    pub const ALL: &'static [Self] = &[Self::Typing, Self::Hotkeys];
+    pub const ALL: &'static [Self] = &[Self::Typing, Self::AutoMatch, Self::Hotkeys];
 
     pub const fn label_key(self) -> &'static str {
         match self {
             Self::Typing => "settings-subtab-typing",
+            Self::AutoMatch => "settings-subtab-auto-match",
             Self::Hotkeys => "settings-subtab-hotkeys",
         }
     }
@@ -185,6 +187,7 @@ impl SettingsRoute {
         Self::General,
         Self::Characters,
         Self::TypingHotkeys(TypingHotkeysTab::Typing),
+        Self::TypingHotkeys(TypingHotkeysTab::AutoMatch),
         Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
         Self::LookPlayback(LookPlaybackTab::Skins),
         Self::LookPlayback(LookPlaybackTab::Playback),
@@ -286,6 +289,7 @@ impl Page {
         match self {
             Self::TypingHotkeys => &[
                 SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
+                SettingsRoute::TypingHotkeys(TypingHotkeysTab::AutoMatch),
                 SettingsRoute::TypingHotkeys(TypingHotkeysTab::Hotkeys),
             ],
             Self::LookPlayback => &[

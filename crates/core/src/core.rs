@@ -389,7 +389,8 @@ impl Core {
             Cmd::SendMarkup(markup) => {
                 let parsed = nanatype_markup::parse(&markup);
                 if !parsed.doc.is_blank() {
-                    let mut line = Line::new(parsed.doc, self.speaker_for(&parsed.meta));
+                    let doc = self.config.text_rules.apply(parsed.doc);
+                    let mut line = Line::new(doc, self.speaker_for(&parsed.meta));
                     line.meta = parsed.meta;
                     self.submit(line, now, &mut fx);
                 }
@@ -722,7 +723,8 @@ impl Core {
         if self.config.input_presence == InputPresence::Summon {
             fx.hide_input = true;
         }
-        let mut line = Line::new(draft.doc, self.speaker_for(&draft.meta));
+        let doc = self.config.text_rules.apply(draft.doc);
+        let mut line = Line::new(doc, self.speaker_for(&draft.meta));
         line.meta = draft.meta;
         line.reply = self.reply.take().map(Box::new);
         fx.reply_changed |= line.reply.is_some();

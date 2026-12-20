@@ -42,6 +42,16 @@ pub enum PlaybackAfterKind {
     Clear,
 }
 
+/// One change to an auto-match rule.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MatchRuleEdit {
+    Enabled(bool),
+    Pattern(String),
+    IgnoreCase(bool),
+    Look(String),
+    Alert(bool),
+}
+
 /// Typed settings mutations handled in [`crate::app::App`], returning exact
 /// [`crate::app::shell::SettingsSections`] masks instead of diffing clones.
 #[derive(Debug, Clone, PartialEq)]
@@ -266,11 +276,13 @@ pub enum SettingsMsg {
         send: bool,
     },
 
-    SetTextMatchAlert(bool),
-    SetTextMatchSkipSymbols(bool),
-    AddAlertWords(String),
-    RemoveAlertWord(String),
-    ClearAlertWords,
+    SetAutoMatchEnabled(bool),
+    AddMatchRule,
+    RemoveMatchRule(usize),
+    EditMatchRule {
+        index: usize,
+        edit: MatchRuleEdit,
+    },
 
     ClearHotkey(Shortcut),
     ResetHotkey(Shortcut),

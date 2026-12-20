@@ -1331,21 +1331,26 @@ tts-test = 试听
 tts-sample = 你好，这是朗读的试听。
 
 ## 文本匹配
-text-match = 敏感词提示
-text-match-alert = 输入时提示敏感词
-text-match-alert-hint = 草稿里出现列表中的词时，输入框底部会标出来；只是提示，仍可照常发送
-text-match-skip-symbols = 忽略夹杂的符号
-text-match-skip-symbols-hint = 词语中间插入空格或标点（如「敏*感」）也能认出
-text-match-add = 添加词语
-text-match-add-hint = 可一次添加多个，用逗号、顿号分隔或每行一个；英文词按整词匹配，不区分大小写和全半角
-text-match-add-placeholder = 输入词语后按回车
+auto-match = 自动匹配
+auto-match-enabled = 启用自动匹配
+auto-match-enabled-hint = 草稿里的文字被规则的正则表达式匹配到时，发送时自动套上该规则的样式或效果，也可以在输入时提示
+auto-match-syntax = 「样式」写成台词标记的开标签，如 [color=#e86a92][shake]，发送时套在匹配到的文字上；手动写的标记优先，排在前面的规则优先。打开「输入时提示」的规则匹配到内容时，输入框底部会标出来，仍可照常发送。
+auto-match-rules = 规则
+auto-match-add = 添加规则
+auto-match-empty = 还没有规则
+auto-match-rule-enabled = 启用这条规则
+auto-match-pattern-placeholder = 正则表达式，如 \d+ 或 晚安|おやすみ
+auto-match-look-placeholder = 样式标记，如 [color=#e86a92][shake]
+auto-match-ignore-case = 忽略大小写
+auto-match-alert = 输入时提示
+auto-match-remove = 删除规则
+auto-match-remove-confirm = 删除这条规则？
+auto-match-error-pattern = 正则表达式有误：{ $detail }
+auto-match-error-tag = 无法识别的标记：{ $tag }
+auto-match-error-not-tags = 样式只能写开标签，不能带文字或 [wait] 这类点标记
+auto-match-alert-chip = 匹配到：{ $words }
 text-match-add-button = 添加
-text-match-empty = 列表还是空的
 text-match-remove = 移除
-text-match-count = 共 { $count } 个词
-text-match-clear = 清空列表
-text-match-clear-confirm = 清空全部敏感词？
-text-match-alert-chip = 含敏感词：{ $words }
 
 ## Wave 2 UI
 onboard-skip-guide = 跳过引导
@@ -1462,6 +1467,7 @@ settings-assets-voice = 表情与语音
 settings-danmaku-history = 弹幕与历史
 settings-stream-extend = 直播与扩展
 settings-subtab-typing = 输入行为
+settings-subtab-auto-match = 自动匹配
 settings-subtab-hotkeys = 快捷键
 settings-subtab-skins = 皮肤
 settings-subtab-playback = 播放

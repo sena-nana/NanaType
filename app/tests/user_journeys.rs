@@ -195,7 +195,7 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
 #[test]
 fn subtabs_switch_within_merged_pages() {
     for (page, expected_tabs) in [
-        (Page::TypingHotkeys, 2),
+        (Page::TypingHotkeys, 3),
         (Page::LookPlayback, 4),
         (Page::AssetsVoice, 2),
         (Page::DanmakuHistory, 4),

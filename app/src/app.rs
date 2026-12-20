@@ -3341,34 +3341,40 @@ impl App {
                     }
                 })
             }
-            SettingsMsg::SetTextMatchAlert(alert) => {
+            SettingsMsg::SetAutoMatchEnabled(enabled) => {
                 self.edit_settings(Settings::sanitize_text_match, |s| {
-                    s.text_match.alert = alert;
+                    s.text_match.enabled = enabled;
                     true
                 })
             }
-            SettingsMsg::SetTextMatchSkipSymbols(skip) => {
+            SettingsMsg::AddMatchRule => self.edit_settings(Settings::sanitize_text_match, |s| {
+                s.text_match
+                    .rules
+                    .push(nanatype_settings::MatchRule::default());
+                true
+            }),
+            SettingsMsg::RemoveMatchRule(index) => {
                 self.edit_settings(Settings::sanitize_text_match, |s| {
-                    s.text_match.skip_symbols = skip;
+                    if index >= s.text_match.rules.len() {
+                        return false;
+                    }
+                    s.text_match.rules.remove(index);
                     true
                 })
             }
-            SettingsMsg::AddAlertWords(text) => {
+            SettingsMsg::EditMatchRule { index, edit } => {
                 self.edit_settings(Settings::sanitize_text_match, |s| {
-                    s.text_match
-                        .add_words(crate::ui::settings::controls::split_terms(&text));
-                    true
-                })
-            }
-            SettingsMsg::RemoveAlertWord(word) => {
-                self.edit_settings(Settings::sanitize_text_match, |s| {
-                    s.text_match.alert_words.retain(|w| w != &word);
-                    true
-                })
-            }
-            SettingsMsg::ClearAlertWords => {
-                self.edit_settings(Settings::sanitize_text_match, |s| {
-                    s.text_match.alert_words.clear();
+                    use crate::msg::MatchRuleEdit as E;
+                    let Some(rule) = s.text_match.rules.get_mut(index) else {
+                        return false;
+                    };
+                    match edit {
+                        E::Enabled(v) => rule.enabled = v,
+                        E::Pattern(v) => rule.pattern = v,
+                        E::IgnoreCase(v) => rule.ignore_case = v,
+                        E::Look(v) => rule.look = v,
+                        E::Alert(v) => rule.alert = v,
+                    }
                     true
                 })
             }

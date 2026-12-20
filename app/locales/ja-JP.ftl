@@ -1331,21 +1331,26 @@ tts-test = 試聴
 tts-sample = こんにちは、読み上げの試聴です。
 
 ## テキスト照合
-text-match = NG ワード
-text-match-alert = 入力中に NG ワードを知らせる
-text-match-alert-hint = 下書きにリストの語が含まれると、入力ウィンドウ下部に表示します。お知らせだけで、そのまま送信もできます
-text-match-skip-symbols = 間に挟んだ記号を無視
-text-match-skip-symbols-hint = 語の途中に空白や記号を入れた形（「N*G」など）も見つけます
-text-match-add = 語を追加
-text-match-add-hint = カンマや読点で区切るか 1 行に 1 語で、まとめて追加できます。英単語は単語単位で照合し、大文字小文字と全角半角は区別しません
-text-match-add-placeholder = 語を入力して Enter
+auto-match = 自動マッチ
+auto-match-enabled = 自動マッチを使う
+auto-match-enabled-hint = 下書きの文字がルールの正規表現に一致すると、送信時にそのルールのスタイルや効果を自動で付けます。入力中に知らせることもできます
+auto-match-syntax = 「スタイル」はセリフ記法の開始タグで書きます（例：[color=#e86a92][shake]）。送信時に一致した文字に付きます。手で書いたタグが優先され、上のルールほど優先されます。「入力中に知らせる」をオンにしたルールが一致すると入力ウィンドウ下部に表示されますが、そのまま送信できます。
+auto-match-rules = ルール
+auto-match-add = ルールを追加
+auto-match-empty = ルールはまだありません
+auto-match-rule-enabled = このルールを使う
+auto-match-pattern-placeholder = 正規表現（例：\d+ や おやすみ|晚安）
+auto-match-look-placeholder = スタイルのタグ（例：[color=#e86a92][shake]）
+auto-match-ignore-case = 大文字と小文字を区別しない
+auto-match-alert = 入力中に知らせる
+auto-match-remove = ルールを削除
+auto-match-remove-confirm = このルールを削除しますか？
+auto-match-error-pattern = 正規表現に誤りがあります：{ $detail }
+auto-match-error-tag = 認識できないタグ：{ $tag }
+auto-match-error-not-tags = スタイルには開始タグだけを書けます。文字や [wait] などのポイントタグは使えません
+auto-match-alert-chip = 一致：{ $words }
 text-match-add-button = 追加
-text-match-empty = リストは空です
 text-match-remove = 削除
-text-match-count = { $count } 語
-text-match-clear = リストを空にする
-text-match-clear-confirm = NG ワードをすべて削除しますか？
-text-match-alert-chip = NG ワード：{ $words }
 
 ## Wave 2 UI
 onboard-skip-guide = ガイドをスキップ
@@ -1462,6 +1467,7 @@ settings-assets-voice = スタンプと音声
 settings-danmaku-history = コメントと履歴
 settings-stream-extend = 配信と拡張
 settings-subtab-typing = 入力動作
+settings-subtab-auto-match = 自動マッチ
 settings-subtab-hotkeys = ショートカット
 settings-subtab-skins = スキン
 settings-subtab-playback = 再生
