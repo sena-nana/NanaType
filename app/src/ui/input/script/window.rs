@@ -8,6 +8,8 @@ use nanatype_core::script::LineState;
 
 /// Sent lines the outline keeps in view above the current one.
 const OUTLINE_CONTEXT: usize = 1;
+/// Thickness of the progress track under the current line.
+const PROGRESS_H: f32 = 4.0;
 
 /// A line as a full-width row that jumps to it.
 fn line_row(
@@ -182,7 +184,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
                     widget(
                         Stack::row(0.0)
                             .width(LengthSpec::Fill)
-                            .height(LengthSpec::Px(4.0))
+                            .height(LengthSpec::Px(PROGRESS_H))
                             .surface(SemanticColorRole::Border),
                     )
                     .children(widget(

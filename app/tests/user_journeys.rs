@@ -238,7 +238,8 @@ fn collapsible_advanced_expands_and_collapses_on_click() {
     assert!(has_proxy(&f), "clicking toggle reveals Advanced settings");
     let toggle = f.reach(650.0, 480.0, |f| f.keyed("settings-advanced-toggle"));
     f.click(&toggle);
-    f.session.flush().unwrap();
+    // Collapsing animates out: let the exit finish before the rows go.
+    common::settle(&mut f.session);
     assert!(!f.ui.settings_ui.advanced_open.get_untracked());
     assert!(!has_proxy(&f), "clicking toggle again collapses Advanced");
 }

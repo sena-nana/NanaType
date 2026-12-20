@@ -168,7 +168,7 @@ which NanaUI uses to compile its DirectX 12 shaders.
 
 ## Rust crates
 
-The 477 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
+The 520 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
 locked in `Cargo.lock`; NanaType's own crates are left out. Each crate's
 licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt`.
 
@@ -176,21 +176,25 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - encoding_rs 0.8.42 — <https://github.com/hsivonen/encoding_rs>
 
-### (MIT OR Apache-2.0) AND Unicode-3.0 (2)
+### (MIT OR Apache-2.0) AND Unicode-3.0 (3)
 
 - unicode-id-start 1.5.0 — <https://github.com/Boshen/unicode-id-start>
 - unicode-ident 1.0.26 — <https://github.com/dtolnay/unicode-ident>
+- unicode-normalization 0.1.26 — <https://github.com/unicode-rs/unicode-normalization>
 
 ### 0BSD OR Apache-2.0 OR MIT (1)
 
 - adler2 2.0.1 — <https://github.com/oyvindln/adler2>
 
-### Apache-2.0 (14)
+### Apache-2.0 (17)
 
+- ab_glyph 0.2.33 — <https://github.com/alexheretic/ab-glyph>
+- ab_glyph_rasterizer 0.1.10 — <https://github.com/alexheretic/ab-glyph>
 - codespan-reporting 0.13.1 — <https://github.com/brendanzab/codespan>
 - cpal 0.18.2 — <https://github.com/RustAudio/cpal>
 - glutin_wgl_sys 0.6.1 — <https://github.com/rust-windowing/glutin>
 - lzma-rust2 0.23.0 — <https://github.com/hasenbanck/lzma-rust2>
+- owned_ttf_parser 0.25.3 — <https://github.com/alexheretic/owned-ttf-parser>
 - sherpa-onnx 2.0.3 — <https://github.com/k2-fsa/sherpa-onnx>
 - sherpa-onnx-sys 2.0.3 — <https://github.com/k2-fsa/sherpa-onnx>
 - shiguredo_libvpx 2026.2.0-canary.3 — <https://github.com/shiguredo/libvpx-rs>
@@ -233,7 +237,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - rustls 0.23.46 — <https://github.com/rustls/rustls>
 
-### Apache-2.0 OR MIT (263)
+### Apache-2.0 OR MIT (286)
 
 - accesskit 0.25.2 — <https://github.com/AccessKit/accesskit>
 - accesskit_consumer 0.39.2 — <https://github.com/AccessKit/accesskit>
@@ -250,6 +254,8 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - base64 0.22.1 — <https://github.com/marshallpierce/rust-base64>
 - base64 0.23.1 — <https://github.com/marshallpierce/rust-base64>
 - bit-set 0.10.0 — <https://github.com/contain-rs/bit-set>
+- bit-set 0.8.0 — <https://github.com/contain-rs/bit-set>
+- bit-vec 0.8.0 — <https://github.com/contain-rs/bit-vec>
 - bit-vec 0.9.1 — <https://github.com/contain-rs/bit-vec>
 - bitflags 1.3.2 — <https://github.com/bitflags/bitflags>
 - bitflags 2.13.2 — <https://github.com/bitflags/bitflags>
@@ -325,6 +331,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - httparse 1.10.1 — <https://github.com/seanmonstar/httparse>
 - hybrid-array 0.4.15 — <https://github.com/RustCrypto/hybrid-array>
 - i_overlay 9.2.0 — <https://github.com/iShape-Rust/iOverlay>
+- i_triangle 0.53.0 — <https://github.com/iShape-Rust/iTriangle>
 - idna 1.1.0 — <https://github.com/servo/rust-url>
 - idna_adapter 1.2.2 — <https://github.com/hsivonen/idna_adapter>
 - image 0.25.10 — <https://github.com/image-rs/image>
@@ -344,9 +351,6 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - litrs 1.0.0 — <https://github.com/LukasKalbertodt/litrs>
 - lock_api 0.4.14 — <https://github.com/Amanieu/parking_lot>
 - log 0.4.34 — <https://github.com/rust-lang/log>
-- lyon_geom 1.0.19 — <https://github.com/nical/lyon>
-- lyon_path 1.0.19 — <https://github.com/nical/lyon>
-- lyon_tessellation 1.0.22 — <https://github.com/nical/lyon>
 - memmap2 0.9.11 — <https://github.com/RazrFalcon/memmap2-rs>
 - minimal-lexical 0.2.1 — <https://github.com/Alexhuszagh/minimal-lexical>
 - muda 0.21.2 — <https://github.com/tauri-apps/muda>
@@ -359,18 +363,28 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - nana-naga 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-naga-types 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-package 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-path 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-svg-raster 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-text 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-accesskit 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-code-editor 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-core 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-css 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-diagram 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-headless 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-host-desktop 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-input 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-platform 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-renderer 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-runtime 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-scene 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-scene-ir 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-shell 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-view-codegen 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-view-macros 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-ui-view-schema 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
+- nana-ui-widgets 0.1.0-alpha.1 — <https://github.com/sena-nana/NanaUI>
 - nana-wgpu 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-wgpu-core 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
 - nana-wgpu-core-deps-windows-linux-android 30.0.1-nana.1 — <https://github.com/sena-nana/NanaUI>
@@ -407,10 +421,16 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - quick-error 2.0.1 — <http://github.com/tailhook/quick-error>
 - quote 1.0.47 — <https://github.com/dtolnay/quote>
 - rand 0.10.3 — <https://github.com/rust-random/rand>
+- rand 0.8.8 — <https://github.com/rust-random/rand>
 - rand_core 0.10.1 — <https://github.com/rust-random/rand_core>
+- rand_core 0.6.4 — <https://github.com/rust-random/rand>
 - range-alloc 0.1.5 — <https://github.com/gfx-rs/range-alloc>
 - rasterlottie 0.2.4 — <https://github.com/neodyland/rasterlottie>
 - read-fonts 0.41.0 — <https://github.com/googlefonts/fontations>
+- regex 1.13.1 — <https://github.com/rust-lang/regex>
+- regex-automata 0.4.18 — <https://github.com/rust-lang/regex>
+- regex-lite 0.1.9 — <https://github.com/rust-lang/regex>
+- regex-syntax 0.8.11 — <https://github.com/rust-lang/regex>
 - renderdoc-sys 1.1.0 — <https://github.com/ebkalderon/renderdoc-rs>
 - resvg 0.48.1 — <https://github.com/linebender/resvg>
 - rosc 0.10.1 — <https://github.com/klingtnet/rosc>
@@ -448,8 +468,11 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - syn 2.0.119 — <https://github.com/dtolnay/syn>
 - syn 3.0.6 — <https://github.com/dtolnay/syn>
 - sys-locale 0.3.2 — <https://github.com/1Password/sys-locale>
+- system-fonts 0.1.2 — <https://github.com/yijehyung/system-fonts>
 - tar 0.4.46 — <https://github.com/composefs/tar-rs>
+- thiserror 1.0.69 — <https://github.com/dtolnay/thiserror>
 - thiserror 2.0.20 — <https://github.com/dtolnay/thiserror>
+- thiserror-impl 1.0.69 — <https://github.com/dtolnay/thiserror>
 - thiserror-impl 2.0.20 — <https://github.com/dtolnay/thiserror>
 - time 0.3.55 — <https://github.com/time-rs/time>
 - time-core 0.1.9 — <https://github.com/time-rs/time>
@@ -467,6 +490,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - typenum 1.20.1 — <https://github.com/paholg/typenum>
 - unic-langid 0.9.6 — <https://github.com/zbraniecki/unic-locale>
 - unic-langid-impl 0.9.6 — <https://github.com/zbraniecki/unic-locale>
+- unicase 2.10.0 — <https://github.com/seanmonstar/unicase>
 - unicode-bidi 0.3.18 — <https://github.com/servo/unicode-bidi>
 - unicode-script 0.5.8 — <https://github.com/unicode-rs/unicode-script>
 - unicode-segmentation 1.13.3 — <https://github.com/unicode-rs/unicode-segmentation>
@@ -493,9 +517,12 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - windows-numerics 0.3.1 — <https://github.com/microsoft/windows-rs>
 - windows-result 0.4.1 — <https://github.com/microsoft/windows-rs>
 - windows-strings 0.5.1 — <https://github.com/microsoft/windows-rs>
+- windows-sys 0.52.0 — <https://github.com/microsoft/windows-rs>
 - windows-sys 0.61.2 — <https://github.com/microsoft/windows-rs>
+- windows-targets 0.52.6 — <https://github.com/microsoft/windows-rs>
 - windows-threading 0.2.1 — <https://github.com/microsoft/windows-rs>
 - windows-version 0.1.7 — <https://github.com/microsoft/windows-rs>
+- windows_x86_64_msvc 0.52.6 — <https://github.com/microsoft/windows-rs>
 - zeno 0.3.3 — <https://github.com/dfrg/zeno>
 - zeroize 1.9.0 — <https://github.com/RustCrypto/utils>
 
@@ -598,13 +625,14 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - rustls-webpki 0.103.15 — <https://github.com/rustls/webpki>
 - untrusted 0.9.0 — <https://github.com/briansmith/untrusted>
 
-### MIT (79)
+### MIT (95)
 
 - block2 0.6.2 — <https://github.com/madsmtm/objc2>
 - bytes 1.12.1 — <https://github.com/tokio-rs/bytes>
 - castaway 0.2.4 — <https://github.com/sagebind/castaway>
 - color_quant 1.1.0 — <https://github.com/image-rs/color_quant>
 - compact_str 0.10.0 — <https://github.com/ParkMyCar/compact_str>
+- core_maths 0.1.1 — <https://github.com/robertbastian/core_maths>
 - cow-utils 0.1.3 — <https://github.com/RReverser/cow-utils-rs>
 - data-encoding 2.11.1 — <https://github.com/ia0/data-encoding>
 - deflate64 0.1.12 — <https://github.com/anatawa12/deflate64-rs>
@@ -613,9 +641,10 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - ebml-iterable-specification 0.4.0 — <https://github.com/austinleroy/ebml-iterable>
 - ebml-iterable-specification-derive 0.4.0 — <https://github.com/austinleroy/ebml-iterable>
 - extended 0.1.0 — <https://github.com/depp/extended-rs>
+- fancy-regex 0.14.0 — <https://github.com/fancy-regex/fancy-regex>
 - fax 0.2.7 — <https://github.com/pdf-rs/fax>
 - float-cmp 0.9.0 — <https://github.com/mikedilger/float-cmp>
-- float_next_after 1.0.0 — <https://gitlab.com/bronsonbdevost/next_afterf>
+- fontdb 0.23.0 — <https://github.com/RazrFalcon/fontdb>
 - fontdb 0.24.0 — <https://github.com/RazrFalcon/fontdb>
 - generic-array 0.14.7 — <https://github.com/fizyk20/generic-array>
 - harfrust 0.12.0 — <https://github.com/harfbuzz/harfrust>
@@ -645,11 +674,25 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - oxc_span 0.162.0 — <https://github.com/oxc-project/oxc>
 - oxc_str 0.162.0 — <https://github.com/oxc-project/oxc>
 - oxc_syntax 0.162.0 — <https://github.com/oxc-project/oxc>
+- phf 0.11.3 — <https://github.com/rust-phf/rust-phf>
 - phf 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_generator 0.11.3 — <https://github.com/rust-phf/rust-phf>
 - phf_generator 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_macros 0.11.3 — <https://github.com/rust-phf/rust-phf>
 - phf_macros 0.14.0 — <https://github.com/rust-phf/rust-phf>
+- phf_shared 0.11.3 — <https://github.com/rust-phf/rust-phf>
 - phf_shared 0.14.0 — <https://github.com/rust-phf/rust-phf>
 - pico-args 0.5.0 — <https://github.com/RazrFalcon/pico-args>
+- pulldown-cmark 0.13.6 — <https://github.com/raphlinus/pulldown-cmark>
+- ratex-font 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-font-loader 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-katex-fonts 0.1.16 — <https://github.com/erweixin/RaTeX>
+- ratex-layout 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-lexer 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-parser 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-svg 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-types 0.1.14 — <https://github.com/erweixin/RaTeX>
+- ratex-unicode-font 0.1.16 — <https://github.com/erweixin/RaTeX>
 - realfft 3.5.0 — <https://github.com/HEnquist/realfft>
 - rgb 0.8.53 — <https://github.com/kornelski/rust-rgb>
 - rmp 0.8.15 — <https://github.com/3Hren/msgpack-rust>

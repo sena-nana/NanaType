@@ -154,6 +154,52 @@
       "oxc-LICENSE.txt"
     ]
   },
+  "ratex-font": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-font-loader": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-katex-fonts": {
+    "upstream": [
+      "RaTeX-LICENSE.txt",
+      "RaTeX-KaTeX-fonts-OFL.txt"
+    ]
+  },
+  "ratex-layout": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-lexer": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-parser": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-svg": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-types": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
+  "ratex-unicode-font": {
+    "upstream": [
+      "RaTeX-LICENSE.txt"
+    ]
+  },
   "realfft": {
     "upstream": [
       "realfft-LICENSE.txt"

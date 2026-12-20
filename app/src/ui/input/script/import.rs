@@ -8,6 +8,18 @@ use nanatype_core::script::{LONG_LINE_CHARS, Piece, SplitRules, split};
 
 const PREVIEW_MAX: usize = 200;
 const SIDE_BY_SIDE: f32 = 660.0;
+/// Least height of a split rule's label beside its switch.
+const RULE_TEXT_MIN_H: f32 = 36.0;
+/// Padding of the rule switch row, across and down.
+const RULE_PAD: (f32, f32) = (14.0, 1.0);
+/// Padding of one previewed line, across and down.
+const LINE_PAD: (f32, f32) = (5.0, 8.0);
+/// Height of a page tab.
+const TAB_H: f32 = 32.0;
+/// Thickness of the line under a page tab.
+const TAB_UNDERLINE_H: f32 = 2.0;
+/// Height of the tab strip and of the preview's heading row.
+const HEADER_H: f32 = 34.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -94,7 +106,7 @@ fn rule(
     let l = Arc::make_mut(&mut style.layout);
     grow_shrink(l);
     l.width = Some(LengthSpec::Px(0.0));
-    l.min_height = Some(LengthSpec::Px(36.0));
+    l.min_height = Some(LengthSpec::Px(RULE_TEXT_MIN_H));
     l.padding_right = Some(LengthSpec::Px(gap::CONTROL));
     let text = widget(
         Button::new("")
@@ -127,7 +139,7 @@ fn rule(
     );
     widget(
         Stack::row(0.0)
-            .padding_xy(14.0, 1.0)
+            .padding_xy(RULE_PAD.0, RULE_PAD.1)
             .width(LengthSpec::Fill)
             .align(AlignSpec::Center),
     )
@@ -334,7 +346,7 @@ fn preview(ctx: Import) -> AnyView {
                     rows.push(
                         widget(
                             Stack::row(0.0)
-                                .padding_xy(5.0, 8.0)
+                                .padding_xy(LINE_PAD.0, LINE_PAD.1)
                                 .width(LengthSpec::Fill)
                                 .align(AlignSpec::Start)
                                 .with_layout(|l| {
@@ -383,7 +395,7 @@ fn tab(ctx: Import, page: Page, key: &'static str, title: String) -> AnyView {
     };
     let mut style = NodeStyle::default();
     let l = Arc::make_mut(&mut style.layout);
-    l.height = Some(LengthSpec::Px(32.0));
+    l.height = Some(LengthSpec::Px(TAB_H));
     l.width = Some(LengthSpec::Fill);
     l.min_width = Some(LengthSpec::Px(0.0));
     widget(
@@ -404,7 +416,7 @@ fn tab(ctx: Import, page: Page, key: &'static str, title: String) -> AnyView {
             widget(
                 Stack::row(0.0)
                     .width(LengthSpec::Fill)
-                    .height(LengthSpec::Px(2.0))
+                    .height(LengthSpec::Px(TAB_UNDERLINE_H))
                     .surface(if *active {
                         Color::Accent
                     } else {
@@ -465,7 +477,7 @@ fn import_body(ctx: Import) -> AnyView {
     let count_text = move |n: usize| ui.tr("script-preview-count", &[("count", n.into())]);
     let tabs = widget(
         Stack::row(0.0)
-            .height(LengthSpec::Px(34.0))
+            .height(LengthSpec::Px(HEADER_H))
             .width(LengthSpec::Fill)
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
@@ -531,7 +543,7 @@ fn import_body(ctx: Import) -> AnyView {
                     widget(column().gap_step(gap::step::CONTROL)).children((
                         widget(
                             Stack::row(0.0)
-                                .height(LengthSpec::Px(34.0))
+                                .height(LengthSpec::Px(HEADER_H))
                                 .width(LengthSpec::Fill)
                                 .align(AlignSpec::Center),
                         )

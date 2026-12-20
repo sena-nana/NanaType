@@ -19,6 +19,8 @@ version of that name):
 | `oxc-LICENSE.txt` | <https://github.com/oxc-project/oxc/blob/crates_v0.162.0/LICENSE> |
 | `ebml-iterable-LICENSE.txt` | <https://github.com/austinleroy/ebml-iterable/blob/master/LICENSE> |
 | `iKeySort-LICENSE.txt` | <https://github.com/iShape-Rust/iKeySort/blob/main/LICENSE> |
+| `RaTeX-LICENSE.txt` | <https://github.com/erweixin/RaTeX/blob/v0.1.16/LICENSE> (the `ratex-*` crates) |
+| `RaTeX-KaTeX-fonts-OFL.txt` | <https://github.com/erweixin/RaTeX/blob/v0.1.16/crates/ratex-katex-fonts/fonts/OFL.txt> (the KaTeX fonts `ratex-katex-fonts` embeds; its `fonts/FONT_NOTICE.txt` names this file, which the package leaves out) |
 | `realfft-LICENSE.txt` | <https://github.com/HEnquist/realfft/blob/master/LICENSE> |
 | `Symphonia-LICENSE.txt` | <https://github.com/pdeljanov/Symphonia/blob/v0.5.5/LICENSE> (MPL-2.0) |
 | `tabler-icons-LICENSE.txt` | <https://github.com/tabler/tabler-icons/blob/v3.46.0/LICENSE> (the icons in `nana-icons-tabler`) |

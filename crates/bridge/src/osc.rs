@@ -73,16 +73,15 @@ impl OscSender {
         thread::Builder::new()
             .name("nanatype-osc".into())
             .spawn(move || {
-                let target = match nanatype_net::resolve_addrs_ipv4_first(
-                    &worker_cfg.host,
-                    worker_cfg.port,
-                ) {
-                    Ok(addrs) => addrs[0],
-                    Err(fault) => {
-                        status(BridgeStatus::Error(Sink::Osc, fault));
-                        return;
-                    }
-                };
+                let target =
+                    match nanatype_net::resolve_addrs_ipv4_first(&worker_cfg.host, worker_cfg.port)
+                    {
+                        Ok(addrs) => addrs[0],
+                        Err(fault) => {
+                            status(BridgeStatus::Error(Sink::Osc, fault));
+                            return;
+                        }
+                    };
                 let bind = if target.is_ipv6() {
                     "[::]:0"
                 } else {
