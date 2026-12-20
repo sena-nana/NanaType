@@ -130,7 +130,7 @@ fn separate_danmaku_settings_rows_leave_their_copy_room() {
     check_pages(
         &[
             settings::SettingsRoute::DanmakuHistory(settings::DanmakuHistoryTab::History),
-            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Windows),
+            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Components),
             settings::SettingsRoute::Stream(settings::StreamTab::Output),
         ],
         |s| {
@@ -289,7 +289,7 @@ fn settings_cards_omit_internal_separators() {
 fn single_line_settings_rows_keep_uniform_pitch() {
     use nanatype::ui::{InputPopupPanel, input};
 
-    // 1. Settings window single-line rows (LookPlayback[Windows] card mixes Switch, Select,
+    // 1. Settings window single-line rows (a component's Window card mixes Switch, Select,
     //    and Size inputs; About mixes text/badge/button rows) keep uniform compact control heights
     //    and single-line row pitch.
     let mut s = Settings::default();
@@ -298,8 +298,11 @@ fn single_line_settings_rows_keep_uniform_pitch() {
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Windows,
+            settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui
+        .component
+        .set(Some(nanatype::windows::OverlayId::Display));
     let mut settings_session =
         common::session()
             .themed(false)
@@ -309,18 +312,10 @@ fn single_line_settings_rows_keep_uniform_pitch() {
         settings_session.flush().unwrap();
     }
     let win_nodes = settings_session.accessibility_dump();
-    let display_title = ui.now_t("windows-display");
+    // The Display's own page: each control is named by its row.
     let target_names: Vec<String> = ["windows-visible", "windows-lock", "windows-on-top"]
         .into_iter()
-        .map(|key| {
-            ui.tr(
-                "windows-cell-name",
-                &[
-                    ("setting", ui.now_t(key).into()),
-                    ("window", display_title.clone().into()),
-                ],
-            )
-        })
+        .map(|key| ui.now_t(key))
         .collect();
     let mut win_controls: Vec<(f32, f32)> = target_names
         .iter()
@@ -333,7 +328,7 @@ fn single_line_settings_rows_keep_uniform_pitch() {
                         && n.bounds.width > 0.0
                         && n.bounds.height > 0.0
                 })
-                .unwrap_or_else(|| panic!("missing LookPlayback[3] control {name:?}"));
+                .unwrap_or_else(|| panic!("missing Display window control {name:?}"));
             (n.bounds.y + n.bounds.height / 2.0, n.bounds.height)
         })
         .collect();

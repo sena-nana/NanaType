@@ -777,6 +777,8 @@ pub enum WindowMsg {
     },
     /// The live-platforms page, open at this platform.
     SettingsPlatform(crate::ui::sources::PlatformTab),
+    /// Appearance & Playback → Components, open at this component's page.
+    SettingsComponent(crate::windows::OverlayId),
     /// A second instance asked us to come forward.
     SecondInstance,
     /// The monitor layout was read.

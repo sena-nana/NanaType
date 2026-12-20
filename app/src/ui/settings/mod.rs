@@ -79,20 +79,20 @@ impl TypingHotkeysTab {
 pub enum LookPlaybackTab {
     #[default]
     Skins,
+    Components,
     Playback,
     Sound,
-    Windows,
 }
 
 impl LookPlaybackTab {
-    pub const ALL: &'static [Self] = &[Self::Skins, Self::Playback, Self::Sound, Self::Windows];
+    pub const ALL: &'static [Self] = &[Self::Skins, Self::Components, Self::Playback, Self::Sound];
 
     pub const fn label_key(self) -> &'static str {
         match self {
             Self::Skins => "settings-subtab-skins",
+            Self::Components => "settings-subtab-components",
             Self::Playback => "settings-subtab-playback",
             Self::Sound => "settings-subtab-sound",
-            Self::Windows => "settings-subtab-windows",
         }
     }
 }
@@ -185,9 +185,9 @@ impl SettingsRoute {
         Self::TypingHotkeys(TypingHotkeysTab::AutoMatch),
         Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
         Self::LookPlayback(LookPlaybackTab::Skins),
+        Self::LookPlayback(LookPlaybackTab::Components),
         Self::LookPlayback(LookPlaybackTab::Playback),
         Self::LookPlayback(LookPlaybackTab::Sound),
-        Self::LookPlayback(LookPlaybackTab::Windows),
         Self::AssetsVoice(AssetsVoiceTab::Stickers),
         Self::AssetsVoice(AssetsVoiceTab::Phrases),
         Self::AssetsVoice(AssetsVoiceTab::Voice),
@@ -290,9 +290,9 @@ impl Page {
             ],
             Self::LookPlayback => &[
                 SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+                SettingsRoute::LookPlayback(LookPlaybackTab::Components),
                 SettingsRoute::LookPlayback(LookPlaybackTab::Playback),
                 SettingsRoute::LookPlayback(LookPlaybackTab::Sound),
-                SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
             ],
             Self::AssetsVoice => &[
                 SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
@@ -438,6 +438,7 @@ fn nav_playbook(ui: Ui) -> AnyView {
             ui.input.playbook_open.set(true);
             ui.settings_ui.search.set(String::new());
             ui.settings_ui.skins_library.set(false);
+            ui.settings_ui.component.set(None);
         })
         .into_any()
 }
@@ -558,7 +559,7 @@ fn sidebar(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn header_bar(ui: Ui, back: Option<AnyView>, title_key: &str, right: Option<AnyView>) -> AnyView {
+fn header_bar(back: Option<AnyView>, title: String, right: Option<AnyView>) -> AnyView {
     widget(
         Stack::column(0.0)
             .surface(SemanticColorRole::Surface)
@@ -575,8 +576,7 @@ fn header_bar(ui: Ui, back: Option<AnyView>, title_key: &str, right: Option<AnyV
         )
         .children((
             back,
-            widget(crate::ui::kit::grow_column(gap::HAIR))
-                .children(controls::heading(ui, title_key)),
+            widget(crate::ui::kit::grow_column(gap::HAIR)).children(Type::PageTitle.view(title)),
             right,
         )),
         crate::ui::kit::rule(),
@@ -585,7 +585,7 @@ fn header_bar(ui: Ui, back: Option<AnyView>, title_key: &str, right: Option<AnyV
 }
 
 fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
-    header_bar(ui, None, title_key, right)
+    header_bar(None, ui.now_t(title_key), right)
 }
 
 /// A page's fixed header: its title, its page-wide actions on the right, a
@@ -593,8 +593,9 @@ fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
 /// back button to it.
 fn page_header(ui: Ui, route: SettingsRoute) -> AnyView {
     let sub = pages::subpage(ui, route);
-    let title = sub.map_or_else(|| pages::title_key(ui, route), |(title, _)| title);
-    let back = sub.map(|(_, back)| {
+    let back = sub.as_ref().map(|&(_, back)| back);
+    let title = sub.map_or_else(|| ui.now_t(pages::title_key(ui, route)), |(title, _)| title);
+    let back = back.map(|back| {
         let label = ui.now_t(back);
         widget(
             IconButton::new(ti::ARROW_LEFT, label.clone())
@@ -605,7 +606,7 @@ fn page_header(ui: Ui, route: SettingsRoute) -> AnyView {
         .on(move |_: &Activate| pages::close_subpage(ui, route))
         .into_any()
     });
-    header_bar(ui, back, title, pages::actions(ui, route))
+    header_bar(back, title, pages::actions(ui, route))
 }
 
 /// A setting another view can open Settings at: its route, then scrolled so
@@ -617,6 +618,29 @@ pub struct SettingsAnchor {
     pub advanced: bool,
     /// The stable node key suffix (`anchor:<anchor_id>`) to bring into view.
     pub anchor_id: &'static str,
+    /// The component whose own page holds the setting, under Components.
+    pub component: Option<BuiltinComponent>,
+}
+
+/// A built-in component, whose own page a [`SettingsAnchor`] can open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinComponent {
+    Display,
+    History,
+    Danmaku,
+    Lyrics,
+}
+
+impl BuiltinComponent {
+    pub fn overlay(self) -> crate::windows::OverlayId {
+        use crate::windows::OverlayId;
+        match self {
+            Self::Display => OverlayId::Display,
+            Self::History => OverlayId::History,
+            Self::Danmaku => OverlayId::Danmaku,
+            Self::Lyrics => OverlayId::Lyrics,
+        }
+    }
 }
 
 /// How long a reveal waits for its page to lay out (and an advanced section
@@ -626,17 +650,19 @@ const REVEAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const REVEAL_LEAD: f32 = 96.0;
 
 impl SettingsAnchor {
-    /// Appearance & Playback → Windows → custom scene overlays.
+    /// Appearance & Playback → Components: the components in use.
     pub const CUSTOM_OVERLAYS: Self = Self {
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
-        anchor_id: "windows-custom-section",
+        anchor_id: "components",
+        component: None,
     };
-    /// Appearance & Playback → Windows → advanced: each overlay's capture background.
+    /// Appearance & Playback → Components → the dialogue: its capture background.
     pub const WINDOW_CAPTURE: Self = Self {
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
-        advanced: true,
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+        advanced: false,
         anchor_id: "windows-background",
+        component: Some(BuiltinComponent::Display),
     };
 
     /// The assembly key (`"anchor:<anchor_id>"`) attached to the target node.
@@ -649,6 +675,9 @@ impl SettingsAnchor {
         ui.settings_ui
             .reveal
             .set(Some((self, std::time::Instant::now())));
+        ui.settings_ui
+            .component
+            .set(self.component.map(BuiltinComponent::overlay));
         Msg::Window(WindowMsg::SettingsTarget {
             route: self.route,
             advanced: self.advanced,
@@ -768,11 +797,12 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                         ui.settings_ui.route.get(),
                         ui.chrome.locale.get(),
                         ui.settings_ui.skins_library.get(),
+                        pages::open_component(ui),
                         ui.input.playbook_open.get(),
                         ui.settings_ui.search.get(),
                     )
                 },
-                move |(route, _, _, playbook, query)| {
+                move |(route, _, _, _, playbook, query)| {
                     let trimmed = query.trim();
                     let (header, content) = if !trimmed.is_empty() {
                         let clear = widget(

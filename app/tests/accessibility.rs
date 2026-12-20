@@ -107,7 +107,7 @@ fn a_settings_row_names_its_control_by_its_label() {
 }
 
 #[test]
-fn a_window_setting_is_named_by_its_row_and_window() {
+fn a_component_switch_is_named_by_its_component() {
     let ui = Ui::new(
         Arc::new(Settings::default()),
         common::skin("nanatype.halo"),
@@ -116,7 +116,7 @@ fn a_window_setting_is_named_by_its_row_and_window() {
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Windows,
+            settings::LookPlaybackTab::Components,
         ));
     let mut session =
         common::session()
@@ -126,17 +126,21 @@ fn a_window_setting_is_named_by_its_row_and_window() {
     for _ in 0..4 {
         session.flush().unwrap();
     }
-    let labels: Vec<_> = session
-        .accessibility_dump()
-        .into_iter()
-        .filter_map(|n| n.label)
-        .collect();
-    for name in ["Always on top: History", "Interaction: Display"] {
+    // Every row's switch shows its own component's window, so the row's
+    // name is the switch's; the arrow beside it says whose settings it opens.
+    let dump = session.accessibility_dump();
+    for name in ["Display", "History"] {
         assert!(
-            labels.iter().any(|l| l == name),
-            "no {name:?} in {labels:?}"
+            dump.iter()
+                .any(|n| n.role == "switch" && n.label.as_deref() == Some(name)),
+            "no switch named {name:?}"
         );
     }
+    assert!(
+        dump.iter()
+            .any(|n| n.label.as_deref() == Some("Open Display settings")),
+        "no way into the Display's page"
+    );
 }
 
 #[test]

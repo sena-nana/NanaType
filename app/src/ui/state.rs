@@ -124,6 +124,9 @@ pub struct SettingsUi {
     /// The Skins page shows its skin library, a page under it, instead of
     /// the page itself; navigating to a page closes it.
     pub skins_library: Signal<bool>,
+    /// The component whose own page shows under Components in place of the
+    /// list; navigating to a page closes it.
+    pub component: Signal<Option<crate::windows::OverlayId>>,
     /// The character menu at the top of Appearance & Playback is open: its
     /// own trigger, and every "edit characters" link elsewhere, open it.
     pub character_menu: Signal<bool>,
@@ -312,6 +315,7 @@ impl Ui {
                 advanced_open: settings_advanced_open,
                 skins_grid: signal(true),
                 skins_library: signal(false),
+                component: signal(None),
                 character_menu: signal(false),
                 packages_filter: signal(plugins::PackageFilter::All),
                 recording: signal(None),

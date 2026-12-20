@@ -21,7 +21,7 @@ pub use fields::{
     slider, split_terms, switch, term_add_field, text,
 };
 pub use layout::{
-    anchor, anchor_row, button, collapsible_advanced, empty_row, heading, info_tip, primary, row,
+    anchor, anchor_row, button, collapsible_advanced, empty_row, info_tip, primary, row,
     row_live_hint, row_live_notice, row_status, row_status_text, row_tip, section, section_tools,
     section_with, subheading, toggled_section, tool, when_on,
 };

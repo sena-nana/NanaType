@@ -344,6 +344,47 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     }
     ui.settings_ui.skins_grid.set(true);
     ui.settings_ui.skins_library.set(false);
+
+    // Components: the list with lyrics on and a scene added, then the
+    // dialogue's page and the scene's, each under the list in its place.
+    let mut with_components = settings.clone();
+    with_components.lyrics.enabled = true;
+    with_components
+        .overlays
+        .custom
+        .push(nanatype_settings::SceneOverlayConfig {
+            id: "scene-1".into(),
+            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
+            ..Default::default()
+        });
+    ui.chrome.settings.set(Arc::new(with_components));
+    ui.settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Components,
+        ));
+    for (name, component, h) in [
+        ("settings-Components", None, 660),
+        (
+            "settings-Component-Display",
+            Some(nanatype::windows::OverlayId::Display),
+            900,
+        ),
+        (
+            "settings-Component-Scene",
+            Some(nanatype::windows::OverlayId::Custom("scene-1".into())),
+            900,
+        ),
+    ] {
+        ui.settings_ui.component.set(component);
+        shot(name, out, 920, h, theme.clone(), |doc, id| {
+            doc.context_mut()
+                .mount_view_root(id, move || settings::settings_window(ui))
+                .unwrap();
+        });
+    }
+    ui.settings_ui.component.set(None);
+    ui.chrome.settings.set(Arc::new(settings.clone()));
 }
 
 /// The input window with nothing typed.

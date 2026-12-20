@@ -1524,8 +1524,8 @@ fn render_all_scenes_for_visual_review() {
         }
     });
 
-    // 6g. Settings → Look → Windows: a custom overlay's template params, and
-    // flipping one writes it to that overlay's settings.
+    // 6g. Settings → Look → Components → a custom scene's page: its template
+    // params, and flipping one writes it to that scene's settings.
     run_capture("12f_settings_overlay_params", || {
         let mut s = common::compact_settings();
         let mut cfg = SceneOverlayConfig {
@@ -1544,8 +1544,11 @@ fn render_all_scenes_for_visual_review() {
         ui.settings_ui
             .route
             .set(settings::SettingsRoute::LookPlayback(
-                settings::LookPlaybackTab::Windows,
+                settings::LookPlaybackTab::Components,
             ));
+        ui.settings_ui
+            .component
+            .set(Some(nanatype::windows::OverlayId::Custom("ticker".into())));
         let mut session =
             common::session()
                 .scale(SCALE)
@@ -1763,7 +1766,7 @@ fn render_all_scenes_for_visual_review() {
         });
     }
 
-    // 7c. Settings -> Windows page with 2 custom scene overlays
+    // 7c. Settings -> Components page with 2 custom scenes
     run_capture("12c_settings_windows_custom", || {
         let mut s = common::compact_settings();
         let mut c1 = SceneOverlayConfig {
@@ -1794,7 +1797,7 @@ fn render_all_scenes_for_visual_review() {
         ui.settings_ui
             .route
             .set(settings::SettingsRoute::LookPlayback(
-                settings::LookPlaybackTab::Windows,
+                settings::LookPlaybackTab::Components,
             ));
         let mut session = common::session()
             .themed(true)

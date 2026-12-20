@@ -20,6 +20,7 @@ mod auto_match;
 mod backup;
 mod characters;
 mod chat_panel;
+mod components;
 mod general;
 mod history;
 mod hotkeys;
@@ -33,14 +34,13 @@ mod playback;
 pub(crate) mod skin_grid;
 mod skins;
 mod speech;
-mod windows;
 
 pub use self::about::font_licence_panel;
 pub use self::backup::import_dialog;
 pub use self::characters::open as open_characters;
+pub(crate) use self::components::{component_name, scene_template_params, scene_templates};
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
-pub(crate) use self::windows::{scene_template_params, scene_templates};
 
 use self::about::controls;
 
@@ -137,6 +137,10 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
         SettingsRoute::LookPlayback(tab) => {
             if tab == LookPlaybackTab::Skins && ui.settings_ui.skins_library.get_untracked() {
                 skins::library(ui)
+            } else if let Some(id) =
+                open_component(ui).filter(|_| tab == LookPlaybackTab::Components)
+            {
+                components::detail(ui, id)
             } else {
                 let content = match tab {
                     LookPlaybackTab::Skins => crate::ui::kit::sections((
@@ -149,12 +153,12 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
                     )),
                     LookPlaybackTab::Playback => playback::playback(ui),
                     LookPlaybackTab::Sound => playback::sound(ui),
-                    LookPlaybackTab::Windows => crate::ui::kit::sections((
-                        windows::windows(ui),
+                    LookPlaybackTab::Components => crate::ui::kit::sections((
+                        components::components(ui),
                         collapsible_advanced(
                             ui,
                             "settings-advanced-title",
-                            windows::windows_advanced(ui),
+                            components::components_advanced(ui),
                         ),
                     )),
                 };
@@ -219,18 +223,37 @@ pub fn title_key(_ui: Ui, route: SettingsRoute) -> &'static str {
     route.page().label_key()
 }
 
+/// The component whose page is open in place of the Components list, while
+/// it is still in use.
+pub fn open_component(ui: Ui) -> Option<crate::windows::OverlayId> {
+    ui.settings_ui
+        .component
+        .get()
+        .filter(|id| ui.chrome.settings.with(|s| components::in_use_now(s, id)))
+}
+
 /// The page under `route` that is open in its place, if one is: its title
-/// key and its back button's label key.
-pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(&'static str, &'static str)> {
-    (route == SettingsRoute::LookPlayback(LookPlaybackTab::Skins)
-        && ui.settings_ui.skins_library.get_untracked())
-    .then_some(("skins-library", "skins-library-back"))
+/// and its back button's label key.
+pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(String, &'static str)> {
+    match route {
+        SettingsRoute::LookPlayback(LookPlaybackTab::Skins)
+            if ui.settings_ui.skins_library.get_untracked() =>
+        {
+            Some((ui.now_t("skins-library"), "skins-library-back"))
+        }
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components) => {
+            nana_ui::runtime::view::untrack(|| open_component(ui))
+                .map(|id| (component_name(ui, &id), "components-back"))
+        }
+        _ => None,
+    }
 }
 
 /// Back from the page under `route` to `route` itself.
 pub fn close_subpage(ui: Ui, route: SettingsRoute) {
     if route.page() == Page::LookPlayback {
         ui.settings_ui.skins_library.set(false);
+        ui.settings_ui.component.set(None);
     }
 }
 
@@ -245,6 +268,10 @@ pub fn actions(ui: Ui, route: SettingsRoute) -> Option<AnyView> {
             }))
         }
         SettingsRoute::LookPlayback(LookPlaybackTab::Skins) => Some(skins::library_button(ui)),
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components) => {
+            let open = nana_ui::runtime::view::untrack(|| open_component(ui));
+            open.is_none().then(|| components::add_menu(ui))
+        }
         SettingsRoute::DanmakuHistory(DanmakuHistoryTab::ChatPanel) => {
             Some(tool(ui, ti::MESSAGES, "chat-open-panel", || {
                 Msg::Chat(ChatMsg::Show)
@@ -254,8 +281,8 @@ pub fn actions(ui: Ui, route: SettingsRoute) -> Option<AnyView> {
             Some(crate::ui::kit::hstack((
                 history::page_link(
                     ui,
-                    SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
-                    "settings-subtab-windows",
+                    SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+                    "settings-subtab-components",
                 ),
                 history::page_link(
                     ui,

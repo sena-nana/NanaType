@@ -22,11 +22,6 @@ pub fn anchor_row(id: &'static str, row: Row) -> Row {
     Row::inset(keyed(format!("anchor:{id}"), row))
 }
 
-/// A page's title.
-pub fn heading(ui: Ui, key: &str) -> AnyView {
-    Type::PageTitle.view(ui.now_t(key))
-}
-
 /// A heading inside a card, below the page title.
 pub fn subheading(ui: Ui, key: &str) -> AnyView {
     Type::Strong.view(ui.now_t(key))

@@ -830,7 +830,7 @@ layout = { padding = [12, 16, 48, 32], decor = [] }
 
 竖排中的内嵌姓名标签仍是一个播放单位，字形使用同一字体引擎的已注册字体与回退。静态标签、图片和动态贴纸保留物理宽高比；输入编辑器和历史记录继续使用原来的标签排版。
 
-竖排时姓名框默认站在右侧、先于第一列；设置 › 窗口 › 展示框的“竖排姓名框”可改为左侧，跟在最后一列之后。皮肤钉在右边缘的姓名框（如竖版布局常用的 `anchor = "top_right"`）随之钉到左边缘：锚点左右翻转，`offset` 横向取反，正文左右 `padding` 互换；其余姓名框本就排在列中，只换到另一端。
+竖排时姓名框默认站在右侧、先于第一列；设置 › 外观与播放 › 组件 › 展示框 › 高级选项的“竖排姓名框”可改为左侧，跟在最后一列之后。皮肤钉在右边缘的姓名框（如竖版布局常用的 `anchor = "top_right"`）随之钉到左边缘：锚点左右翻转，`offset` 横向取反，正文左右 `padding` 互换；其余姓名框本就排在列中，只换到另一端。
 
 竖版与窄窗使用各皮肤的原版材质、轮廓和装饰资源：羊皮纸保留纸浆纤维与四角卷草，水墨保留宣纸、竹枝和印章，樱花保留原枝条，终端、夜色和像素保留各自状态图元。原来没有的通用花纹、侧栏和轨道不作为替代装饰；Citrus 竖版只保留底部斜切包装，不再重复横版左侧色带。极小窗口按声明选择 minimal 变体，只减少独立小物件，纹理和边框始终保留。选择皮肤时准备当前静态预览，只有显式播放才启动动效。
 
@@ -1092,7 +1092,7 @@ notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
 
 ### 让用户调整模板：`defineParams` 与动态属性绑定
 
-模板可以在 `<script setup>` 中使用 `defineParams({ ... })`（支持 `number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`definePresets` 排序分组），用户在「设置 → 外观与播放 → 窗口」里该自定义叠加层下的「模板参数」中调整，改动立即保存到这个叠加层。除了在文本插值和 `v-if` 条件里读取 `param.<id>`，外观与布局属性（如 `:size="param.size"`、`:gap="param.gap"`、`speed`、`reverse`、`max-items` 等）也会编译为强类型的 `TypedParamBinding` 绑定点：
+模板可以在 `<script setup>` 中使用 `defineParams({ ... })`（支持 `number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`definePresets` 排序分组），用户在「设置 → 外观与播放 → 组件」里打开这个自定义场景的页面调整模板参数，改动立即保存到这个场景。除了在文本插值和 `v-if` 条件里读取 `param.<id>`，外观与布局属性（如 `:size="param.size"`、`:gap="param.gap"`、`speed`、`reverse`、`max-items` 等）也会编译为强类型的 `TypedParamBinding` 绑定点：
 
 ```vue
 <script setup>

@@ -50,20 +50,21 @@ impl Action {
         use crate::msg::SettingsMsg;
         match self {
             Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
-            Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
-                route: match &target {
-                    OverlayId::Lyrics => crate::ui::settings::SettingsRoute::Stream(
+            Self::AdjustSkin => match &target {
+                OverlayId::Lyrics => Msg::Window(WindowMsg::SettingsTarget {
+                    route: crate::ui::settings::SettingsRoute::Stream(
                         crate::ui::settings::StreamTab::Lyrics,
                     ),
-                    OverlayId::Custom(_) => crate::ui::settings::SettingsRoute::LookPlayback(
-                        crate::ui::settings::LookPlaybackTab::Windows,
-                    ),
-                    _ => crate::ui::settings::SettingsRoute::LookPlayback(
+                    advanced: false,
+                }),
+                OverlayId::Custom(_) => Msg::Window(WindowMsg::SettingsComponent(target)),
+                _ => Msg::Window(WindowMsg::SettingsTarget {
+                    route: crate::ui::settings::SettingsRoute::LookPlayback(
                         crate::ui::settings::LookPlaybackTab::Skins,
                     ),
-                },
-                advanced: false,
-            }),
+                    advanced: false,
+                }),
+            },
             Self::VerticalText => {
                 let cur = target
                     .window_config(settings)

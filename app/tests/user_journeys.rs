@@ -1123,18 +1123,15 @@ fn anchored(f: &Fixture, key: &str) -> Option<AccessibilityDumpNode> {
 }
 
 #[test]
-fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
-    let mut f = Fixture::new(
-        Locale::ZhCn,
-        false,
-        SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
-    );
-    f.session.flush().unwrap();
-    let start = titled(&f, "windows-custom-section").unwrap().bounds;
-    assert!(start.y >= 480.0, "section starts below the fold: {start:?}");
-
+fn manage_overlays_opens_the_components_list() {
+    let mut f = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
+    // A component's page left open does not hide the list it asks for.
+    f.ui.settings_ui
+        .component
+        .set(Some(nanatype::windows::OverlayId::History));
     reveal(&mut f, settings::SettingsAnchor::CUSTOM_OVERLAYS);
-    let shown = titled(&f, "windows-custom-section").unwrap().bounds;
+    assert!(f.ui.settings_ui.component.get_untracked().is_none());
+    let shown = titled(&f, "components-in-use").unwrap().bounds;
     assert!(
         shown.y >= 56.0 && shown.y + shown.height <= 480.0,
         "section scrolled into view: {shown:?}"

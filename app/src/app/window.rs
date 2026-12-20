@@ -109,6 +109,15 @@ impl App {
             WindowMsg::SettingsTarget { route, advanced } => {
                 self.open_settings_target(route, advanced);
             }
+            WindowMsg::SettingsComponent(id) => {
+                self.open_settings_target(
+                    crate::ui::settings::SettingsRoute::LookPlayback(
+                        crate::ui::settings::LookPlaybackTab::Components,
+                    ),
+                    false,
+                );
+                self.ui.settings_ui.component.set(Some(id));
+            }
             WindowMsg::SecondInstance => {
                 self.shell.windows.dismiss_tray_hint();
                 self.show_input_window();
@@ -237,6 +246,14 @@ impl App {
         self.ui.input.playbook_open.set_if_changed(false);
         self.ui.settings_ui.search.set(String::new());
         self.ui.settings_ui.skins_library.set_if_changed(false);
+        // A reveal that asked for a component's page keeps it open.
+        let component = self.ui.settings_ui.reveal.with_untracked(|r| {
+            r.as_ref()
+                .filter(|(a, _)| a.route == route)
+                .and_then(|(a, _)| a.component)
+                .map(crate::ui::settings::BuiltinComponent::overlay)
+        });
+        self.ui.settings_ui.component.set_if_changed(component);
         if route
             == crate::ui::settings::SettingsRoute::DanmakuHistory(
                 crate::ui::settings::DanmakuHistoryTab::History,

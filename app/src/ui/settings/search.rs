@@ -300,21 +300,21 @@ const ENTRIES: &[Entry] = &[
         anchor_id: "sound-prevent-overlap",
     },
     Entry {
-        id: "windows",
-        title_key: "settings-subtab-windows",
-        hint_key: Some("windows-lock-tip"),
-        aliases: "window display history danmaku lock on top size reset 窗口 展示框 锁定 穿透 置顶 尺寸 ウィンドウ ロック",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+        id: "components",
+        title_key: "settings-subtab-components",
+        hint_key: Some("components-hint"),
+        aliases: "component window overlay display history danmaku lyrics scene template lock on top size reset 组件 窗口 悬浮窗 场景 模板 展示框 锁定 穿透 置顶 尺寸 元件 視窗 コンポーネント ウィンドウ シーン ロック",
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
-        anchor_id: "windows",
+        anchor_id: "components",
     },
     Entry {
         id: "windows-background",
         title_key: "windows-background",
         hint_key: Some("windows-background-tip"),
         aliases: "chroma green background transparent capture 捕获背景 色键 绿幕 透明 クロマキー",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
-        advanced: true,
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+        advanced: false,
         anchor_id: "windows-background",
     },
     Entry {
@@ -322,7 +322,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "windows-vertical-text",
         hint_key: Some("windows-vertical-text-tip"),
         aliases: "vertical text name side 竖排文字 竖排姓名框 縦書き",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Windows),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: true,
         anchor_id: "windows-vertical-text",
     },
@@ -625,10 +625,14 @@ pub fn result_ids() -> Vec<&'static str> {
 /// where on it to scroll.
 pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
     let e = ENTRIES.iter().find(|e| e.id == id)?;
+    // The dialogue's own window settings sit on its page under Components.
+    let component = matches!(e.anchor_id, "windows-background" | "windows-vertical-text")
+        .then_some(super::BuiltinComponent::Display);
     let anchor = super::SettingsAnchor {
         route: e.route,
         advanced: e.advanced,
         anchor_id: e.anchor_id,
+        component,
     };
     let tab = &ui.settings_ui.platform_tab;
     match id {
@@ -787,6 +791,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                     if id == "playbook" {
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set(false);
+                        ui.settings_ui.component.set(None);
                         ui.input.playbook_open.set(true);
                         return;
                     }
