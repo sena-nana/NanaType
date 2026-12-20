@@ -54,13 +54,13 @@ nanatype-platform = { path = "crates/platform", default-features = false }
 nanatype-update = { path = "crates/update" }
 nanatype-stickers = { path = "crates/stickers" }
 nanatype-lyrics = { path = "crates/lyrics" }
-nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3", default-features = false }
-nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3", default-features = false }
-nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3" }
+nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false }
+nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false }
+nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }
 # The same source as nana-ui's, so both see one diagnostics runtime.
-nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3" }
-nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3" }
-nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3", default-features = false, features = [
+nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }
+nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }
+nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false, features = [
     "hosted",
     "bundled-fonts",
     "wgpu-interop",
@@ -78,8 +78,8 @@ nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01ee
 ] }
 # NanaUI's own WGPU and Naga. Members name the backends (`app` does)
 # instead of taking every one through nana-ui's `wgpu-backends`.
-wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3", default-features = false, features = ["wgsl"] }
-naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "179855732d6c01eec2b283c9cd11ab57e9ffc4a3", default-features = false }
+wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false, features = ["wgsl"] }
+naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 unicode-segmentation = "1"

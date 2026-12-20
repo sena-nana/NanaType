@@ -12,8 +12,8 @@ use nana_ui::runtime::view::{
 };
 use nana_ui::runtime::{
     Activate, Button, ColorField, EmptyState, Icon, IconButton, IconGlyph, NodeStyle, NumberInput,
-    RangeField, SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea, TextInput,
-    ToggleChanged,
+    RangeField, RangeResetSide, SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea,
+    TextInput, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
@@ -754,9 +754,12 @@ pub fn skin_card_tile(
 /// Height of a compact slider's box / value capsule, sitting inline with small controls.
 const COMPACT_RANGE_THUMB_H: f32 = 18.0;
 
-/// `range` at the small control size with a compact [`COMPACT_RANGE_THUMB_H`] capsule.
+/// `range` at the small control size with a compact [`COMPACT_RANGE_THUMB_H`] capsule,
+/// its reset button (when it has a default) at the start of the row.
 pub fn compact_range(range: RangeField) -> RangeField {
-    let mut range = range.size(ControlSize::Small);
+    let mut range = range
+        .size(ControlSize::Small)
+        .reset_side(RangeResetSide::Start);
     let l = Arc::make_mut(&mut range.style.layout);
     l.height = Some(LengthSpec::Px(COMPACT_RANGE_THUMB_H));
     l.min_height = Some(LengthSpec::Px(COMPACT_RANGE_THUMB_H));
