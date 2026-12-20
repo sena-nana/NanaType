@@ -303,6 +303,27 @@ pub(super) fn overlay_card_shell(key: &'static str, body: AnyView) -> AnyView {
     overlay_card_shell_with_footer(key, body, None)
 }
 
+/// Header row of a popup card: `leading` (its title, or nothing) on the
+/// left and the card's "open full settings" link in the top-right corner.
+pub(super) fn overlay_card_header(leading: Option<AnyView>, link: impl IntoView) -> AnyView {
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        widget(Stack::row(0.0).align(AlignSpec::Center).with_layout(|l| {
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+        }))
+        .children(leading),
+        link,
+    ))
+    .into_any()
+}
+
 /// Shared scrollable card shell with an optional pinned bottom action bar.
 pub(super) fn overlay_card_shell_with_footer(
     key: &'static str,

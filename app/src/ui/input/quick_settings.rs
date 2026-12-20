@@ -7,7 +7,7 @@ use nana_ui::runtime::{Activate, Button, Stack};
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
 
 use super::Ui;
-use super::top_bar::overlay_card_shell_with_footer;
+use super::top_bar::overlay_card_shell;
 use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap, inset};
@@ -81,17 +81,6 @@ pub(super) fn card(ui: Ui) -> AnyView {
         InputPopupPanel::Playbook.show(cx);
     });
 
-    let cheatsheet_btn = widget(
-        Button::new(ui.now_t("tb-cheatsheet"))
-            .icon(ti::HELP)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .key("input-quick-cheatsheet")
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::CheatSheet.show(cx);
-    });
-
     let reopen_onboarding_btn = widget(
         Button::new(ui.now_t("about-setup-guide"))
             .icon(ti::SPARKLES)
@@ -123,19 +112,10 @@ pub(super) fn card(ui: Ui) -> AnyView {
             Type::Overline.view(ui.now_t("wb-quick-help")),
             widget(Stack::spacer()),
             playbook_btn,
-            cheatsheet_btn,
             reopen_onboarding_btn,
+            full_settings_btn,
         )),
     );
-
-    let footer_actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .wrap(true)
-            .width(LengthSpec::Fill),
-    )
-    .children((widget(Stack::spacer()), full_settings_btn))
-    .into_any();
 
     let body = widget(
         Stack::column(0.0)
@@ -145,5 +125,5 @@ pub(super) fn card(ui: Ui) -> AnyView {
     .children((main_card, help_card))
     .into_any();
 
-    overlay_card_shell_with_footer("input-overlay-quick-settings", body, Some(footer_actions))
+    overlay_card_shell("input-overlay-quick-settings", body)
 }

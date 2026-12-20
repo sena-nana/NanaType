@@ -486,7 +486,7 @@ pub fn color_field(
     })
 }
 
-/// Unified settings link button placed on the trailing side of popover footers.
+/// Unified settings link button, placed in a popover card's top-right corner.
 pub fn settings_link_button(
     label: String,
     on_click: impl Fn(&mut nana_ui::runtime::ViewContext<'_, Button>) + Send + 'static,

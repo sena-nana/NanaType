@@ -10,7 +10,7 @@ use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColor
 use nanatype_lyrics::{FetchStatus, LyricSource, PlaybackState};
 use nanatype_settings::Lock;
 
-use super::{Ui, overlay_card_shell_with_footer};
+use super::{Ui, overlay_card_shell};
 use crate::app::lyrics::UiState;
 use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, Tone, Type, gap, inset};
@@ -483,6 +483,17 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
+        super::overlay_card_header(
+            None,
+            kit::settings_link_button(ui.now_t("lyrics-open-settings"), |cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                    route: SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
+                    advanced: false,
+                }));
+            })
+            .key("input-lyrics-open-settings"),
+        ),
         unsupported_banner,
         toggles_card,
         now_playing_card,
@@ -491,23 +502,5 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    let footer = widget(
-        Stack::row(0.0)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        kit::spacer(),
-        kit::settings_link_button(ui.now_t("lyrics-open-settings"), |cx| {
-            InputPopupPanel::None.show(cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                route: SettingsRoute::StreamExtend(StreamExtendTab::Lyrics),
-                advanced: false,
-            }));
-        })
-        .key("input-lyrics-open-settings"),
-    ))
-    .into_any();
-
-    overlay_card_shell_with_footer("input-overlay-lyrics", body, Some(footer))
+    overlay_card_shell("input-overlay-lyrics", body)
 }

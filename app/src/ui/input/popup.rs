@@ -213,13 +213,9 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                crate::ui::speech::mode(ui),
-                crate::ui::speech::resume_only_action(ui),
-            ))
-            .into_any();
-            let footer = widget(Stack::row(0.0).width(LengthSpec::Fill))
-                .children((
-                    kit::spacer(),
+                // The mode switch, with the settings link on its right.
+                super::top_bar::overlay_card_header(
+                    Some(crate::ui::speech::mode(ui)),
                     kit::settings_link_button(ui.now_t("speech-settings"), move |cx| {
                         InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
@@ -230,13 +226,11 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
                         }));
                     })
                     .key("input-voice-open-settings"),
-                ))
-                .into_any();
-            super::top_bar::overlay_card_shell_with_footer(
-                "input-popup-voice-options",
-                body,
-                Some(footer),
-            )
+                ),
+                crate::ui::speech::resume_only_action(ui),
+            ))
+            .into_any();
+            super::top_bar::overlay_card_shell("input-popup-voice-options", body)
         }
         InputPopupPanel::Color => {
             super::top_bar::overlay_card_shell("input-popup-color", super::panels::color_panel(ui))

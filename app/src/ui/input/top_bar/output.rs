@@ -222,7 +222,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
-    .children((lock_btn, reset_btn, kit::spacer(), obs_btn));
+    .children((lock_btn, reset_btn));
 
     let body = widget(
         Stack::column(0.0)
@@ -236,7 +236,10 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 .width(LengthSpec::Fill),
         )
         .children((
-            Type::Overline.view(ui.now_t("wb-output-section")),
+            super::overlay_card_header(
+                Some(Type::Overline.view(ui.now_t("wb-output-section"))),
+                obs_btn,
+            ),
             spout_plugin_btn,
             statuses,
             obs_card,

@@ -255,7 +255,20 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .key("input-scene-card")
-    .children((title, template, switches))
+    .children((
+        super::super::top_bar::overlay_card_header(
+            Some(title.into_any()),
+            kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), move |cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(
+                    crate::ui::settings::SettingsAnchor::CUSTOM_OVERLAYS.open(ui),
+                );
+            })
+            .key("input-scene-card-settings"),
+        ),
+        template,
+        switches,
+    ))
     .into_any();
 
     let remove_id = id.clone();
@@ -284,15 +297,7 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
-    .children((
-        remove,
-        kit::spacer(),
-        kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), move |cx| {
-            InputPopupPanel::None.show(cx);
-            cx.dispatch_program_all(crate::ui::settings::SettingsAnchor::CUSTOM_OVERLAYS.open(ui));
-        })
-        .key("input-scene-card-settings"),
-    ))
+    .children(remove)
     .into_any();
     super::super::top_bar::overlay_card_shell_with_footer("input-overlay-scene", body, Some(footer))
 }

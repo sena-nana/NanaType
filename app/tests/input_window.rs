@@ -524,7 +524,8 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-overlay-quick-settings"));
     assert!(!shown(&session, "input-popup-close"));
     assert!(shown(&session, "input-quick-playbook"));
-    assert!(shown(&session, "input-quick-cheatsheet"));
+    assert!(shown(&session, "input-quick-open-settings"));
+    assert!(!shown(&session, "input-quick-cheatsheet"));
     click_keyed(&mut session, "input-status-settings");
     let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
@@ -1164,6 +1165,18 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
             shown(&session, "input-quick-open-settings"),
             "missing input-quick-open-settings at width {width}"
         );
+        // The link sits in the help card at the bottom of the card: scroll
+        // a short window down to it first.
+        let card = keyed(&session, "input-overlay-quick-settings").bounds;
+        session
+            .scroll_by(
+                card.x + card.width / 2.0,
+                card.y + card.height / 2.0,
+                0.0,
+                -1000.0,
+            )
+            .unwrap();
+        settle(&mut session);
         click_keyed(&mut session, "input-quick-open-settings");
         let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
         assert_eq!(
@@ -1662,7 +1675,7 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     settle(&mut session);
     let voice_h = keyed(&session, "input-popover-inner").bounds.height;
     assert!(
-        (60.0..=160.0).contains(&voice_h)
+        (40.0..=160.0).contains(&voice_h)
             && voice_h < InputPopupPanel::VoiceOptions.size().1 - 40.0,
         "VoiceOptions should hug compact content under 240px max_height, got {voice_h}"
     );

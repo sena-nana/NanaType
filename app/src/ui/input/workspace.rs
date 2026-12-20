@@ -151,13 +151,8 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
         })
     };
     dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.chrome.settings.with(|s| s.assets.phrases.is_empty()),
-            )
-        },
-        move |&(_, empty)| {
+        move || ui.chrome.locale.get(),
+        move |_| {
             let list = dynamic(
                 move || {
                     (
@@ -235,34 +230,24 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                         .width(LengthSpec::Fill),
                 )
                 .visible(move || !ui.chrome.settings.with(|s| s.assets.phrases.is_empty()))
-                .children(
+                .children((
                     widget(Stack::row(0.0).with_layout(|l| {
                         l.flex_grow = Some(1.0);
                         l.flex_shrink = Some(1.0);
                         l.min_width = Some(LengthSpec::Px(0.0));
                     }))
                     .children(search),
-                ),
-                list,
-            ))
-            .into_any();
-            let footer = (!empty).then(|| {
-                widget(
-                    Stack::row(0.0)
-                        .width(LengthSpec::Fill)
-                        .align(AlignSpec::Center),
-                )
-                .children((
-                    kit::spacer(),
+                    // The card's settings link, in its top-right corner.
                     kit::settings_link_button(ui.now_t("dock-phrases-manage"), move |cx| {
                         InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(open_assets_settings());
                     })
                     .key("input-phrases-manage"),
-                ))
-                .into_any()
-            });
-            super::top_bar::overlay_card_shell_with_footer("input-popup-phrases", body, footer)
+                )),
+                list,
+            ))
+            .into_any();
+            super::top_bar::overlay_card_shell("input-popup-phrases", body)
         },
     )
     .into_any()
