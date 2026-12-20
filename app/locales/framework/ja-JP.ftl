@@ -33,6 +33,7 @@ framework-markdown-alert-important = 重要
 framework-markdown-alert-warning = 警告
 framework-markdown-alert-caution = 注意
 framework-file-tab-close = ファイルを閉じる
+framework-dock-close = 閉じる
 framework-color-field-label = 色
 framework-color-field-eyedropper = 色をスポイト
 framework-path-field-label = パス

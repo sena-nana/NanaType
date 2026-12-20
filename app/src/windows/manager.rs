@@ -784,8 +784,7 @@ impl WindowManager {
             } else {
                 None
             };
-            if wants_open && let Some(id) = self.should_open(&target)
-            {
+            if wants_open && let Some(id) = self.should_open(&target) {
                 let mut desc = descriptor_for(
                     &target,
                     &target.title(settings, locale),

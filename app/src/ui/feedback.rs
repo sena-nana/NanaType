@@ -62,7 +62,7 @@ impl ToastRequest {
             .timeout(std::time::Duration::from_millis(self.ms))
             .dismissible(true);
         let cx = doc.context_mut();
-        let pushed = cx.push_toast(stack, toast).and_then(|toast| {
+        let pushed = ToastStack::push(cx, stack, toast).and_then(|toast| {
             cx.on(
                 toast,
                 move |_, _: &nana_ui::runtime::ToastDismissed, vcx| {

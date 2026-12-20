@@ -3,7 +3,7 @@
 use nana_ui::DeviceGeneration;
 use nana_ui::runtime::view::{AnyView, IntoView, NodeRef, Signal, signal, widget};
 use nana_ui::runtime::{
-    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, SizeChanged, StableNodeId,
+    ComponentView, CustomPassNode, GpuView, MutationQueue, NodeKind, SizeChanged, StableNodeId,
     Stack, UiWorld,
 };
 use nana_ui::{
@@ -951,10 +951,8 @@ impl<T: CustomGpuHandle> ComponentView for CustomGpuView<T> {
         self.handle.on_project(world, id);
         mutations.set_custom_render(
             id,
-            Some(CustomRenderNode::new(
-                T::RENDERER,
-                self.handle.resource(),
-                1,
+            Some(nana_ui::runtime::SceneGpuNode::CustomPass(
+                CustomPassNode::new(T::RENDERER, self.handle.resource(), 1),
             )),
         );
     }
@@ -1270,7 +1268,7 @@ pub mod sweep {
     use std::collections::HashMap;
     use std::sync::{Arc, LazyLock, Mutex, Weak};
 
-    use nana_ui::runtime::CustomRenderNode;
+    use nana_ui::runtime::CustomPassNode;
     use nana_ui::runtime::view::{AnyView, IntoView, widget};
     use nana_ui::{
         DeviceGeneration, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext,
@@ -1497,10 +1495,10 @@ pub mod sweep {
     }
 
     impl SceneGpuRenderer for SweepRenderer {
-        fn preparation_version(&self, node: &CustomRenderNode) -> Option<u64> {
+        fn preparation_version(&self, node: &CustomPassNode) -> Option<u64> {
             Some(node.revision)
         }
-        fn content_version(&self, _: &CustomRenderNode) -> Option<u64> {
+        fn content_version(&self, _: &CustomPassNode) -> Option<u64> {
             None // Time and dialogue events change pixels without rebuilding commands.
         }
 

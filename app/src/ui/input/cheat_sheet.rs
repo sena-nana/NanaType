@@ -19,7 +19,7 @@ pub(super) fn marker_chip(
 ) -> AnyView {
     let ink = c(look.text);
     let mut glyph = IconGlyph::new(icon).size(icon::SM).decorative();
-    glyph.style.foreground = None;
+    glyph.style.set_foreground(None);
     Arc::make_mut(&mut glyph.style.layout).paint_colors.color =
         Some(nana_ui_core::PaintColor::srgb(ink));
     let mut st = Type::Overline.style();

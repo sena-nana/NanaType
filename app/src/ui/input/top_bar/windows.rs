@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::input::{onboarding, popup};
+use nana_ui::runtime::view::AppTitleBarSlotsElExt as _;
 
 const COMPACT_TITLEBAR_BELOW: f32 = 450.0;
 

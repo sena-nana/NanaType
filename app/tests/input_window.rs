@@ -1770,7 +1770,7 @@ fn input_composer_card_focus_uses_neutral_border() {
             .world()
             .node_style(card_id)
             .unwrap()
-            .border,
+            .border_role(),
         Some(nana_ui_core::SemanticColorRole::BorderSoft)
     );
 
@@ -1789,7 +1789,7 @@ fn input_composer_card_focus_uses_neutral_border() {
         .world()
         .node_style(card_id)
         .unwrap()
-        .border;
+        .border_role();
     assert_eq!(
         focused_border,
         Some(nana_ui_core::SemanticColorRole::BorderStrong)

@@ -1,5 +1,6 @@
 //! Native menus stay on the window thread, outside broadcast GPU scenes.
 use crate::i18n::Locale;
+use nana_ui::DesktopWindowHandleExt as _;
 use nana_ui::{RuntimeProgramContext, WindowHandle};
 use nanatype_core::Cmd;
 use nanatype_settings::{Lock, Settings};

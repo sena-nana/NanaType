@@ -750,7 +750,8 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                 .into_any()
             });
             let mut item = ListItem::new(title.clone()).auto_height(true);
-            item.style.padding_step = Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]);
+            item.style
+                .set_padding_step(Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]));
             let id = entry.id;
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
@@ -761,7 +762,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                             .decorative(),
                     )
                     .bind(|g: &mut IconGlyph| {
-                        g.style.foreground = Some(SemanticColorRole::Accent);
+                        g.style.set_foreground(Some(SemanticColorRole::Accent));
                     }),
                 )
                 .content(

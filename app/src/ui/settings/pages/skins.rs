@@ -737,7 +737,7 @@ pub(super) fn skin_card(
                         .style
                         .border(SemanticColorRole::BorderSoft, crate::ui::kit::HAIRLINE)
                         .radius(nana_ui_core::RadiusTier::Md);
-                    st.control_padding_x = None;
+                    st.set_control_padding_x(None);
                     let l = Arc::make_mut(&mut st.layout);
                     l.width = Some(LengthSpec::Fill);
                     l.padding_left = Some(LengthSpec::Px(inset::BAR_Y));

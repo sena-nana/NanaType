@@ -57,15 +57,15 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
         l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
         l.min_width = Some(LengthSpec::Px(0.0));
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Md);
-    st.border = Some(SemanticColorRole::BorderSoft);
-    st.background = Some(SemanticColorRole::Surface);
-    st.foreground = Some(SemanticColorRole::Text);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Md));
+    st.set_border(Some(SemanticColorRole::BorderSoft));
+    st.set_background(Some(SemanticColorRole::Surface));
+    st.set_foreground(Some(SemanticColorRole::Text));
     if phrase.send {
-        st.border = Some(SemanticColorRole::Warning);
+        st.set_border(Some(SemanticColorRole::Warning));
         st.interaction.hovered.border = Some(SemanticColorRole::Warning);
     } else {
-        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+        st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
     }
     st.interaction.hovered.background = Some(SemanticColorRole::Selected);
     let preview = phrase.markup.replace(['\r', '\n'], " ");
@@ -331,8 +331,8 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
             if t.value != display {
                 t.value = display;
             }
-            if t.style.foreground != role {
-                t.style.foreground = role;
+            if t.style.foreground_role() != role {
+                t.style.set_foreground(role);
             }
         })
         .into_any()

@@ -26,8 +26,8 @@ fn swatch_button(label: String, color: [f32; 4]) -> Button {
         l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Xs);
-    st.border = Some(SemanticColorRole::BorderStrong);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Xs));
+    st.set_border(Some(SemanticColorRole::BorderStrong));
     {
         let l = Arc::make_mut(&mut st.layout);
         l.padding_left = Some(LengthSpec::Px(0.0));
@@ -51,7 +51,7 @@ pub(super) fn image_button(label: String, url: String) -> Button {
             nana_ui_core::BackgroundImageFit::Contain,
         )];
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Sm);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Sm));
     Button::new("")
         .accessible_name(label)
         .kind(ButtonKind::Ghost)
@@ -220,12 +220,31 @@ fn panel_action(label: String, action: impl Fn() -> Option<Tool> + Send + 'stati
     .into_any()
 }
 
+/// A count of the times `panel` has opened, for keying a panel body that
+/// reads the selection once per opening. It stays put on close, so the body is
+/// not rebuilt while its exit animation plays, nor when other popups change.
+fn open_count(ui: Ui, panel: InputPopupPanel) -> impl Fn() -> u32 + Send + Sync + 'static {
+    let state = std::sync::Mutex::new((false, 0u32));
+    move || {
+        let open = super::popup::is_panel_active(ui, panel);
+        let mut state = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if open && !state.0 {
+            state.1 = state.1.wrapping_add(1);
+        }
+        state.0 = open;
+        state.1
+    }
+}
+
 pub(super) fn size_panel(ui: Ui) -> AnyView {
     let editor = ui.editor;
     let chrome = ui.chrome;
     let display = ui.display;
+    let opened = open_count(ui, InputPopupPanel::Size);
     dynamic(
-        move || (ui.input.popup.get(), chrome.locale.get()),
+        move || (opened(), chrome.locale.get()),
         move |_| {
             let attrs = editor.sel_attrs.get_untracked();
             let base = display.skin.with_untracked(|s| s.dialogue.text.size);
@@ -466,8 +485,9 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
 pub(super) fn font_panel(ui: Ui) -> AnyView {
     let editor = ui.editor;
     let chrome = ui.chrome;
+    let opened = open_count(ui, InputPopupPanel::Font);
     dynamic(
-        move || (ui.input.popup.get(), chrome.locale.get()),
+        move || (opened(), chrome.locale.get()),
         move |_| {
             use nanatype_model::FontSlot;
             let attrs = editor.sel_attrs.get_untracked();

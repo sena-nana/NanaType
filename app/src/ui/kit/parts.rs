@@ -70,7 +70,7 @@ pub fn tag_action_frame() -> Stack {
     let frame = tag_frame();
     let mut style = frame.node_style();
     // The inset step would rewrite all four edges when it resolves.
-    style.padding_step = None;
+    style.set_padding_step(None);
     frame.style(style).with_layout(|l| {
         l.padding = None;
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
@@ -425,9 +425,9 @@ pub fn soft_danger_style(base: &NodeStyle) -> NodeStyle {
         l.border_width = Some(super::tokens::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
     }
-    st.background = Some(SemanticColorRole::Surface);
-    st.border = Some(SemanticColorRole::BorderSoft);
-    st.foreground = Some(SemanticColorRole::Danger);
+    st.set_background(Some(SemanticColorRole::Surface));
+    st.set_border(Some(SemanticColorRole::BorderSoft));
+    st.set_foreground(Some(SemanticColorRole::Danger));
     st.interaction.hovered.background = Some(SemanticColorRole::Hover);
     st.interaction.hovered.border = Some(SemanticColorRole::Danger);
     st.interaction.hovered.foreground = Some(SemanticColorRole::Danger);
@@ -539,13 +539,14 @@ pub struct FramePaint {
 
 impl FramePaint {
     /// The chosen one of several, or what a guide points at: the accent
-    /// wash, which the pointer does not change.
+    /// wash. NanaUI marks a selection by its fill alone, so the hairline
+    /// takes the fill's colour and never draws an accent outline.
     pub const CHOSEN: Self = Self {
         background: SemanticColorRole::AccentSoft,
-        border: SemanticColorRole::Accent,
+        border: SemanticColorRole::AccentSoft,
         foreground: SemanticColorRole::AccentOnSoft,
-        hovered_background: SemanticColorRole::AccentSoft,
-        hovered_border: SemanticColorRole::Accent,
+        hovered_background: SemanticColorRole::AccentSoftHover,
+        hovered_border: SemanticColorRole::AccentSoftHover,
     };
     /// A choice not taken, on a panel's background: a card.
     pub const CARD: Self = Self {
@@ -574,9 +575,9 @@ impl FramePaint {
         let l = Arc::make_mut(&mut style.layout);
         l.border_width = Some(super::tokens::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-        style.background = Some(self.background);
-        style.border = Some(self.border);
-        style.foreground = Some(self.foreground);
+        style.set_background(Some(self.background));
+        style.set_border(Some(self.border));
+        style.set_foreground(Some(self.foreground));
         style.interaction.hovered.background = Some(self.hovered_background);
         style.interaction.hovered.border = Some(self.hovered_border);
     }
@@ -590,7 +591,7 @@ impl FramePaint {
 /// Style a [`ListItem`](nana_ui::runtime::ListItem) as a capsule navigation
 /// pill whose selected state uses the accent fill and `AccentText` foreground.
 pub fn accent_nav_item(item: &mut nana_ui::runtime::ListItem) {
-    item.style.radius = Some(RadiusTier::Full);
+    item.style.set_radius(Some(RadiusTier::Full));
     item.style.interaction.selected = SemanticPaint {
         background: Some(SemanticColorRole::Accent),
         foreground: Some(SemanticColorRole::AccentText),
@@ -668,7 +669,7 @@ pub fn apply_capsule_icon_layout(style: &mut NodeStyle, diameter: f32) {
     l.padding_top = Some(LengthSpec::Px(0.0));
     l.padding_bottom = Some(LengthSpec::Px(0.0));
     l.flex_shrink = Some(0.0);
-    style.radius = Some(RadiusTier::Full);
+    style.set_radius(Some(RadiusTier::Full));
 }
 
 /// A compact circular icon button (`diameter` px, `RadiusTier::Full`, tooltipped).

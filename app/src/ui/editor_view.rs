@@ -100,7 +100,7 @@ pub fn editor_area_responsive<M: Send + 'static>(
     let style_fill = fill_height.clone();
     let style = move || {
         let mut st = text_base().node_style();
-        st.foreground = Some(SemanticColorRole::Text);
+        st.set_foreground(Some(SemanticColorRole::Text));
         let l = Arc::make_mut(&mut st.layout);
         l.paint_colors.color = None;
         l.width = Some(LengthSpec::Fill);
@@ -127,7 +127,7 @@ pub fn editor_area_responsive<M: Send + 'static>(
         l.overflow_y = OverflowSpec::Hidden;
         l.paint_colors.color = None;
         l.pointer_events = Some(PointerEventsSpec::None);
-        st.foreground = Some(SemanticColorRole::Muted);
+        st.set_foreground(Some(SemanticColorRole::Muted));
         st
     };
     let apply_box_layout = move |l: &mut nana_ui_core::LayoutStyle, fill: bool| {

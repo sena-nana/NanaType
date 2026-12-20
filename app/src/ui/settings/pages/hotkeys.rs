@@ -323,7 +323,7 @@ pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
                 if t.value != text {
                     t.value = text;
                 }
-                t.style.foreground = Some(i.color());
+                t.style.set_foreground(Some(i.color()));
             }
         }),
     )

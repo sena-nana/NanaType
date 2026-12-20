@@ -7,6 +7,7 @@ mod overlay;
 mod theme_env;
 mod viewport_sync;
 
+use nana_ui::DesktopWindowHandleExt as _;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;

@@ -2454,6 +2454,19 @@ fn ux_refactor_offscreen_review_captures() {
         f.settle(300);
         if panel == nanatype::ui::InputPopupPanel::ChatFilter {
             assert!(find_key(&f.session, "input-chat-filter-connect").is_some());
+            // The list style switch shares the filters' row and fits in it.
+            let row = find_key(&f.session, "input-chat-filter-row")
+                .expect("filter row")
+                .bounds;
+            let style = find_key(&f.session, "input-chat-filter-style")
+                .expect("style switch")
+                .bounds;
+            assert!(
+                style.y >= row.y - 0.5
+                    && style.y + style.height <= row.y + row.height + 0.5
+                    && style.x + style.width <= row.x + row.width + 0.5,
+                "style {style:?} outside filter row {row:?}"
+            );
         }
         save_shot(&mut f.session, shot_name);
         f.ui.input.popup.set(nanatype::ui::InputPopupPanel::None);

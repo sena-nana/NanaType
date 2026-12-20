@@ -37,36 +37,29 @@ pub(in crate::ui) fn is_panel_active(ui: Ui, panel: InputPopupPanel) -> bool {
     !ui.input.close_prompt_open.get() && crate::ui::effective_input_popup(ui) == panel
 }
 
-/// Applies [`kit::FramePaint::CHOSEN`] for active popup triggers while keeping
-/// subtle hover and press feedback.
+/// Applies [`kit::FramePaint::CHOSEN`] for active popup triggers: the
+/// accent wash steps up under the pointer and when pressed, with the hairline
+/// following the fill so no accent outline appears.
 pub(in crate::ui) fn apply_active_frame(style: &mut NodeStyle) {
     kit::FramePaint::CHOSEN.apply(style);
-    let hovered = SemanticPaint {
-        background: Some(SemanticColorRole::AccentSoftHover),
-        border: Some(SemanticColorRole::Accent),
+    let wash = |role| SemanticPaint {
+        background: Some(role),
+        border: Some(role),
         foreground: Some(SemanticColorRole::AccentOnSoft),
         ..SemanticPaint::default()
     };
-    let pressed = SemanticPaint {
-        background: Some(SemanticColorRole::AccentSoftPressed),
-        border: Some(SemanticColorRole::Accent),
-        foreground: Some(SemanticColorRole::AccentOnSoft),
-        ..SemanticPaint::default()
-    };
-    let selected = SemanticPaint {
-        background: Some(SemanticColorRole::AccentSoft),
-        border: Some(SemanticColorRole::Accent),
-        foreground: Some(SemanticColorRole::AccentOnSoft),
-        ..SemanticPaint::default()
-    };
+    let hovered = wash(SemanticColorRole::AccentSoftHover);
+    let pressed = wash(SemanticColorRole::AccentSoftPressed);
     style.interaction.hovered = hovered;
     style.interaction.pressed = pressed;
-    style.interaction.selected = selected;
+    style.interaction.selected = wash(SemanticColorRole::AccentSoft);
     style.interaction.selected_hovered = hovered;
     style.interaction.selected_pressed = pressed;
 }
 
-/// Synchronizes an [`IconButton`] popup trigger's expanded/selected state and active frame style.
+/// Synchronizes an [`IconButton`] popup trigger's expanded/selected state.
+/// An open trigger is simply `selected`, painted by NanaUI's own selected
+/// recipe; only an onboarding highlight paints its own style and ring.
 pub(in crate::ui) fn sync_icon_trigger_active(
     button: &mut IconButton,
     active: bool,
@@ -80,10 +73,8 @@ pub(in crate::ui) fn sync_icon_trigger_active(
         button.selected = active;
     }
     let mut style = base.clone();
-    let from_style = active || extra_highlight;
-    if active {
-        apply_active_frame(&mut style);
-    } else if extra_highlight {
+    let from_style = !active && extra_highlight;
+    if from_style {
         kit::FramePaint::CHOSEN.apply(&mut style);
         style = style.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
     }
@@ -98,11 +89,7 @@ pub(in crate::ui) fn sync_icon_trigger_active(
 /// Effective popover width clamped within the Input window's width.
 pub(super) fn popover_width(panel: InputPopupPanel, input_w: f32) -> f32 {
     let max_w = (input_w - 2.0 * POPOVER_VIEWPORT_INSET).max(POPOVER_MIN_WIDTH);
-    let preferred = match panel {
-        InputPopupPanel::ChatFilter => 280.0,
-        _ => panel.size().0,
-    };
-    preferred.min(max_w)
+    panel.size().0.min(max_w)
 }
 
 /// Effective maximum popover height clamped within the Input window's available vertical room.

@@ -353,7 +353,7 @@ fn the_bar_field_is_flush_without_focus_border() {
     let world = doc.context().world();
     assert_eq!(world.focused(doc.document()), Some(f.field.stable_id()));
     let style = world.node_style(f.field.stable_id()).unwrap();
-    assert_eq!(style.border, None);
+    assert_eq!(style.border_role(), None);
     let geom = world.text_input_geometry(f.field.stable_id()).unwrap();
     assert_eq!(geom.border, None);
     assert_eq!(geom.border_width, 0.0);

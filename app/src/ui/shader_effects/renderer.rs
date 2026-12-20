@@ -1,5 +1,5 @@
 //! GPU renderer, R8 coverage upload, and pooled rest-frame baking.
-use nana_ui::runtime::CustomRenderNode;
+use nana_ui::runtime::CustomPassNode;
 use nana_ui::{
     DeviceGeneration, GpuContext, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext,
     SceneGpuPrepareContext, SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry,
@@ -701,10 +701,10 @@ fn build_coverage(material: &Material, extent: [u32; 2], scale: f32) -> Vec<u8> 
 }
 
 impl SceneGpuRenderer for Renderer {
-    fn preparation_version(&self, node: &CustomRenderNode) -> Option<u64> {
+    fn preparation_version(&self, node: &CustomPassNode) -> Option<u64> {
         Some(node.revision)
     }
-    fn content_version(&self, _: &CustomRenderNode) -> Option<u64> {
+    fn content_version(&self, _: &CustomPassNode) -> Option<u64> {
         None // Time and dialogue events change pixels without rebuilding commands.
     }
 

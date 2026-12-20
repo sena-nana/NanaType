@@ -21,9 +21,9 @@ fn image_tile(ui: Ui) -> AnyView {
         l.padding_left = Some(LengthSpec::Px(0.0));
         l.padding_right = Some(LengthSpec::Px(0.0));
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Md);
-    st.border = Some(SemanticColorRole::BorderStrong);
-    st.foreground = Some(SemanticColorRole::Muted);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Md));
+    st.set_border(Some(SemanticColorRole::BorderStrong));
+    st.set_foreground(Some(SemanticColorRole::Muted));
     widget(
         Button::new("")
             .accessible_name(ui.now_t("tb-image"))

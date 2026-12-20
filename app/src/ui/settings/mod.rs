@@ -367,11 +367,11 @@ fn nav_item(
         .leading(
             widget(nana_ui::runtime::IconGlyph::new(glyph).size(icon::MD)).bind(
                 move |g: &mut nana_ui::runtime::IconGlyph| {
-                    g.style.foreground = Some(if selected() {
+                    g.style.set_foreground(Some(if selected() {
                         SemanticColorRole::AccentText
                     } else {
                         SemanticColorRole::Muted
-                    });
+                    }));
                 },
             ),
         )

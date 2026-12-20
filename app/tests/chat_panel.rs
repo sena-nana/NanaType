@@ -380,8 +380,8 @@ fn styles(session: &RuntimeAgentSession) -> Vec<String> {
                 n.label,
                 n.bounds,
                 style.layout,
-                style.foreground,
-                style.background,
+                style.foreground_role(),
+                style.background_role(),
                 world.rich_text(id)
             )
         })

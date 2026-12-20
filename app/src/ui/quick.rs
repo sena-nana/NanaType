@@ -96,8 +96,8 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         .size(ControlSize::Large);
     // Flush with the bar: the window itself is the field.
     let mut st = input.style.clone();
-    st.border = None;
-    st.background = None;
+    st.set_border(None);
+    st.set_background(None);
     st.interaction = Default::default();
     {
         let l = Arc::make_mut(&mut st.layout);
@@ -170,11 +170,11 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             } else {
                 ti::MESSAGE
             };
-            g.style.foreground = Some(if has_alert {
+            g.style.set_foreground(Some(if has_alert {
                 SemanticColorRole::Warning
             } else {
                 SemanticColorRole::Accent
-            });
+            }));
         }),
         widget(
             Stack::row(0.0)
@@ -200,9 +200,9 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     l.flex_shrink = Some(0.0);
                     l.max_width = Some(LengthSpec::Px(QUICK_SPEAKER_MAX_W));
                 }
-                st.radius = Some(RadiusTier::Full);
+                st.set_radius(Some(RadiusTier::Full));
                 kit::FramePaint::CAPSULE.apply(&mut st);
-                st.foreground = Some(SemanticColorRole::Muted);
+                st.set_foreground(Some(SemanticColorRole::Muted));
                 widget(
                     Button::new(speaker_name_untracked(ui))
                         .colors_from_style()

@@ -3,6 +3,7 @@ use super::import::import_pane_for;
 use super::{NUMBER_W, form_open, grow_shrink, label, msg, progress, script_mode};
 use crate::msg::{ScriptMsg, SettingsMsg};
 use nana_ui::runtime::IconGlyph;
+use nana_ui::runtime::view::AppTitleBarSlotsElExt as _;
 use nanatype_core::script::LineState;
 
 /// Sent lines the outline keeps in view above the current one.
@@ -26,9 +27,9 @@ fn line_row(
         l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
         l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Sm);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Sm));
     if current {
-        st.background = Some(SemanticColorRole::AccentSoft);
+        st.set_background(Some(SemanticColorRole::AccentSoft));
     }
     st.interaction.hovered.background = Some(if current {
         SemanticColorRole::AccentSoftHover
@@ -36,7 +37,7 @@ fn line_row(
         SemanticColorRole::Hover
     });
     let mut body = Type::Body.style();
-    body.foreground = Some(tone);
+    body.set_foreground(Some(tone));
     widget(
         Button::new("")
             .accessible_name(text.clone())

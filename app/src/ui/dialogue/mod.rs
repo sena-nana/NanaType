@@ -1237,7 +1237,13 @@ mod sticker_reveal_tests {
                 let scene = session.document().scene();
                 let opacity = scene
                     .primitives()
-                    .find(|p| p.node == node && format!("{:?}", p.kind).starts_with("Custom"))
+                    .find(|p| {
+                        let kind = format!("{:?}", p.kind);
+                        p.node == node
+                            && ["Custom", "HostTexture", "InlineGpu"]
+                                .iter()
+                                .any(|k| kind.starts_with(k))
+                    })
                     .map(|p| p.opacity)
                     .expect("the sticker is laid out");
                 let pixels = painter

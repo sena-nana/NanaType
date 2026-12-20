@@ -172,9 +172,10 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
         caret.is_some_and(|c| c.height > 0.0),
         "general-speaker: no caret"
     );
-    assert_eq!(border, Some(palette.border_strong.as_rgba_array()));
-    assert_ne!(border, Some(palette.focus_border.as_rgba_array()));
-    assert!(background.is_some_and(|b| b != palette.background.as_rgba_array()));
+    let paint = |c: [f32; 4]| nana_ui_core::PaintColor::from(c);
+    assert_eq!(border, Some(paint(palette.border_strong.as_rgba_array())));
+    assert_ne!(border, Some(paint(palette.focus_border.as_rgba_array())));
+    assert!(background.is_some_and(|b| b != paint(palette.background.as_rgba_array())));
     f.session.type_text("ab").unwrap();
     f.session
         .key_press("Backspace", "Backspace", InputModifiers::default())
@@ -874,11 +875,17 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
         .world()
         .node_style(search_shell)
         .unwrap();
-    assert_eq!(search_style.border, Some(SemanticColorRole::BorderStrong));
-    assert_ne!(search_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        search_style.border_role(),
+        Some(SemanticColorRole::BorderStrong)
+    );
+    assert_ne!(
+        search_style.border_role(),
+        Some(SemanticColorRole::FocusBorder)
+    );
     assert_eq!(
         search_style.interaction.base.background_mix,
-        Some(InputRecipe::DEFAULT.focus_background_mix)
+        Some(InputRecipe::DEFAULT.field.focus_background_mix)
     );
 
     // 2. ColorField and SizeField use BorderStrong + focus_background_mix when focused.
@@ -922,11 +929,17 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
         .world()
         .node_style(color_entity.stable_id())
         .unwrap();
-    assert_eq!(color_style.border, Some(SemanticColorRole::BorderStrong));
-    assert_ne!(color_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        color_style.border_role(),
+        Some(SemanticColorRole::BorderStrong)
+    );
+    assert_ne!(
+        color_style.border_role(),
+        Some(SemanticColorRole::FocusBorder)
+    );
     assert_eq!(
         color_style.interaction.base.background_mix,
-        Some(InputRecipe::DEFAULT.focus_background_mix)
+        Some(InputRecipe::DEFAULT.field.focus_background_mix)
     );
 
     let size_entity = size_ref.get().expect("mounted SizeField");
@@ -950,11 +963,17 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
         .world()
         .node_style(size_entity.stable_id())
         .unwrap();
-    assert_eq!(size_style.border, Some(SemanticColorRole::BorderStrong));
-    assert_ne!(size_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        size_style.border_role(),
+        Some(SemanticColorRole::BorderStrong)
+    );
+    assert_ne!(
+        size_style.border_role(),
+        Some(SemanticColorRole::FocusBorder)
+    );
     assert_eq!(
         size_style.interaction.base.background_mix,
-        Some(InputRecipe::DEFAULT.focus_background_mix)
+        Some(InputRecipe::DEFAULT.field.focus_background_mix)
     );
 }
 

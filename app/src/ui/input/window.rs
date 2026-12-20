@@ -157,9 +157,9 @@ fn reply_bar(ui: Ui) -> AnyView {
                 l.max_width = Some(LengthSpec::Percent(45.0));
             }
             // The accent, darkened where it would not read as text.
-            label.foreground = Some(SemanticColorRole::AccentOnSoft);
+            label.set_foreground(Some(SemanticColorRole::AccentOnSoft));
             let mut body = Type::Caption.style();
-            body.foreground = Some(SemanticColorRole::Muted);
+            body.set_foreground(Some(SemanticColorRole::Muted));
             let mut cancel_btn = IconButton::new(ti::X, ui.now_t("chat-reply-cancel"))
                 .size(ControlSize::Small)
                 .with_tooltip(ui.now_t("chat-reply-cancel"));

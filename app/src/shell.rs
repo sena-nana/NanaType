@@ -1,6 +1,8 @@
 //! Handing things to the system: the file manager, the browser and the
 //! native title bar.
 
+use nana_ui::DesktopWindowHandleExt as _;
+
 /// Open a folder (or file) in the system file manager.
 pub fn reveal(path: &std::path::Path) {
     let _ = std::fs::create_dir_all(path);

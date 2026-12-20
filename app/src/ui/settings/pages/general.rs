@@ -385,7 +385,7 @@ fn quick_preview(ui: Ui) -> AnyView {
             g
         })
         .bind(|g: &mut IconGlyph| {
-            g.style.foreground = Some(SemanticColorRole::Accent);
+            g.style.set_foreground(Some(SemanticColorRole::Accent));
         }),
         widget(Text::new(ui.now_t("general-quick-preview-text")).style({
             let mut st = Type::Body.style();

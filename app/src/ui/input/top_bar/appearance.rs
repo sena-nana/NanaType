@@ -17,7 +17,7 @@ fn choice_card_style(active: bool) -> NodeStyle {
         l.padding_top = Some(LengthSpec::Px(inset::TIGHT));
         l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
     }
-    st.radius = Some(RadiusTier::Md);
+    st.set_radius(Some(RadiusTier::Md));
     FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
     st
 }
@@ -32,11 +32,8 @@ fn skin_thumb_card_style(active: bool) -> NodeStyle {
         l.padding_top = Some(LengthSpec::Px(SKIN_CARD_PAD));
         l.padding_bottom = Some(LengthSpec::Px(SKIN_CARD_PAD));
     }
-    st.radius = Some(RadiusTier::Md);
+    st.set_radius(Some(RadiusTier::Md));
     FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
-    if active {
-        st = st.ring(SemanticColorRole::Accent, kit::HAIRLINE);
-    }
     st
 }
 

@@ -304,10 +304,10 @@ fn tile_view(ui: Ui, tile: Tile, hint: Signal<Option<String>>) -> AnyView {
         l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Md);
-    st.border = Some(SemanticColorRole::BorderSoft);
-    st.background = Some(SemanticColorRole::Surface);
-    st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+    st.set_radius(Some(nana_ui_core::RadiusTier::Md));
+    st.set_border(Some(SemanticColorRole::BorderSoft));
+    st.set_background(Some(SemanticColorRole::Surface));
+    st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
     widget(
         Button::new("")
             .accessible_name(tile.label)
@@ -352,7 +352,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
     .children((
         group.wraps.then(|| {
             let mut glyph = IconGlyph::new(ti::BRACKETS).size(icon::SM).decorative();
-            glyph.style.foreground = Some(SemanticColorRole::Faint);
+            glyph.style.set_foreground(Some(SemanticColorRole::Faint));
             widget(glyph)
         }),
         caption(ui.now_t(mode)),

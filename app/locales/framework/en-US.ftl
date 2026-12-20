@@ -33,6 +33,7 @@ framework-markdown-alert-important = Important
 framework-markdown-alert-warning = Warning
 framework-markdown-alert-caution = Caution
 framework-file-tab-close = Close file
+framework-dock-close = Close
 framework-color-field-label = Color
 framework-color-field-eyedropper = Pick color
 framework-path-field-label = Path

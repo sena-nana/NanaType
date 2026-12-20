@@ -475,7 +475,11 @@ fn apply_scrollbar(chrome: Chrome, def: &mut ThemeDefinition) {
     if chrome.high_contrast {
         return;
     }
-    let base = def.components.scrollbar.unwrap_or(ScrollbarRecipe::DEFAULT);
+    let base = def
+        .components
+        .scrollbar
+        .complete()
+        .unwrap_or(ScrollbarRecipe::DEFAULT);
     let (thumb, thumb_hot, thumb_active) = if chrome.dark {
         (
             SemanticColorMix::alpha(SemanticColorRole::Muted, 0.55),
@@ -489,7 +493,7 @@ fn apply_scrollbar(chrome: Chrome, def: &mut ThemeDefinition) {
             SemanticColorMix::role(SemanticColorRole::AccentStrong),
         )
     };
-    def.components.scrollbar = Some(ScrollbarRecipe {
+    def.components.scrollbar = ScrollbarRecipe {
         thumb,
         thumb_hot,
         thumb_active,
@@ -500,7 +504,8 @@ fn apply_scrollbar(chrome: Chrome, def: &mut ThemeDefinition) {
         thumb_border: None,
         thumb_border_hot: None,
         ..base
-    });
+    }
+    .into();
 }
 
 /// Compile the application theme for one rendition (a `bool` is the plain
@@ -535,7 +540,11 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
         motion: crate::ui::motion::toast(),
         title_max_lines: 0,
         description_max_lines: 0,
-        ..base.components.toast.unwrap_or(ToastRecipe::DEFAULT)
+        ..base
+            .components
+            .toast
+            .complete()
+            .unwrap_or(ToastRecipe::DEFAULT)
     };
     let mut def = base
         .with_palette(palette(chrome))
@@ -563,20 +572,26 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
     apply_scrollbar(chrome, &mut def);
     // Keep the focused field on a firmer neutral edge and focus fill, matching
     // NanaUI's neutral input recipe.
-    def.components.input = Some(nana_ui_core::InputRecipe {
-        focus_border: SemanticColorRole::BorderStrong,
-        ..def
-            .components
-            .input
-            .unwrap_or(nana_ui_core::InputRecipe::DEFAULT)
-    });
-    def.components.menu = Some(nana_ui_core::MenuRecipe {
-        surface_border: SemanticColorRole::Border,
-        ..def
-            .components
-            .menu
-            .unwrap_or(nana_ui_core::MenuRecipe::DEFAULT)
-    });
+    // Inputs and select triggers share one field chrome.
+    let focus_border = nana_ui_core::FieldChromeDraft {
+        focus_border: Some(SemanticColorRole::BorderStrong),
+        ..Default::default()
+    };
+    def.components.input = nana_ui_core::InputRecipeDraft {
+        field: focus_border,
+        ..Default::default()
+    }
+    .over(&def.components.input);
+    def.components.select = nana_ui_core::SelectRecipeDraft {
+        field: focus_border,
+        ..Default::default()
+    }
+    .over(&def.components.select);
+    def.components.menu = nana_ui_core::MenuRecipeDraft {
+        surface_border: Some(SemanticColorRole::Border),
+        ..Default::default()
+    }
+    .over(&def.components.menu);
     if chrome.high_contrast {
         // Outlines and rules twice as heavy, and a title bar that matches
         // the opaque background rather than a tinted strip.
@@ -668,7 +683,7 @@ mod tests {
             assert_eq!(compiled.metrics().scrollbar.track_inset, 2.0);
             assert_eq!(compiled.metrics().scrollbar.thumb_thickness, 5.0);
             assert_eq!(compiled.metrics().scrollbar.thumb_active_thickness, 7.0);
-            assert_eq!(compiled.recipes().shape(), CAPSULE_SHAPE);
+            assert_eq!(*compiled.recipes().shape(), CAPSULE_SHAPE);
         }
     }
 
@@ -717,10 +732,10 @@ mod tests {
             assert_eq!(menu.surface_border, SemanticColorRole::Border);
 
             let input = compiled.recipes().input();
-            assert_eq!(input.focus_border, SemanticColorRole::BorderStrong);
+            assert_eq!(input.field.focus_border, SemanticColorRole::BorderStrong);
 
             let select = compiled.recipes().select();
-            assert_eq!(select.focus_border, SemanticColorRole::BorderStrong);
+            assert_eq!(select.field.focus_border, SemanticColorRole::BorderStrong);
             assert_eq!(select.select_focus_border, SemanticColorRole::BorderStrong);
 
             let toast = compiled.recipes().toast();

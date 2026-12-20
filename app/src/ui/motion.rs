@@ -20,7 +20,7 @@ use nana_ui::runtime::{
     AnimationPlayback, Easing, Keyframe, MotionCurve, MotionGraph, MotionTargetId, MotionTiming,
     MotionTo, MotionTrack, MotionTrackId, MotionValue, PaintTransform, View, ViewContext,
 };
-use nana_ui_core::{DialogTransition, ToastMotion};
+use nana_ui_core::{RecipeTransition, ToastMotion};
 
 /// A control's hover colour.
 pub const HOVER_MS: u64 = 120;
@@ -72,8 +72,8 @@ pub fn enter() -> Transition {
 /// Toasts arrive on `enter` and leave on `state`.
 pub fn toast() -> ToastMotion {
     ToastMotion {
-        enter: DialogTransition::new(ENTER_MS as u16, SETTLE),
-        exit: DialogTransition::new(STATE_MS as u16, FADE),
+        enter: RecipeTransition::new(ENTER_MS as u16, SETTLE),
+        exit: RecipeTransition::new(STATE_MS as u16, FADE),
         enter_offset_y: ENTER_RISE,
         enter_scale: 1.0,
         ..ToastMotion::DEFAULT

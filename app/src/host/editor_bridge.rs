@@ -148,9 +148,13 @@ impl EditorBridge {
         );
         if self.editor_fx != Some(key) {
             let effects = crate::ui::rich::effect_table(&skin.effects, reduced);
-            if cx
-                .set_rich_presentation_chains(editor.stable_id(), effects, None)
-                .is_ok()
+            if nana_ui::runtime::RichTextView::set_presentation_chains(
+                cx,
+                editor.stable_id(),
+                effects,
+                None,
+            )
+            .is_ok()
             {
                 self.editor_fx = Some(key);
             }
@@ -288,7 +292,7 @@ pub fn sync_editor(
     }
     for command in commands {
         let result = match command {
-            EditorCommand::Edit(command) => cx.rich_edit(editor, *command),
+            EditorCommand::Edit(command) => RichTextEditor::edit(cx, editor, *command),
             EditorCommand::Insert(fragment) => insert_rich_fragment(cx, ui, editor, &fragment),
             EditorCommand::Delete => delete_rich_selection(cx, ui, editor),
         };
@@ -313,11 +317,16 @@ fn insert_rich_fragment(
     let end = start + fragment.text().len();
     ui.editor.transaction.set(true);
     let result = (|| {
-        cx.rich_edit(
+        RichTextEditor::edit(
+            cx,
             editor,
             RichEditCommand::Select(start..selection.0.max(selection.1)),
         )?;
-        cx.rich_edit(editor, RichEditCommand::InsertText(fragment.text().into()))
+        RichTextEditor::edit(
+            cx,
+            editor,
+            RichEditCommand::InsertText(fragment.text().into()),
+        )
     })();
     ui.editor.transaction.set(false);
     result?;
@@ -325,7 +334,7 @@ fn insert_rich_fragment(
         e.value.replace_with(start..end, fragment);
         cx.emit(RichTextEditorEvent::Changed(e.value.clone()));
     })?;
-    cx.rich_edit(editor, RichEditCommand::Select(end..end))?;
+    RichTextEditor::edit(cx, editor, RichEditCommand::Select(end..end))?;
     Ok(true)
 }
 
@@ -344,10 +353,10 @@ fn delete_rich_selection(
         return Ok(false);
     }
     ui.editor.transaction.set(true);
-    let typed = cx.rich_edit(editor, RichEditCommand::InsertText(" ".into()));
+    let typed = RichTextEditor::edit(cx, editor, RichEditCommand::InsertText(" ".into()));
     ui.editor.transaction.set(false);
     typed?;
-    cx.rich_edit(editor, RichEditCommand::Select(start..start))?;
+    RichTextEditor::edit(cx, editor, RichEditCommand::Select(start..start))?;
     cx.update_component(editor, |e, cx| {
         e.value.replace_range(start..start + 1, "");
         cx.emit(RichTextEditorEvent::Changed(e.value.clone()));

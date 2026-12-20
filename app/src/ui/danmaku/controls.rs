@@ -279,7 +279,15 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
     .key("input-chat-filter-connect");
     widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
         .children((
-            widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .key("input-chat-filter-row")
+            .children((
                 filter_toggle(
                     ui,
                     ti::MESSAGE_CIRCLE,
@@ -309,9 +317,11 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                     crate::msg::ChatFilterField::Member,
                 ),
                 widget(Stack::spacer()),
+                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                    .key("input-chat-filter-style")
+                    .children(settings::chat_panel_style(ui)),
                 action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
             )),
-            settings::chat_panel_style(ui),
             crate::ui::kit::rule(),
             widget(
                 Stack::row(0.0)

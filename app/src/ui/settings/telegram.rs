@@ -35,11 +35,11 @@ fn status_text(ui: Ui, token_draft: Signal<String>, last_saved: Signal<bool>) ->
                     token_draft.set(String::new());
                 }
             }
-            t.style.foreground = Some(if state.error.is_some() {
+            t.style.set_foreground(Some(if state.error.is_some() {
                 SemanticColorRole::Danger
             } else {
                 SemanticColorRole::Muted
-            });
+            }));
             t.value = if let Some(error) = &state.error {
                 localize_telegram_error(ui, error)
             } else if let Some((done, total)) = state.progress {

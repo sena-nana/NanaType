@@ -139,7 +139,10 @@ pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
             .key("input-script-bar")
             .children((
                 widget(IconGlyph::new(ti::FILE_TEXT).size(icon::MD).decorative()).bind(
-                    |g: &mut IconGlyph| g.style.foreground = Some(SemanticColorRole::AccentOnSoft),
+                    |g: &mut IconGlyph| {
+                        g.style
+                            .set_foreground(Some(SemanticColorRole::AccentOnSoft))
+                    },
                 ),
                 widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
                     Text::new(view.title.clone())

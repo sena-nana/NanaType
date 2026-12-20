@@ -142,7 +142,7 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
             } else {
                 SemanticColorRole::AccentOnSoft
             };
-            text.style.foreground = Some(role);
+            text.style.set_foreground(Some(role));
             let mut value = state.status(ui);
             if !state.partial.is_empty() {
                 value.push_str(" · ");

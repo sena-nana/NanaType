@@ -204,7 +204,7 @@ impl ThemeEnv {
         if let Some(id) = win.fixed_id()
             && let (Some(stack), Some(doc)) = (self.toasts.get(&id).copied(), docs.get_mut(&id))
         {
-            let _ = doc.context_mut().remove_toast(stack, toast);
+            let _ = nana_ui::runtime::ToastStack::remove(doc.context_mut(), stack, toast);
         }
     }
 }

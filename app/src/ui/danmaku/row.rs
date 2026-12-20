@@ -329,9 +329,9 @@ fn row_actions(
         };
         let mut st = std::mem::take(&mut b.style);
         // A pill at these heights.
-        st.radius = Some(nana_ui_core::RadiusTier::Full);
-        st.foreground = Some(foreground);
-        st.background = Some(background);
+        st.set_radius(Some(nana_ui_core::RadiusTier::Full));
+        st.set_foreground(Some(foreground));
+        st.set_background(Some(background));
         st.interaction.hovered.background = Some(hover);
         st.interaction.pressed.background = Some(pressed);
         b = b.style(st);
@@ -383,11 +383,11 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
         - 8.0)
         .max(24.0);
     let mut name_style = Type::Strong.style();
-    name_style.foreground = Some(if host {
+    name_style.set_foreground(Some(if host {
         SemanticColorRole::Accent
     } else {
         SemanticColorRole::Text
-    });
+    }));
     Arc::make_mut(&mut name_style.layout).max_width = Some(LengthSpec::Px(name_w));
     let header = widget(
         Stack::row(0.0)
@@ -473,7 +473,7 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
         ink: None,
     };
     let mut body_style = Type::Chat.style();
-    body_style.foreground = Some(SemanticColorRole::Text);
+    body_style.set_foreground(Some(SemanticColorRole::Text));
     Arc::make_mut(&mut body_style.layout).line_height =
         Some(nana_ui_core::LineHeightSpec::Relative(1.35));
     let row_doc = nana_ui::runtime::view::computed(move || source.snapshot(ui));

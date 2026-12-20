@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use nana_ui::runtime::view::{AnyView, NodeRef};
-use nana_ui::runtime::{CustomRenderNode, StableNodeId, TextShaper, UiWorld};
+use nana_ui::runtime::{CustomPassNode, StableNodeId, TextShaper, UiWorld};
 use nana_ui::{
     DeviceGeneration, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext, SceneGpuPrepareContext,
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
@@ -1426,10 +1426,10 @@ fn material(node: &SceneGpuNode) -> Option<Arc<TextEffect>> {
 }
 
 impl SceneGpuRenderer for Renderer {
-    fn preparation_version(&self, node: &CustomRenderNode) -> Option<u64> {
+    fn preparation_version(&self, node: &CustomPassNode) -> Option<u64> {
         Some(node.revision)
     }
-    fn content_version(&self, _: &CustomRenderNode) -> Option<u64> {
+    fn content_version(&self, _: &CustomPassNode) -> Option<u64> {
         None
     }
     fn prepare(&self, node: &SceneGpuNode, c: SceneGpuPrepareContext<'_>) {

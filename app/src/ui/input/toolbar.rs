@@ -268,7 +268,7 @@ pub(super) fn tool_button(icon: nana_ui::runtime::Icon, label: String, tip: Stri
     let mut b = IconButton::new(icon, label)
         .size(ControlSize::Large)
         .with_tooltip(tip);
-    b.style.square = Some(SquareSize::IconButton);
+    b.style.set_square(Some(SquareSize::IconButton));
     b
 }
 

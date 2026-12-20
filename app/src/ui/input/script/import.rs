@@ -328,7 +328,7 @@ fn preview(ctx: Import) -> AnyView {
                     let mut body = Type::Body.style();
                     kit::wrap_anywhere(&mut body);
                     if piece.chars > usize::from(LONG_LINE_CHARS) {
-                        body.foreground = Some(Color::Warning)
+                        body.set_foreground(Some(Color::Warning))
                     }
                     let flash = changed.then(change_highlight);
                     rows.push(

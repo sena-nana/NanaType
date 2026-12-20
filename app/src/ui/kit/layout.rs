@@ -2,6 +2,7 @@
 //! the package list and the chat window's cards are all built from these, so
 //! their insets, hairlines and radii are one decision.
 
+use nana_ui::runtime::view::SettingsRowElExt as _;
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{
@@ -164,7 +165,7 @@ pub fn rule() -> AnyView {
 /// the stronger border colour, centred in the row.
 pub fn vrule() -> AnyView {
     let mut rule = Divider::vertical();
-    rule.style.background = Some(SemanticColorRole::Border);
+    rule.style.set_background(Some(SemanticColorRole::Border));
     let l = Arc::make_mut(&mut rule.style.layout);
     l.height = Some(LengthSpec::Px(super::tokens::icon::LG));
     l.align_self = Some(AlignSpec::Center);
@@ -242,7 +243,7 @@ pub fn row_marked(label_text: String, tip: String, control: AnyView) -> Row {
     inset_row(
         settings_row(label_text)
             .hint(Some(Arc::<str>::from(tip)))
-            .hint_placement(Some(HintPlacement::Help))
+            .hint_placement(|| Some(HintPlacement::Help))
             .auto_stack(true)
             .control(control_slot(control))
             .into_any(),
@@ -261,7 +262,7 @@ pub fn row_accessory(
     inset_row(
         settings_row(label_text)
             .hint(tip.map(Arc::<str>::from))
-            .hint_placement(placement)
+            .hint_placement(move || placement)
             .auto_stack(true)
             .label_accessory(accessory)
             .control(control_slot(control))

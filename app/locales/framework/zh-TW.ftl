@@ -34,6 +34,7 @@ framework-markdown-alert-important = 重要
 framework-markdown-alert-warning = 警告
 framework-markdown-alert-caution = 注意
 framework-file-tab-close = 關閉檔案
+framework-dock-close = 關閉
 framework-size-field-label = 尺寸
 framework-size-field-width = 寬度
 framework-size-field-height = 高度

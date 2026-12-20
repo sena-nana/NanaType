@@ -111,15 +111,15 @@ fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> No
         l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
         l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
         l.flex_shrink = Some(0.0);
-        st.radius = Some(RadiusTier::Full);
+        st.set_radius(Some(RadiusTier::Full));
     }
     match tone {
         CapsuleTone::Active | CapsuleTone::Highlighted => super::popup::apply_active_frame(&mut st),
         CapsuleTone::Warning => FramePaint::WARNING.apply(&mut st),
         CapsuleTone::Normal if compact => {
-            st.background = None;
-            st.border = None;
-            st.foreground = Some(SemanticColorRole::Muted);
+            st.set_background(None);
+            st.set_border(None);
+            st.set_foreground(Some(SemanticColorRole::Muted));
             st.interaction.hovered.background = Some(SemanticColorRole::Hover);
             st.interaction.hovered.foreground = Some(SemanticColorRole::Text);
             st.interaction.hovered.border = None;
@@ -252,8 +252,8 @@ pub(super) fn status_capsule_bound(
                     CapsuleTone::Warning => SemanticColorRole::Warning,
                     CapsuleTone::Normal => SemanticColorRole::Muted,
                 };
-                if g.style.foreground != Some(role) {
-                    g.style.foreground = Some(role);
+                if g.style.foreground_role() != Some(role) {
+                    g.style.set_foreground(Some(role));
                 }
             })
             .into_any(),
