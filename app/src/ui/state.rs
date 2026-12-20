@@ -74,6 +74,11 @@ pub struct InputUi {
     pub script_window_open: Signal<bool>,
     /// Whether the OBS/stream playbook sheet is open.
     pub playbook_open: Signal<bool>,
+    /// Height of the card stack floating over the chat feed, so the feed
+    /// keeps its newest rows clear of it.
+    pub card_stack_h: Signal<f32>,
+    /// The custom scene whose card is open (`InputPopupPanel::Scene`).
+    pub scene_card: Signal<Option<String>>,
 }
 
 pub(crate) type ChatRowNodes = Arc<std::sync::Mutex<HashMap<u64, (u64, NodeRef)>>>;
@@ -146,10 +151,11 @@ pub struct OnboardingUi {
     pub(crate) stage_node: NodeRef,
     pub(crate) anchor_appearance: NodeRef,
     pub(crate) anchor_output: NodeRef,
+    pub(crate) anchor_cards: NodeRef,
     pub(crate) anchor_tools: NodeRef,
     /// Measured horizontal centers (relative to the onboarding stage's left edge)
-    /// for `[Appearance, Output, ToolsAndMore]`.
-    pub target_x: Signal<[Option<f32>; 3]>,
+    /// for `[Appearance, Output, Cards, ToolsAndMore]`.
+    pub target_x: Signal<[Option<f32>; 4]>,
 }
 
 #[derive(Clone, Copy)]
@@ -278,6 +284,8 @@ impl Ui {
                 script_form: signal(None),
                 script_window_open: signal(false),
                 playbook_open,
+                card_stack_h: signal(0.0),
+                scene_card: signal(None),
             },
             chat: ChatUi {
                 messages: chat_messages,
@@ -315,8 +323,9 @@ impl Ui {
                 stage_node: node_ref(),
                 anchor_appearance: node_ref(),
                 anchor_output: node_ref(),
+                anchor_cards: node_ref(),
                 anchor_tools: node_ref(),
-                target_x: signal([None; 3]),
+                target_x: signal([None; 4]),
             },
             plugins: PluginsUi {
                 packages: signal(Arc::new(Vec::new())),

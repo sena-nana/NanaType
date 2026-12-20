@@ -24,7 +24,7 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
         Alert(String),
         Empty,
     }
-    // Notices show as toasts above this line; queued count shows on the floating playback pill.
+    // Notices show as toasts above this line.
     let key = move || {
         let diag = ui.status.diagnostics.with(|d| d.first().cloned());
         (diag, ui.input.draft_alerts.get(), ui.chrome.locale.get())
@@ -295,98 +295,22 @@ fn no_output_banner(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Auto-surfacing floating playback control pill (absolutely positioned so
-/// showing or hiding playback controls never shifts layout).
-fn playback_pill(ui: Ui) -> AnyView {
-    let active = move || {
-        matches!(
-            ui.status.playback.get(),
-            nanatype_core::PlaybackStatus::Mirroring | nanatype_core::PlaybackStatus::Paused
-        ) || ui.status.queued.get() > 0
-    };
-    let pill_body = dynamic(
-        move || {
-            (
-                ui.chrome.locale.get(),
-                ui.status.playback.get(),
-                ui.status.queued.get(),
-            )
-        },
-        move |(_, status, queued)| {
-            use nanatype_core::PlaybackStatus;
-            let status_label = match *status {
-                PlaybackStatus::Mirroring => Some(("wb-playback-mirroring", Tone::Warning)),
-                PlaybackStatus::Paused => Some(("wb-playback-paused", Tone::Warning)),
-                PlaybackStatus::Idle | PlaybackStatus::Completed if *queued > 0 => {
-                    Some(("wb-playback-waiting", Tone::Accent))
+/// The card stack, mounted only in the place it shows: over the chat feed,
+/// or inside the composer when the feed is folded away (`inside`).
+fn card_stack(ui: Ui, inside: bool) -> AnyView {
+    dynamic(
+        move || chat_expanded(ui) != inside,
+        move |shown| {
+            if *shown {
+                super::cards::stack(ui, inside)
+            } else {
+                if !inside {
+                    ui.input.card_stack_h.set_if_changed(0.0);
                 }
-                _ => None,
-            };
-            widget(
-                Stack::row(0.0)
-                    .wrap(true)
-                    .gap_step(gap::step::TIGHT)
-                    .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
-                    .surface(SemanticColorRole::Surface)
-                    .border(SemanticColorRole::BorderStrong, kit::HAIRLINE)
-                    .radius(RadiusTier::Full)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| {
-                        l.flex_shrink = Some(1.0);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.pointer_events = Some(PointerEventsSpec::Auto);
-                    }),
-            )
-            .key("input-playback-pill")
-            .children((
-                status_label.map(|(status_key, tone)| {
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .align(AlignSpec::Center),
-                    )
-                    .children((
-                        kit::status_dot(tone),
-                        widget(
-                            Text::new(ui.now_t(status_key))
-                                .style({
-                                    let mut st = Type::Small.style();
-                                    Arc::make_mut(&mut st.layout).min_width =
-                                        Some(LengthSpec::Px(0.0));
-                                    st
-                                })
-                                .color(SemanticColorRole::Text)
-                                .truncating(),
-                        ),
-                    ))
-                }),
-                (*queued > 0).then(|| {
-                    kit::badge(
-                        ui.tr("status-queued-chip", &[("position", (*queued).into())]),
-                        Tone::Accent,
-                    )
-                }),
-            ))
-            .into_any()
+                widget(Stack::row(0.0)).into_any()
+            }
         },
-    );
-
-    const PLAYBACK_PILL_BOTTOM_OFFSET: f32 = 6.0;
-    widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Fill)
-            .justify(JustifySpec::End)
-            .with_layout(|l| {
-                l.position = PositionSpec::Absolute;
-                l.offset_bottom = Some(LengthSpec::Px(PLAYBACK_PILL_BOTTOM_OFFSET));
-                l.offset_left = Some(LengthSpec::Px(inset::BAR_Y));
-                l.offset_right = Some(LengthSpec::Px(inset::BAR_Y));
-                l.pointer_events = Some(PointerEventsSpec::None);
-            }),
     )
-    .key("input-playback-pill-host")
-    .visible(active)
-    .children(pill_body)
     .into_any()
 }
 
@@ -427,7 +351,11 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     let title_bar = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.flex_shrink = Some(0.0);
     }))
-    .children((super::top_bar::title_bar(ui), kit::rule()));
+    .children((
+        super::top_bar::title_bar(ui),
+        kit::rule(),
+        super::cards::card_popover(ui),
+    ));
 
     let onboarding_stage = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.height = Some(LengthSpec::Px(0.0));
@@ -509,7 +437,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.pointer_events = Some(PointerEventsSpec::None);
     }))
     .visible(move || chat_expanded(ui))
-    .children(playback_pill(ui));
+    .children(card_stack(ui, false));
 
     let pill_anchor_inside = widget(Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.position = PositionSpec::Relative;
@@ -518,7 +446,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.pointer_events = Some(PointerEventsSpec::None);
     }))
     .visible(move || !chat_expanded(ui))
-    .children(playback_pill(ui));
+    .children(card_stack(ui, true));
 
     let composer_card = widget(
         Stack::column(0.0)
@@ -625,12 +553,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         }
     })
     .children((
-        (
-            title_bar,
-            no_output_banner(ui),
-            twitch_outgoing_banner(ui),
-            super::script::bar(ui),
-        ),
+        (title_bar, no_output_banner(ui), twitch_outgoing_banner(ui)),
         (
             onboarding_stage,
             chat_pane,

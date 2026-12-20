@@ -30,6 +30,7 @@ use super::{I18N, Ui, c};
 use crate::msg::{ChatMsg, EditorMsg, FileTarget, Msg, Tool};
 use crate::ui::kit::{self, Type, gap, icon, inset};
 
+mod cards;
 pub mod catalog;
 mod cheat_sheet;
 mod close_dialog;

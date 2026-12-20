@@ -298,10 +298,14 @@ pub enum InputPopupPanel {
     Playbook = 18,
     ChatFilter = 19,
     Lyrics = 20,
+    /// The script card of the card stack above the composer.
+    Script = 21,
+    /// The card of one custom scene (`InputUi::scene_card` names which).
+    Scene = 22,
 }
 
 impl InputPopupPanel {
-    pub(crate) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::None,
         Self::Stickers,
         Self::Phrases,
@@ -323,6 +327,8 @@ impl InputPopupPanel {
         Self::Playbook,
         Self::ChatFilter,
         Self::Lyrics,
+        Self::Script,
+        Self::Scene,
     ];
 
     pub const fn is_open(self) -> bool {
@@ -379,6 +385,8 @@ impl InputPopupPanel {
             Self::Playbook => (540.0, 420.0),
             Self::ChatFilter => (320.0, 176.0),
             Self::Lyrics => (380.0, 440.0),
+            Self::Script => (360.0, 400.0),
+            Self::Scene => (340.0, 360.0),
         }
     }
 }

@@ -8,13 +8,12 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
-use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, SettingsMsg, StickerMsg, WindowMsg};
+use nanatype::msg::{EditorMsg, LyricsMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{
     InputPopupPanel, Ui, input,
     settings::{SettingsRoute, StreamExtendTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
-use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, Lock};
 
 use common::{compact_settings, keyed, settle, take_msgs};
@@ -423,13 +422,10 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-output-display-toggle"));
     assert!(shown(&session, "input-win-toggle-history"));
     assert!(shown(&session, "input-win-toggle-danmaku"));
-    assert!(shown(&session, "input-win-toggle-lyrics"));
-    click_keyed(&mut session, "input-win-toggle-script");
-    assert!(
-        take_msgs(&mut session)
-            .into_iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(AppWindow::Script))))
-    );
+    // Lyrics, script and custom scenes are cards in the card stack now.
+    assert!(!shown(&session, "input-win-toggle-lyrics"));
+    assert!(!shown(&session, "input-win-toggle-script"));
+    assert!(!shown(&session, "input-win-add-custom"));
     // Reset is asked twice: the first click only arms it.
     click_keyed(&mut session, "input-win-reset-positions");
     assert!(!take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -687,29 +683,11 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     settle(&mut session);
 
     assert!(!shown(&session, "input-no-output-banner"));
-    assert!(!shown(&session, "input-playback-pill"));
     assert!(!shown(&session, "input-script-bar"));
-    assert!(!shown(&session, "input-script-empty-pill"));
-
-    for status in [
-        nanatype_core::PlaybackStatus::Playing,
-        nanatype_core::PlaybackStatus::Completed,
-    ] {
-        ui.status.playback.set(status);
-        settle(&mut session);
-        assert!(!shown(&session, "input-playback-pill"));
-        ui.status.queued.set(2);
-        settle(&mut session);
-        assert!(shown(&session, "input-playback-pill"));
-        let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);
-        assert!(
-            session
-                .accessibility_dump()
-                .iter()
-                .any(|n| { n.label.as_deref() == Some(queued_label.as_str()) })
-        );
-        ui.status.queued.set(0);
-    }
+    // The card stack starts with its "+" alone.
+    assert!(shown(&session, "input-card-add"));
+    assert!(!shown(&session, "input-card-lyrics"));
+    assert!(!shown(&session, "input-card-script"));
 
     // No-output banner actions
     ui.input.no_output_hint.set(true);
@@ -738,41 +716,138 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     ui.input.popup.set(InputPopupPanel::None);
     ui.input.no_output_hint.set(false);
 
-    // Playback pill shows while display is active or paused.
-    let mut active_view = nanatype_core::DisplayView::empty(Entrance {
-        kind: EntranceKind::None,
-        ms: 0,
-    });
-    active_view.empty = false;
-    active_view.continue_indicator = true;
-    ui.display.display.set(Arc::new(active_view));
-    ui.status
-        .playback
-        .set(nanatype_core::PlaybackStatus::Paused);
-    settle(&mut session);
-    assert!(shown(&session, "input-playback-pill"));
-    // The empty script hint sits immediately before the mode button.
+    // The script card sits over the composer, right-aligned, and opens its panel.
     ui.chrome
         .settings
         .update(|s| Arc::make_mut(s).general.script = true);
     settle(&mut session);
     assert!(!shown(&session, "input-script-bar-slot"));
-    let pill = keyed(&session, "input-script-empty-pill").bounds;
-    let mode = keyed(&session, "input-status-mode").bounds;
-    assert!(pill.x + pill.width <= mode.x && pill.x >= 0.0);
-    assert!((pill.y + pill.height / 2.0 - mode.y - mode.height / 2.0).abs() <= 1.0);
-    assert!(!shown(&session, "input-script-upcoming"));
-    click_keyed(&mut session, "input-script-open-window");
+    assert!(!shown(&session, "input-script-pill"));
+    let card = keyed(&session, "input-card-script").bounds;
+    let composer = keyed(&session, "input-composer-card").bounds;
+    assert!(
+        card.y + card.height <= composer.y,
+        "{card:?} over {composer:?}"
+    );
+    assert!(card.x + card.width <= composer.x + composer.width + 0.5);
+    assert_eq!(
+        keyed(&session, "input-card-script-text").label.as_deref(),
+        Some(ui.now_t("script-empty-title").as_str())
+    );
+    assert!(!shown(&session, "input-card-script-back"));
+    click_keyed(&mut session, "input-card-script");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Script);
+    assert!(shown(&session, "input-script-card-empty"));
+    click_keyed(&mut session, "input-script-card-window");
     assert!(
         take_msgs(&mut session)
             .into_iter()
             .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
     );
-    let empty_view = nanatype::app::script::View::default();
-    ui.input.script.set(Some(Arc::new(empty_view)));
+    ui.input.popup.set(InputPopupPanel::None);
     settle(&mut session);
-    assert!(shown(&session, "input-script-bar"));
-    assert!(!shown(&session, "input-script-empty-pill"));
+
+    // With a script loaded the card shows the line after the editor's.
+    let line = |text: &str| nanatype::app::script::LineView {
+        text: text.into(),
+        paragraph: false,
+        state: Default::default(),
+    };
+    let mut view = nanatype::app::script::View {
+        title: "t".into(),
+        lines: vec![line("第一句"), line("第二句")],
+        cursor: 0,
+        sent: 0,
+        loaded: true,
+    };
+    ui.input.script.set(Some(Arc::new(view.clone())));
+    settle(&mut session);
+    assert!(!shown(&session, "input-script-bar"));
+    assert!(shown(&session, "input-card-script-skip"));
+    click_keyed(&mut session, "input-card-script-skip");
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::Skip)))
+    );
+    let pill_text = |session: &_| {
+        keyed(session, "input-card-script-text")
+            .label
+            .clone()
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        pill_text(&session),
+        ui.tr("script-pill-next", &[("text", "第二句".into())])
+    );
+    view.cursor = 1;
+    ui.input.script.set(Some(Arc::new(view.clone())));
+    settle(&mut session);
+    assert_eq!(pill_text(&session), ui.now_t("script-pill-last"));
+    // "Fill in" waits until the editor holds something other than the line.
+    assert!(keyed(&session, "input-card-script-fill").disabled);
+    view.loaded = false;
+    ui.input.script.set(Some(Arc::new(view)));
+    settle(&mut session);
+    assert_eq!(
+        pill_text(&session),
+        ui.tr("script-pill-next", &[("text", "第二句".into())])
+    );
+    assert!(!keyed(&session, "input-card-script-fill").disabled);
+    click_keyed(&mut session, "input-card-script-fill");
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::Fill)))
+    );
+
+    // The lyrics card carries transport buttons once a player is followed.
+    let mut s = (*ui.chrome.settings.get_untracked()).clone();
+    s.lyrics.enabled = true;
+    ui.chrome.settings.set(Arc::new(s));
+    settle(&mut session);
+    assert!(shown(&session, "input-card-lyrics"));
+    assert!(!shown(&session, "input-card-lyrics-play"));
+    ui.media
+        .lyrics
+        .set(Arc::new(nanatype::app::lyrics::UiState {
+            enabled: true,
+            app_id: Some("player".into()),
+            status: nanatype_lyrics::PlaybackState::Playing,
+            track_label: "歌".into(),
+            ..Default::default()
+        }));
+    settle(&mut session);
+    if nanatype_lyrics::MEDIA_CONTROL_SUPPORTED {
+        assert_eq!(
+            keyed(&session, "input-card-lyrics-play").label.as_deref(),
+            Some(ui.now_t("cards-lyrics-pause").as_str())
+        );
+        for (key, action) in [
+            (
+                "input-card-lyrics-prev",
+                nanatype_lyrics::MediaControl::Previous,
+            ),
+            (
+                "input-card-lyrics-play",
+                nanatype_lyrics::MediaControl::TogglePlayPause,
+            ),
+            (
+                "input-card-lyrics-next",
+                nanatype_lyrics::MediaControl::Next,
+            ),
+        ] {
+            click_keyed(&mut session, key);
+            assert!(
+                take_msgs(&mut session)
+                    .into_iter()
+                    .any(|m| matches!(m, Msg::Lyrics(LyricsMsg::Control(a)) if a == action)),
+                "{key}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1071,7 +1146,7 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
 }
 
 #[test]
-fn mode_popup_shows_two_short_tabs_and_a_separate_script_switch() {
+fn mode_popup_shows_two_short_tabs_only() {
     let ui = Ui::new(
         Arc::new(compact_settings()),
         common::skin("nanatype.halo"),
@@ -1087,39 +1162,20 @@ fn mode_popup_shows_two_short_tabs_and_a_separate_script_switch() {
     for (key, label) in [
         ("input-mode-choice-compose", "逐句"),
         ("input-mode-choice-mirror", "镜像"),
-        ("input-mode-script-toggle", "台本"),
     ] {
         assert_eq!(keyed(&session, key).label.as_deref(), Some(label));
     }
+    // Script is a card of the card stack, not a mode.
     assert!(!shown(&session, "input-mode-choice-script"));
+    assert!(!shown(&session, "input-mode-script-toggle"));
     let compose = keyed(&session, "input-mode-choice-compose").bounds;
     let mirror = keyed(&session, "input-mode-choice-mirror").bounds;
-    let script = keyed(&session, "input-mode-script-toggle").bounds;
     assert!(compose.x + compose.width <= mirror.x);
     assert_eq!(compose.y, mirror.y);
-    assert!(
-        script.y >= mirror.y + mirror.height,
-        "{script:?} under {mirror:?}"
-    );
 
-    // Script turns on beside the mode, which stays as it was.
-    click_keyed(&mut session, "input-mode-script-toggle");
-    let msgs = take_msgs(&mut session);
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Settings(SettingsMsg::SetScript(true))))
-    );
-    common::apply_ui_msgs(ui, msgs);
-    settle(&mut session);
-    let settings = ui.chrome.settings.get_untracked();
-    assert!(settings.general.script);
-    assert_eq!(settings.general.input_mode, InputMode::Compose);
-
-    // Mirroring with script on keeps both.
     click_keyed(&mut session, "input-mode-choice-mirror");
     common::apply_ui_msgs(ui, take_msgs(&mut session));
     let settings = ui.chrome.settings.get_untracked();
-    assert!(settings.general.script);
     assert_eq!(settings.general.input_mode, InputMode::Mirror);
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
 }
@@ -1340,12 +1396,10 @@ fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
 }
 
 #[test]
-fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
+fn close_dialog_remember_resets_after_cancel() {
     let mut s = compact_settings();
     s.general.onboarding_done = true;
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
-    ui.status.playback.set(nanatype_core::PlaybackStatus::Idle);
-    ui.status.queued.set(2);
     ui.input.close_prompt_open.set(true);
 
     let mut session = common::session().themed(false).mount(
@@ -1354,23 +1408,6 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
         move || input::input_window(ui),
     );
     settle(&mut session);
-
-    assert!(shown(&session, "input-playback-pill"));
-    let waiting_label = ui.now_t("wb-playback-waiting");
-    let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);
-    let dump = session.accessibility_dump();
-    assert!(
-        dump.iter()
-            .any(|n| n.label.as_deref() == Some(waiting_label.as_str())),
-        "Idle+queued pill should display waiting status"
-    );
-    assert_eq!(
-        dump.iter()
-            .filter(|n| n.label.as_deref() == Some(queued_label.as_str()))
-            .count(),
-        1,
-        "queued badge should appear once inside playback pill without duplicating in footer"
-    );
 
     click_keyed(&mut session, "input-close-remember");
     settle(&mut session);
@@ -1392,6 +1429,7 @@ fn anchored_popovers_keep_outer_window_margin() {
     let panels = [
         InputPopupPanel::Output,
         InputPopupPanel::Lyrics,
+        InputPopupPanel::Script,
         InputPopupPanel::Appearance,
         InputPopupPanel::QuickSettings,
         InputPopupPanel::ChatFilter,
@@ -1407,8 +1445,13 @@ fn anchored_popovers_keep_outer_window_margin() {
     ];
 
     for (w, h) in [(480u32, 560u32), (360u32, 380u32)] {
+        // The lyrics and script panels open from their cards, shown while
+        // those features are on.
+        let mut settings = compact_settings();
+        settings.lyrics.enabled = true;
+        settings.general.script = true;
         let ui = Ui::new(
-            Arc::new(compact_settings()),
+            Arc::new(settings),
             common::skin("nanatype.halo"),
             Locale::ZhCn,
         );

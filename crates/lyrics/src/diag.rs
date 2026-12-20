@@ -40,10 +40,14 @@ pub static TIMELINE_REANCHORED: EventDescriptor = EventDescriptor::new(
     ],
 );
 
+pub static CONTROL_FAILED: EventDescriptor =
+    EventDescriptor::new(LYRICS, 6, "lyrics.control_failed", Severity::Warn, &[]);
+
 pub static EVENTS: &[&EventDescriptor] = &[
     &SESSION_POLL_FAILED,
     &FETCH_FAILED,
     &CACHE_FAILED,
     &SESSION_CHANGED,
     &TIMELINE_REANCHORED,
+    &CONTROL_FAILED,
 ];

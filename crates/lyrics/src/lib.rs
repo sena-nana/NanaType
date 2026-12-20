@@ -11,11 +11,11 @@ mod service;
 pub mod timeline;
 
 pub use cache::{LyricsStore, TrackOverride, now_unix_ms};
-pub use media::{friendly_app_name, is_browser_app};
+pub use media::{MEDIA_CONTROL_SUPPORTED, friendly_app_name, is_browser_app};
 pub use model::{
     COVER_SHADER_MAX_SIDE, DecodedCoverTexture, FetchStatus, LyricCandidate, LyricLine,
-    LyricSource, LyricWord, LyricsSnapshot, MAX_ARTWORK_BYTES, MediaArtwork, MediaSessionInfo,
-    ParsedLyrics, PlaybackState, TrackKey, TrackMeta, normalize_query_text,
+    LyricSource, LyricWord, LyricsSnapshot, MAX_ARTWORK_BYTES, MediaArtwork, MediaControl,
+    MediaSessionInfo, ParsedLyrics, PlaybackState, TrackKey, TrackMeta, normalize_query_text,
 };
 pub use nanatype_model::LyricsProvider;
 pub use parser::{merge_tracks, parse_lyrics};

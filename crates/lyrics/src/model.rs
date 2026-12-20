@@ -11,6 +11,14 @@ pub enum PlaybackState {
     Paused,
 }
 
+/// A transport command sent to the player whose track lyrics follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaControl {
+    TogglePlayPause,
+    Previous,
+    Next,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct TrackMeta {
     pub title: String,

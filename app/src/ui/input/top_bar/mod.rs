@@ -21,7 +21,6 @@ use crate::msg::{GlobalAction, Msg, ProfileMsg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{LookPlaybackTab, SettingsRoute, StreamExtendTab, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
-use crate::windows::AppWindow;
 
 mod appearance;
 mod lyrics;
@@ -29,7 +28,7 @@ mod output;
 mod windows;
 
 pub(super) use appearance::{appearance_card, character_card, mode_card};
-pub(super) use lyrics::{lyrics_card, lyrics_status_capsule};
+pub(super) use lyrics::{lyrics_card, lyrics_tone};
 pub(super) use output::live_windows_card;
 pub(super) use windows::title_bar;
 

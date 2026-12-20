@@ -2321,21 +2321,21 @@ fn ux_refactor_offscreen_review_captures() {
     f.settle(250);
     save_shot(&mut f.session, "07-workbench-chat-open-empty-480x560");
 
-    // Verify floating playback_pill causes zero vertical shift on the composer editor.
-    let idle_editor_y = f.bounds().y;
-    f.ui.status
-        .playback
-        .set(nanatype_core::PlaybackStatus::Paused);
+    // The floating card stack does not shift the composer editor when a card comes.
+    let bare_editor_y = f.bounds().y;
+    f.ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).general.script = true);
     f.settle(250);
-    let paused_editor_y = f.bounds().y;
+    let carded_editor_y = f.bounds().y;
     assert!(
-        (paused_editor_y - idle_editor_y).abs() <= 0.5,
-        "floating playback pill must not shift editor: idle_y={idle_editor_y}, paused_y={paused_editor_y}"
+        (carded_editor_y - bare_editor_y).abs() <= 0.5,
+        "floating card stack must not shift editor: bare_y={bare_editor_y}, carded_y={carded_editor_y}"
     );
-    save_shot(&mut f.session, "09b-workbench-playback-paused-480x560");
-    f.ui.status
-        .playback
-        .set(nanatype_core::PlaybackStatus::Idle);
+    save_shot(&mut f.session, "09b-workbench-card-stack-480x560");
+    f.ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).general.script = false);
     f.settle(250);
 
     // Output popover: the switch is the only way to turn Spout2 on.

@@ -133,7 +133,9 @@ fn effective_custom_skin(
     ui.display.skin.get_untracked()
 }
 
-fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
+/// The template picker of custom scene `custom_id`: lists what its skin can
+/// draw and refuses a template that skin cannot.
+pub(crate) fn template_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     let (init_template, init_skin_id, init_force_universal) =
         ui.chrome.settings.with_untracked(|s| {
             s.overlays
@@ -151,6 +153,85 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         });
     let init_skin = effective_custom_skin(ui, &custom_id, init_skin_id.as_deref());
     let tmpl_opts = custom_overlay_template_options(ui, &init_skin, init_force_universal, locale);
+    let cid_tmpl_r = custom_id.clone();
+    let cid_tmpl_w = custom_id.clone();
+    let cid_tmpl_opts = custom_id;
+    let tmpl_cache = signal((init_skin_id, init_force_universal));
+    widget(
+        Select::new(Some(init_template))
+            .options(tmpl_opts)
+            .accessible_name(ui.now_t("windows-custom-template"))
+            .size(ControlSize::Small),
+    )
+    .bind(move |s: &mut Select| {
+        let (v_str, skin_id, force_uni) = ui.chrome.settings.with(|x| {
+            x.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_tmpl_r)
+                .map(|c| {
+                    (
+                        c.template.clone(),
+                        c.overlay.skin.clone(),
+                        c.overlay.force_universal_template,
+                    )
+                })
+                .unwrap_or_default()
+        });
+        let next_key = (skin_id.clone(), force_uni);
+        if tmpl_cache.with_untracked(|prev| *prev != next_key) {
+            tmpl_cache.set(next_key);
+            let eff_skin = effective_custom_skin(ui, &cid_tmpl_r, skin_id.as_deref());
+            s.options = custom_overlay_template_options(ui, &eff_skin, force_uni, locale);
+        }
+        let v: Arc<str> = v_str.into();
+        if s.value.as_ref() != Some(&v) {
+            s.value = Some(v);
+        }
+    })
+    .on_cx(move |_, e: &SelectChanged, cx| {
+        let v = e.value.to_string();
+        let cid = cid_tmpl_w.clone();
+        let (skin_id, force_uni) = ui.chrome.settings.with_untracked(|s| {
+            s.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_tmpl_opts)
+                .map(|c| (c.overlay.skin.clone(), c.overlay.force_universal_template))
+                .unwrap_or_default()
+        });
+        let eff_skin = effective_custom_skin(ui, &cid_tmpl_opts, skin_id.as_deref());
+        let ext = ui.scene.external_templates.get_untracked();
+        if let Some(compat) =
+            crate::ui::scene::check_skin_for_template_id(&eff_skin, &v, Some(&*ext), force_uni)
+            && !compat.compatible
+        {
+            return;
+        }
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayTemplate {
+            target: OverlayId::Custom(cid),
+            template: Some(v),
+        }));
+    })
+    .into_any()
+}
+
+fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
+    let (init_template, init_skin_id, init_force_universal) =
+        ui.chrome.settings.with_untracked(|s| {
+            s.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == custom_id)
+                .map(|c| {
+                    (
+                        c.template.clone(),
+                        c.overlay.skin.clone(),
+                        c.overlay.force_universal_template,
+                    )
+                })
+                .unwrap_or_default()
+        });
     let skin_opts = custom_overlay_skin_options(ui, &init_template, init_force_universal, locale);
     let lock_opts: Vec<SelectOption> = select_keys(
         ui,
@@ -192,72 +273,8 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     })
     .into_any();
 
-    let cid_tmpl_r = custom_id.clone();
-    let cid_tmpl_w = custom_id.clone();
-    let cid_tmpl_opts = custom_id.clone();
-    let tmpl_cache = signal((init_skin_id.clone(), init_force_universal));
     let template_ctl = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-        .children(
-            widget(
-                Select::new(Some(init_template.clone()))
-                    .options(tmpl_opts)
-                    .accessible_name(ui.now_t("windows-custom-template"))
-                    .size(ControlSize::Small),
-            )
-            .bind(move |s: &mut Select| {
-                let (v_str, skin_id, force_uni) = ui.chrome.settings.with(|x| {
-                    x.overlays
-                        .custom
-                        .iter()
-                        .find(|c| c.id == cid_tmpl_r)
-                        .map(|c| {
-                            (
-                                c.template.clone(),
-                                c.overlay.skin.clone(),
-                                c.overlay.force_universal_template,
-                            )
-                        })
-                        .unwrap_or_default()
-                });
-                let next_key = (skin_id.clone(), force_uni);
-                if tmpl_cache.with_untracked(|prev| *prev != next_key) {
-                    tmpl_cache.set(next_key);
-                    let eff_skin = effective_custom_skin(ui, &cid_tmpl_r, skin_id.as_deref());
-                    s.options = custom_overlay_template_options(ui, &eff_skin, force_uni, locale);
-                }
-                let v: Arc<str> = v_str.into();
-                if s.value.as_ref() != Some(&v) {
-                    s.value = Some(v);
-                }
-            })
-            .on_cx(move |_, e: &SelectChanged, cx| {
-                let v = e.value.to_string();
-                let cid = cid_tmpl_w.clone();
-                let (skin_id, force_uni) = ui.chrome.settings.with_untracked(|s| {
-                    s.overlays
-                        .custom
-                        .iter()
-                        .find(|c| c.id == cid_tmpl_opts)
-                        .map(|c| (c.overlay.skin.clone(), c.overlay.force_universal_template))
-                        .unwrap_or_default()
-                });
-                let eff_skin = effective_custom_skin(ui, &cid_tmpl_opts, skin_id.as_deref());
-                let ext = ui.scene.external_templates.get_untracked();
-                if let Some(compat) = crate::ui::scene::check_skin_for_template_id(
-                    &eff_skin,
-                    &v,
-                    Some(&*ext),
-                    force_uni,
-                ) && !compat.compatible
-                {
-                    return;
-                }
-                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayTemplate {
-                    target: OverlayId::Custom(cid),
-                    template: Some(v),
-                }));
-            }),
-        )
+        .children(template_select(ui, custom_id.clone(), locale))
         .into_any();
 
     let cid_skin_r = custom_id.clone();

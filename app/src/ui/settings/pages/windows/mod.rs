@@ -3,6 +3,8 @@ use super::*;
 mod custom;
 mod standard;
 
+pub(crate) use custom::template_select as scene_template_select;
+
 pub(super) fn windows(ui: Ui) -> AnyView {
     let mut groups: Vec<AnyView> = standard::OVERLAYS
         .iter()

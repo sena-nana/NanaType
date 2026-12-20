@@ -1,8 +1,7 @@
-//! Script in the input window: the bar over the editor, the lines that
-//! follow under it, the sidebar's outline and the import form that takes the
-//! editor's place while it is open.
+//! Script in the input window: the lines that follow under the editor, the
+//! sidebar's outline and the import form that takes the editor's place while
+//! it is open. Its card lives in the card stack (`input::cards`).
 
-mod bar;
 mod import;
 mod window;
 
@@ -10,7 +9,6 @@ use super::*;
 use crate::app::script::{Form, View};
 use crate::msg::ScriptMsg;
 
-pub(super) use bar::{bar, empty_pill};
 pub(super) use window::window;
 
 /// The column of line numbers, wide enough for three digits.
@@ -48,21 +46,6 @@ pub(super) fn progress(ui: Ui, view: &View) -> String {
             &[("index", (view.cursor + 1).into()), ("total", total.into())],
         )
     }
-}
-
-pub(super) fn step_tool(
-    ui: Ui,
-    icon: nana_ui::Icon,
-    label_key: &'static str,
-    disabled: bool,
-    step: fn() -> ScriptMsg,
-) -> AnyView {
-    let label = ui.now_t(label_key);
-    let mut b = super::toolbar::tool_button(icon, label.clone(), label);
-    b.disabled = disabled;
-    widget(b)
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg(step())))
-        .into_any()
 }
 
 pub(super) fn edit_form(ui: Ui, f: impl FnOnce(&mut Form)) {

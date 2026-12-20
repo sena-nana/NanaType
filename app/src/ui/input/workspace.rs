@@ -505,7 +505,6 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             .key("input-actions")
             .children((
                 status_content(ui),
-                super::script::empty_pill(ui),
                 mode_status_capsule(ui, compact_mode),
                 character_button(ui, compact_mode),
                 send_btn,

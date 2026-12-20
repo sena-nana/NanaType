@@ -2,27 +2,22 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, computed, signal, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconButton, PopoverAlignment, PopoverPlacement, Select, SelectChanged,
-    SelectOption, Stack, StatusBadge, Text,
+    Activate, Button, IconButton, Select, SelectChanged, SelectOption, Stack, StatusBadge, Text,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
 use nanatype_lyrics::{FetchStatus, LyricSource, PlaybackState};
 use nanatype_settings::Lock;
 
-use super::{
-    CapsuleContent, CapsuleTone, Ui, overlay_card_shell_with_footer, status_capsule,
-    toggle_popup_msg,
-};
+use super::{Ui, overlay_card_shell_with_footer};
 use crate::app::lyrics::UiState;
 use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
-use crate::ui::input::popup;
 use crate::ui::kit::{self, Tone, Type, gap, inset};
 use crate::ui::settings::{SettingsRoute, StreamExtendTab};
 use crate::ui::{I18N, InputPopupPanel};
 
-fn lyrics_tone(ui: Ui) -> Tone {
+pub(in crate::ui::input) fn lyrics_tone(ui: Ui) -> Tone {
     ui.media.lyrics.with(|st| {
         if !st.enabled {
             Tone::Neutral
@@ -132,53 +127,6 @@ fn offset_button(label: &str, key: &'static str, delta: i32) -> AnyView {
         cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::NudgeOffset(delta)));
     })
     .into_any()
-}
-
-pub(in crate::ui::input) fn lyrics_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    let active = computed(move || popup::is_panel_active(ui, InputPopupPanel::Lyrics));
-    let dot = widget(kit::dot_frame())
-        .bind(move |s: &mut Stack| {
-            *s = kit::dot_frame().surface(lyrics_tone(ui).role());
-        })
-        .into_any();
-    let short_label = ui.now_t("wb-lyrics");
-    let accessible = ui.now_t("wb-lyrics-tooltip");
-    let text = Some(
-        widget(
-            Text::new(short_label)
-                .decorative()
-                .style(Type::Micro.style()),
-        )
-        .into_any(),
-    );
-    let capsule = status_capsule(
-        "input-status-lyrics",
-        accessible.clone(),
-        compact,
-        CapsuleContent {
-            dot: Some(dot),
-            glyph: ti::MUSIC,
-            text,
-        },
-        move || {
-            if active.get() {
-                CapsuleTone::Active
-            } else if ui.media.lyrics.with(|st| st.enabled) {
-                CapsuleTone::Highlighted
-            } else {
-                CapsuleTone::Normal
-            }
-        },
-        move || toggle_popup_msg(ui, InputPopupPanel::Lyrics),
-    );
-    popup::single_popover(
-        ui,
-        InputPopupPanel::Lyrics,
-        accessible,
-        PopoverPlacement::Bottom,
-        PopoverAlignment::End,
-        capsule,
-    )
 }
 
 pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {

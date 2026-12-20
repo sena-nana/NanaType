@@ -6,7 +6,7 @@ use super::{Hotkey, clamp_f32, set_if, trim_take};
 /// Most characters a profile keeps.
 pub const MAX_CHARACTERS: usize = 32;
 /// How many steps the first-run guide has.
-pub const ONBOARDING_STEPS: u8 = 4;
+pub const ONBOARDING_STEPS: u8 = 5;
 /// The smallest and largest UI scale, in percent, and its step.
 pub const UI_SCALE: (u32, u32, u32) = (80, 200, 10);
 /// Heights [`AssetSettings::sticker_scale`] keeps, in line heights.

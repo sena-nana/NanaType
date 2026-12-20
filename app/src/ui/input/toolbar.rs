@@ -325,41 +325,6 @@ fn is_strike(a: &RichSelectionAttrs) -> bool {
         && a.style.paint.decoration.is_some_and(|d| d.line_through)
 }
 
-/// A menu trigger's face: a [`tool_button`] that opens and closes `open`.
-fn trigger_button(
-    icon: nana_ui::runtime::Icon,
-    label: String,
-    open: Signal<bool>,
-) -> nana_ui::runtime::view::El<IconButton> {
-    opens(tool_button(icon, label.clone(), label), open)
-}
-
-/// `button` as the trigger of the popover `open` keeps.
-fn opens(button: IconButton, open: Signal<bool>) -> nana_ui::runtime::view::El<IconButton> {
-    widget(button).on(move |_: &Activate| {
-        let next = !open.get_untracked();
-        open.set(next);
-    })
-}
-
-/// An action menu behind a toolbar glyph.
-pub(super) fn menu(
-    icon: nana_ui::runtime::Icon,
-    label: String,
-    open: Signal<bool>,
-    items: Vec<AnyView>,
-) -> AnyView {
-    let mut menu = ActionMenu::new().trigger(label.clone()).bare_trigger(true);
-    menu.popover.compact_trigger = true;
-    widget(menu)
-        .trigger(trigger_button(icon, label, open))
-        .bind(move |m: &mut ActionMenu| m.popover.open = open.get())
-        .on(move |e: &PopoverToggled| open.set(e.open))
-        .on(move |_: &PopoverClosed| open.set(false))
-        .children(items)
-        .into_any()
-}
-
 /// Toggles an anchored [`Popover`] for [`crate::ui::InputPopupPanel`] above the toolbar.
 fn popup_tool(
     ui: Ui,

@@ -201,7 +201,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     coach.capture("review_onboarding_in_input_step3_light");
 
     let mut step4_dark_settings = Settings::default();
-    step4_dark_settings.general.onboarding_step = 3;
+    step4_dark_settings.general.onboarding_step = 4;
     let mut coach_dark = ReviewSession::new(
         Locale::ZhCn,
         true,
@@ -218,8 +218,13 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
-    assert_eq!(ONBOARDING_STEPS, 4);
+    assert_eq!(ONBOARDING_STEPS, 5);
     assert_eq!(coach.ui.onboarding.step.get_untracked(), 3);
+    coach.assert_in_viewport("input-card-add");
+    coach.capture("review_onboarding_in_input_step4_cards_light");
+    coach.click_keyed("onboard-next-button");
+    coach.apply_edits();
+    assert_eq!(coach.ui.onboarding.step.get_untracked(), 4);
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
     assert!(
@@ -307,7 +312,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
         "input-output-open-settings",
         "input-win-toggle-history",
         "input-win-toggle-danmaku",
-        "input-win-toggle-script",
         "input-win-lock-toggle",
         "input-win-reset-positions",
     ] {
@@ -348,7 +352,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.sync_popup_viewport();
     r.assert_in_viewport("input-mode-choice-compose");
     r.assert_in_viewport("input-mode-choice-mirror");
-    r.assert_in_viewport("input-mode-script-toggle");
     r.capture("review_popup_mode_light");
 
     // 4. Quick Settings popup
@@ -446,7 +449,7 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     r.ui.input.no_output_hint.set(true);
     settle(&mut r.session);
     r.assert_in_viewport("input-no-output-banner");
-    r.assert_in_viewport("input-playback-pill");
+    r.assert_in_viewport("input-card-add");
     r.capture("review_banners_active_light");
 
     let mut active_footer_cfg = compact_settings();

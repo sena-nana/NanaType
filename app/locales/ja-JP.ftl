@@ -1374,8 +1374,26 @@ onboard-cue-appearance =
     右下のキャラ欄で名前の変更やキャラ・プロファイルの切り替えができます。
 onboard-cue-output =
     上部バーの「出力」でデスクトップ枠や OBS Spout を有効にします。
-    「オーバーレイとウィンドウ」で再生カードや歌詞リストを追加できます。
     位置とサイズを調整し、「すべてロック」で固定します。
+onboard-step-cards = カードを追加
+onboard-cue-cards =
+    入力欄の右上にある「+」で歌詞・台本・シーンのカードを追加できます。
+    カードはふだん今の状態を表示し、クリックすると詳しい設定が開きます。
+cards-add = カードを追加
+cards-panel = 出力カード
+cards-lyrics-prev = 前の曲
+cards-lyrics-play = 再生
+cards-lyrics-pause = 一時停止
+cards-lyrics-next = 次の曲
+cards-script-fill = この文を入力欄へ
+cards-add-lyrics = 歌詞
+cards-add-script = 台本
+cards-add-scene = シーンカード
+cards-remove = カードを削除
+cards-script = 台本カード
+cards-window = ウィンドウを表示
+cards-scene-label = シーンカード：{ $name }
+cards-scene-remove-confirm = このシーンカードとそのウィンドウを削除しますか？
 onboard-cue-tools =
     入力欄の上のツールボタンでスタンプ・定型文・エフェクトを挿入します。
     上部のコメント欄で視聴者の発言を表示・折りたたみできます。
@@ -1450,6 +1468,8 @@ wb-phrases-empty-hint = 設定で定型文を追加するとワンクリック�
 wb-connect-platform = プラットフォーム接続へ
 chat-empty-waiting-body = 配信に接続済みです。コメントを待機しています…
 script-empty-title = 台本が読み込まれていません
+script-pill-next = 次：{ $text }
+script-pill-last = 最後の一文です
 settings-roles-profiles = キャラと設定
 settings-typing-hotkeys = 入力とキー
 settings-look-playback = 外観と再生

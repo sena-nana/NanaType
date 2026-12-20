@@ -530,20 +530,9 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                     "mode-mirror-short",
                 ),
             ));
-            // Script works with either mode: a switch of its own beside them.
-            let script = kit::switch_row(
-                ui.now_t("general-script"),
-                "input-mode-script-toggle",
-                move || ui.chrome.settings.with(|s| s.general.script),
-                |on| Msg::Settings(SettingsMsg::SetScript(on)),
-            );
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .width(LengthSpec::Fill),
-            )
-            .children((modes, script))
-            .into_any()
+            // Script, which works with either mode, is a card of its own
+            // in the card stack.
+            modes.into_any()
         },
     );
 

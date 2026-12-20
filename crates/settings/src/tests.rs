@@ -1614,13 +1614,13 @@ fn history_direction_defaults_to_top_to_bottom_and_round_trips() {
 }
 
 #[test]
-fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_four_steps() {
-    assert_eq!(ONBOARDING_STEPS, 4);
+fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_five_steps() {
+    assert_eq!(ONBOARDING_STEPS, 5);
     let mut s = Settings::default();
     assert_eq!(s.general.close_action, CloseAction::Ask);
     assert!(s.overlays.display.visible);
 
-    s.general.onboarding_step = 4;
+    s.general.onboarding_step = 5;
     assert!(s.sanitize());
     assert_eq!(s.general.onboarding_step, 0);
 

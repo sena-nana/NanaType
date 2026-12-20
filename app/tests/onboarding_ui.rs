@@ -267,7 +267,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
             .with_untracked(|s| s.overlays.display.visible)
     );
 
-    // Step 3 (Tools & More): the real toolbar Stickers button opens its popup.
+    // Step 3 (Cards): the "+" atop the card stack is there to point at.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
     assert!(h.maybe_keyed("input-onboarding").is_some());
@@ -275,6 +275,13 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
     assert!(h.maybe_keyed("onboard-step-3").is_some());
+    assert!(h.maybe_keyed("input-card-add").is_some());
+
+    // Step 4 (Tools & More): the real toolbar Stickers button opens its popup.
+    h.click_keyed("onboard-next-button");
+    h.apply_edits();
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 4);
+    assert!(h.maybe_keyed("onboard-step-4").is_some());
 
     h.click_keyed("input-tb-stickers");
     h.apply_edits();
@@ -289,7 +296,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     settle(&mut h.session);
     h.click_keyed("onboard-back-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboarding.step.get_untracked(), ONBOARDING_STEPS - 1);
@@ -626,7 +633,7 @@ fn restarting_onboarding_in_progress_resets_step() {
 }
 
 #[test]
-fn onboarding_output_step_covers_custom_scene_overlays() {
+fn onboarding_cards_step_adds_custom_scene_cards() {
     let mut h = Harness::new(
         Locale::ZhCn,
         false,
@@ -635,29 +642,46 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    h.ui.onboarding.step.set(2);
+    h.ui.onboarding.step.set(3);
     settle(&mut h.session);
-    assert!(h.maybe_keyed("onboard-step-2").is_some());
+    assert!(h.maybe_keyed("onboard-step-3").is_some());
 
-    // The Output popover the step points at can add a custom scene overlay.
-    h.click_keyed("input-status-output");
+    // The "+" the step points at adds a custom scene card.
+    h.click_keyed("input-card-add");
     h.apply_edits();
-    assert_eq!(
-        nanatype::ui::effective_input_popup(h.ui),
-        InputPopupPanel::Output
-    );
-    assert!(h.maybe_keyed("input-win-manage-custom").is_some());
-    scroll_output_until_visible(&mut h, "input-win-add-custom");
-    h.click_keyed("input-win-add-custom");
+    h.click_keyed("input-card-add-scene");
     h.apply_edits();
     assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom.len() == 1
             && s.overlays.custom[0].id == "scene-1"
             && s.overlays.custom[0].overlay.visible
     }));
-    scroll_output_until_visible(&mut h, "input-win-toggle-custom-scene-1");
+    assert!(h.maybe_keyed("input-card-scene-scene-1").is_some());
 
-    // "Lock all" locks and unlocks custom overlays too.
+    // Its card opens on that scene and hides its window.
+    h.click_keyed("input-card-scene-scene-1");
+    h.apply_edits();
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::Scene
+    );
+    assert_eq!(
+        h.ui.input.scene_card.get_untracked().as_deref(),
+        Some("scene-1")
+    );
+    h.click_keyed("input-scene-card-window");
+    h.apply_edits();
+    assert!(
+        h.ui.chrome
+            .settings
+            .with_untracked(|s| !s.overlays.custom[0].overlay.visible)
+    );
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+
+    // "Lock all" in the Output popover locks and unlocks custom overlays too.
+    h.click_keyed("input-status-output");
+    h.apply_edits();
     h.click_keyed("input-win-lock-toggle");
     h.apply_edits();
     assert!(h.ui.chrome.settings.with_untracked(|s| {
@@ -670,49 +694,6 @@ fn onboarding_output_step_covers_custom_scene_overlays() {
             .settings
             .with_untracked(|s| !s.overlays.any_locked())
     );
-
-    // Return to the real Output control to hide the custom overlay.
     h.ui.input.popup.set(InputPopupPanel::None);
     settle(&mut h.session);
-    assert!(
-        !h.ui
-            .chrome
-            .settings
-            .with_untracked(|s| s.output.display.enabled)
-    );
-
-    h.click_keyed("input-status-output");
-    h.apply_edits();
-    scroll_output_until_visible(&mut h, "input-win-toggle-custom-scene-1");
-    h.click_keyed("input-win-toggle-custom-scene-1");
-    h.apply_edits();
-    assert!(
-        h.ui.chrome
-            .settings
-            .with_untracked(|s| !s.overlays.custom[0].overlay.visible)
-    );
-    h.ui.input.popup.set(InputPopupPanel::None);
-    settle(&mut h.session);
-}
-
-/// Wheel-scroll the Output popover body until `key` sits fully above its pinned footer.
-fn scroll_output_until_visible(h: &mut Harness, key: &str) {
-    for _ in 0..20 {
-        let node = h.keyed(key).bounds;
-        let footer_top = h.keyed("input-win-lock-toggle").bounds.y;
-        let card = h.keyed("input-overlay-output").bounds;
-        if node.y >= card.y && node.y + node.height <= footer_top - 1.0 {
-            return;
-        }
-        h.session
-            .scroll_by(
-                card.x + card.width / 2.0,
-                card.y + card.height / 3.0,
-                0.0,
-                -80.0,
-            )
-            .unwrap();
-        settle(&mut h.session);
-    }
-    panic!("{key} never scrolled into view in the Output popover");
 }

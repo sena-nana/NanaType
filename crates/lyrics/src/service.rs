@@ -9,8 +9,8 @@ use nanatype_net::http::{HttpClient, RedirectPolicy, UrlPolicy};
 use crate::cache::{LyricsStore, now_unix_ms};
 use crate::media::{create_backend, select_session, to_session_infos};
 use crate::model::{
-    FetchStatus, LyricCandidate, LyricsSnapshot, MAX_ARTWORK_BYTES, MediaArtwork, PlaybackState,
-    TrackKey, TrackMeta,
+    FetchStatus, LyricCandidate, LyricsSnapshot, MAX_ARTWORK_BYTES, MediaArtwork, MediaControl,
+    PlaybackState, TrackKey, TrackMeta,
 };
 use crate::providers::{
     build_http_client, fetch_online, load_manual_file, search_local, sort_candidates,
@@ -54,6 +54,7 @@ enum Cmd {
     SetManualFile(Option<PathBuf>),
     RefreshSearch,
     ClearCache,
+    Control(MediaControl),
     Shutdown,
 }
 
@@ -117,6 +118,11 @@ impl LyricsService {
 
     pub fn clear_cache(&self) {
         let _ = self.tx.send(Cmd::ClearCache);
+    }
+
+    /// Send a transport command to the player lyrics follow.
+    pub fn control(&self, action: MediaControl) {
+        let _ = self.tx.send(Cmd::Control(action));
     }
 }
 
@@ -419,6 +425,19 @@ fn run_service(
                 Ok(Cmd::ClearCache) => {
                     let res = state.store.clear_cache();
                     emit(LyricsEvent::CacheCleared(res));
+                }
+                Ok(Cmd::Control(action)) => {
+                    let Some(app_id) = state.snapshot.active_app_id.clone() else {
+                        continue;
+                    };
+                    if let Err(err) = backend.control(&app_id, action) {
+                        nanatype_diag::report!(crate::diag::CONTROL_FAILED; "{err}");
+                    }
+                    // Show the player's new state without waiting a tick.
+                    if state.config.enabled {
+                        poll_once(&mut *backend, &mut state, &fetch_req_tx);
+                        state.emit_if_changed(&emit);
+                    }
                 }
             },
             recv(fetch_res_rx) -> res => {

@@ -1374,8 +1374,26 @@ onboard-cue-appearance =
     点击右下角角色栏，修改角色名、切换角色或方案。
 onboard-cue-output =
     点击顶栏高亮的「输出」，开启桌面展示框或 OBS Spout 共享。
-    在「浮窗与辅助窗」中添加播放卡片、歌词列表等悬浮窗。
     拖放缩放后，点击「锁定全部浮窗」固定位置。
+onboard-step-cards = 添加卡片
+onboard-cue-cards =
+    输入框右上方的「+」可以添加歌词、台本或场景卡片。
+    卡片平时显示当前状态，点击即可展开完整设置。
+cards-add = 添加卡片
+cards-panel = 输出卡片
+cards-lyrics-prev = 上一首
+cards-lyrics-play = 播放
+cards-lyrics-pause = 暂停
+cards-lyrics-next = 下一首
+cards-script-fill = 填入这一句
+cards-add-lyrics = 歌词
+cards-add-script = 台本
+cards-add-scene = 场景卡片
+cards-remove = 移除卡片
+cards-script = 台本卡片
+cards-window = 显示窗口
+cards-scene-label = 场景卡片：{ $name }
+cards-scene-remove-confirm = 移除这个场景卡片和它的窗口？
 onboard-cue-tools =
     点击输入栏上方的工具按钮，插入表情包、短语或特效。
     点击顶部「弹幕」，收起或查看观众发言。
@@ -1450,6 +1468,8 @@ wb-phrases-empty-hint = 在设置中添加常用短语，播报时一键上屏
 wb-connect-platform = 前往连接平台
 chat-empty-waiting-body = 已连接直播间，等待观众发送弹幕…
 script-empty-title = 尚未加载台本
+script-pill-next = 下一句：{ $text }
+script-pill-last = 已是最后一句
 settings-roles-profiles = 角色与方案
 settings-typing-hotkeys = 打字与快捷键
 settings-look-playback = 外观与播放

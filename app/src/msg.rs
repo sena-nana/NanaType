@@ -601,6 +601,8 @@ pub enum LyricsMsg {
     SetManualFile(std::path::PathBuf),
     ClearCache,
     Tick(u64),
+    /// Play/pause or change track in the player lyrics follow.
+    Control(nanatype_lyrics::MediaControl),
 }
 
 pub enum SpeechMsg {
@@ -651,6 +653,8 @@ pub enum ScriptMsg {
     Jump(usize),
     /// Read it again from the first line.
     Restart,
+    /// Put the current line in the editor in place of what it holds.
+    Fill,
 }
 
 pub enum TtsMsg {

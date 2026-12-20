@@ -380,6 +380,20 @@ impl App {
             ScriptMsg::PickFile => self.pick(FileTarget::ScriptFile),
             ScriptMsg::Start => self.start_script(),
             ScriptMsg::Close => self.close_script(),
+            ScriptMsg::Fill => {
+                if !self.script_mode()
+                    || self
+                        .session
+                        .script
+                        .script
+                        .as_ref()
+                        .is_none_or(Script::is_finished)
+                {
+                    return;
+                }
+                self.script_load_current();
+                self.publish_script();
+            }
             ScriptMsg::Back | ScriptMsg::Skip | ScriptMsg::Jump(_) | ScriptMsg::Restart => {
                 if !self.script_mode() {
                     self.set_script_mode(true);

@@ -338,6 +338,11 @@ impl App {
                     svc.select_candidate(idx);
                 }
             }
+            LyricsMsg::Control(action) => {
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.control(action);
+                }
+            }
             LyricsMsg::RefreshSearch => {
                 if let Some(svc) = &self.session.lyrics.service {
                     svc.refresh_search();

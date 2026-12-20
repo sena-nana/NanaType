@@ -163,28 +163,10 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             },
             |v| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(v)),
         ),
-        kit::switch_row(
-            ui.now_t("window-lyrics"),
-            "input-win-toggle-lyrics",
-            move || ui.chrome.settings.with(|s| s.overlays.lyrics.visible),
-            |v| {
-                Msg::Settings(SettingsMsg::SetOverlayVisible {
-                    target: crate::windows::OverlayId::Lyrics,
-                    visible: v,
-                })
-            },
-        ),
-        kit::switch_row(
-            ui.now_t("window-script"),
-            "input-win-toggle-script",
-            move || ui.input.script_window_open.get(),
-            |_| Msg::Window(WindowMsg::Toggle(AppWindow::Script)),
-        ),
     ]);
 
     let windows_card =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(window_rows);
-    let custom_section = custom_overlays_block(ui);
 
     let lock_btn = widget(
         Button::new(ui.now_t("wb-lock-all"))
@@ -268,7 +250,6 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         .children((
             Type::Overline.view(ui.now_t("wb-windows-section")),
             windows_card,
-            custom_section,
         )),
     ))
     .into_any();
@@ -278,107 +259,6 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         body,
         Some(footer_actions.into_any()),
     )
-}
-
-/// User-added custom scene overlays (`overlays.custom`): one visibility switch
-/// each, plus quick add and a link to the full template/skin editor.
-fn custom_overlays_block(ui: Ui) -> AnyView {
-    let rows = dynamic(
-        move || {
-            ui.chrome.settings.with(|s| {
-                s.overlays
-                    .custom
-                    .iter()
-                    .map(|c| {
-                        let label = c.label.trim();
-                        let label = if label.is_empty() { &c.id } else { label };
-                        (c.id.clone(), label.to_owned())
-                    })
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |items| {
-            if items.is_empty() {
-                return widget(Stack::column(0.0))
-                    .key("input-custom-overlays-empty")
-                    .into_any();
-            }
-            let rows = items
-                .iter()
-                .map(|(id, label)| {
-                    let read_id = id.clone();
-                    let write_id = id.clone();
-                    kit::switch_row(
-                        label.clone(),
-                        format!("input-win-toggle-custom-{id}"),
-                        move || {
-                            ui.chrome.settings.with(|s| {
-                                s.overlays
-                                    .custom
-                                    .iter()
-                                    .any(|c| c.id == read_id && c.overlay.visible)
-                            })
-                        },
-                        move |v| {
-                            let cid = write_id.clone();
-                            Msg::Settings(SettingsMsg::SetOverlayVisible {
-                                target: crate::windows::OverlayId::Custom(cid),
-                                visible: v,
-                            })
-                        },
-                    )
-                })
-                .collect();
-            widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
-                .key("input-custom-overlays")
-                .children(kit::rows(rows))
-                .into_any()
-        },
-    );
-
-    let add_btn = widget(
-        Button::new(ui.now_t("windows-custom-add"))
-            .icon(ti::PLUS)
-            .icon_size(icon::SM)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .key("input-win-add-custom")
-    .bind(move |b: &mut Button| {
-        b.disabled = ui
-            .chrome
-            .settings
-            .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
-    })
-    .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddCustomOverlay {
-            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
-        }));
-    });
-
-    let manage_btn = kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), move |cx| {
-        InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(crate::ui::settings::SettingsAnchor::CUSTOM_OVERLAYS.open(ui));
-    })
-    .key("input-win-manage-custom");
-
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        rows,
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .wrap(true)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((add_btn, kit::spacer(), manage_btn)),
-    ))
-    .into_any()
 }
 
 fn overlay_status_badge(

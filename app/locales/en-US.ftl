@@ -1386,8 +1386,26 @@ onboard-cue-appearance =
     Click the character pill at bottom-right to rename or switch characters and profiles.
 onboard-cue-output =
     Click Output in the top bar to enable Desktop Display or OBS Spout2.
-    Add a now-playing card or lyrics list under Overlays & Windows.
     Drag and resize, then click Lock All Overlays to keep them in place.
+onboard-step-cards = Add Cards
+onboard-cue-cards =
+    The + above the right edge of the composer adds lyrics, script or scene cards.
+    A card shows what it is doing at a glance; click it for its full settings.
+cards-add = Add card
+cards-panel = Output card
+cards-lyrics-prev = Previous track
+cards-lyrics-play = Play
+cards-lyrics-pause = Pause
+cards-lyrics-next = Next track
+cards-script-fill = Fill in this line
+cards-add-lyrics = Lyrics
+cards-add-script = Script
+cards-add-scene = Scene card
+cards-remove = Remove card
+cards-script = Script card
+cards-window = Show window
+cards-scene-label = Scene card: { $name }
+cards-scene-remove-confirm = Remove this scene card and its window?
 onboard-cue-tools =
     Use the toolbar above the input box to insert Stickers, Phrases or Effects.
     Click Live Chat at the top to collapse or browse viewer messages.
@@ -1462,6 +1480,8 @@ wb-phrases-empty-hint = Add quick phrases in Settings for 1-click send
 wb-connect-platform = Connect Platform
 chat-empty-waiting-body = Connected and waiting for viewer chat…
 script-empty-title = No Script Loaded
+script-pill-next = Next: { $text }
+script-pill-last = This is the last line
 settings-roles-profiles = Roles & Profiles
 settings-typing-hotkeys = Typing & Hotkeys
 settings-look-playback = Look & Playback

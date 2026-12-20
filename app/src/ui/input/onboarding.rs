@@ -1,4 +1,4 @@
-//! Inline pure-vector SVG + borderless text 4-step onboarding stage
+//! Inline pure-vector SVG + borderless text 5-step onboarding stage
 //! mounted above the composer inside the Input Workbench (`PointerEventsSpec::None`
 //! pass-through containers around copy/arrows, `PointerEventsSpec::Auto` on interactive
 //! language/skip/navigation controls).
@@ -36,6 +36,8 @@ const COMPACT_HEADER_BELOW: f32 = 430.0;
 const OVERLAY_SIDE_INSET: f32 = 16.0;
 const ARROW_SVG_W: f32 = 156.0;
 const ARROW_SVG_H: f32 = 42.0;
+/// How far left of the "+" the Cards step's arrow ends.
+const CARDS_ARROW_GAP: f32 = 22.0;
 
 /// Real Input Workbench control group highlighted during the active onboarding step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +46,12 @@ pub(super) enum CoachTarget {
     Composer,
     /// Step 1: Click top-bar appearance capsule to pick skin & profile (or bottom-right speaker pill).
     Appearance,
-    /// Step 2: Click top-bar output capsule to configure display window & OBS Spout2,
-    /// or add/show a custom scene overlay (now-playing card, lyrics list, …).
+    /// Step 2: Click top-bar output capsule to configure display window & OBS Spout2.
     Output,
-    /// Step 3: Explore composer authoring icons (stickers, phrases, effects, voice).
+    /// Step 3: The "+" atop the card stack over the composer adds lyrics,
+    /// script or custom scene cards.
+    Cards,
+    /// Step 4: Explore composer authoring icons (stickers, phrases, effects, voice).
     ToolsAndMore,
 }
 
@@ -60,6 +64,7 @@ pub(super) fn active_target(ui: Ui) -> Option<CoachTarget> {
         0 => CoachTarget::Composer,
         1 => CoachTarget::Appearance,
         2 => CoachTarget::Output,
+        3 => CoachTarget::Cards,
         _ => CoachTarget::ToolsAndMore,
     })
 }
@@ -69,7 +74,7 @@ pub(super) fn is_target(ui: Ui, target: CoachTarget) -> bool {
     active_target(ui) == Some(target)
 }
 
-/// Measure real layout horizontal centers of `[Appearance, Output, ToolsAndMore]`
+/// Measure real layout horizontal centers of `[Appearance, Output, Cards, ToolsAndMore]`
 /// relative to `onboard_stage_node` so hand-drawn SVG arrows point accurately at
 /// any window width or platform chrome direction.
 pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
@@ -102,6 +107,7 @@ pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
     let next = [
         measure(ui.onboarding.anchor_appearance),
         measure(ui.onboarding.anchor_output),
+        measure(ui.onboarding.anchor_cards),
         measure(ui.onboarding.anchor_tools),
     ];
     let prev = ui.onboarding.target_x.get_untracked();
@@ -129,6 +135,7 @@ fn step_meta(step: u8) -> (&'static str, &'static str) {
         0 => ("onboard-step-try", "onboard-cue-type-below"),
         1 => ("onboard-step-appearance", "onboard-cue-appearance"),
         2 => ("onboard-step-stream", "onboard-cue-output"),
+        3 => ("onboard-step-cards", "onboard-cue-cards"),
         _ => ("onboard-step-tools", "onboard-cue-tools"),
     }
 }
@@ -150,7 +157,8 @@ pub fn arrow_svg(step: u8, chrome: Chrome) -> String {
     // Step 0 (Composer): gentle arc curving downward-right toward the composer editor.
     // Step 1 (Appearance): upward-right arc pointing toward the titlebar Appearance capsule.
     // Step 2 (Output): upward-right steeper arc pointing toward the titlebar Output capsule.
-    // Step 3 (ToolsAndMore): downward-left arc pointing toward the composer authoring icons.
+    // Step 3 (Cards): rightward arc dipping toward the "+" atop the card stack.
+    // Step 4 (ToolsAndMore): downward-left arc pointing toward the composer authoring icons.
     let (curve, head, dot_cx, dot_cy, spark_x, spark_y) = match step {
         0 => (
             "M 24 8 C 56 6, 90 14, 104 34",
@@ -175,6 +183,14 @@ pub fn arrow_svg(step: u8, chrome: Chrome) -> String {
             34,
             134,
             16,
+        ),
+        3 => (
+            "M 16 10 C 56 6, 104 12, 140 32",
+            "M 128 32 L 141 33 L 136 21",
+            12,
+            10,
+            100,
+            30,
         ),
         _ => (
             "M 130 8 C 96 6, 56 14, 40 34",
@@ -317,7 +333,8 @@ fn step_layout(ui: Ui, step: u8) -> AnyView {
     if points_up {
         content.into_any()
     } else {
-        // Steps 0 & 3 point downward directly toward the composer/toolbar just below this stage.
+        // Steps 0, 3 & 4 point downward toward the composer, the card stack
+        // over its corner, or the toolbar just below this stage.
         let top_flex = widget(Stack::row(0.0).with_layout(|l| {
             l.flex_grow = Some(1.0);
             l.min_height = Some(LengthSpec::Px(0.0));
@@ -338,6 +355,7 @@ fn arrow_tip_x(step: u8) -> f32 {
         0 => 105.0,
         1 => 122.0,
         2 => 112.0,
+        3 => 141.0,
         _ => 39.0,
     }
 }
@@ -359,7 +377,9 @@ fn arrow_left_pad(ui: Ui, step: u8, tracked: bool) -> f32 {
         0 => stage_w * 0.36,
         1 => targets[0].unwrap_or((stage_w - 136.0).max(0.0)),
         2 => targets[1].unwrap_or((stage_w - 208.0).max(0.0)),
-        _ => targets[2].unwrap_or(48.0),
+        // Short of the "+" itself, so the head points at it from its left.
+        3 => targets[2].map_or((stage_w - 40.0).max(0.0), |x| x - CARDS_ARROW_GAP),
+        _ => targets[3].unwrap_or(48.0),
     };
     (target_x - arrow_tip_x(step)).clamp(0.0, max_left)
 }

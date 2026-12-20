@@ -280,9 +280,8 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .bind(move |s: &mut Stack| {
-                let pill_active = ui.status.playback.get() != nanatype_core::PlaybackStatus::Idle
-                    || ui.status.queued.get() > 0;
-                let pad = LengthSpec::Px(if pill_active { 40.0 } else { inset::TIGHT });
+                // The card stack floats over the newest rows.
+                let pad = LengthSpec::Px(ui.input.card_stack_h.get().max(inset::TIGHT));
                 let l = s.layout_mut();
                 if l.padding_bottom != Some(pad) {
                     l.padding_bottom = Some(pad);

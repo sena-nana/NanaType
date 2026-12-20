@@ -5,7 +5,10 @@ mod stub;
 #[cfg(windows)]
 mod windows;
 
-use crate::model::{MediaArtwork, MediaSessionInfo, PlaybackState, TrackMeta};
+use crate::model::{MediaArtwork, MediaControl, MediaSessionInfo, PlaybackState, TrackMeta};
+
+/// Whether this platform's backend can send [`MediaControl`] to a player.
+pub const MEDIA_CONTROL_SUPPORTED: bool = cfg!(windows);
 
 #[derive(Debug, Clone)]
 pub struct RawSession {
@@ -27,6 +30,12 @@ pub trait MediaBackend: Send {
 
     fn poll_interval(&self) -> Duration {
         Duration::from_millis(250)
+    }
+
+    /// Send `action` to the session of `app_id`. Only backends that report
+    /// [`MEDIA_CONTROL_SUPPORTED`] implement it.
+    fn control(&mut self, _app_id: &str, _action: MediaControl) -> Result<(), String> {
+        Err("media control is not supported on this platform".into())
     }
 }
 

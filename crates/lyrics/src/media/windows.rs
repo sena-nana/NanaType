@@ -10,7 +10,7 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUnini
 use windows::core::Interface;
 
 use super::{MediaBackend, RawSession, friendly_app_name};
-use crate::model::{MAX_ARTWORK_BYTES, MediaArtwork, PlaybackState, TrackMeta};
+use crate::model::{MAX_ARTWORK_BYTES, MediaArtwork, MediaControl, PlaybackState, TrackMeta};
 
 /// Difference between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01) in 100ns ticks.
 const WINDOWS_TO_UNIX_TICKS: i64 = 116_444_736_000_000_000;
@@ -94,6 +94,32 @@ impl MediaBackend for WindowsSmtcBackend {
             }
         }
         Ok(out)
+    }
+
+    fn control(&mut self, app_id: &str, action: MediaControl) -> Result<(), String> {
+        let mgr = self.ensure_manager()?;
+        let sessions = mgr
+            .GetSessions()
+            .map_err(|e| format!("SMTC GetSessions failed: {e}"))?;
+        let count = sessions.Size().unwrap_or(0);
+        let session = (0..count)
+            .filter_map(|i| sessions.GetAt(i).ok())
+            .find(|s| {
+                s.SourceAppUserModelId()
+                    .is_ok_and(|id| id.to_string_lossy() == app_id)
+            })
+            .ok_or_else(|| format!("no media session for {app_id}"))?;
+        let op = match action {
+            MediaControl::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+            MediaControl::Previous => session.TrySkipPreviousAsync(),
+            MediaControl::Next => session.TrySkipNextAsync(),
+        }
+        .map_err(|e| format!("SMTC {action:?} failed: {e}"))?;
+        match op.join() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("{app_id} declined {action:?}")),
+            Err(e) => Err(format!("SMTC {action:?} failed: {e}")),
+        }
     }
 }
 
