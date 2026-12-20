@@ -599,7 +599,7 @@ pub enum InteractMsg {
 pub enum LyricsMsg {
     ToggleEnabled,
     Event(nanatype_lyrics::LyricsEvent),
-    NudgeOffset(i32),
+    SetOffset(i32),
     ResetOffset,
     SelectCandidate(usize),
     RefreshSearch,

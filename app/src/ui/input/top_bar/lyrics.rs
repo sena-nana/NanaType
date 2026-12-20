@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconButton, Select, SelectChanged, SelectOption, Stack, StatusBadge, Text,
+    Activate, FocusWithinChanged, IconButton, NumberChanged, NumberInput, Select, SelectChanged,
+    SelectOption, Stack, StatusBadge, Text,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
 use nanatype_lyrics::{FetchStatus, LyricSource, PlaybackState};
@@ -80,14 +80,6 @@ fn status_badge_info(locale: crate::i18n::Locale, st: &UiState) -> (String, Stat
     }
 }
 
-fn format_offset(ms: i32) -> String {
-    if ms == 0 {
-        "0 ms".to_owned()
-    } else {
-        format!("{ms:+} ms")
-    }
-}
-
 fn format_candidate_label(
     locale: crate::i18n::Locale,
     c: &crate::app::lyrics::LyricsCandidateUi,
@@ -116,16 +108,47 @@ fn format_candidate_label(
     }
 }
 
-fn offset_button(label: &str, key: &'static str, delta: i32) -> AnyView {
+/// Steppers and arrow keys move the timing offset by this much; typed values
+/// keep any whole millisecond.
+const OFFSET_STEP_MS: f64 = 100.0;
+
+/// The current track's timing offset as a number field in milliseconds.
+fn offset_input(ui: Ui) -> AnyView {
+    let max = f64::from(nanatype_lyrics::MAX_USER_OFFSET_MS);
+    let focused = signal(false);
     widget(
-        Button::new(label)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
+        Stack::row(0.0)
+            .width(LengthSpec::Px(kit::field::SM))
+            .with_layout(crate::ui::tnum),
     )
-    .key(key)
-    .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::NudgeOffset(delta)));
-    })
+    .children(
+        widget({
+            let initial = ui.media.lyrics.with_untracked(|st| st.user_offset_ms);
+            let mut n = kit::number_input_continuous(f64::from(initial))
+                .range(-max, max)
+                .step(OFFSET_STEP_MS)
+                .unit("ms")
+                .size(ControlSize::Small);
+            crate::ui::tnum(Arc::make_mut(&mut n.style.layout));
+            n
+        })
+        .key("input-lyrics-offset-input")
+        .on(move |e: &FocusWithinChanged| {
+            focused.set_if_changed(e.focused);
+        })
+        .bind(move |n: &mut NumberInput| {
+            let want = ui.media.lyrics.with(|st| st.user_offset_ms);
+            if !focused.get() {
+                n.assign(f64::from(want));
+            }
+        })
+        .on_cx(|_, e: &NumberChanged, cx| {
+            // The field is clamped to ±MAX_USER_OFFSET_MS, so the cast holds.
+            #[allow(clippy::cast_possible_truncation)]
+            let ms = e.value.round() as i32;
+            cx.dispatch_program_all(Msg::Lyrics(LyricsMsg::SetOffset(ms)));
+        }),
+    )
     .into_any()
 }
 
@@ -334,35 +357,18 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
         widget(Stack::row(0.0).width(LengthSpec::Px(kit::field::MD))).children(player_select),
     ));
 
-    let offset_readout = widget(
-        Text::new("0 ms")
-            .style(Type::Small.mono())
-            .color(SemanticColorRole::Muted),
-    )
-    .bind(move |t: &mut Text| {
-        let text = ui.media.lyrics.with(|st| format_offset(st.user_offset_ms));
-        if t.value != text {
-            t.value = text;
-        }
-    });
-
-    // 标签、读数和微调按钮同一行；卡片过窄时按钮整体折到下一行。
+    // 标签、偏移数字框和重置按钮同一行，与播放器来源行对齐。
     let offset_row = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
             .padding_step(inset::step::CARD, inset::step::COMPACT_ROW_Y)
             .width(LengthSpec::Fill),
     )
     .children((
         Type::Label.view(ui.now_t("lyrics-offset-label")),
-        offset_readout,
         kit::spacer(),
-        offset_button("-500", "input-lyrics-offset-m500", -500),
-        offset_button("-100", "input-lyrics-offset-m100", -100),
-        offset_button("+100", "input-lyrics-offset-p100", 100),
-        offset_button("+500", "input-lyrics-offset-p500", 500),
+        offset_input(ui),
         widget(
             IconButton::new(ti::ARROW_BACK_UP, ui.now_t("lyrics-offset-reset"))
                 .size(ControlSize::Small)

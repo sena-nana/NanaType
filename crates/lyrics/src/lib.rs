@@ -19,7 +19,7 @@ pub use model::{
 };
 pub use nanatype_model::LyricsProvider;
 pub use parser::{merge_tracks, parse_lyrics};
-pub use service::{LyricsEvent, LyricsService, ServiceConfig};
+pub use service::{LyricsEvent, LyricsService, MAX_USER_OFFSET_MS, ServiceConfig};
 pub use timeline::{
     SEEK_TOLERANCE_MS, TimelineAnchor, TimelinePosition, resolve_timeline,
     typewriter_reveal_offsets, word_reveal_offsets,

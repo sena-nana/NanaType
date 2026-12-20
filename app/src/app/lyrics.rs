@@ -323,9 +323,9 @@ impl App {
                 Ok(()) => self.notice(self.ui.now_t("lyrics-cache-cleared"), false),
                 Err(err) => self.notice(err, true),
             },
-            LyricsMsg::NudgeOffset(delta) => {
+            LyricsMsg::SetOffset(ms) => {
                 if let Some(svc) = &self.session.lyrics.service {
-                    svc.nudge_offset(delta);
+                    svc.set_offset(ms);
                 }
             }
             LyricsMsg::ResetOffset => {

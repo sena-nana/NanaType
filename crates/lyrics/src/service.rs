@@ -46,9 +46,12 @@ pub enum LyricsEvent {
     CacheCleared(Result<(), String>),
 }
 
+/// The largest per-track timing offset, either way, in milliseconds.
+pub const MAX_USER_OFFSET_MS: i32 = 30_000;
+
 enum Cmd {
     SetConfig(ServiceConfig),
-    NudgeOffset(i32),
+    SetOffset(i32),
     ResetOffset,
     SelectCandidate(usize),
     SetManualFile(Option<PathBuf>),
@@ -96,8 +99,10 @@ impl LyricsService {
         let _ = self.tx.send(Cmd::SetConfig(config));
     }
 
-    pub fn nudge_offset(&self, delta_ms: i32) {
-        let _ = self.tx.send(Cmd::NudgeOffset(delta_ms));
+    /// Set the current track's timing offset, clamped to
+    /// ±[`MAX_USER_OFFSET_MS`].
+    pub fn set_offset(&self, offset_ms: i32) {
+        let _ = self.tx.send(Cmd::SetOffset(offset_ms));
     }
 
     pub fn reset_offset(&self) {
@@ -374,10 +379,10 @@ fn run_service(
                     }
                     state.emit_if_changed(&emit);
                 }
-                Ok(Cmd::NudgeOffset(delta)) => {
+                Ok(Cmd::SetOffset(offset)) => {
                     if let Some(key) = state.snapshot.track_key.clone() {
                         let ov = state.store.update_override(&key, |o| {
-                            o.offset_ms = o.offset_ms.saturating_add(delta).clamp(-30_000, 30_000);
+                            o.offset_ms = offset.clamp(-MAX_USER_OFFSET_MS, MAX_USER_OFFSET_MS);
                         });
                         state.snapshot.user_offset_ms = ov.offset_ms;
                         state.emit_if_changed(&emit);
