@@ -261,7 +261,7 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| ImportError::Unreadable(e.to_string()))?;
     let obj = value.as_object().ok_or(ImportError::NotSettings)?;
-    let incoming = if obj.contains_key("app") {
+    let mut incoming = if obj.contains_key("app") {
         if obj.get("app").and_then(Value::as_str) != Some(EXPORT_APP) {
             return Err(ImportError::NotSettings);
         }
@@ -309,6 +309,7 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
     } else {
         return Err(ImportError::NotSettings);
     };
+    crate::schema::migrate_legacy(&mut incoming.settings);
     check_import(&incoming.settings)?;
     serde_json::from_value::<Settings>(incoming.settings.clone())
         .map_err(|e| ImportError::Unreadable(e.to_string()))?;
@@ -714,7 +715,8 @@ fn read_profile(path: &Path) -> Result<(String, Value), ImportError> {
     let text = std::fs::read_to_string(path).map_err(|e| ImportError::Unreadable(e.to_string()))?;
     let file: ProfileFile =
         serde_json::from_str(&text).map_err(|e| ImportError::Unreadable(e.to_string()))?;
-    let settings = file.settings;
+    let mut settings = file.settings;
+    crate::schema::migrate_legacy(&mut settings);
     check_import(&settings)?;
     serde_json::from_value::<Settings>(settings.clone())
         .map_err(|e| ImportError::Unreadable(e.to_string()))?;

@@ -906,7 +906,7 @@ mod tests {
     use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-    use nanatype_settings::Settings;
+    use nanatype_settings::{InputMode, Settings};
 
     fn overflow_tool_label_key(tool: OverflowTool) -> &'static str {
         tool.spec().label_key

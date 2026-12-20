@@ -33,7 +33,8 @@ The editor supports scrolling with the wheel / trackpad and PageUp / PageDown na
 
 - **Compose & send**: finish writing, then send; the display plays it back at typewriter pace.
 - **Live mirror**: the display follows your typing in real time; when you send, the line goes into history.
-- **Script**: import long text cut at full stops and send it line by line; the editor always holds the next line. See [Script mode](script-mode.md).
+
+A separate **Script** switch works with either mode: import long text cut at full stops and send it line by line; the editor always holds the next line. See [Script](script-mode.md).
 
 ### Sensitive words
 

@@ -131,7 +131,8 @@ pub fn peek_startup(path: &Path) -> StartupPeek {
 
 fn try_load_settings_file(file: &Path) -> Result<(Settings, Option<u32>), String> {
     let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    crate::schema::migrate_legacy(&mut value);
     match check_schema(&value) {
         Ok(()) => {}
         Err(SchemaError::TooNew(schema)) => {

@@ -38,12 +38,12 @@ pub enum InputPresence {
 pub enum InputMode {
     /// Compose, then send to play with the typewriter.
     #[default]
+    // Script used to be a third mode; it is now [`General::script`], which
+    // the settings file is moved over to on load (`migrate_legacy`).
+    #[serde(alias = "script")]
     Compose,
     /// The display mirrors the draft as it is typed.
     Mirror,
-    /// Send a script line by line: the editor holds the next line, and each
-    /// send loads the one after it. Sending works as in [`Self::Compose`].
-    Script,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -195,6 +195,10 @@ pub struct General {
     pub character: usize,
     pub input_presence: InputPresence,
     pub input_mode: InputMode,
+    /// Send a script line by line: the editor holds the next line, and each
+    /// send loads the one after it. Works with either [`InputMode`]; while
+    /// mirroring, a loaded line stays off screen until it is edited.
+    pub script: bool,
     /// What happens when closing the main input window (`X`).
     pub close_action: CloseAction,
     /// Opacity of the summon hotkey's one-line quick input bar.
@@ -223,6 +227,7 @@ impl Default for General {
             character: 0,
             input_presence: InputPresence::Resident,
             input_mode: InputMode::Compose,
+            script: false,
             close_action: CloseAction::default(),
             quick_opacity: 1.0,
             input_opacity: 1.0,
@@ -261,6 +266,18 @@ pub fn character_named<'a>(characters: &'a [Character], key: &str) -> Option<&'a
             let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
             characters.get(n.checked_sub(1)?)
         })
+}
+
+/// `general.input_mode = "script"` from before script became its own
+/// switch: compose with [`General::script`] on.
+pub(crate) fn migrate_legacy(value: &mut serde_json::Value) {
+    let Some(general) = value.get_mut("general").and_then(|g| g.as_object_mut()) else {
+        return;
+    };
+    if general.get("input_mode").and_then(|m| m.as_str()) == Some("script") {
+        general.insert("input_mode".into(), "compose".into());
+        general.insert("script".into(), true.into());
+    }
 }
 
 impl General {

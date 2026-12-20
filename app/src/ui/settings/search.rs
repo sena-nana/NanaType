@@ -122,11 +122,20 @@ const ENTRIES: &[Entry] = &[
     Entry {
         id: "general-mode",
         title_key: "general-mode",
-        hint_key: Some("mode-script-hint"),
-        aliases: "input mode compose mirror script 输入模式 编辑 镜像 台本 脚本 入力モード 台本",
+        hint_key: None,
+        aliases: "input mode compose mirror 输入模式 编辑 逐句 镜像 入力モード ミラー",
         route: SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
         advanced: false,
         anchor_id: "general-mode",
+    },
+    Entry {
+        id: "general-script",
+        title_key: "general-script",
+        hint_key: Some("mode-script-hint"),
+        aliases: "script teleprompter line by line 台本 脚本 按句发送 提词 台本 セリフ",
+        route: SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
+        advanced: false,
+        anchor_id: "general-script",
     },
     Entry {
         id: "general-input-opacity",

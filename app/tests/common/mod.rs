@@ -310,6 +310,9 @@ pub fn apply_test_settings_msg(
         SettingsMsg::SetInputMode(mode) => {
             settings.general.input_mode = mode;
         }
+        SettingsMsg::SetScript(on) => {
+            settings.general.script = on;
+        }
         SettingsMsg::SetInputPresence(p) => {
             settings.general.input_presence = p;
         }

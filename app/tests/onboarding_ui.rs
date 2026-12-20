@@ -18,7 +18,7 @@ use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg}
 use nanatype::ui::{InputPopupPanel, Ui, input, kit, playbook};
 use nanatype::windows::{AppWindow, INPUT_SIZE};
 use nanatype_core::Cmd;
-use nanatype_settings::{InputMode, ONBOARDING_STEPS, Settings};
+use nanatype_settings::{ONBOARDING_STEPS, Settings};
 
 struct Harness {
     ui: Ui,
@@ -419,12 +419,7 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     // Card 5: Script window + Script import
     scroll_and_click(&mut h, "playbook-action-script-window");
     let msgs = h.apply_edits();
-    assert_eq!(
-        h.ui.chrome
-            .settings
-            .with_untracked(|s| s.general.input_mode),
-        InputMode::Script
-    );
+    assert!(h.ui.chrome.settings.with_untracked(|s| s.general.script));
     assert!(
         msgs.iter()
             .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))

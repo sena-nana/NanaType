@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(crate) use general::migrate_legacy;
 pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
     ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,

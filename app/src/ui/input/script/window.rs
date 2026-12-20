@@ -416,9 +416,7 @@ pub(in crate::ui::input) fn window(ui: Ui) -> AnyView {
                     )
                     .key("script-resume-btn")
                     .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(
-                            InputMode::Script,
-                        )));
+                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetScript(true)));
                     }),
                 )),
                 crate::ui::kit::rule(),

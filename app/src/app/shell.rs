@@ -82,6 +82,7 @@ impl SettingsSections {
     pub const ONBOARDING_STEP: Self = Self(1 << 34);
     pub const OVERLAY_LOCKED_NEWLY: Self = Self(1 << 35);
     pub const CUSTOM_OVERLAY_GEOMETRY: Self = Self(1 << 36);
+    pub const SCRIPT: Self = Self(1 << 37);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -295,6 +296,9 @@ impl SettingsSections {
         if prev.general.input_mode != next.general.input_mode {
             s.insert(Self::INPUT_MODE);
         }
+        if prev.general.script != next.general.script {
+            s.insert(Self::SCRIPT);
+        }
         if prev.general.input_edge_snap != next.general.input_edge_snap {
             s.insert(Self::INPUT_EDGE_SNAP);
         }
@@ -425,6 +429,10 @@ mod tests {
         let mut next = prev.clone();
         next.general.input_mode = nanatype_settings::InputMode::Mirror;
         assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::INPUT_MODE));
+
+        let mut next = prev.clone();
+        next.general.script = true;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::SCRIPT));
 
         let mut next = prev.clone();
         next.general.input_edge_snap = !prev.general.input_edge_snap;

@@ -462,7 +462,6 @@ pub fn tooltip(
         match mode {
             InputMode::Compose => "mode-compose",
             InputMode::Mirror => "mode-mirror",
-            InputMode::Script => "mode-script",
         },
     );
     let mut out = i18n.tr_in(

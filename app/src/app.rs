@@ -735,14 +735,13 @@ impl App {
     fn apply_settings_diff(&mut self, next: Settings) -> bool {
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
-        self.apply_settings_sections(Some(&prev.performance), prev.general.input_mode, sections);
+        self.apply_settings_sections(Some(&prev.performance), sections);
         true
     }
 
     fn apply_settings_sections(
         &mut self,
         prev_performance: Option<&nanatype_settings::PerformanceSettings>,
-        prev_input_mode: nanatype_settings::InputMode,
         sections: SettingsSections,
     ) {
         self.mark_dirty(AppDirty::WINDOWS | AppDirty::TRAY);
@@ -931,12 +930,14 @@ impl App {
         {
             self.shell.input_visible = true;
         }
-        if sections.contains(SettingsSections::INPUT_MODE) {
-            if self.settings.general.input_mode == nanatype_settings::InputMode::Mirror {
-                // A hotkey or the tray can switch it unseen: say what changed.
-                self.notice(self.ui.now_t("mode-mirror-entered"), false);
-            }
-            self.script_mode_changed(prev_input_mode);
+        // A hotkey or the tray can switch it unseen: say what changed.
+        if sections.contains(SettingsSections::INPUT_MODE)
+            && self.settings.general.input_mode == nanatype_settings::InputMode::Mirror
+        {
+            self.notice(self.ui.now_t("mode-mirror-entered"), false);
+        }
+        if sections.contains(SettingsSections::SCRIPT) {
+            self.script_mode_changed();
         }
         if sections.contains(SettingsSections::INPUT_EDGE_SNAP) {
             self.sync_input_edge_snap();
@@ -1879,15 +1880,12 @@ impl App {
             GlobalAction::ToggleMode => {
                 let next = match self.settings.general.input_mode {
                     nanatype_settings::InputMode::Compose => nanatype_settings::InputMode::Mirror,
-                    nanatype_settings::InputMode::Mirror | nanatype_settings::InputMode::Script => {
-                        nanatype_settings::InputMode::Compose
-                    }
+                    nanatype_settings::InputMode::Mirror => nanatype_settings::InputMode::Compose,
                 };
                 self.settings_msg(crate::msg::SettingsMsg::SetInputMode(next));
                 let mode_key = match self.settings.general.input_mode {
                     nanatype_settings::InputMode::Compose => "mode-compose",
                     nanatype_settings::InputMode::Mirror => "mode-mirror",
-                    nanatype_settings::InputMode::Script => "mode-script",
                 };
                 let label = self.ui.now_t(mode_key);
                 self.notice(
@@ -2635,6 +2633,10 @@ impl App {
                     true
                 })
             }
+            SettingsMsg::SetScript(on) => self.edit_settings(Settings::sanitize_general, |s| {
+                s.general.script = on;
+                true
+            }),
             SettingsMsg::SetInputPresence(presence) => {
                 self.edit_settings(Settings::sanitize_general, |s| {
                     s.general.input_presence = presence;

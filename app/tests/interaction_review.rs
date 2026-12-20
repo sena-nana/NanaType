@@ -342,7 +342,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.sync_popup_viewport();
     r.assert_in_viewport("input-mode-choice-compose");
     r.assert_in_viewport("input-mode-choice-mirror");
-    r.assert_in_viewport("input-mode-choice-script");
+    r.assert_in_viewport("input-mode-script-toggle");
     r.capture("review_popup_mode_light");
 
     // 4. Quick Settings popup
@@ -598,7 +598,7 @@ fn journey_d_expanded_qq_chat_and_script_window() {
     );
 
     let mut s_script = compact_settings();
-    s_script.general.input_mode = InputMode::Script;
+    s_script.general.script = true;
     let mut script_pop = ReviewSession::new(
         Locale::ZhCn,
         false,

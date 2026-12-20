@@ -24,6 +24,10 @@ use crate::view::{
 pub enum Cmd {
     /// The editor's content changed.
     DraftChanged(Document),
+    /// The host put this draft in the editor (a script's next line). Unlike
+    /// [`Cmd::DraftChanged`] it is not mirrored: it shows once it is edited,
+    /// and sent as it is it plays like a composed line.
+    DraftLoaded(Document),
     /// The markup source's `[@...]` header, sent along with the next draft.
     DraftMeta(LineMeta),
     /// The box is full at these units of `line` (page overflow): turn pages
@@ -370,6 +374,7 @@ impl Core {
         let mut fx = Effects::default();
         match cmd {
             Cmd::DraftChanged(doc) => self.draft_changed(doc, now, &mut fx),
+            Cmd::DraftLoaded(doc) => self.draft_loaded(doc, now, &mut fx),
             Cmd::DraftMeta(meta) => {
                 self.drafts.set_meta(meta);
                 self.refresh_draft_speaker(&mut fx);
@@ -436,9 +441,7 @@ impl Core {
             return;
         }
         let prev = std::mem::replace(&mut self.config, next);
-        // Script mode sends like compose: only mirroring changes the display.
-        let mode_changed =
-            (self.config.input_mode == InputMode::Mirror) != (prev.input_mode == InputMode::Mirror);
+        let mode_changed = self.config.input_mode != prev.input_mode;
         self.refresh_params();
 
         if self.config.history_cap != prev.history_cap
@@ -573,6 +576,19 @@ impl Core {
             DisplayOwner::Empty | DisplayOwner::MirrorDraft { .. } => {
                 self.show_mirror(doc, &previous, now, fx);
             }
+        }
+    }
+
+    fn draft_loaded(&mut self, doc: Document, now: Millis, fx: &mut Effects) {
+        if self.drafts.set_doc(doc).is_none() {
+            return;
+        }
+        // The mirrored draft on screen is no longer the one being written.
+        if matches!(self.owner, DisplayOwner::MirrorDraft { .. })
+            && !self.begin_exit_on_display(now, fx)
+        {
+            self.owner = DisplayOwner::Empty;
+            self.blank_display(fx);
         }
     }
 

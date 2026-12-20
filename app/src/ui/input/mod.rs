@@ -23,7 +23,7 @@ use nanatype_core::Cmd;
 use nanatype_model::{
     AssetRef, Atom, AtomKind, Continuous, Emphasis, Inline, Marker, Rgba8, Shadow, Size, Stroke,
 };
-use nanatype_settings::{InputKey, InputMode};
+use nanatype_settings::InputKey;
 
 use super::rich::{ChipKind, MarkerLook};
 use super::{I18N, Ui, c};

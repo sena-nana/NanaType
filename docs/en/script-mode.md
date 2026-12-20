@@ -1,19 +1,21 @@
 [简体中文](../script-mode.md) · [English](script-mode.md) · [日本語](../ja/script-mode.md)
 
-# Script mode
+# Script
 
-Script mode cuts long text into lines and sends them one at a time. The editor always holds the next line to say, with the lines after it listed underneath; once you send, the next line loads into the editor.
+Script cuts long text into lines and sends them one at a time. The editor always holds the next line to say, with the lines after it listed underneath; once you send, the next line loads into the editor.
+
+Script is a switch of its own, separate from the input mode: it works with both Compose & send and Live mirror.
 
 Use it for prepared openings, announcements, readings, and subtitles that should appear line by line.
 
 ## Start a script
 
-1. Pick **Script** in the mode switch at the bottom of the input window (also in the tray menu and **Settings › General › Input mode**).
+1. Click the mode button at the bottom of the input window and turn on **Script** (also in **Settings › General › Script**).
 2. Without a script, the import form opens. Paste the text, or click **Open file…** to read a `.txt` / `.md` file.
 3. **Preview** on the right shows the lines as they are cut. Lines longer than 60 characters are marked; the display may need to turn pages for them.
 4. Click **Start script**. Line 1 loads into the editor, ready to send.
 
-You can also import from the sidebar's **Script outline** panel and switch to script mode later.
+You can also import from the sidebar's **Script outline** panel and turn Script on later.
 
 ### Where lines end
 
@@ -44,6 +46,10 @@ Scripts may use [markup](markup.md). Single tags such as `[wait=500]` or `[se=co
 
 Sending works as usual: the playback queue, chat sync and Twitch sending all apply. If a send is refused, the script does not move on.
 
+### With Live mirror
+
+While mirroring, a line loaded into the editor does not go on screen, so viewers do not see the next line before you say it. Sent as it is, it plays at typewriter pace, as in Compose & send; once you start editing it, it is mirrored from then on and a send commits it in place.
+
 After the last line, the editor area says the script is finished; choose **Read again from the start** or **Close the script**.
 
 ## The script menu
@@ -53,14 +59,14 @@ The **⋯** menu on the script bar:
 - **Read again from the start**: back to line 1, read marks cleared.
 - **Edit the text…**: reopens the import form with the current text and options; starting again reads the new cut from line 1.
 - **Import a new script…**: replaces the current script.
-- **Close the script**: deletes it and returns to Compose & send.
+- **Close the script**: deletes it and turns Script off; the input mode stays as it is.
 
 ## Saving and resuming
 
 The script and how far you have read are saved only on this computer, in the configuration folder (`script.json`), and resume after a restart. Profiles do not switch scripts, and settings exports do not include them.
 
-In another input mode the script stays in the sidebar outline. An untouched line in the editor is cleared; anything you changed or typed stays.
+With Script off, the script stays in the sidebar outline. An untouched line in the editor is cleared; anything you changed or typed stays. Changing the input mode leaves the script alone.
 
 ## Voice input
 
-Voice input still works in script mode, but recognised text is appended to the current line: good for adding a word, not for reading along. Reading along (sending the next line as soon as you start saying it, for live subtitles) comes in a later version.
+Voice input still works with Script on, but recognised text is appended to the current line: good for adding a word, not for reading along. Reading along (sending the next line as soon as you start saying it, for live subtitles) comes in a later version.

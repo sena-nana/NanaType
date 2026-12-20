@@ -73,6 +73,8 @@ pub enum SettingsMsg {
         voice: Option<String>,
     },
     SetInputMode(InputMode),
+    /// Turn script on or off: it works with either input mode.
+    SetScript(bool),
     SetInputPresence(InputPresence),
     SetInputOpacity(f32),
     SetInputEdgeSnap(bool),
@@ -629,7 +631,7 @@ pub enum SpeechMsg {
     OpenWebBridge,
 }
 
-/// Script mode: import a script and move through its lines.
+/// Script: import a script and move through its lines.
 pub enum ScriptMsg {
     /// Open the import form, empty or (`edit`) with the current script.
     OpenImport {
@@ -640,7 +642,7 @@ pub enum ScriptMsg {
     PickFile,
     /// Cut the form's text into lines and hold the first.
     Start,
-    /// Drop the script and go back to compose mode.
+    /// Drop the script and turn script off.
     Close,
     /// Hold the line before the current one again.
     Back,

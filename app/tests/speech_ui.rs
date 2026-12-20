@@ -41,7 +41,6 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                 let send_label = match mode {
                     InputMode::Compose => ui.now_t("tb-send"),
                     InputMode::Mirror => ui.now_t("tb-send-mirror"),
-                    _ => unreachable!(),
                 };
                 let send = nodes
                     .iter()

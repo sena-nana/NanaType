@@ -49,7 +49,7 @@ pub(in crate::ui::input) fn empty_pill(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Compact 1-line script bar above the editor in `InputMode::Script`.
+/// Compact 1-line script bar above the editor while script is on.
 pub(in crate::ui::input) fn bar(ui: Ui) -> AnyView {
     let closing = signal(false);
     let open_script_btn = move || {

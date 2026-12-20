@@ -8,7 +8,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
-use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
+use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, SettingsMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{
     InputPopupPanel, Ui, input,
     settings::{SettingsRoute, StreamExtendTab},
@@ -743,7 +743,7 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     // The empty script hint sits immediately before the mode button.
     ui.chrome
         .settings
-        .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Script);
+        .update(|s| Arc::make_mut(s).general.script = true);
     settle(&mut session);
     assert!(!shown(&session, "input-script-bar-slot"));
     let pill = keyed(&session, "input-script-empty-pill").bounds;
@@ -1060,7 +1060,7 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
 }
 
 #[test]
-fn mode_popup_shows_three_short_tabs_in_one_row() {
+fn mode_popup_shows_two_short_tabs_and_a_separate_script_switch() {
     let ui = Ui::new(
         Arc::new(compact_settings()),
         common::skin("nanatype.halo"),
@@ -1076,28 +1076,40 @@ fn mode_popup_shows_three_short_tabs_in_one_row() {
     for (key, label) in [
         ("input-mode-choice-compose", "逐句"),
         ("input-mode-choice-mirror", "镜像"),
-        ("input-mode-choice-script", "台本"),
+        ("input-mode-script-toggle", "台本"),
     ] {
         assert_eq!(keyed(&session, key).label.as_deref(), Some(label));
     }
+    assert!(!shown(&session, "input-mode-choice-script"));
     let compose = keyed(&session, "input-mode-choice-compose").bounds;
     let mirror = keyed(&session, "input-mode-choice-mirror").bounds;
-    let script = keyed(&session, "input-mode-choice-script").bounds;
-    assert!(compose.x + compose.width <= mirror.x && mirror.x + mirror.width <= script.x);
+    let script = keyed(&session, "input-mode-script-toggle").bounds;
+    assert!(compose.x + compose.width <= mirror.x);
     assert_eq!(compose.y, mirror.y);
-    assert_eq!(mirror.y, script.y);
+    assert!(
+        script.y >= mirror.y + mirror.height,
+        "{script:?} under {mirror:?}"
+    );
 
-    click_keyed(&mut session, "input-mode-choice-script");
+    // Script turns on beside the mode, which stays as it was.
+    click_keyed(&mut session, "input-mode-script-toggle");
     let msgs = take_msgs(&mut session);
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(AppWindow::Script))))
+            .any(|m| matches!(m, Msg::Settings(SettingsMsg::SetScript(true))))
     );
     common::apply_ui_msgs(ui, msgs);
-    assert_eq!(
-        ui.chrome.settings.get_untracked().general.input_mode,
-        InputMode::Script
-    );
+    settle(&mut session);
+    let settings = ui.chrome.settings.get_untracked();
+    assert!(settings.general.script);
+    assert_eq!(settings.general.input_mode, InputMode::Compose);
+
+    // Mirroring with script on keeps both.
+    click_keyed(&mut session, "input-mode-choice-mirror");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    let settings = ui.chrome.settings.get_untracked();
+    assert!(settings.general.script);
+    assert_eq!(settings.general.input_mode, InputMode::Mirror);
     assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
 }
 

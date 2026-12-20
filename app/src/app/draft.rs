@@ -199,11 +199,12 @@ impl super::App {
     /// Replace the rich draft document and line metadata programmatically.
     pub(super) fn set_draft(&mut self, doc: Document, meta: nanatype_model::LineMeta) {
         self.ui.status.diagnostics.set(Arc::new(Vec::new()));
-        self.set_parsed_draft(doc, meta);
+        self.set_parsed_draft(doc, meta, false);
     }
 
-    /// Parse markup text and replace the rich draft document and line metadata.
-    pub(super) fn set_markup_draft(&mut self, text: &str) {
+    /// Parse markup text into the draft for the user to send (a script's
+    /// line): while mirroring it stays off screen until it is edited.
+    pub(super) fn load_markup_draft(&mut self, text: &str) {
         let parsed = parse(text);
         let locale = self.ui.chrome.locale.get_untracked();
         let diags: Vec<String> = parsed
@@ -228,14 +229,18 @@ impl super::App {
             })
             .collect();
         self.ui.status.diagnostics.set(Arc::new(diags));
-        self.set_parsed_draft(parsed.doc, parsed.meta);
+        self.set_parsed_draft(parsed.doc, parsed.meta, true);
     }
 
-    fn set_parsed_draft(&mut self, doc: Document, meta: nanatype_model::LineMeta) {
+    fn set_parsed_draft(&mut self, doc: Document, meta: nanatype_model::LineMeta, loaded: bool) {
         self.ui.editor.value.set(self.editor_rich(&doc));
         self.ui.editor.draft.set(Arc::new(doc.clone()));
         self.run(nanatype_core::Cmd::DraftMeta(meta));
-        self.run(nanatype_core::Cmd::DraftChanged(doc));
+        self.run(if loaded {
+            nanatype_core::Cmd::DraftLoaded(doc)
+        } else {
+            nanatype_core::Cmd::DraftChanged(doc)
+        });
         self.refresh_completion();
     }
 

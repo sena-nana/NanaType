@@ -151,7 +151,7 @@ pub(super) fn handle_command(
                 let doc = nanatype_markup::parse(markup).doc;
                 !doc.is_blank() && outgoing::plain_text(&doc).is_err()
             }
-            Cmd::DraftChanged(doc) => {
+            Cmd::DraftChanged(doc) | Cmd::DraftLoaded(doc) => {
                 outgoing::image_count(doc) > outgoing::image_count(core.draft())
             }
             _ => false,

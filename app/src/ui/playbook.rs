@@ -12,7 +12,6 @@ use nana_ui::runtime::{
 };
 use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
 use nanatype_core::Cmd;
-use nanatype_settings::InputMode;
 
 use super::{I18N, InputPopupPanel, Ui};
 use crate::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
@@ -598,16 +597,12 @@ fn dispatch_card_action(
         }
         CardActionKind::OpenScriptWindow => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
-                InputMode::Script,
-            )));
+            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetScript(true)));
             cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
         }
         CardActionKind::OpenScriptImport => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
-                InputMode::Script,
-            )));
+            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetScript(true)));
             cx.dispatch_program_all(Msg::Window(WindowMsg::Show(AppWindow::Script)));
             cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
         }

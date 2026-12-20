@@ -1486,21 +1486,41 @@ fn toggling_separate_danmaku_migrates_rows_and_preserves_keys() {
 }
 
 #[test]
-fn script_mode_sends_like_compose_and_switching_to_it_keeps_the_line_on_screen() {
-    let mut core = core_with(|s| s.general.input_mode = InputMode::Script);
-    // Loading the next line does not mirror it onto the display.
-    core.handle(Cmd::DraftChanged(parse("下一句。").doc), 0);
+fn a_loaded_draft_plays_like_compose_and_stays_off_the_mirror_until_edited() {
+    for mode in [InputMode::Compose, InputMode::Mirror] {
+        let mut core = core_with(|s| {
+            s.general.input_mode = mode;
+            s.playback.punctuation_pauses = false;
+        });
+        // Loading the next line does not put it on the display.
+        core.handle(Cmd::DraftLoaded(parse("下一句。").doc), 0);
+        assert!(core.display().empty, "{mode:?}");
+        // Sent as it is, it plays like a composed line.
+        let fx = core.handle(Cmd::Send, 10);
+        assert_eq!(submitted(&fx).len(), 1, "{mode:?}");
+        assert_eq!(core.display().doc.plain_text(), "下一句。");
+        assert_eq!(core.playback_status(), PlaybackStatus::Playing, "{mode:?}");
+        // The line after it waits off screen too.
+        core.handle(Cmd::DraftLoaded(parse("第三句。").doc), 20);
+        assert_eq!(core.display().doc.plain_text(), "下一句。", "{mode:?}");
+    }
+}
+
+#[test]
+fn a_loaded_draft_mirrors_once_edited_and_replaces_a_mirrored_one() {
+    let mut core = core_with(|s| s.general.input_mode = InputMode::Mirror);
+    core.handle(Cmd::DraftLoaded(parse("第一句。").doc), 0);
     assert!(core.display().empty);
-    type_and_send(&mut core, "第一句。", 10);
-    assert_eq!(core.display().doc.plain_text(), "第一句。");
-    let mut settings = Settings::default();
-    settings.playback.punctuation_pauses = false;
-    settings.general.input_mode = InputMode::Compose;
-    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 20);
-    assert_eq!(core.display().doc.plain_text(), "第一句。");
-    settings.general.input_mode = InputMode::Script;
-    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 30);
-    assert_eq!(core.display().doc.plain_text(), "第一句。");
+    core.handle(Cmd::DraftChanged(parse("第一句！").doc), 10);
+    assert_eq!(core.display().doc.plain_text(), "第一句！");
+    assert_eq!(core.playback_status(), PlaybackStatus::Mirroring);
+
+    // Another line loaded over the edited one takes it off the screen, so a
+    // send cannot commit the wrong text in place.
+    core.handle(Cmd::DraftLoaded(parse("第二句。").doc), 20);
+    assert_ne!(core.playback_status(), PlaybackStatus::Mirroring);
+    let fx = core.handle(Cmd::Send, 30);
+    assert_eq!(submitted(&fx)[0].doc.plain_text(), "第二句。");
 }
 
 #[test]

@@ -1,12 +1,12 @@
-//! Script mode: the editor holds the script's next line, the window lists
-//! what follows, and every send loads the line after it.
+//! Script: the editor holds the script's next line, the window lists what
+//! follows, and every send loads the line after it. It is a switch of its own
+//! (`general.script`), on top of either input mode.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::App;
 use crate::msg::{FileTarget, ScriptMsg};
 use nanatype_core::script::{LineState, Script, SplitRules};
-use nanatype_settings::InputMode;
 
 /// The largest script file read from disk.
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -96,10 +96,14 @@ impl App {
     }
 
     fn script_mode(&self) -> bool {
-        self.settings.general.input_mode == InputMode::Script
+        self.settings.general.script
     }
 
-    /// Read the script left from the last run; in script mode, load its line.
+    fn set_script_mode(&mut self, on: bool) {
+        self.settings_msg(crate::msg::SettingsMsg::SetScript(on));
+    }
+
+    /// Read the script left from the last run; with script on, load its line.
     pub(super) fn restore_script(&mut self) {
         let loaded: Option<Script> = nanatype_settings::load_json(&self.script_path()).value;
         if let Some(mut script) = loaded.filter(|s| !s.lines.is_empty()) {
@@ -204,7 +208,7 @@ impl App {
             .map(|l| l.markup.clone());
         match markup {
             Some(markup) => {
-                self.set_markup_draft(&markup);
+                self.load_markup_draft(&markup);
                 self.session.script.loaded = true;
             }
             None => {
@@ -231,7 +235,7 @@ impl App {
         self.script_line_in_editor() == Some(false)
     }
 
-    pub(super) fn script_mode_changed(&mut self, previous: InputMode) {
+    pub(super) fn script_mode_changed(&mut self) {
         if self.script_mode() {
             self.shell.windows.open_script();
             self.mark_dirty(crate::app::AppDirty::WINDOWS);
@@ -240,7 +244,7 @@ impl App {
             } else if self.session.core.draft().is_blank() {
                 self.script_load_current();
             }
-        } else if previous == InputMode::Script {
+        } else {
             self.shell.windows.close_script();
             self.mark_dirty(crate::app::AppDirty::WINDOWS);
             // Leaving: an untouched line goes; anything typed stays.
@@ -297,7 +301,7 @@ impl App {
         self.ui.input.script_form.set(None);
         self.save_script();
         if !self.script_mode() {
-            self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Script));
+            self.set_script_mode(true);
         }
         // Starting is asked for: the first line replaces an untouched line or
         // an empty editor, and anything else the user wrote stays.
@@ -317,7 +321,7 @@ impl App {
         self.ui.input.script_form.set(None);
         self.publish_script();
         if self.script_mode() {
-            self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Compose));
+            self.set_script_mode(false);
         }
     }
 
@@ -370,7 +374,7 @@ impl App {
             ScriptMsg::CancelImport => {
                 self.ui.input.script_form.set(None);
                 if self.script_mode() && self.session.script.script.is_none() {
-                    self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Compose));
+                    self.set_script_mode(false);
                 }
             }
             ScriptMsg::PickFile => self.pick(FileTarget::ScriptFile),
@@ -378,7 +382,7 @@ impl App {
             ScriptMsg::Close => self.close_script(),
             ScriptMsg::Back | ScriptMsg::Skip | ScriptMsg::Jump(_) | ScriptMsg::Restart => {
                 if !self.script_mode() {
-                    self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Script));
+                    self.set_script_mode(true);
                 }
                 let Some(script) = self.session.script.script.as_mut() else {
                     return;

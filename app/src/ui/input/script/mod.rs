@@ -1,4 +1,4 @@
-//! Script mode in the input window: the bar over the editor, the lines that
+//! Script in the input window: the bar over the editor, the lines that
 //! follow under it, the sidebar's outline and the import form that takes the
 //! editor's place while it is open.
 
@@ -17,9 +17,7 @@ pub(super) use window::window;
 pub(super) const NUMBER_W: f32 = 28.0;
 
 pub(super) fn script_mode(ui: Ui) -> bool {
-    ui.chrome
-        .settings
-        .with(|s| s.general.input_mode == InputMode::Script)
+    ui.chrome.settings.with(|s| s.general.script)
 }
 
 pub(super) fn form_open(ui: Ui) -> bool {

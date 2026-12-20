@@ -220,6 +220,27 @@ fn missing_fields_take_defaults_instead_of_resetting_everything() {
 }
 
 #[test]
+fn the_old_script_input_mode_becomes_compose_with_script_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.json");
+    fs::write(&path, r#"{ "general": { "input_mode": "script" } }"#).unwrap();
+    let s = load_settings(&path).value;
+    assert_eq!(s.general.input_mode, InputMode::Compose);
+    assert!(s.general.script);
+
+    // Read anywhere else, the old value still parses: as plain compose.
+    let s: Settings = serde_json::from_str(r#"{ "general": { "input_mode": "script" } }"#).unwrap();
+    assert_eq!(s.general.input_mode, InputMode::Compose);
+    assert!(!s.general.script);
+
+    let mirror = r#"{ "general": { "input_mode": "mirror", "script": true } }"#;
+    fs::write(&path, mirror).unwrap();
+    let s = load_settings(&path).value;
+    assert_eq!(s.general.input_mode, InputMode::Mirror);
+    assert!(s.general.script);
+}
+
+#[test]
 fn files_from_before_chat_settings_get_their_defaults() {
     let json = r#"{"integrations": {"osc": {"enabled": true}}}"#;
     let s: Settings = serde_json::from_str(json).unwrap();

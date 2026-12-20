@@ -369,7 +369,6 @@ fn mode_capsule_parts(mode: InputMode) -> (nana_ui::runtime::Icon, &'static str,
     match mode {
         InputMode::Compose => (ti::KEYBOARD, "mode-compose-short", "mode-compose"),
         InputMode::Mirror => (ti::BOLT, "mode-mirror-short", "mode-mirror"),
-        InputMode::Script => (ti::FILE_TEXT, "mode-script-short", "mode-script"),
     }
 }
 

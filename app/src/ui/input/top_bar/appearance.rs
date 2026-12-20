@@ -511,15 +511,10 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                     .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
                         InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(mode)));
-                        if mode == InputMode::Script {
-                            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(
-                                AppWindow::Script,
-                            )));
-                        }
                     })
                     .into_any()
             };
-            widget(
+            let modes = widget(
                 SegmentedControl::new()
                     .label(ui.now_t("wb-mode-title"))
                     .size(ControlSize::Small)
@@ -537,12 +532,20 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                     "input-mode-choice-mirror",
                     "mode-mirror-short",
                 ),
-                tab(
-                    InputMode::Script,
-                    "input-mode-choice-script",
-                    "mode-script-short",
-                ),
-            ))
+            ));
+            // Script works with either mode: a switch of its own beside them.
+            let script = kit::switch_row(
+                ui.now_t("general-script"),
+                "input-mode-script-toggle",
+                move || ui.chrome.settings.with(|s| s.general.script),
+                |on| Msg::Settings(SettingsMsg::SetScript(on)),
+            );
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .width(LengthSpec::Fill),
+            )
+            .children((modes, script))
             .into_any()
         },
     );
