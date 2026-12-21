@@ -324,8 +324,13 @@ fn avatar_picker(ui: Ui, i: usize) -> AnyView {
         l.padding_right = Some(LengthSpec::Px(0.0));
         l.padding_top = Some(LengthSpec::Px(0.0));
         l.padding_bottom = Some(LengthSpec::Px(0.0));
-        l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb([0.0, 0.0, 0.0, 0.45]));
-        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb([1.0; 4]));
+        // A veil over the picture, its glyph light in every mode.
+        l.paint_colors.background = Some(nana_ui_core::PaintColor::theme_role(
+            nana_ui_core::SemanticColorRole::ModalScrim,
+        ));
+        l.paint_colors.color = Some(nana_ui_core::PaintColor::theme_role(
+            nana_ui_core::SemanticColorRole::OnMedia,
+        ));
         l.opacity = Some(0.0);
     }
     st.set_radius(Some(RadiusTier::Full));

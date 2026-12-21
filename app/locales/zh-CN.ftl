@@ -280,7 +280,6 @@ empty-nanalive-hotkeys = 还没有读取到 NanaLive 热键
 
 ## 设置导航
 settings-general = 常规
-settings-skins = 皮肤
 settings-about = 关于
 settings-theme-switch-light = 切换到浅色主题
 settings-theme-switch-dark = 切换到深色主题

@@ -1,14 +1,15 @@
 //! What NanaUI's own controls say follows the interface language: a toast's
-//! close button, the toast region, and the color fields the skins page leaves
-//! unlabelled. Switching languages rewrites the controls already built
-//! without losing any of the window.
+//! close button, the toast region, and a color field left unlabelled, beside
+//! the display box's component page. Switching languages rewrites the
+//! controls already built without losing any of the window.
 mod common;
 
-use nana_ui::runtime::view::{entity_ref, with_refs};
-use nana_ui::runtime::{Entity, ToastStack};
+use nana_ui::runtime::view::{entity_ref, widget, with_refs};
+use nana_ui::runtime::{Entity, Stack, ToastStack};
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::{Locale, framework_strings};
-use nanatype::ui::{Ui, feedback, settings};
+use nanatype::ui::{Ui, feedback, kit, settings};
+use nanatype_model::Rgba8;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -30,21 +31,29 @@ fn skins_page(locale: Locale) -> (Ui, RuntimeAgentSession, Entity<ToastStack>) {
         common::skin("nanatype.halo"),
         locale,
     );
+    ui.media.skins.set(Arc::new(nanatype::ui::skin_rows(
+        &common::registry(),
+        locale,
+    )));
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Skins,
+            settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui
+        .component
+        .set(Some(nanatype::windows::OverlayId::Display));
     let (mut session, (_, stack)) =
         common::session()
             .themed(false)
             .locale(locale)
             .mount_output(920, 2400, move || {
                 let stack = entity_ref::<ToastStack>();
-                with_refs(
-                    feedback::with_toasts(settings::settings_window(ui), stack),
-                    stack,
-                )
+                let page = widget(Stack::column(0.0)).children((
+                    settings::settings_window(ui),
+                    kit::color_field(Rgba8::WHITE, None, || Rgba8::WHITE),
+                ));
+                with_refs(feedback::with_toasts(page, stack), stack)
             });
     session.flush().unwrap();
     (ui, session, stack)
@@ -61,8 +70,8 @@ fn nanaui_controls_speak_the_interface_language_and_follow_a_switch() {
     let before = labels(&mut session);
     assert_eq!(count(&before, &en.toast_close), 1, "{before:?}");
     assert_eq!(count(&before, &en.toast_region), 1, "{before:?}");
-    // Three color fields, each named on the field and on its swatch menu.
-    assert_eq!(count(&before, &en.color_field_label), 6, "{before:?}");
+    // The unlabelled field, named on the field and on its swatch menu.
+    assert_eq!(count(&before, &en.color_field_label), 2, "{before:?}");
     let chinese = nana_ui_core::FrameworkStrings::default();
     for text in [
         &chinese.toast_close,
@@ -80,7 +89,7 @@ fn nanaui_controls_speak_the_interface_language_and_follow_a_switch() {
     let after = labels(&mut session);
     assert_eq!(count(&after, &ja.toast_close), 1, "{after:?}");
     assert_eq!(count(&after, &ja.toast_region), 1, "{after:?}");
-    assert_eq!(count(&after, &ja.color_field_label), 6, "{after:?}");
+    assert_eq!(count(&after, &ja.color_field_label), 2, "{after:?}");
     assert_eq!(count(&after, &en.toast_close), 0, "{after:?}");
     // Rebuilt in place: the same controls in the same roles, none lost.
     let roles = |labels: &[(String, String)]| {

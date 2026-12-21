@@ -17,9 +17,11 @@ fn fixture() -> (Ui, RuntimeAgentSession) {
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
+    // Short enough that the list scrolls, tall enough for the card head
+    // and a row of controls under it.
     let mut session = common::session()
         .themed(false)
-        .mount(640, 260, move || input::input_window(ui));
+        .mount(640, 330, move || input::input_window(ui));
     common::settle(&mut session);
     (ui, session)
 }

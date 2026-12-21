@@ -283,7 +283,6 @@ empty-nanalive-hotkeys = No NanaLive hotkeys yet
 
 ## Settings navigation
 settings-general = General
-settings-skins = Skins
 settings-about = About
 settings-theme-switch-light = Switch to light theme
 settings-theme-switch-dark = Switch to dark theme

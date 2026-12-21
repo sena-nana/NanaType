@@ -280,7 +280,6 @@ empty-nanalive-hotkeys = NanaLive のホットキーはまだありません
 
 ## 設定ナビゲーション
 settings-general = 一般
-settings-skins = スキン
 settings-about = 情報
 settings-theme-switch-light = ライトテーマに切り替え
 settings-theme-switch-dark = ダークテーマに切り替え
