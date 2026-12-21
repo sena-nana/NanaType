@@ -1380,6 +1380,7 @@ cards-remove = Remove card
 cards-script = Script card
 cards-window = Show window
 cards-scene-label = Scene card: { $name }
+cards-history-settings = History settings
 onboard-cue-tools =
     Use the toolbar above the input box to insert Stickers, Phrases or Effects.
     Click Live Chat at the top to collapse or browse viewer messages.
@@ -1485,9 +1486,8 @@ settings-search-results = Search Results
 settings-search-empty-title = No matching settings
 settings-search-empty-body = Try searching for OBS, skins, hotkeys, chat, voice, or close action.
 wb-live = Output
-wb-live-tooltip = Output & windows
+wb-live-tooltip = Output & OBS
 wb-output-section = Broadcast Output
-wb-windows-section = Overlays & Windows
 wb-character-switch = Switch character
 wb-character-rename-done = Done
 wb-character-rename = Rename

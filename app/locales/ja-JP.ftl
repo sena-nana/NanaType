@@ -1371,6 +1371,7 @@ cards-remove = カードを削除
 cards-script = 台本カード
 cards-window = ウィンドウを表示
 cards-scene-label = シーンカード：{ $name }
+cards-history-settings = 履歴設定
 onboard-cue-tools =
     入力欄の上のツールボタンでスタンプ・定型文・エフェクトを挿入します。
     上部のコメント欄で視聴者の発言を表示・折りたたみできます。
@@ -1476,9 +1477,8 @@ settings-search-results = 検索結果
 settings-search-empty-title = 一致する設定がありません
 settings-search-empty-body = OBS、スキン、ショートカット、コメント、音声、閉じる動作などで検索してみてください。
 wb-live = 出力
-wb-live-tooltip = 出力とウィンドウ
+wb-live-tooltip = 出力と OBS
 wb-output-section = 配信出力
-wb-windows-section = オーバーレイとウィンドウ
 wb-character-switch = キャラクター切り替え
 wb-character-rename-done = 完了
 wb-character-rename = 名前を変更

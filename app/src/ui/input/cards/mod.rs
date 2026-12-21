@@ -1,9 +1,10 @@
 //! The card stack floating above the composer, at the bottom right of the
-//! chat feed: one capsule per feature in use (lyrics, script, each custom
-//! scene) that shows its state at a glance and opens its full card, under a
-//! "+" that adds the script card and leads to Settings › Components, where
-//! the components are added and taken away.
+//! chat feed: one capsule per feature in use (history, separate danmaku,
+//! lyrics, script, each custom scene) that shows its state at a glance and
+//! opens its full card, under a "+" that adds the script card and leads to
+//! Settings › Components, where the components are added and taken away.
 
+mod history;
 mod scene;
 mod script;
 
@@ -17,6 +18,7 @@ use crate::ui::InputPopupPanel;
 use crate::ui::kit::{FramePaint, Tone};
 use crate::ui::settings::{LookPlaybackTab, SettingsRoute};
 
+pub(super) use history::{danmaku_card, history_card};
 pub(super) use scene::scene_card;
 pub(super) use script::script_card;
 
@@ -62,6 +64,8 @@ pub(super) fn stack(ui: Ui, inside: bool) -> AnyView {
             )
             .children((
                 add_button(ui),
+                history::history_capsule(ui, compact),
+                history::danmaku_capsule(ui, compact),
                 lyrics_capsule(ui, compact),
                 script::capsule(ui, compact),
                 scene::capsules(ui, compact),
@@ -403,7 +407,11 @@ pub(super) fn capsule(
 fn is_card_panel(panel: InputPopupPanel) -> bool {
     matches!(
         panel,
-        InputPopupPanel::Lyrics | InputPopupPanel::Script | InputPopupPanel::Scene
+        InputPopupPanel::Lyrics
+            | InputPopupPanel::Script
+            | InputPopupPanel::Scene
+            | InputPopupPanel::History
+            | InputPopupPanel::Danmaku
     )
 }
 
@@ -421,7 +429,7 @@ pub(super) fn card_popover(ui: Ui) -> AnyView {
     .key("input-card-anchor");
     let popover = super::popup::anchored_popover(
         ui,
-        InputPopupPanel::Lyrics,
+        InputPopupPanel::History,
         ui.now_t("cards-panel"),
         PopoverPlacement::Bottom,
         PopoverAlignment::End,

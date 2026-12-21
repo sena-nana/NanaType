@@ -736,6 +736,11 @@ impl App {
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
         self.apply_settings_sections(Some(&prev.performance), sections);
+        if self.ui.input.popup.get_untracked() == crate::ui::InputPopupPanel::Danmaku
+            && !self.settings.history.chat.separate
+        {
+            self.set_input_popup(crate::ui::InputPopupPanel::None);
+        }
         true
     }
 

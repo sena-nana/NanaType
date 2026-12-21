@@ -296,7 +296,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
         input::input_window(ui)
     });
 
-    // 1. Merged Live Output & Windows popup
+    // 1. Live Output popup
     r.ui.input.popup.set(InputPopupPanel::Output);
     r.sync_popup_viewport();
     for key in [
@@ -304,8 +304,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
         "input-output-display-toggle",
         "input-output-obs-row",
         "input-output-open-settings",
-        "input-win-toggle-history",
-        "input-win-toggle-danmaku",
         "input-win-lock-toggle",
         "input-win-reset-positions",
     ] {
@@ -313,7 +311,42 @@ fn journey_b_floating_popups_and_appearance_cards() {
     }
     r.capture("review_popup_output_light");
 
-    // 2. Appearance popup (Light & Dark) -> 3-column real thumbnail grid
+    // 2. History card, then the appearance popup (Light & Dark)
+    r.ui.input.popup.set(InputPopupPanel::History);
+    r.sync_popup_viewport();
+    for key in [
+        "input-history-card-window",
+        "input-history-card-output",
+        "input-history-card-lock",
+        "input-history-card-avatar",
+        "input-history-card-name",
+        "input-history-card-time",
+        "input-history-card-clear",
+        "input-history-open-settings",
+    ] {
+        r.assert_in_viewport(key);
+    }
+    r.capture("review_popup_history_light");
+
+    r.ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).history.chat.separate = true);
+    r.ui.input.popup.set(InputPopupPanel::Danmaku);
+    r.sync_popup_viewport();
+    for key in [
+        "input-danmaku-card-window",
+        "input-danmaku-card-output",
+        "input-danmaku-card-lock",
+        "input-danmaku-card-clear",
+        "input-danmaku-open-settings",
+    ] {
+        r.assert_in_viewport(key);
+    }
+    r.capture("review_popup_danmaku_light");
+    r.ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).history.chat.separate = false);
+
     r.ui.input.popup.set(InputPopupPanel::Appearance);
     r.sync_popup_viewport();
     let halo_thumb = r.keyed("input-skin-choice-nanatype.halo").bounds;

@@ -302,10 +302,14 @@ pub enum InputPopupPanel {
     Script = 21,
     /// The card of one custom scene (`InputUi::scene_card` names which).
     Scene = 22,
+    /// The history window card of the card stack above the composer.
+    History = 23,
+    /// The separate danmaku window card of the card stack.
+    Danmaku = 24,
 }
 
 impl InputPopupPanel {
-    pub(crate) const ALL: [Self; 23] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::None,
         Self::Stickers,
         Self::Phrases,
@@ -329,6 +333,8 @@ impl InputPopupPanel {
         Self::Lyrics,
         Self::Script,
         Self::Scene,
+        Self::History,
+        Self::Danmaku,
     ];
 
     pub const fn is_open(self) -> bool {
@@ -387,13 +393,20 @@ impl InputPopupPanel {
             Self::Lyrics => (380.0, 440.0),
             Self::Script => (360.0, 400.0),
             Self::Scene => (340.0, 360.0),
+            Self::History => (380.0, 420.0),
+            Self::Danmaku => (360.0, 300.0),
         }
     }
 }
 
 /// Active floating panel inside the Input Workbench.
 pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
-    ui.input.popup.get()
+    let panel = ui.input.popup.get();
+    if panel == InputPopupPanel::Danmaku && !ui.chrome.settings.with(|s| s.history.chat.separate) {
+        InputPopupPanel::None
+    } else {
+        panel
+    }
 }
 
 /// Localized copy for the in-window Input close confirmation card.

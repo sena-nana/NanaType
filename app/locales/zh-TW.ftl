@@ -1371,6 +1371,7 @@ cards-remove = 移除卡片
 cards-script = 台本卡片
 cards-window = 顯示視窗
 cards-scene-label = 場景卡片：{ $name }
+cards-history-settings = 歷史記錄設定
 onboard-cue-tools =
     點擊輸入列上方的工具按鈕，插入表情包、短語或特效。
     點擊頂部「彈幕」，收起或查看觀眾發言。
@@ -1476,9 +1477,8 @@ settings-search-results = 搜尋結果
 settings-search-empty-title = 沒有符合的設定項目
 settings-search-empty-body = 試試搜尋 OBS、皮膚、快捷鍵、彈幕、語音或關閉行為。
 wb-live = 輸出
-wb-live-tooltip = 輸出與視窗
+wb-live-tooltip = 輸出與 OBS
 wb-output-section = 畫面輸出
-wb-windows-section = 浮窗與輔助窗
 wb-character-switch = 切換角色
 wb-character-rename-done = 完成
 wb-character-rename = 改名

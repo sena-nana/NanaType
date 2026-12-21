@@ -1,7 +1,7 @@
 use super::*;
 
-/// Merged Live Output & Windows management overlay card (`InputPopupPanel::Output`).
-pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
+/// Live output and OBS status card (`InputPopupPanel::Output`).
+pub(in crate::ui::input) fn live_output_card(ui: Ui) -> AnyView {
     let spout_label = ui.now_t("wb-spout-toggle");
     let spout_switch = widget(
         kit::compact_switch(
@@ -132,33 +132,6 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     let spout_plugin_btn = cfg!(windows)
         .then(|| crate::ui::settings::spout_plugin_with(ui, "wb-spout-plugin-download", true));
 
-    let window_rows = kit::rows(vec![
-        kit::switch_row(
-            ui.now_t("window-history"),
-            "input-win-toggle-history",
-            move || ui.chrome.settings.with(|s| s.overlays.history.visible),
-            |v| {
-                Msg::Settings(SettingsMsg::SetOverlayVisible {
-                    target: crate::windows::OverlayId::History,
-                    visible: v,
-                })
-            },
-        ),
-        kit::switch_row(
-            ui.now_t("window-danmaku"),
-            "input-win-toggle-danmaku",
-            move || {
-                ui.chrome
-                    .settings
-                    .with(|s| s.history.chat.separate && s.overlays.danmaku.visible)
-            },
-            |v| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(v)),
-        ),
-    ]);
-
-    let windows_card =
-        widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(window_rows);
-
     let lock_btn = widget(kit::icon_button_small(
         ti::LOCK,
         ui.now_t("wb-lock-all"),
@@ -208,31 +181,14 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
 
     let body = widget(
         Stack::column(0.0)
-            .gap_step(gap::step::GROUP)
+            .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::TIGHT)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            Type::Overline.view(ui.now_t("wb-output-section")),
-            spout_plugin_btn,
-            statuses,
-            obs_card,
-        )),
-        kit::rule(),
-        widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::TIGHT)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            Type::Overline.view(ui.now_t("wb-windows-section")),
-            windows_card,
-        )),
+        Type::Overline.view(ui.now_t("wb-output-section")),
+        spout_plugin_btn,
+        statuses,
+        obs_card,
     ))
     .into_any();
 

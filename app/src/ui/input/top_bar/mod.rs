@@ -29,7 +29,7 @@ mod windows;
 
 pub(super) use appearance::{appearance_card, character_card, mode_card};
 pub(super) use lyrics::{lyrics_card, lyrics_tone};
-pub(super) use output::live_windows_card;
+pub(super) use output::live_output_card;
 pub(super) use windows::title_bar;
 
 /// Diameter of compact icon-only controls in the 36px `AppTitleBar`.

@@ -11,7 +11,7 @@ use nanatype::i18n::Locale;
 use nanatype::msg::{EditorMsg, LyricsMsg, Msg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{
     InputPopupPanel, Ui, input,
-    settings::{SettingsRoute, StreamTab},
+    settings::{DanmakuHistoryTab, SettingsRoute, StreamTab},
 };
 use nanatype::windows::{AppWindow, INPUT_MIN, INPUT_SIZE, OverlayId, TOOLBAR_H};
 use nanatype_settings::{InputMode, Lock};
@@ -411,18 +411,20 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         )))
     )));
 
-    // 4. Merged Output & Windows popup
+    // 4. Live Output popup
     ui.input.popup.set(InputPopupPanel::Output);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-output"));
     assert!(shown(&session, "input-output-spout-toggle"));
     assert!(shown(&session, "input-output-display-toggle"));
-    assert!(shown(&session, "input-win-toggle-history"));
-    assert!(shown(&session, "input-win-toggle-danmaku"));
-    // Lyrics, script and custom scenes are cards in the card stack now.
+    // Window controls and every other component are cards in the stack now.
+    assert!(!shown(&session, "input-win-toggle-history"));
+    assert!(!shown(&session, "input-win-toggle-danmaku"));
     assert!(!shown(&session, "input-win-toggle-lyrics"));
     assert!(!shown(&session, "input-win-toggle-script"));
     assert!(!shown(&session, "input-win-add-custom"));
+    assert!(shown(&session, "input-card-history"));
+    assert!(!shown(&session, "input-card-danmaku"));
     // Reset is asked twice: the first click only arms it.
     click_keyed(&mut session, "input-win-reset-positions");
     assert!(!take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -651,8 +653,10 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
 
     assert!(!shown(&session, "input-no-output-banner"));
     assert!(!shown(&session, "input-script-bar"));
-    // The card stack starts with its "+" alone.
+    // History is always in use; the other cards only appear with their features.
     assert!(shown(&session, "input-card-add"));
+    assert!(shown(&session, "input-card-history"));
+    assert!(!shown(&session, "input-card-danmaku"));
     assert!(!shown(&session, "input-card-lyrics"));
     assert!(!shown(&session, "input-card-script"));
 
@@ -1407,6 +1411,8 @@ fn close_dialog_remember_resets_after_cancel() {
 fn anchored_popovers_keep_outer_window_margin() {
     let panels = [
         InputPopupPanel::Output,
+        InputPopupPanel::History,
+        InputPopupPanel::Danmaku,
         InputPopupPanel::Lyrics,
         InputPopupPanel::Script,
         InputPopupPanel::Appearance,
@@ -1424,9 +1430,10 @@ fn anchored_popovers_keep_outer_window_margin() {
     ];
 
     for (w, h) in [(480u32, 560u32), (360u32, 380u32)] {
-        // The lyrics and script panels open from their cards, shown while
-        // those features are on.
+        // These panels open from cards that are present while their features
+        // are in use.
         let mut settings = compact_settings();
+        settings.history.chat.separate = true;
         settings.lyrics.enabled = true;
         settings.general.script = true;
         let ui = Ui::new(
@@ -1699,8 +1706,8 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     settle(&mut session);
     let output_h = keyed(&session, "input-popover-inner").bounds.height;
     assert!(
-        (340.0..=364.0).contains(&output_h) && output_h < InputPopupPanel::Output.size().1,
-        "Tall Output popover should clamp under 420px viewport clearance, got {output_h}"
+        (240.0..=300.0).contains(&output_h) && output_h < InputPopupPanel::Output.size().1,
+        "Output popover should hug its output-only content, got {output_h}"
     );
 
     // Adding more characters lets the same Character popover grow up to its max_height.
@@ -1846,4 +1853,142 @@ fn card_capsule_button_stays_inside_its_border() {
         let button = keyed(&session, "input-card-lyrics").bounds;
         assert_eq!(button.height, 26.0, "themed = {themed}");
     }
+}
+
+#[test]
+fn history_and_danmaku_cards_own_their_window_controls() {
+    let mut settings = compact_settings();
+    settings.overlays.history.visible = false;
+    settings.history.chat.separate = true;
+    settings.overlays.danmaku.visible = false;
+    let ui = Ui::new(
+        Arc::new(settings),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(480, 560, move || input::input_window(ui));
+    settle(&mut session);
+
+    // Hidden windows keep their cards: the card is the way back to them.
+    assert!(shown(&session, "input-card-history"));
+    assert!(shown(&session, "input-card-danmaku"));
+
+    click_keyed(&mut session, "input-card-history");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::History);
+    assert!(shown(&session, "input-overlay-history"));
+    for key in [
+        "input-history-card-window",
+        "input-history-card-output",
+        "input-history-card-lock",
+        "input-history-card-avatar",
+        "input-history-card-name",
+        "input-history-card-time",
+        "input-history-card-clear",
+        "input-history-open-settings",
+    ] {
+        assert!(shown(&session, key), "missing {key}");
+    }
+    assert!(keyed(&session, "input-history-card-clear").disabled);
+
+    click_keyed(&mut session, "input-history-card-window");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert!(ui.chrome.settings.with(|s| s.overlays.history.visible));
+    assert!(shown(&session, "input-card-history"));
+
+    // The clear action is armed first and only confirms through the danger button.
+    ui.history
+        .rows_raw
+        .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
+            key: 1,
+            item: nanatype_model::HistoryItem {
+                source: nanatype_model::SourceId::local(),
+                kind: nanatype_model::SourceKind::Typewriter,
+                line: None,
+                author: "Nana".into(),
+                avatar: None,
+                doc: nanatype_model::Document::plain("hello"),
+                at: 0,
+                uid: None,
+                reply: None,
+                event: None,
+            },
+            reveal: None,
+        })]));
+    settle(&mut session);
+    assert!(!keyed(&session, "input-history-card-clear").disabled);
+    click_keyed(&mut session, "input-history-card-clear");
+    assert!(
+        !take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory)))
+    );
+    click_keyed(&mut session, "confirm-danger");
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory)))
+    );
+
+    ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut session);
+    click_keyed(&mut session, "input-card-danmaku");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Danmaku);
+    assert!(shown(&session, "input-overlay-danmaku"));
+    for key in [
+        "input-danmaku-card-window",
+        "input-danmaku-card-output",
+        "input-danmaku-card-lock",
+        "input-danmaku-card-clear",
+        "input-danmaku-open-settings",
+    ] {
+        assert!(shown(&session, key), "missing {key}");
+    }
+    assert!(keyed(&session, "input-danmaku-card-clear").disabled);
+
+    click_keyed(&mut session, "input-danmaku-card-window");
+    let msgs = take_msgs(&mut session);
+    assert!(msgs.iter().any(|m| matches!(
+        m,
+        Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
+            target: OverlayId::Danmaku,
+            visible: true
+        })
+    )));
+    assert!(!msgs.iter().any(|m| matches!(
+        m,
+        Msg::Settings(nanatype::msg::SettingsMsg::SetDanmakuSeparateAndVisible(_))
+    )));
+    common::apply_ui_msgs(ui, msgs);
+    settle(&mut session);
+    assert!(ui.chrome.settings.with(|s| s.history.chat.separate));
+    assert!(ui.chrome.settings.with(|s| s.overlays.danmaku.visible));
+    assert!(shown(&session, "input-card-danmaku"));
+
+    click_keyed(&mut session, "input-danmaku-open-settings");
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+    assert_eq!(
+        ui.settings_ui.route.get_untracked(),
+        SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History)
+    );
+
+    // Removing the separate component closes its card and invalidates the panel.
+    ui.chrome
+        .settings
+        .update(|s| Arc::make_mut(s).history.chat.separate = false);
+    settle(&mut session);
+    assert!(!shown(&session, "input-card-danmaku"));
+    assert_eq!(
+        nanatype::ui::effective_input_popup(ui),
+        InputPopupPanel::None
+    );
 }
