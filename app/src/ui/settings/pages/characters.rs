@@ -21,7 +21,7 @@ pub fn open(ui: Ui) -> Msg {
     ui.settings_ui.character_menu.set(true);
     let route = match ui.settings_ui.route.get_untracked() {
         route @ SettingsRoute::LookPlayback(_) => route,
-        _ => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        _ => SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     };
     Msg::Window(WindowMsg::SettingsTarget {
         route,

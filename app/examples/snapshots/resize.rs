@@ -77,8 +77,9 @@ pub fn audit(
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Skins,
+            settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui.skin_settings.set(true);
     shot("preview", out, 920, 1700, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || settings::settings_window(ui))

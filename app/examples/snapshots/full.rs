@@ -265,7 +265,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     for (page, route, h) in [
         (
             settings::Page::LookPlayback,
-            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Skins),
+            settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Components),
             1700,
         ),
         (
@@ -275,6 +275,9 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         ),
         (settings::Page::About, settings::SettingsRoute::About, 1600),
     ] {
+        ui.settings_ui
+            .skin_settings
+            .set(page == settings::Page::LookPlayback);
         ui.settings_ui.route.set(route);
         shot(
             &format!("settings-{page:?}-full"),
@@ -294,6 +297,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         let mut done = settings.clone();
         done.general.onboarding_done = true;
         ui.chrome.settings.set(Arc::new(done));
+        ui.settings_ui.skin_settings.set(false);
         for page in settings::Page::ALL {
             ui.settings_ui.route.set(page.default_route());
             shot(
@@ -316,7 +320,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Skins,
+            settings::LookPlaybackTab::Components,
         ));
     ui.settings_ui.skins_library.set(true);
     shot(
@@ -344,6 +348,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     }
     ui.settings_ui.skins_grid.set(true);
     ui.settings_ui.skins_library.set(false);
+    ui.settings_ui.skin_settings.set(false);
 
     // Components: the list with lyrics on and a scene added, then the
     // dialogue's page and the scene's, each under the list in its place.

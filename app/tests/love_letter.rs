@@ -265,8 +265,9 @@ fn love_letter_preview_and_interrupted_writing_have_finite_clocks() {
     ui.settings_ui
         .route
         .set(nanatype::ui::settings::SettingsRoute::LookPlayback(
-            nanatype::ui::settings::LookPlaybackTab::Skins,
+            nanatype::ui::settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui.skin_settings.set(true);
     let doc = nanatype_markup::parse("情书 喜欢 心 永远 Love").doc;
     let mut session = common::session().mount_at(100_000, 932, 272, move || {
         dialogue::preview_box(

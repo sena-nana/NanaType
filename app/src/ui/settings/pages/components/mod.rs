@@ -1,8 +1,8 @@
-//! Appearance & Playback → Components: every window a skin draws (the
-//! dialogue, history, danmaku, lyrics and each custom scene), one row each
-//! with its show switch, and "Add component" in the header. Each row opens
-//! the component's own page in place of the list (`ui.settings_ui.component`),
-//! the way the skin library opens under Skins.
+//! Appearance & Playback → Skins & components: the active skin, then every
+//! window a skin draws (the dialogue, history, danmaku, lyrics and each
+//! custom scene), one row each. A row opens its own page in place of the
+//! list (`ui.settings_ui.component`), the way the skin library opens under
+//! the same page.
 
 use super::*;
 use crate::windows::OverlayId;
@@ -95,6 +95,16 @@ fn status_line(ui: Ui, s: &Settings, id: &OverlayId) -> Option<String> {
     if w.always_on_top {
         parts.push(ui.now_t("windows-on-top"));
     }
+    if !w.visible {
+        parts.push(ui.now_t("components-hidden"));
+    }
+    if id.output(s).is_some_and(|o| o.enabled) {
+        parts.push(ui.now_t(if cfg!(target_os = "macos") {
+            "output-syphon"
+        } else {
+            "output-spout"
+        }));
+    }
     if let Some(skin) = w.skin.as_deref().filter(|k| !k.is_empty()) {
         let name = ui.media.skins.with(|rows| {
             rows.iter()
@@ -130,26 +140,13 @@ fn component_key(id: &OverlayId) -> String {
     }
 }
 
-/// One component's row: its name, its window at a glance, its show switch
-/// and the way into its page.
+/// One component's row: its name, its window at a glance and the way into
+/// its page. Window and Spout/Syphon switches live on that page as explicit
+/// child settings.
 fn component_row(ui: Ui, id: OverlayId) -> Row {
     let name = component_name(ui, &id);
     let status_id = id.clone();
-    let control = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center),
-    )
-    .children((
-        window::window_switch(
-            ui,
-            id.clone(),
-            |o| o.visible,
-            |target, visible| SettingsMsg::SetOverlayVisible { target, visible },
-        ),
-        open_button(ui, id, &name),
-    ))
-    .into_any();
+    let control = open_button(ui, id, &name);
     crate::ui::kit::row_hint_fn(
         name,
         move || ui.chrome.settings.with(|s| status_line(ui, s, &status_id)),
@@ -157,7 +154,8 @@ fn component_row(ui: Ui, id: OverlayId) -> Row {
     )
 }
 
-/// The Components page: every component in use, then the input window.
+/// The merged skins-and-components page: the active skin, then every
+/// component in use.
 pub(super) fn components(ui: Ui) -> AnyView {
     let list = dynamic(
         move || {
@@ -200,7 +198,10 @@ pub(super) fn components(ui: Ui) -> AnyView {
             )
         },
     );
-    crate::ui::kit::sections((list, window::input_section(ui)))
+    crate::ui::kit::sections((
+        section(ui, "settings-subtab-skins", vec![skins::current_row(ui)]),
+        list,
+    ))
 }
 
 /// Under Advanced: the live counts the scene templates read.
@@ -407,6 +408,7 @@ pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
     if id == OverlayId::Display {
         window_rows.insert(0, (window::single_line_row(ui), None));
     }
+    let switches = section_with(ui, "components-switches", window::switch_rows(ui, &id));
     let window = section_with(ui, "components-window", window_rows);
     let mut advanced: Vec<(Row, Shown)> = Vec::new();
     if matches!(id, OverlayId::Display | OverlayId::Lyrics) {
@@ -420,6 +422,7 @@ pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
     }
     crate::ui::kit::sections((
         content,
+        switches,
         look::look(ui, id.clone()),
         window,
         collapsible_advanced(

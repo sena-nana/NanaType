@@ -75,18 +75,16 @@ impl TypingHotkeysTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum LookPlaybackTab {
     #[default]
-    Skins,
     Components,
     Playback,
     Sound,
 }
 
 impl LookPlaybackTab {
-    pub const ALL: &'static [Self] = &[Self::Skins, Self::Components, Self::Playback, Self::Sound];
+    pub const ALL: &'static [Self] = &[Self::Components, Self::Playback, Self::Sound];
 
     pub const fn label_key(self) -> &'static str {
         match self {
-            Self::Skins => "settings-subtab-skins",
             Self::Components => "settings-subtab-components",
             Self::Playback => "settings-subtab-playback",
             Self::Sound => "settings-subtab-sound",
@@ -181,7 +179,6 @@ impl SettingsRoute {
         Self::TypingHotkeys(TypingHotkeysTab::Typing),
         Self::TypingHotkeys(TypingHotkeysTab::AutoMatch),
         Self::TypingHotkeys(TypingHotkeysTab::Hotkeys),
-        Self::LookPlayback(LookPlaybackTab::Skins),
         Self::LookPlayback(LookPlaybackTab::Components),
         Self::LookPlayback(LookPlaybackTab::Playback),
         Self::LookPlayback(LookPlaybackTab::Sound),
@@ -268,7 +265,7 @@ impl Page {
         match self {
             Self::General => SettingsRoute::General,
             Self::TypingHotkeys => SettingsRoute::TypingHotkeys(TypingHotkeysTab::Typing),
-            Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            Self::LookPlayback => SettingsRoute::LookPlayback(LookPlaybackTab::Components),
             Self::AssetsVoice => SettingsRoute::AssetsVoice(AssetsVoiceTab::Stickers),
             Self::DanmakuHistory => SettingsRoute::DanmakuHistory(DanmakuHistoryTab::Platforms),
             Self::Stream => SettingsRoute::Stream(StreamTab::Output),
@@ -286,7 +283,6 @@ impl Page {
                 SettingsRoute::TypingHotkeys(TypingHotkeysTab::Hotkeys),
             ],
             Self::LookPlayback => &[
-                SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
                 SettingsRoute::LookPlayback(LookPlaybackTab::Components),
                 SettingsRoute::LookPlayback(LookPlaybackTab::Playback),
                 SettingsRoute::LookPlayback(LookPlaybackTab::Sound),
@@ -435,6 +431,7 @@ fn nav_playbook(ui: Ui) -> AnyView {
             ui.input.playbook_open.set(true);
             ui.settings_ui.search.set(String::new());
             ui.settings_ui.skins_library.set(false);
+            ui.settings_ui.skin_settings.set(false);
             ui.settings_ui.component.set(None);
         })
         .into_any()
@@ -617,6 +614,8 @@ pub struct SettingsAnchor {
     pub anchor_id: &'static str,
     /// The component whose own page holds the setting, under Components.
     pub component: Option<BuiltinComponent>,
+    /// The active skin's own page holds the setting, under Components.
+    pub skin: bool,
 }
 
 /// A built-in component, whose own page a [`SettingsAnchor`] can open.
@@ -653,6 +652,7 @@ impl SettingsAnchor {
         advanced: false,
         anchor_id: "components",
         component: None,
+        skin: false,
     };
     /// Appearance & Playback → Components → the dialogue: its capture background.
     pub const WINDOW_CAPTURE: Self = Self {
@@ -660,6 +660,7 @@ impl SettingsAnchor {
         advanced: false,
         anchor_id: "windows-background",
         component: Some(BuiltinComponent::Display),
+        skin: false,
     };
 
     /// The assembly key (`"anchor:<anchor_id>"`) attached to the target node.
@@ -675,6 +676,7 @@ impl SettingsAnchor {
         ui.settings_ui
             .component
             .set(self.component.map(BuiltinComponent::overlay));
+        ui.settings_ui.skin_settings.set(self.skin);
         Msg::Window(WindowMsg::SettingsTarget {
             route: self.route,
             advanced: self.advanced,
@@ -794,12 +796,13 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                         ui.settings_ui.route.get(),
                         ui.chrome.locale.get(),
                         ui.settings_ui.skins_library.get(),
+                        ui.settings_ui.skin_settings.get(),
                         pages::open_component(ui),
                         ui.input.playbook_open.get(),
                         ui.settings_ui.search.get(),
                     )
                 },
-                move |(route, _, _, _, playbook, query)| {
+                move |(route, _, _, _, _, playbook, query)| {
                     let trimmed = query.trim();
                     let (header, content) = if !trimmed.is_empty() {
                         let clear = widget(

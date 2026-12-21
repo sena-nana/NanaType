@@ -253,8 +253,9 @@ pub fn audit(
     ui.settings_ui
         .route
         .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Skins,
+            settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui.skin_settings.set(true);
     ui.media.skins.update(|rows| {
         if let Some(row) = Arc::make_mut(rows)
             .iter_mut()

@@ -415,7 +415,7 @@ fn general_settings_keep_their_style_when_the_skin_changes() {
     }
     ui.settings_ui
         .route
-        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Components));
     session.flush().unwrap();
     assert!(!has_label(&session, &ui.now_t("general-appearance")));
 }

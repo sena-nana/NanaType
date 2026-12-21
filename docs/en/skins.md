@@ -58,9 +58,11 @@ Each entry below is a separate skin package living in `crates/skin/builtin/<ID w
 
 The built-in skins are not compiled into the executable. They ship as a folder of the package: `runtime/resources/skins/` on Windows and Linux, `NanaType.app/Contents/Resources/skins/` on macOS, so changing one skin updates only its own files; the fonts they name are in `fonts/` beside it (see [fonts.md](fonts.md)). The package scripts copy `crates/skin/builtin`, leaving out SVG masters and dotfiles. A development build (`cargo run`, tests) reads `crates/skin/builtin` in the source tree; `NANATYPE_BUILTIN_SKINS` names another folder. The folder is read-only: it is read once at startup, not watched, and nothing is installed into or removed from it; your own skins go in the user skin folder. The default skin, Halo, also has a copy in the executable and cannot be deleted: with its folder or the whole `skins/` gone the program still starts and Halo is still there. Any other built-in skin whose folder is deleted simply leaves the library; reinstalling brings it back.
 
-**Settings › Look & Playback › Skins › Preview** draws the display box and the history together; beside it you adjust what the whole skin shares: its params, presets and accent color.
+**Settings › Look & Playback › Skins & components › Skin** draws the display box and the history together; beside it you adjust what the whole skin shares: its params, presets and accent color.
 
-Each component's own look is on its page: open it under **Settings › Look & Playback › Components**. The top of the page shows that component in the skin it uses; below, adjust the body font (dropdown), font size (number box), line height (slider) and text color (color picker). The display box also has the name plate color, box color, what happens when text overflows, auto page turn, and the name plate and box ornament scales. All of these are kept per skin: the same component in another skin uses that skin's settings. Window size is under the page's **Window** section.
+Each component's own look is on its page: open it under **Settings › Look & Playback › Skins & components › Components**. The top of the page shows that component in the skin it uses; below, adjust the body font (dropdown), font size (number box), line height (slider) and text color (color picker). The display box also has the name plate color, box color, what happens when text overflows, auto page turn, and the name plate and box ornament scales. All of these are kept per skin: the same component in another skin uses that skin's settings. Window size is under the page's **Window** section.
+
+The **Switches** section at the top of a component page controls that component's window and its Spout2 / Syphon output. The input window is not a component; its visibility and always-on-top switches live under **Settings › General**.
 
 Changes show in the preview first; only **Save** writes them to that skin's personal configuration, and saving a different skin does not switch the skin in use.
 
@@ -107,7 +109,7 @@ A very short history window folds away its title and tightens vertical padding t
 
 ![Built-in skins](../skins-preview.png)
 
-The preview card at the top of **Settings › Skins** draws the selected skin live with sample lines (including personalization).
+The preview card at the top of **Settings › Look & Playback › Skins & components › Skin** draws the selected skin live with sample lines (including personalization).
 
 Clicking a row previews it without switching (copy, export and other actions are in the "⋯" menu at the end of the row); tags and Light / Dark filter the list.
 
@@ -566,11 +568,11 @@ These measures limit damage after a fault; they can't prevent a single driver fa
 
 `cargo run -p nanatype-skin --example check_package -- <package>` also lists each shader's expression nesting depth.
 
-**Settings › Skins › Advanced skin effects** is on by default; reduced motion turns off the dynamic WGSL in this section but keeps the static general materials in the next one.
+**Settings › Look & Playback › Skins & components › Skin › Advanced skin effects** is on by default; reduced motion turns off the dynamic WGSL in this section but keeps the static general materials in the next one.
 
 The editor, history and thumbnails stay static; the current theme only plays when you click play on the preview card.
 
-Loops only request draw frames; a skin's own loop runs at 30 fps by default, which you can change to 60 fps in **Settings › Skins › Skin frame rate**; typing and per-character effects in the display box aren't limited by this setting. **Settings › Skins › Skin motion** is on by default; turning it off freezes every skin program and light band the way reduced motion does — each program draws one still frame off-screen and every later frame just copies it (redrawn once when the size, scale or device changes), with no shader running per frame; static general materials are unaffected.
+Loops only request draw frames; a skin's own loop runs at 30 fps by default, which you can change to 60 fps in **Settings › Look & Playback › Skins & components › Skin › Skin frame rate**; typing and per-character effects in the display box aren't limited by this setting. **Settings › Look & Playback › Skins & components › Skin › Skin motion** is on by default; turning it off freezes every skin program and light band the way reduced motion does — each program draws one still frame off-screen and every later frame just copies it (redrawn once when the size, scale or device changes), with no shader running per frame; static general materials are unaffected.
 
 Import errors show the file path and WGSL diagnostics (line and column map directly to the skin file); an invalid hot reload keeps the last valid skin, and a GPU compile failure disables that effect while keeping the static look.
 
@@ -781,7 +783,7 @@ Unknown fields in the manifest produce a notice and are ignored; clean them up w
 
 ## Skin parameters
 
-A skin can declare a set of parameters that users adjust in **Settings › Skins › Preview**. Values are saved in that skin's personal configuration without modifying the skin's files; **Reset to skin defaults** clears them too, and the **Default** preset also returns to default values. A parameter can fill a field drawn by the host, be bound to a shader, or both.
+A skin can declare a set of parameters that users adjust in **Settings › Look & Playback › Skins & components › Skin › Preview**. Values are saved in that skin's personal configuration without modifying the skin's files; **Reset to skin defaults** clears them too, and the **Default** preset also returns to default values. A parameter can fill a field drawn by the host, be bound to a shader, or both.
 
 ```toml
 [param_groups.ears]
@@ -880,7 +882,7 @@ The ears carry the expression: they perk up when a line starts, twitch upright w
 
 ## Hot reload
 
-While making a skin, turn on **Reload when files change** in **Settings › Skins**; the display box updates as soon as you change a file in the folder.
+While making a skin, turn on **Reload when files change** in **Settings › Look & Playback › Skins & components › Skin**; the display box updates as soon as you change a file in the folder.
 
 The skin catalog is only used by the static picker.
 
@@ -1041,7 +1043,7 @@ A nine-slice's `fill` defaults to `true` for compatibility with existing skins; 
 
 Inline name tags in vertical text are still a single playback unit, with glyphs using the same font engine's registered fonts and fallbacks. Static tags, images and animated stickers keep their physical aspect ratio; the input editor and history keep the original tag layout.
 
-In vertical text the name plate stands on the right, ahead of the first column, by default; Settings › Look & Playback › Components › Display › Advanced › "Name plate side" moves it to the left, after the last column. A plate the skin pins to the right edge (such as the `anchor = "top_right"` portrait layouts often use) is pinned to the left edge instead: the anchor flips sides, `offset` is negated horizontally and the text's left and right `padding` swap. Any other plate already stands in the columns and only moves to the other end.
+In vertical text the name plate stands on the right, ahead of the first column, by default; Settings › Look & Playback › Skins & components › Components › Display › Advanced › "Name plate side" moves it to the left, after the last column. A plate the skin pins to the right edge (such as the `anchor = "top_right"` portrait layouts often use) is pinned to the left edge instead: the anchor flips sides, `offset` is negated horizontally and the text's left and right `padding` swap. Any other plate already stands in the columns and only moves to the other end.
 
 Portrait and narrow windows use each skin's original materials, contours and decoration assets: Parchment keeps its pulp fibers and corner acanthus, Ink Wash keeps its xuan paper, bamboo and seal, Sakura keeps its original branch, and Terminal, Night and Pocket Pixel keep their own state primitives.
 

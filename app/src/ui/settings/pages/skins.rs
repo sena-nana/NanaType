@@ -18,7 +18,7 @@ const ACCENT_BAR: (f32, f32) = (3.0, 14.0);
 const SWATCH: f32 = 14.0;
 
 /// The header's "Skin library" capsule: a labelled pill that opens the
-/// library, the page under this one.
+/// library, a page under the merged skin-and-components page.
 pub(super) fn library_button(ui: Ui) -> AnyView {
     let mut button = Button::new(ui.now_t("skins-library-open"))
         .icon(ti::LAYOUT_GRID)
@@ -32,6 +32,61 @@ pub(super) fn library_button(ui: Ui) -> AnyView {
     widget(button)
         .on(move |_: &Activate| ui.settings_ui.skins_library.set(true))
         .into_any()
+}
+
+/// The active skin's name, or its id while the catalogue is unavailable.
+pub(super) fn current_name(ui: Ui) -> String {
+    let id = ui.chrome.settings.with_untracked(|s| s.skin.id.clone());
+    ui.media
+        .skins
+        .with_untracked(|rows| {
+            rows.iter()
+                .find(|row| row.id == id)
+                .map(|row| row.name.clone())
+        })
+        .unwrap_or(id)
+}
+
+/// The active skin's row on the merged skin-and-components page. Opening it
+/// shows the preview, parameters, presets and accent that are shared by the
+/// whole skin.
+pub(super) fn current_row(ui: Ui) -> AnyView {
+    dynamic(
+        move || {
+            (
+                ui.chrome.settings.with(|s| s.skin.id.clone()),
+                ui.media.skins.with(|rows| Arc::as_ptr(rows) as usize),
+                ui.chrome.locale.get(),
+            )
+        },
+        move |(id, _, _)| {
+            let name = ui
+                .media
+                .skins
+                .with_untracked(|rows| {
+                    rows.iter()
+                        .find(|row| row.id == *id)
+                        .map(|row| row.name.clone())
+                })
+                .unwrap_or_else(|| id.clone());
+            let accessible = ui.tr("components-open", &[("name", name.clone().into())]);
+            let control = widget(crate::ui::kit::icon_button_small(
+                ti::CHEVRON_RIGHT,
+                accessible,
+                true,
+            ))
+            .key("skin-settings-open")
+            .on(move |_: &Activate| ui.settings_ui.skin_settings.set(true))
+            .into_any();
+            crate::ui::kit::row_hint_fn(
+                name,
+                move || Some(ui.now_t("components-skin-hint")),
+                control,
+            )
+            .into_any()
+        },
+    )
+    .into_any()
 }
 
 /// The skin library, a page under Skins: the preview of the skin picked,
@@ -111,9 +166,8 @@ pub(super) fn library(ui: Ui) -> AnyView {
     ))
 }
 
-/// The Skins page: the active skin's preview, with what the skin sets for
-/// every component (its params, presets and accent). A component's own look
-/// is on its page under Components. The library opens from the header.
+/// The active skin's page: its preview, parameters, presets and accent. A
+/// component's own look is on its own page under the same list.
 pub(super) fn skins(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
     crate::ui::kit::sections((anchor(

@@ -2661,7 +2661,7 @@ fn ux_refactor_offscreen_review_captures() {
         ),
         (
             nanatype::ui::settings::SettingsRoute::LookPlayback(
-                nanatype::ui::settings::LookPlaybackTab::Skins,
+                nanatype::ui::settings::LookPlaybackTab::Components,
             ),
             nanatype::ui::sources::PlatformTab::Bilibili,
             "19-settings-characters",

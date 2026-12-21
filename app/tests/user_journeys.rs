@@ -141,7 +141,7 @@ fn character_menu(locale: Locale) -> Fixture {
     let mut f = Fixture::new(
         locale,
         false,
-        SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
     f.ui.settings_ui.character_menu.set(true);
     f.session.flush().unwrap();
@@ -239,7 +239,7 @@ fn editing_characters_elsewhere_opens_the_menu() {
     assert!(matches!(
         msg,
         Msg::Window(WindowMsg::SettingsTarget {
-            route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
             advanced: false,
         })
     ));
@@ -306,7 +306,7 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
 fn subtabs_switch_within_merged_pages() {
     for (page, expected_tabs) in [
         (Page::TypingHotkeys, 3),
-        (Page::LookPlayback, 4),
+        (Page::LookPlayback, 3),
         (Page::AssetsVoice, 3),
         (Page::DanmakuHistory, 4),
         (Page::Stream, 3),
@@ -774,8 +774,9 @@ fn skin_preview_fits_settings_through_resizes() {
         let mut f = Fixture::new(
             locale,
             false,
-            SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         );
+        f.ui.settings_ui.skin_settings.set(true);
         f.session.flush().unwrap();
         let skin = f.ui.display.skin.get_untracked();
         let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
@@ -801,12 +802,14 @@ fn skin_preview_fits_settings_through_resizes() {
 }
 
 #[test]
-fn live_preview_clock_runs_only_on_skins_subtab() {
+fn live_preview_clock_runs_only_on_an_open_appearance_preview() {
     let f = Fixture::new(
         Locale::ZhCn,
         false,
-        SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
+    assert!(!f.ui.chrome.live_preview.get());
+    f.ui.settings_ui.skin_settings.set(true);
     assert!(f.ui.chrome.live_preview.get());
     f.ui.settings_ui
         .route
@@ -814,7 +817,7 @@ fn live_preview_clock_runs_only_on_skins_subtab() {
     assert!(!f.ui.chrome.live_preview.get());
     f.ui.settings_ui
         .route
-        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Components));
     assert!(f.ui.chrome.live_preview.get());
     f.ui.input.playbook_open.set(true);
     assert!(!f.ui.chrome.live_preview.get());
@@ -831,7 +834,7 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
         let mut f = Fixture::new(
             locale,
             false,
-            SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+            SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         );
         f.ui.settings_ui.skins_library.set(true);
         f.ui.settings_ui.skins_grid.set(false);
@@ -1142,10 +1145,76 @@ fn manage_overlays_opens_the_components_list() {
     let _ = settings::SettingsAnchor::CUSTOM_OVERLAYS.open(f.ui);
     f.ui.settings_ui
         .route
-        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+        .set(SettingsRoute::LookPlayback(LookPlaybackTab::Playback));
     f.session.flush().unwrap();
     settings::sync_reveal(f.ui, f.session.document_mut());
     assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
+}
+
+#[test]
+fn input_window_switches_live_in_general_not_skin_components() {
+    let general = Fixture::new(Locale::ZhCn, false, SettingsRoute::General);
+    assert!(titled(&general, "windows-input").is_some());
+    for key in ["windows-visible", "windows-on-top"] {
+        let label = general.ui.now_t(key);
+        assert!(
+            general
+                .session
+                .accessibility_dump()
+                .iter()
+                .any(|n| n.role == "switch" && n.label.as_deref() == Some(label.as_str())),
+            "General is missing {key}"
+        );
+    }
+
+    let components = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+    );
+    assert!(titled(&components, "windows-input").is_none());
+}
+
+#[test]
+fn merged_appearance_page_opens_the_skin_and_component_switches() {
+    let mut f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+    );
+    assert!(titled(&f, "settings-subtab-skins").is_some());
+    assert!(titled(&f, "components-in-use").is_some());
+    let open_skin = f.keyed("skin-settings-open");
+    f.click(&open_skin);
+    f.session.flush().unwrap();
+    assert!(f.ui.settings_ui.skin_settings.get_untracked());
+    assert!(f.keyed("skin-preview").bounds.height > 0.0);
+
+    let mut detail = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
+    );
+    detail
+        .ui
+        .settings_ui
+        .component
+        .set(Some(nanatype::windows::OverlayId::Display));
+    detail.session.flush().unwrap();
+    let output = if cfg!(target_os = "macos") {
+        "output-syphon"
+    } else {
+        "output-spout"
+    };
+    let switch = detail.find("switch", output);
+    detail.click(&switch);
+    assert!(detail.messages().into_iter().any(|m| matches!(
+        m,
+        Msg::Settings(nanatype::msg::SettingsMsg::SetOutputEnabled {
+            target: nanatype::windows::OverlayId::Display,
+            enabled: true,
+        })
+    )));
 }
 
 #[test]

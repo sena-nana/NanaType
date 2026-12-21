@@ -53,21 +53,7 @@ impl Action {
                 target,
                 skin: Some(skin_id),
             }),
-            Self::AdjustSkin => match &target {
-                OverlayId::Lyrics => Msg::Window(WindowMsg::SettingsTarget {
-                    route: crate::ui::settings::SettingsRoute::Stream(
-                        crate::ui::settings::StreamTab::Lyrics,
-                    ),
-                    advanced: false,
-                }),
-                OverlayId::Custom(_) => Msg::Window(WindowMsg::SettingsComponent(target)),
-                _ => Msg::Window(WindowMsg::SettingsTarget {
-                    route: crate::ui::settings::SettingsRoute::LookPlayback(
-                        crate::ui::settings::LookPlaybackTab::Skins,
-                    ),
-                    advanced: false,
-                }),
-            },
+            Self::AdjustSkin => Msg::Window(WindowMsg::SettingsComponent(target)),
             Self::VerticalText => {
                 let cur = target
                     .window_config(settings)

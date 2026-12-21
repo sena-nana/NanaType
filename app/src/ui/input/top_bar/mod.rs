@@ -19,7 +19,7 @@ use nanatype_settings::{InputMode, Settings};
 use super::Ui;
 use crate::msg::{GlobalAction, Msg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
-use crate::ui::settings::{LookPlaybackTab, SettingsRoute, StreamTab, controls};
+use crate::ui::settings::{SettingsRoute, StreamTab, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
 
 mod appearance;

@@ -749,7 +749,8 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         move |ui| {
             ui.settings_ui
                 .route
-                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Components));
+            ui.settings_ui.skin_settings.set(true);
             settings::settings_window(ui)
         },
     );
@@ -765,7 +766,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         move |ui| {
             ui.settings_ui
                 .route
-                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Skins));
+                .set(SettingsRoute::LookPlayback(LookPlaybackTab::Components));
             ui.settings_ui.character_menu.set(true);
             settings::settings_window(ui)
         },

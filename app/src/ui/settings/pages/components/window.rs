@@ -32,6 +32,59 @@ pub(super) fn window_switch(
         .into_any()
 }
 
+/// A switch bound to one component's Spout2/Syphon output.
+fn output_switch(ui: Ui, target: OverlayId) -> AnyView {
+    let read = target.clone();
+    let initial = ui
+        .chrome
+        .settings
+        .with_untracked(|s| target.output(s).is_some_and(|o| o.enabled));
+    widget(crate::ui::kit::compact_switch(initial))
+        .bind(move |sw: &mut Switch| {
+            sw.checked = ui
+                .chrome
+                .settings
+                .with(|s| read.output(s).is_some_and(|o| o.enabled));
+        })
+        .on_cx(move |_, e: &ToggleChanged, cx| {
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
+                target: target.clone(),
+                enabled: e.checked,
+            }));
+        })
+        .into_any()
+}
+
+/// The two top-level switches of a component: whether its desktop window is
+/// shown and whether Spout2 (or Syphon on macOS) publishes it.
+pub(super) fn switch_rows(ui: Ui, target: &OverlayId) -> Vec<(Row, Shown)> {
+    let output_key = if cfg!(target_os = "macos") {
+        "output-syphon"
+    } else {
+        "output-spout"
+    };
+    vec![
+        (
+            row(
+                ui,
+                "windows-visible",
+                None,
+                window_switch(
+                    ui,
+                    target.clone(),
+                    |o| o.visible,
+                    |target, visible| SettingsMsg::SetOverlayVisible { target, visible },
+                ),
+            ),
+            None,
+        ),
+        (
+            row(ui, output_key, None, output_switch(ui, target.clone())),
+            None,
+        ),
+    ]
+}
+
 /// A select bound to one field of `target`'s window; options are
 /// `(value, message key)`. The row it sits in names it.
 pub(super) fn window_select(
@@ -75,23 +128,10 @@ pub(super) fn window_select(
         .into_any()
 }
 
-/// Shown, interaction, on top and size: what every component's window has.
+/// Interaction, on top and size: what every component's window has beyond
+/// the two headline switches.
 pub(super) fn window_rows(ui: Ui, target: &OverlayId) -> Vec<(Row, Shown)> {
     let mut rows = vec![
-        (
-            row(
-                ui,
-                "windows-visible",
-                None,
-                window_switch(
-                    ui,
-                    target.clone(),
-                    |o| o.visible,
-                    |target, visible| SettingsMsg::SetOverlayVisible { target, visible },
-                ),
-            ),
-            None,
-        ),
         (
             row(
                 ui,
@@ -362,41 +402,5 @@ pub(super) fn single_line_row(ui: Ui) -> Row {
                 SettingsMsg::SetDisplaySingleLine,
             ),
         ),
-    )
-}
-
-/// The input window is no component, but its window sits with theirs: shown
-/// and on top.
-pub(super) fn input_section(ui: Ui) -> AnyView {
-    let visible = widget(crate::ui::kit::compact_switch(
-        ui.input.shown.get_untracked(),
-    ))
-    .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
-    .on_cx(|_, e: &ToggleChanged, cx| {
-        let msg = if e.checked {
-            Msg::Window(WindowMsg::Show(AppWindow::Input))
-        } else {
-            Msg::Window(WindowMsg::HideInput)
-        };
-        cx.dispatch_program_all(msg);
-    })
-    .into_any();
-    let on_top = widget(crate::ui::kit::compact_switch(
-        ui.chrome.settings.with_untracked(|s| s.input.always_on_top),
-    ))
-    .bind(move |s: &mut Switch| {
-        s.checked = ui.chrome.settings.with(|x| x.input.always_on_top);
-    })
-    .on_cx(move |_, e: &ToggleChanged, cx| {
-        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputAlwaysOnTop(e.checked)));
-    })
-    .into_any();
-    section(
-        ui,
-        "windows-input",
-        vec![
-            row(ui, "windows-visible", None, visible),
-            row(ui, "windows-on-top", None, on_top),
-        ],
     )
 }

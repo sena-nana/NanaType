@@ -97,12 +97,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     let head = CardHead::new(ti::PALETTE, ui.now_t("wb-appearance")).settings(
         "input-appearance-open-skins",
         ui.now_t("wb-open-skins-settings"),
-        || {
-            Msg::Window(WindowMsg::SettingsTarget {
-                route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
-                advanced: false,
-            })
-        },
+        || Msg::Window(WindowMsg::SettingsSkin),
     );
     overlay_card_shell("input-overlay-appearance", head, body)
 }

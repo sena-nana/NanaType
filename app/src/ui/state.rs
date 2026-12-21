@@ -106,8 +106,8 @@ pub struct ChatUi {
 
 #[derive(Clone, Copy)]
 pub struct SettingsUi {
-    /// Active Settings page and sub-tab route. Skin previews animate only on
-    /// `SettingsRoute::LookPlayback(LookPlaybackTab::Skins)`.
+    /// Active Settings page and sub-tab route. Preview animations run while
+    /// the merged appearance page shows a skin, library or component preview.
     pub route: Signal<settings::SettingsRoute>,
     /// The platform the live-platforms settings page shows.
     pub platform_tab: Signal<sources::PlatformTab>,
@@ -121,9 +121,12 @@ pub struct SettingsUi {
     /// The skin library shows cards (`true`) or the list; kept while the
     /// user visits other pages.
     pub skins_grid: Signal<bool>,
-    /// The Skins page shows its skin library, a page under it, instead of
-    /// the page itself; navigating to a page closes it.
+    /// The merged skin-and-components page shows its skin library instead
+    /// of the list; navigating to a page closes it.
     pub skins_library: Signal<bool>,
+    /// The merged skin-and-components page shows the active skin's preview,
+    /// parameters and presets instead of the list.
+    pub skin_settings: Signal<bool>,
     /// The component whose own page shows under Components in place of the
     /// list; navigating to a page closes it.
     pub component: Signal<Option<crate::windows::OverlayId>>,
@@ -246,12 +249,19 @@ impl Ui {
         let onboard_step = signal(settings.general.onboarding_step);
         let settings_search = signal(String::new());
         let settings_advanced_open = signal(false);
+        let settings_skins_library = signal(false);
+        let settings_skin = signal(false);
+        let settings_component = signal(None);
         let playbook_open = signal(false);
         let input_dock = settings.input.folded_controls;
         let chat_open = settings.input.chat_open;
         let mut stage = Stage::new(settings, skin, locale);
         stage.chrome.live_preview = computed(move || {
-            route.get() == settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Skins)
+            route.get()
+                == settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Components)
+                && (settings_skins_library.get()
+                    || settings_skin.get()
+                    || settings_component.get().is_some())
                 && !playbook_open.get()
                 && settings_search.with(String::is_empty)
         });
@@ -314,8 +324,9 @@ impl Ui {
                 search: settings_search,
                 advanced_open: settings_advanced_open,
                 skins_grid: signal(true),
-                skins_library: signal(false),
-                component: signal(None),
+                skins_library: settings_skins_library,
+                skin_settings: settings_skin,
+                component: settings_component,
                 character_menu: signal(false),
                 packages_filter: signal(plugins::PackageFilter::All),
                 recording: signal(None),

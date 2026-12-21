@@ -107,7 +107,7 @@ fn a_settings_row_names_its_control_by_its_label() {
 }
 
 #[test]
-fn a_component_switch_is_named_by_its_component() {
+fn component_list_opens_child_pages_with_explicit_window_and_output_switches() {
     let ui = Ui::new(
         Arc::new(Settings::default()),
         common::skin("nanatype.halo"),
@@ -126,21 +126,61 @@ fn a_component_switch_is_named_by_its_component() {
     for _ in 0..4 {
         session.flush().unwrap();
     }
-    // Every row's switch shows its own component's window, so the row's
-    // name is the switch's; the arrow beside it says whose settings it opens.
+    // The list is navigation only: its rows open child pages, and the skin
+    // has its own page rather than a sibling Settings tab.
     let dump = session.accessibility_dump();
     for name in ["Display", "History"] {
+        let open = format!("Open {name} settings");
         assert!(
             dump.iter()
-                .any(|n| n.role == "switch" && n.label.as_deref() == Some(name)),
-            "no switch named {name:?}"
+                .any(|n| n.label.as_deref() == Some(open.as_str())),
+            "no settings entry for {name:?}"
         );
     }
     assert!(
-        dump.iter()
-            .any(|n| n.label.as_deref() == Some("Open Display settings")),
-        "no way into the Display's page"
+        dump.iter().any(|n| n
+            .agent_path
+            .as_deref()
+            .is_some_and(|p| p.ends_with("skin-settings-open"))),
+        "no way into the active skin's page"
     );
+
+    let detail = Ui::new(
+        Arc::new(Settings::default()),
+        common::skin("nanatype.halo"),
+        Locale::EnUs,
+    );
+    detail
+        .settings_ui
+        .route
+        .set(settings::SettingsRoute::LookPlayback(
+            settings::LookPlaybackTab::Components,
+        ));
+    detail
+        .settings_ui
+        .component
+        .set(Some(nanatype::windows::OverlayId::Display));
+    let mut session =
+        common::session()
+            .themed(false)
+            .locale(Locale::EnUs)
+            .mount(1000, 1800, move || settings::settings_window(detail));
+    for _ in 0..4 {
+        session.flush().unwrap();
+    }
+    let dump = session.accessibility_dump();
+    let output = detail.now_t(if cfg!(target_os = "macos") {
+        "output-syphon"
+    } else {
+        "output-spout"
+    });
+    for name in [detail.now_t("windows-visible"), output] {
+        assert!(
+            dump.iter()
+                .any(|n| n.role == "switch" && n.label.as_deref() == Some(name.as_str())),
+            "no switch named {name:?}"
+        );
+    }
 }
 
 #[test]

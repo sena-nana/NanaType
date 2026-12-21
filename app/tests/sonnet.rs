@@ -180,8 +180,9 @@ fn sonnet_preview_plays_once_and_stops_its_clock() {
     ui.settings_ui
         .route
         .set(nanatype::ui::settings::SettingsRoute::LookPlayback(
-            nanatype::ui::settings::LookPlaybackTab::Skins,
+            nanatype::ui::settings::LookPlaybackTab::Components,
         ));
+    ui.settings_ui.skin_settings.set(true);
     ui.chrome.shader_preview.set(true);
     let doc = nanatype_markup::parse("十四行诗 Sonnet").doc;
     let mut session = common::session().mount_at(100_000, 992, 222, move || {

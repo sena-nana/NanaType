@@ -312,49 +312,56 @@ fn single_line_settings_rows_keep_uniform_pitch() {
         settings_session.flush().unwrap();
     }
     let win_nodes = settings_session.accessibility_dump();
-    // The Display's own page: each control is named by its row.
-    let target_names: Vec<String> = ["windows-visible", "windows-lock", "windows-on-top"]
-        .into_iter()
-        .map(|key| ui.now_t(key))
-        .collect();
-    let mut win_controls: Vec<(f32, f32)> = target_names
-        .iter()
-        .map(|name| {
-            let n = win_nodes
-                .iter()
-                .find(|n| {
-                    matches!(n.role.as_str(), "switch" | "combo-box")
-                        && n.label.as_deref() == Some(name.as_str())
-                        && n.bounds.width > 0.0
-                        && n.bounds.height > 0.0
-                })
-                .unwrap_or_else(|| panic!("missing Display window control {name:?}"));
-            (n.bounds.y + n.bounds.height / 2.0, n.bounds.height)
-        })
-        .collect();
-    win_controls.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let min_ch = win_controls
-        .iter()
-        .map(|c| c.1)
-        .fold(f32::INFINITY, f32::min);
-    let max_ch = win_controls
-        .iter()
-        .map(|c| c.1)
-        .fold(f32::NEG_INFINITY, f32::max);
-    assert!(
-        (max_ch - min_ch) <= 1.0,
-        "Settings controls should share compact height: min={min_ch}, max={max_ch}, all={win_controls:?}"
-    );
-    let win_pitches: Vec<f32> = win_controls.windows(2).map(|p| p[1].0 - p[0].0).collect();
-    let min_wp = win_pitches.iter().copied().fold(f32::INFINITY, f32::min);
-    let max_wp = win_pitches
-        .iter()
-        .copied()
-        .fold(f32::NEG_INFINITY, f32::max);
-    assert!(
-        (34.0..=42.0).contains(&min_wp) && (max_wp - min_wp) <= 2.0,
-        "SettingsWindow switch/select single-line pitch should stay uniform: pitches={win_pitches:?}, controls={win_controls:?}"
-    );
+    // The Display's own page keeps its switch card and window card at the
+    // same compact row pitch, without treating the gap between cards as a row.
+    let output_key = if cfg!(target_os = "macos") {
+        "output-syphon"
+    } else {
+        "output-spout"
+    };
+    for target_names in [
+        vec![ui.now_t("windows-visible"), ui.now_t(output_key)],
+        vec![ui.now_t("windows-lock"), ui.now_t("windows-on-top")],
+    ] {
+        let mut win_controls: Vec<(f32, f32)> = target_names
+            .iter()
+            .map(|name| {
+                let n = win_nodes
+                    .iter()
+                    .find(|n| {
+                        matches!(n.role.as_str(), "switch" | "combo-box")
+                            && n.label.as_deref() == Some(name.as_str())
+                            && n.bounds.width > 0.0
+                            && n.bounds.height > 0.0
+                    })
+                    .unwrap_or_else(|| panic!("missing Display window control {name:?}"));
+                (n.bounds.y + n.bounds.height / 2.0, n.bounds.height)
+            })
+            .collect();
+        win_controls.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let min_ch = win_controls
+            .iter()
+            .map(|c| c.1)
+            .fold(f32::INFINITY, f32::min);
+        let max_ch = win_controls
+            .iter()
+            .map(|c| c.1)
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (max_ch - min_ch) <= 1.0,
+            "Settings controls should share compact height: min={min_ch}, max={max_ch}, all={win_controls:?}"
+        );
+        let win_pitches: Vec<f32> = win_controls.windows(2).map(|p| p[1].0 - p[0].0).collect();
+        let min_wp = win_pitches.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_wp = win_pitches
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (34.0..=42.0).contains(&min_wp) && (max_wp - min_wp) <= 2.0,
+            "SettingsWindow switch/select single-line pitch should stay uniform: pitches={win_pitches:?}, controls={win_controls:?}"
+        );
+    }
     let mut s2 = Settings::default();
     s2.general.onboarding_done = true;
     let ui2 = Ui::new(Arc::new(s2), common::skin("nanatype.halo"), Locale::ZhCn);

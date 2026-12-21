@@ -95,7 +95,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "general-characters",
         hint_key: Some("general-speaker-hint"),
         aliases: "character speaker avatar color name profile preset look skin switch 角色 说话人 名字 头像 颜色 配置方案 方案 预设 外观 キャラクター プロファイル",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "look-characters",
     },
@@ -214,7 +214,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-skins",
         hint_key: None,
         aliases: "skin theme library accent params preset 皮肤 皮肤库 主题 强调色 参数 预设 スキン",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "skins",
     },
@@ -241,7 +241,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "skins-hot-reload",
         hint_key: None,
         aliases: "skin hot reload watch 皮肤 自动重载 热重载 ホットリロード",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: true,
         anchor_id: "skins-hot-reload",
     },
@@ -250,7 +250,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "skins-advanced-effects",
         hint_key: Some("skins-motion-hint"),
         aliases: "skin shader effects motion fps 30 60 皮肤 高级效果 动态 刷新率 シェーダー FPS",
-        route: SettingsRoute::LookPlayback(LookPlaybackTab::Skins),
+        route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: true,
         anchor_id: "skins-advanced-effects",
     },
@@ -644,11 +644,16 @@ pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
             | "component-look"
     )
     .then_some(super::BuiltinComponent::Display);
+    let skin = matches!(
+        e.anchor_id,
+        "skins" | "skins-hot-reload" | "skins-advanced-effects"
+    );
     let anchor = super::SettingsAnchor {
         route: e.route,
         advanced: e.advanced,
         anchor_id: e.anchor_id,
         component,
+        skin,
     };
     let tab = &ui.settings_ui.platform_tab;
     match id {
@@ -807,6 +812,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                     if id == "playbook" {
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set(false);
+                        ui.settings_ui.skin_settings.set(false);
                         ui.settings_ui.component.set(None);
                         ui.input.playbook_open.set(true);
                         return;

@@ -445,6 +445,8 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set_if_changed(false);
+                        ui.settings_ui.skin_settings.set_if_changed(false);
+                        ui.settings_ui.component.set(None);
                     }
                     Msg::Window(WindowMsg::SettingsTarget { route, advanced }) => {
                         ui.settings_ui.route.set(*route);
@@ -452,6 +454,21 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set_if_changed(false);
+                        ui.settings_ui.skin_settings.set_if_changed(false);
+                        ui.settings_ui.component.set(None);
+                    }
+                    Msg::Window(WindowMsg::SettingsSkin) => {
+                        ui.settings_ui.route.set(
+                            nanatype::ui::settings::SettingsRoute::LookPlayback(
+                                nanatype::ui::settings::LookPlaybackTab::Components,
+                            ),
+                        );
+                        ui.settings_ui.advanced_open.set(false);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                        ui.settings_ui.skin_settings.set_if_changed(true);
+                        ui.settings_ui.component.set(None);
                     }
                     Msg::Window(WindowMsg::Dock(layout)) => {
                         ui.input.dock.set_if_changed(*layout);

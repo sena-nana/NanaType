@@ -192,6 +192,7 @@ fn settings_body(ui: Ui) -> AnyView {
                 ),
             ],
         ),
+        input_window_settings(ui),
         accessibility(ui),
         anchor(
             "general-backup",
@@ -214,6 +215,45 @@ fn settings_body(ui: Ui) -> AnyView {
             )),
         ),
     ))
+}
+
+/// The input window is not a skin component, so its two headline switches
+/// live in General.
+fn input_window_settings(ui: Ui) -> AnyView {
+    let visible = widget(crate::ui::kit::compact_switch(
+        ui.input.shown.get_untracked(),
+    ))
+    .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
+    .on_cx(|_, e: &ToggleChanged, cx| {
+        let msg = if e.checked {
+            Msg::Window(WindowMsg::Show(crate::windows::AppWindow::Input))
+        } else {
+            Msg::Window(WindowMsg::HideInput)
+        };
+        cx.dispatch_program_all(msg);
+    })
+    .into_any();
+    let on_top = widget(crate::ui::kit::compact_switch(
+        ui.chrome.settings.with_untracked(|s| s.input.always_on_top),
+    ))
+    .bind(move |s: &mut Switch| {
+        s.checked = ui.chrome.settings.with(|x| x.input.always_on_top);
+    })
+    .on_cx(move |_, e: &ToggleChanged, cx| {
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputAlwaysOnTop(e.checked)));
+    })
+    .into_any();
+    anchor(
+        "general-input-window",
+        section(
+            ui,
+            "windows-input",
+            vec![
+                row(ui, "windows-visible", None, visible),
+                row(ui, "windows-on-top", None, on_top),
+            ],
+        ),
+    )
 }
 
 /// How the input window is there and how it sends, and the quick bar.
