@@ -187,7 +187,7 @@ pub fn check_skin_against_active_overlays(
         if cfg.overlay.visible
             && cfg.overlay.skin.is_none()
             && let Some(resolved) = resolve_overlay_template(
-                &cfg.template,
+                cfg.overlay.template.as_deref().unwrap_or_default(),
                 skin,
                 external,
                 cfg.overlay.force_universal_template,
@@ -321,7 +321,12 @@ pub fn global_skin_compat_key(s: &Settings) -> GlobalSkinCompatKey {
             .custom
             .iter()
             .filter(|c| c.overlay.visible && c.overlay.skin.is_none())
-            .map(|c| (c.template.clone(), c.overlay.force_universal_template))
+            .map(|c| {
+                (
+                    c.overlay.template.clone().unwrap_or_default(),
+                    c.overlay.force_universal_template,
+                )
+            })
             .collect(),
         visible: [
             s.overlays.display.visible,
@@ -517,8 +522,10 @@ defineMeta({
         let mut custom = nanatype_settings::SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Compat".into(),
-            template: "ext.compat_card".into(),
-            ..Default::default()
+            overlay: nanatype_settings::OverlaySettings {
+                window: Default::default(),
+                template: Some("ext.compat_card".into()),
+            },
         };
         custom.overlay.visible = false;
         settings.overlays.custom.push(custom);

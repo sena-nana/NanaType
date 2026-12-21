@@ -246,7 +246,13 @@ pub fn commands(root: PathBuf, context: RuntimeProgramContext<Msg>, state: Arc<M
                     "all_visible" => {
                         let visible = v["visible"].as_bool().unwrap();
                         vec![
-                            Msg::Settings(nanatype::msg::SettingsMsg::SetInputVisible(visible)),
+                            if visible {
+                                Msg::Window(nanatype::msg::WindowMsg::Show(
+                                    nanatype::windows::AppWindow::Input,
+                                ))
+                            } else {
+                                Msg::Window(nanatype::msg::WindowMsg::HideInput)
+                            },
                             Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
                                 target: nanatype::windows::OverlayId::Display,
                                 visible,

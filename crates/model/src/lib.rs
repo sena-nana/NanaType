@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod chars;
+mod chat;
 pub mod codec;
 mod color;
 mod document;
@@ -26,6 +27,7 @@ mod style;
 mod tests;
 
 pub use chars::{CharClass, PunctKind, classify, is_cjk_grapheme};
+pub use chat::{ChatFilter, ExternalMessageKind, ExternalMessageMeta};
 pub use color::{ParseColorError, Rgba8};
 pub use document::{
     AssetRef, Atom, AtomKind, Document, Inline, Item, MAX_UNITS, Marker, Mention, Paragraph,

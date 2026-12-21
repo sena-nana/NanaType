@@ -1125,63 +1125,28 @@ radius = 16.0
 
 - **Skin Kit v1 (`[skin.kit]` and `[components.*]`)**: Skins only provide components they explicitly import, override, or inherit via `base`. Skin Kit v1 has 12 standard UI components: `nana_frame`, `nana_panel`, `nana_card`, `nana_badge`, `nana_progress`, `nana_divider`, `nana_avatar`, `nana_header`, `nana_list_item`, `nana_alert`, `nana_stat`, and `nana_canvas` (`surface`, `heading`/`body`/`meta`, `layout`, `variants`, `density`). Give each component its own structural decoration instead of copying the card surface to `NanaListItem`, `NanaStat`, and `NanaAlert`; the base resolver supplies distinct fallbacks. Variant patches can replace `decor`, so `accent`, `warning`, and `danger` may use different ornaments as well as colors. Bar and ring `NanaProgress` both support surface decorations. [`crates/template/component_catalogue.json`](../crates/template/component_catalogue.json) v2 is the single source for component order plus profile recipes (`decor_source`, `decor`, `variant_decor`, `variant_glyphs`); Rust and the NanaTypeSkins generator interpret the same recipes rather than maintaining separate default visuals. **Schema 6 rejects `nana_dialogue` and `nana_log` in both `[skin.kit].import` and `[components.*]`** — configure dialogue and history via `[dialogue]`, `[history]`, and `[design_system]`.
 
-## Scene templates: dialogue, log, decor, shader and plugin tags
+## Scene templates: host primitives and Skin Kit
 
 Every broadcast window (display, lyrics, history, danmaku, custom overlays) renders one Vue SFC template (`templates/*.vue`). A window that chooses none uses its standard template: `nanatype.dialogue` for display and lyrics, `nanatype.history`, `nanatype.danmaku`. The lyrics window can switch to `nanatype.now_playing` or `nanatype.lyrics` in settings (`overlays.lyrics.template`).
 
-The dialogue box and the message log are built from part tags you can reorder, omit, or mix with other template tags. The standard dialogue tree:
+The host provides three declarative primitives:
+
+| Tag | Purpose |
+| --- | --- |
+| `<DisplayTrack>` | Draws the standard dialogue box; `single-line` lays the window out as a subtitle bar. |
+| `<RichTextReveal>` | Gives a document binding such as `dialogue.document` to the host's glyph reveal; `follow-overflow` follows host pagination or scrolling. |
+| `<LogFeed>` | Draws the standard history or danmaku log; `feed` is `history` (default) or `danmaku`, and `searchable` keeps the search entry. |
+
+The built-in `nanatype.dialogue` and `nanatype.subtitle_line` templates use:
 
 ```vue
 <template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <DialogueContinue />
-  </DialogueFrame>
+  <DisplayTrack>
+    <RichTextReveal :bind="dialogue.document" follow-overflow />
+  </DisplayTrack>
 </template>
 ```
 
-`layer` is `below` or `above` (default); `placement` is `anchored` (default), `column_start` or `column_end`. All parts must sit inside the single `<DialogueFrame>`. Kebab-case (`dialogue-frame`) works too.
+`nanatype.subtitle_line` adds `single-line` to `<DisplayTrack>`. The standard history template is `<LogFeed feed="history" searchable />`; the danmaku template uses `feed="danmaku"`.
 
-The standard log tree (`feed="history"` by default, `feed="danmaku"` for viewer chat):
-
-```vue
-<template>
-  <LogFrame>
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-```
-
-Inside `<LogList>`, a `<LogRow kind="stacked|inline|card|notice">` replaces that kind of row; kinds you leave out keep the standard row. A row holds `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` and `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">`.
-
-Three more tags work in any template:
-
-```vue
-<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-<Component plugin="demo.counter" name="badge" />
-```
-
-`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0` / `:texture1` data bindings), and `<Component>` mounts a component exported by an enabled plugin. Templates can bind `dialogue.*`, `media.*`, `lyrics.*`, `history.*`, `chat.*`, `clock.*`, `stream.*`, `param.*`, `overlay.*`, `state.*`, and read-only cross-package bindings `plugin.<pkg>.<key>` (supporting dotted package IDs such as `plugin.example.counter.count` and `v-for="item in plugin.<pkg>.<list>"`).
+Use the 12 `Nana*` Skin Kit components and the layout/content primitives documented under [Plugins](plugins.md) for custom composition. Templates can bind `dialogue.*`, `media.*`, `lyrics.*`, `history.*`, `chat.*`, `clock.*`, `stream.*`, `param.*`, `overlay.*`, `state.*`, and read-only cross-package bindings `plugin.<pkg>.<key>` (supporting dotted package IDs such as `plugin.example.counter.count` and `v-for="item in plugin.<pkg>.<list>"`).

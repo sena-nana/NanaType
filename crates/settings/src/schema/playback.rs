@@ -229,30 +229,7 @@ impl Default for HistoryArchive {
     }
 }
 
-/// Which live-chat messages a list shows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ChatFilter {
-    pub text: bool,
-    pub super_chat: bool,
-    pub gift: bool,
-    pub member: bool,
-    /// Gifts worth less than this many gold coins (1000 = ¥1) are left out;
-    /// free gifts are worth nothing.
-    pub min_gift_coin: u32,
-}
-
-impl Default for ChatFilter {
-    fn default() -> Self {
-        Self {
-            text: true,
-            super_chat: true,
-            gift: true,
-            member: true,
-            min_gift_coin: 0,
-        }
-    }
-}
+pub use nanatype_model::ChatFilter;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -49,3 +49,4 @@ pub use sound_pack::{
     supplies_typing,
 };
 pub use sounds::{EffectDefaults, KeystrokeSounds, Sounds, TypingSound};
+pub use toml::Table as TomlTable;

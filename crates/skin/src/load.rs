@@ -750,11 +750,11 @@ pub(crate) fn validate_values(
 
     skin.design_system.validate(out);
     for (comp, style) in prepared.provided_components.iter() {
-        crate::skin_kit::validate_component_style(*comp, style, out);
+        nanatype_template::skin_kit::validate_component_style(*comp, style, out);
     }
     for (comp, style) in &skin.components {
         if !prepared.provided_components.contains_key(comp) {
-            crate::skin_kit::validate_component_style(*comp, style, out);
+            nanatype_template::skin_kit::validate_component_style(*comp, style, out);
         }
     }
     if prepared.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
@@ -774,7 +774,8 @@ pub(crate) fn validate_values(
                 .then(|| prepared.templates.get(over.as_str()))
                 .flatten()
                 .or_else(|| builtins.get(over.as_str()))
-            && let Err(errs) = crate::skin_kit::validate_override_params(&base.params, &tmpl.params)
+            && let Err(errs) =
+                nanatype_template::skin_kit::validate_override_params(&base.params, &tmpl.params)
         {
             for err in errs {
                 out.push(SkinDiagnostic::error(

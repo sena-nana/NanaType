@@ -1,7 +1,7 @@
 use super::App;
 use crate::msg::{FileTarget, Msg, SkinMsg};
 use crate::services::sounds;
-use nanatype_skin::TomlTable;
+use nanatype_pkg::TomlTable;
 
 impl App {
     /// Skin files, previews, personalization and the skin catalogue.

@@ -1,25 +1,10 @@
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
 use std::sync::Arc;
 
-use nanatype_model::{HistoryItem, LineId, SourceId};
+use nanatype_model::{ExternalMessageKind, ExternalMessageMeta, HistoryItem, LineId, SourceId};
 
 use crate::core::Effects;
 use crate::view::{HistoryRow, Reveal};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExternalMessageKind {
-    Text,
-    SuperChat,
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExternalMessageMeta {
-    pub source: SourceId,
-    pub room: String,
-    pub id: String,
-    pub kind: ExternalMessageKind,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExternalItem {

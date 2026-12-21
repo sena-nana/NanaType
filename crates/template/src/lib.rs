@@ -30,8 +30,9 @@ pub use skin_kit::{
     KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION,
     STANDARD_VARIANTS, SkinKitConfig, SkinTemplateCompat, all_base_kit_components,
     check_kit_compatibility, density_padding_scale, density_spacing_scale,
-    resolve_base_kit_component, resolve_kit_style, standard_density_patch, standard_variant_patch,
-    validate_component_style, validate_override_params,
+    kit_component_base_style, resolve_base_kit_component, resolve_component_style,
+    resolve_kit_style, standard_density_patch, standard_variant_patch, validate_component_style,
+    validate_override_params,
 };
 pub use style::{
     Anchor, Appearance, BorderStyleSpec, ContourPreset, DecorLayer, DecorMotionKind,

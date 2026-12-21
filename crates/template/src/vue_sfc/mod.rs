@@ -16,6 +16,49 @@ pub use template::compile_template;
 use crate::template::TemplateSpec;
 use nanatype_pkg::SkinDiagnostic;
 
+/// Every value exported by `@nanatype/vue`.
+///
+/// TypeScript stripping and script analysis both reject unknown imports, and
+/// `packages/nanatype-vue/nanatype-vue.d.ts` is checked against this list.
+pub(crate) const NANATYPE_VUE_VALUE_EXPORTS: &[&str] = &[
+    "defineMeta",
+    "defineParams",
+    "definePresets",
+    "defineParamGroups",
+    "reactive",
+    "computed",
+    "onEvent",
+    "onTick",
+    "defineCommand",
+    "useData",
+    "drawCanvas",
+    "exportBinding",
+    "NanaFrame",
+    "NanaPanel",
+    "NanaCard",
+    "NanaBadge",
+    "NanaProgress",
+    "NanaDivider",
+    "NanaAvatar",
+    "NanaHeader",
+    "NanaListItem",
+    "NanaAlert",
+    "NanaStat",
+    "NanaCanvas",
+    "Row",
+    "Col",
+    "Column",
+    "Box",
+    "Spacer",
+    "Marquee",
+    "Text",
+    "RichText",
+    "Image",
+    "DisplayTrack",
+    "RichTextReveal",
+    "LogFeed",
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSfc {
     pub spec: TemplateSpec,

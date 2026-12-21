@@ -60,9 +60,9 @@ pub use skin::{
     CaptureBackground, DEFAULT_SKIN, InputWindowSettings, Lock, MAX_CUSTOM_OVERLAYS,
     MAX_SCENE_RULES, MAX_SKIN_PARAMS, MAX_SURFACES, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT,
     OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays,
-    SKIN_FRAME_RATES, SKIN_PART_SCALE, SURFACE_DISPLAY, SURFACE_HISTORY, SceneCharacter,
-    SceneOverlayConfig, SkinOverrides, SkinPersonalization, SkinSettings, SpoutOutput,
-    SurfacePersonalization, fit_output_size,
+    SKIN_FRAME_RATES, SKIN_PART_SCALE, SURFACE_DANMAKU, SURFACE_DISPLAY, SURFACE_HISTORY,
+    SURFACE_LYRICS, SceneCharacter, SceneOverlayConfig, SkinOverrides, SkinPersonalization,
+    SkinSettings, SpoutOutput, SurfacePersonalization, custom_surface_key, fit_output_size,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 16;
@@ -231,7 +231,7 @@ impl Settings {
     }
 
     pub fn sanitize_skin(&mut self) -> bool {
-        self.skin.sanitize()
+        self.skin.sanitize_for_overlays(&self.overlays)
     }
 
     pub fn sanitize_overlays(&mut self) -> bool {
@@ -296,6 +296,20 @@ impl Settings {
         self.interaction.sanitize()
     }
 
+    /// Remove one custom scene from the look in use, its per-skin appearance,
+    /// and its output when no other character's look still owns that id.
+    pub fn remove_custom_overlay(&mut self, id: &str) -> bool {
+        let before = self.overlays.custom.len();
+        self.overlays.custom.retain(|scene| scene.id != id);
+        let mut dirty = self.overlays.custom.len() != before;
+        let key = custom_surface_key(id);
+        for profile in self.skin.personalizations.values_mut() {
+            dirty |= profile.surfaces.remove(&key).is_some();
+        }
+        dirty |= self.sanitize_output();
+        dirty
+    }
+
     /// Clamp values a hand-edited file could break. Returns whether anything changed.
     pub fn sanitize(&mut self) -> bool {
         let mut dirty = false;
@@ -309,8 +323,8 @@ impl Settings {
         dirty |= self.sanitize_diagnostics();
         dirty |= self.sanitize_performance();
         dirty |= self.sanitize_history();
-        dirty |= self.sanitize_skin();
         dirty |= self.sanitize_overlays();
+        dirty |= self.sanitize_skin();
         dirty |= self.sanitize_input();
         dirty |= self.sanitize_output();
         dirty |= self.sanitize_hotkeys();

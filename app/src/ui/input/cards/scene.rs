@@ -15,7 +15,12 @@ fn scene_name(ui: Ui, id: &str) -> String {
             .custom
             .iter()
             .find(|c| c.id == id)
-            .map(|c| (c.label.trim().to_owned(), c.template.clone()))
+            .map(|c| {
+                (
+                    c.label.trim().to_owned(),
+                    c.overlay.template.clone().unwrap_or_default(),
+                )
+            })
             .unwrap_or_default()
     });
     if !label.is_empty() && label != id {

@@ -17,6 +17,44 @@ use crate::template_params::{NodeStep, ParamField};
 use super::*;
 
 #[test]
+fn vue_declarations_match_the_compiler_export_allowlist() {
+    let declarations = include_str!("../../../../packages/nanatype-vue/nanatype-vue.d.ts");
+    let mut exported: Vec<&str> = declarations
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("export declare const ")
+                .or_else(|| line.strip_prefix("export declare function "))
+        })
+        .filter_map(|rest| rest.split([':', ' ', '<', '(']).next())
+        .collect();
+    exported.sort_unstable();
+    exported.dedup();
+
+    let mut expected = NANATYPE_VUE_VALUE_EXPORTS.to_vec();
+    expected.sort_unstable();
+    assert_eq!(exported, expected);
+    for removed in [
+        "Overlay",
+        "Progress",
+        "Badge",
+        "Divider",
+        "DialogueFrame",
+        "DialogueSurface",
+        "DialogueNameplate",
+        "LogFrame",
+        "LogRow",
+        "Decor",
+        "Shader",
+        "Component",
+    ] {
+        assert!(
+            !declarations.contains(&format!("const {removed}: typeof")),
+            "removed @nanatype/vue name `{removed}` is still declared"
+        );
+    }
+}
+
+#[test]
 fn declarative_sfc_compiles_with_zero_wasm_and_tracks_usage() {
     let src = r#"
 <script setup>

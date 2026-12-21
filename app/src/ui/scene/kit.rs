@@ -42,8 +42,8 @@ use super::renderer::{RingPainter, apply_node_layout};
 pub use nanatype_template::{
     KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
     KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
-    density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
-    standard_density_patch, standard_variant_patch,
+    density_padding_scale, density_spacing_scale, resolve_component_style, standard_density_patch,
+    standard_variant_patch,
 };
 
 /// Shared host context passed to Skin Kit renderers.
@@ -83,14 +83,14 @@ impl KitContext {
         density: KitDensity,
         variant: Option<&str>,
     ) -> ResolvedKitStyle {
-        let base = self.overrides.get(&component).cloned().unwrap_or_else(|| {
-            if self.force_universal {
-                resolve_base_kit_component(&self.ds, component)
-            } else {
-                KitComponentStyle::default()
-            }
-        });
-        resolve_kit_style(&self.ds, component, &base, variant, Some(density))
+        resolve_component_style(
+            &self.ds,
+            &self.overrides,
+            component,
+            variant,
+            density,
+            self.force_universal,
+        )
     }
 
     fn resolve_color(&self, color: ThemeColor) -> Rgba8 {

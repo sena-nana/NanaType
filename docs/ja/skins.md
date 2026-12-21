@@ -875,63 +875,28 @@ import = [
 
 - **Skin Kit v1（`[skin.kit]` と `[components.*]`）**：スキンは明示的に `import`・上書き・継承したものだけを提供します。Skin Kit v1 は 12 種の標準コンポーネント（`nana_frame`〜`nana_canvas`）を提供し、`surface`、`heading`/`body`/`meta`、`layout`、`variants`、`density` を設定できます。`NanaCard` の装飾を `NanaListItem`・`NanaStat`・`NanaAlert` へそのまま複製せず、各コンポーネントに固有の構造装飾を与えてください。基座リゾルバーもそれぞれ異なる既定装飾を補います。バリアントパッチは `decor` を丸ごと置き換えられるため、`accent`・`warning`・`danger` で色だけでなく文様も変えられます。また、`NanaProgress` はバーとリングの両方でサーフェス装飾を描画します。[`crates/template/component_catalogue.json`](../crates/template/component_catalogue.json) v2 がコンポーネント順とプロファイルレシピ（`decor_source`、`decor`、`variant_decor`、`variant_glyphs`）の単一の正本であり、Rust と NanaTypeSkins 生成器は別々の既定視覚を持たず同じレシピを解釈します。**Schema 6 では `[skin.kit].import` と `[components.*]` の両方で `nana_dialogue` と `nana_log` が拒否されます**（会話枠・履歴は `[dialogue]`、`[history]`、`[design_system]` で構成してください）。
 
-## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
+## シーンテンプレート：ホストプリミティブと Skin Kit
 
 配信用ウィンドウ（表示、歌詞、履歴、弾幕、カスタムオーバーレイ）はすべて 1 つの Vue SFC テンプレート（`templates/*.vue`）で描画されます。テンプレートを選んでいないウィンドウは標準テンプレートを使います：表示と歌詞は `nanatype.dialogue`、履歴は `nanatype.history`、弾幕は `nanatype.danmaku`。歌詞ウィンドウは設定で `nanatype.now_playing` / `nanatype.lyrics` に切り替えられます（`overlays.lyrics.template`）。
 
-ダイアログボックスとメッセージログはパーツタグの組み合わせで、並べ替え・省略・他のタグとの混在ができます。標準のダイアログツリー：
+ホストは 3 つの宣言的プリミティブを提供します：
+
+| タグ | 用途 |
+| --- | --- |
+| `<DisplayTrack>` | 標準のセリフ枠を描画します。`single-line` を付けると、そのウィンドウを 1 行字幕バーとしてレイアウトします。 |
+| `<RichTextReveal>` | `dialogue.document` などの文書バインドをホストの文字送りに渡します。`follow-overflow` はホストのページ送り・スクロールに追従します。 |
+| `<LogFeed>` | 標準の履歴または弾幕ログを描画します。`feed` は `history`（既定）または `danmaku`、`searchable` は検索入口を残します。 |
+
+組み込みの `nanatype.dialogue` と `nanatype.subtitle_line` は次の構造です：
 
 ```vue
 <template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <DialogueContinue />
-  </DialogueFrame>
+  <DisplayTrack>
+    <RichTextReveal :bind="dialogue.document" follow-overflow />
+  </DisplayTrack>
 </template>
 ```
 
-`layer` は `below` または `above`（既定）、`placement` は `anchored`（既定）、`column_start`、`column_end`。すべてのパーツは 1 つの `<DialogueFrame>` の中に置きます。ケバブケース（`dialogue-frame`）でも書けます。
+`nanatype.subtitle_line` は `<DisplayTrack>` に `single-line` を追加します。標準の履歴テンプレートは `<LogFeed feed="history" searchable />`、弾幕テンプレートは `feed="danmaku"` です。
 
-標準のログツリー（既定は `feed="history"`、視聴者チャットは `feed="danmaku"`）：
-
-```vue
-<template>
-  <LogFrame>
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-```
-
-`<LogList>` の中に `<LogRow kind="stacked|inline|card|notice">` を書くとその種類の行だけを置き換えます。行の中には `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` と `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">` を置けます。
-
-どのテンプレートでも使える 3 つのタグ：
-
-```vue
-<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-<Component plugin="demo.counter" name="badge" />
-```
-
-`<Decor>` は `[[dialogue.decor]]` と同じキー、`<Shader>` はシェーダー効果と同じキー（加えて `active` と `:texture0` / `:texture1` のデータバインド）を取り、`<Component>` は有効なプラグインが公開するコンポーネントを表示します。テンプレートは `dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*` に加え、他パッケージの読み取り専用スクリプト状態 `plugin.<pkg>.<key>`（ドット区切りのパッケージ ID 例 `plugin.example.counter.count` や `v-for="item in plugin.<pkg>.<list>"` を含む）をバインドできます。
+自由な構成には、[プラグイン](plugins.md) に記載した 12 個の `Nana*` Skin Kit コンポーネントとレイアウト・内容プリミティブを使います。テンプレートは `dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*` に加え、他パッケージの読み取り専用スクリプト状態 `plugin.<pkg>.<key>`（ドット区切りのパッケージ ID 例 `plugin.example.counter.count` や `v-for="item in plugin.<pkg>.<list>"` を含む）をバインドできます。

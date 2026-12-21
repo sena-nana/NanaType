@@ -11,10 +11,7 @@ use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nanatype_core::DisplayView;
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::{PreparedSkin, check_skin_template_compat};
-use nanatype_template::{
-    DesignSystem, KitComponentStyle, TemplateNode, TemplateSpec, resolve_base_kit_component,
-    resolve_kit_style,
-};
+use nanatype_template::{DesignSystem, TemplateNode, TemplateSpec, resolve_component_style};
 use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderSpec};
 use std::collections::BTreeMap;
 use std::sync::{
@@ -233,7 +230,7 @@ pub fn wake(ui: Stage) -> Wake {
                 scope: custom_id,
                 skin: &custom_skin,
                 external: &external,
-                template_id: Some(cfg.template.as_str()),
+                template_id: cfg.overlay.template.as_deref(),
                 force_universal: cfg.overlay.force_universal_template,
                 size,
             };
@@ -349,23 +346,13 @@ fn collect_node_kit_shaders(
             slots,
             ..
         } => {
-            let base = skin
-                .provided_components
-                .get(component)
-                .cloned()
-                .unwrap_or_else(|| {
-                    if force_universal {
-                        resolve_base_kit_component(ds, *component)
-                    } else {
-                        KitComponentStyle::default()
-                    }
-                });
-            let resolved = resolve_kit_style(
+            let resolved = resolve_component_style(
                 ds,
+                &skin.provided_components,
                 *component,
-                &base,
                 variant.as_deref(),
-                Some(density.unwrap_or_default()),
+                density.unwrap_or_default(),
+                force_universal,
             );
             for fx in &resolved.surface.shader_effects {
                 if !matches!(fx.target, ShaderTarget::Artwork) && !kit_ids.contains(&fx.shader) {
@@ -1480,8 +1467,10 @@ mod tests {
             let mut cfg = SceneOverlayConfig {
                 id: "card_overlay".into(),
                 label: "Card".into(),
-                template: custom_tmpl_id.clone(),
-                overlay: Default::default(),
+                overlay: nanatype_settings::OverlaySettings {
+                    window: Default::default(),
+                    template: Some(custom_tmpl_id.clone()),
+                },
             };
             cfg.overlay.visible = true;
             s.overlays.custom.push(cfg);

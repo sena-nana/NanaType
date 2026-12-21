@@ -489,12 +489,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                                 return;
                             }
                         }
-                        cx.dispatch_program_all(Msg::Settings(
-                            SettingsMsg::SetOverlaySkinOverride {
-                                target: crate::windows::OverlayId::Lyrics,
-                                skin: (!v.is_empty()).then(|| v.to_owned()),
-                            },
-                        ));
+                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaySkin {
+                            target: crate::windows::OverlayId::Lyrics,
+                            skin: (!v.is_empty()).then(|| v.to_owned()),
+                        }));
                     }),
                 )
                 .into_any()

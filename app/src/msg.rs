@@ -76,7 +76,6 @@ pub enum SettingsMsg {
         index: usize,
         name: String,
     },
-    SetActiveCharacterName(String),
     SetCharacterAvatar {
         index: usize,
         path: String,
@@ -152,10 +151,6 @@ pub enum SettingsMsg {
     },
     SetOverlaySkin {
         target: OverlayId,
-        skin_id: String,
-    },
-    SetOverlaySkinOverride {
-        target: OverlayId,
         skin: Option<String>,
     },
     SetOverlayTemplate {
@@ -171,7 +166,6 @@ pub enum SettingsMsg {
         size: Option<[f32; 2]>,
     },
     ClearFloatingOverlaySizes,
-    SetInputVisible(bool),
     SetInputAlwaysOnTop(bool),
     SetDanmakuSeparateAndVisible(bool),
     AddCustomOverlay {
@@ -494,10 +488,6 @@ pub enum HostMsg {
     },
     /// A toast timed out or was closed; the host takes it out of its window.
     ToastDismissed(AppWindow, nana_ui::runtime::Entity<nana_ui::runtime::Toast>),
-    /// Show or close the independent floating popup window above Input.
-    SetInputPopup(crate::ui::InputPopupPanel),
-    /// Flush debounced window geometry persistence after a move.
-    SaveGeometry,
 }
 
 pub enum Msg {

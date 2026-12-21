@@ -602,19 +602,14 @@ impl RuntimeProgram for Host {
         message: Msg,
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
-        if let Msg::Host(HostMsg::SetInputPopup(panel))
-        | Msg::Window(WindowMsg::SetInputPopup(panel)) = &message
-        {
+        if let Msg::Window(WindowMsg::SetInputPopup(panel)) = &message {
             if self.app.ui.input.popup.get_untracked() == *panel {
                 return RuntimeProgramUpdate::default();
             }
             self.app.set_input_popup(*panel);
             return RuntimeProgramUpdate::redraw(AppWindow::INPUT_ID);
         }
-        if matches!(
-            &message,
-            Msg::Host(HostMsg::SaveGeometry) | Msg::Window(WindowMsg::SaveGeometry)
-        ) {
+        if matches!(&message, Msg::Window(WindowMsg::SaveGeometry)) {
             self.app.clear_geometry_save_scheduled();
             self.app.save_geometry();
             return RuntimeProgramUpdate::default();
@@ -634,7 +629,6 @@ impl RuntimeProgram for Host {
             Msg::Host(HostMsg::ToastDismissed(kind, toast)) => {
                 self.theme_env.dismiss_toast(&mut self.docs, kind, toast)
             }
-            Msg::Host(HostMsg::SetInputPopup(_) | HostMsg::SaveGeometry) => {}
             other => self.app.update(other),
         }
         self.app.prepare_outputs_if_dirty(context.gpu());

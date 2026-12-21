@@ -135,7 +135,11 @@ pub fn size_of_with_templates(
         let Some(cfg) = s.overlays.custom.iter().find(|c| c.id == *cid) else {
             return (420.0, 140.0);
         };
-        return template_size(&cfg.template, cfg.overlay.force_universal_template)
+        return cfg
+            .overlay
+            .template
+            .as_deref()
+            .and_then(|template| template_size(template, cfg.overlay.force_universal_template))
             .unwrap_or((420.0, 140.0));
     }
     let ov = overlay.overlay_settings(s).expect("built-in overlay");

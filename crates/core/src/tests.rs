@@ -1848,3 +1848,20 @@ fn auto_match_rules_dress_sent_lines_only_while_enabled() {
     let fx = type_and_send(&mut core, "a1", 1000);
     assert_eq!(nanatype_markup::serialize(&submitted(&fx)[0].doc), "a1");
 }
+
+#[test]
+fn migrated_sensitive_words_keep_symbol_width_and_word_matching() {
+    let mut settings: Settings = serde_json::from_value(serde_json::json!({
+        "text_match": {
+            "alert_words": ["敏感", "ＡＢＣ", "ass"],
+            "skip_symbols": true
+        }
+    }))
+    .unwrap();
+    assert!(settings.sanitize_text_match());
+    let rules = crate::config::text_rules(&settings);
+    assert_eq!(rules.alerts("很敏 * 感"), ["敏 * 感"]);
+    assert_eq!(rules.alerts("ＡＢＣ!"), ["ＡＢＣ"]);
+    assert!(rules.alerts("a classic pass").is_empty());
+    assert_eq!(rules.alerts("an ASS."), ["ASS"]);
+}

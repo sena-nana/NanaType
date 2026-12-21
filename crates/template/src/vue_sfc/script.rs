@@ -20,6 +20,7 @@ use serde_json::Value as JsonValue;
 use crate::params::{ParamGroup, ParamSpec, PresetSpec};
 use nanatype_pkg::{Localized, SkinDiagnostic};
 
+use super::NANATYPE_VUE_VALUE_EXPORTS;
 use super::sfc::{SfcBlock, SourceMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -43,70 +44,6 @@ pub enum ScriptApi {
     DrawCanvas,
     ExportBinding,
 }
-
-const NANATYPE_VUE_EXPORTS: &[&str] = &[
-    "defineMeta",
-    "defineParams",
-    "definePresets",
-    "defineParamGroups",
-    "reactive",
-    "computed",
-    "onEvent",
-    "onTick",
-    "defineCommand",
-    "useData",
-    "drawCanvas",
-    "exportBinding",
-    "NanaFrame",
-    "NanaPanel",
-    "NanaCard",
-    "NanaBadge",
-    "NanaProgress",
-    "NanaDivider",
-    "NanaAvatar",
-    "NanaHeader",
-    "NanaListItem",
-    "NanaAlert",
-    "NanaStat",
-    "NanaCanvas",
-    "Row",
-    "Col",
-    "Column",
-    "Box",
-    "Overlay",
-    "Spacer",
-    "Marquee",
-    "Text",
-    "RichText",
-    "Image",
-    "Progress",
-    "Badge",
-    "Divider",
-    "DialogueFrame",
-    "DialogueSurface",
-    "DialogueContent",
-    "DialogueText",
-    "DialogueReply",
-    "DialogueNameplate",
-    "DialoguePortrait",
-    "DialogueDecor",
-    "DialogueShaders",
-    "DialogueTail",
-    "DialogueContinue",
-    "DialogueSweep",
-    "LogFrame",
-    "LogPanel",
-    "LogDecor",
-    "LogTitle",
-    "LogList",
-    "LogRow",
-    "LogRowField",
-    "LogRowSection",
-    "LogSearch",
-    "Decor",
-    "Shader",
-    "Component",
-];
 
 impl ScriptApi {
     fn from_ident(ident: &str) -> Option<Self> {
@@ -284,7 +221,7 @@ pub fn analyze_script(
                                                 "aliased `@nanatype/vue` import `{imported} as {local}` is not supported"
                                             ),
                                         ));
-                                    } else if !NANATYPE_VUE_EXPORTS.contains(&imported) {
+                                    } else if !NANATYPE_VUE_VALUE_EXPORTS.contains(&imported) {
                                         valid = false;
                                         diags.push(map.error(
                                             full_source,

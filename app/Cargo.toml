@@ -51,7 +51,7 @@ nanatype-diag.workspace = true
 nanatype-stickers.workspace = true
 nanatype-lyrics.workspace = true
 # Spout and Syphon output of the broadcast windows.
-nana-ui = { workspace = true, features = ["native-export"] }
+nana-ui.workspace = true
 nana-text.workspace = true
 ttf-parser = { workspace = true, features = ["std"] }
 nana-ui-platform.workspace = true
@@ -87,6 +87,7 @@ wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(windows)'.dependencies]
 nanalive-spout = { git = "https://github.com/sena-nana/nanalive-spout", rev = "9963359c6068c7954bc7301968b527514250270e", default-features = false, features = ["gpu-dx11-shared"] }
+nana-ui = { workspace = true, features = ["native-export"] }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

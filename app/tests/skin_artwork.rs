@@ -8,7 +8,8 @@ use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::ui::surface::Surface;
 use nanatype_pkg::Localized;
-use nanatype_skin::{SkinRegistry, TomlTable};
+use nanatype_pkg::TomlTable;
+use nanatype_skin::SkinRegistry;
 
 #[test]
 fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {

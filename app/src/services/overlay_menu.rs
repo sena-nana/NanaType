@@ -49,7 +49,10 @@ impl Action {
     pub(crate) fn message(self, target: OverlayId, settings: &Settings) -> Msg {
         use crate::msg::SettingsMsg;
         match self {
-            Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
+            Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin {
+                target,
+                skin: Some(skin_id),
+            }),
             Self::AdjustSkin => match &target {
                 OverlayId::Lyrics => Msg::Window(WindowMsg::SettingsTarget {
                     route: crate::ui::settings::SettingsRoute::Stream(
@@ -350,9 +353,12 @@ mod tests {
             .custom
             .push(nanatype_settings::SceneOverlayConfig {
                 id: "scene-1".into(),
-                overlay: nanatype_settings::OverlayWindowConfig {
-                    visible: true,
-                    ..Default::default()
+                overlay: nanatype_settings::OverlaySettings {
+                    window: nanatype_settings::OverlayWindowConfig {
+                        visible: true,
+                        ..Default::default()
+                    },
+                    template: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
                 },
                 ..Default::default()
             });
@@ -514,8 +520,8 @@ mod tests {
             Action::Skin("nanatype.night".into()).message(OverlayId::Lyrics, &settings),
             Msg::Settings(crate::msg::SettingsMsg::SetOverlaySkin {
                 target: OverlayId::Lyrics,
-                skin_id,
-            }) if skin_id == "nanatype.night"
+                skin,
+            }) if skin.as_deref() == Some("nanatype.night")
         ));
         #[cfg(windows)]
         {

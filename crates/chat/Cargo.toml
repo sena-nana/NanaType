@@ -7,12 +7,10 @@ rust-version.workspace = true
 description = "NanaType live chat: Bilibili/Comet/LAPLACE, Twitch, domain messages, and image cache"
 
 [dependencies]
-nanatype-core.workspace = true
 nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-net.workspace = true
 nanatype-platform = { workspace = true, features = ["secrets", "media"] }
-nanatype-settings.workspace = true
 serde_json.workspace = true
 crossbeam-channel.workspace = true
 url.workspace = true

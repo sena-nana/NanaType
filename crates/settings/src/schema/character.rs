@@ -66,8 +66,8 @@ impl CharacterSetup {
         let mut dirty = false;
         dirty |= self.playback.sanitize();
         dirty |= self.sound.sanitize();
-        dirty |= self.skin.sanitize();
         dirty |= self.overlays.sanitize();
+        dirty |= self.skin.sanitize_for_overlays(&self.overlays);
         if self.sound.device.is_some() {
             self.sound.device = None;
             dirty = true;

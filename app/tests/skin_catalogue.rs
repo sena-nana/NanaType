@@ -5,7 +5,8 @@ mod common;
 use nanatype::i18n::Locale;
 use nanatype::{assets, ui};
 use nanatype_pkg::Localized;
-use nanatype_skin::{SkinRegistry, TomlTable};
+use nanatype_pkg::TomlTable;
+use nanatype_skin::SkinRegistry;
 use std::sync::{Arc, Mutex};
 
 // These cases intentionally inspect the process-wide immutable image cache.

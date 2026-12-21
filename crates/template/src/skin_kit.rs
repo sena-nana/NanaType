@@ -1035,6 +1035,36 @@ pub fn resolve_kit_style(
     }
 }
 
+/// Select the authored or universal base style for one component.
+pub fn kit_component_base_style(
+    ds: &DesignSystem,
+    provided: &BTreeMap<KitComponent, KitComponentStyle>,
+    component: KitComponent,
+    force_universal: bool,
+) -> KitComponentStyle {
+    provided.get(&component).cloned().unwrap_or_else(|| {
+        if force_universal {
+            resolve_base_kit_component(ds, component)
+        } else {
+            KitComponentStyle::default()
+        }
+    })
+}
+
+/// Resolve one Skin Kit component against a prepared skin's provided styles,
+/// including the shared `force_universal` fallback policy.
+pub fn resolve_component_style(
+    ds: &DesignSystem,
+    provided: &BTreeMap<KitComponent, KitComponentStyle>,
+    component: KitComponent,
+    variant: Option<&str>,
+    density: KitDensity,
+    force_universal: bool,
+) -> ResolvedKitStyle {
+    let base = kit_component_base_style(ds, provided, component, force_universal);
+    resolve_kit_style(ds, component, &base, variant, Some(density))
+}
+
 /// `[skin.kit]` configuration parsed from `skin.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

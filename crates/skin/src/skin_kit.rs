@@ -15,7 +15,7 @@ use toml::{Table, Value};
 
 use crate::load::{BaseResolver, SkinDiagnostic, load_for_kit_import};
 use crate::prepared::PreparedSkin;
-pub use nanatype_template::skin_kit::*;
+use nanatype_template::skin_kit::*;
 
 const MAX_IMPORT_DEPTH: usize = 8;
 
@@ -248,77 +248,7 @@ mod tests {
     use super::*;
     use crate::load::{SkinOrigin, load};
     use nanatype_pkg::MemoryFiles;
-    use nanatype_template::{DesignSystem, EnumOption, ParamSpec, ParamType, ThemeColor};
-
-    #[test]
-    fn kit_component_tags_roundtrip_all_12() {
-        assert_eq!(KitComponent::ALL.len(), 12);
-        let mut snake_seen = BTreeSet::new();
-        let mut pascal_seen = BTreeSet::new();
-        for comp in KitComponent::ALL {
-            let snake = comp.snake_case_name();
-            let pascal = comp.pascal_case_name();
-            assert!(snake_seen.insert(snake), "duplicate snake_case {snake}");
-            assert!(pascal_seen.insert(pascal), "duplicate PascalCase {pascal}");
-            assert_eq!(KitComponent::from_snake_case(snake), Some(comp));
-            assert_eq!(KitComponent::from_pascal_case(pascal), Some(comp));
-            assert_eq!(KitComponent::parse(snake), Some(comp));
-            assert_eq!(KitComponent::parse(pascal), Some(comp));
-        }
-    }
-
-    #[test]
-    fn base_kit_resolves_all_12_and_applies_variant_and_density_safely() {
-        let ds = DesignSystem::default();
-        let all = all_base_kit_components(&ds);
-        assert_eq!(all.len(), 12);
-
-        let card = resolve_base_kit_component(&ds, KitComponent::NanaCard);
-        for v in STANDARD_VARIANTS {
-            assert!(
-                card.variants.contains_key(v),
-                "missing standard variant {v}"
-            );
-        }
-        let accent = resolve_kit_style(
-            &ds,
-            KitComponent::NanaCard,
-            &card,
-            Some("accent"),
-            Some(KitDensity::Compact),
-        );
-        assert_eq!(accent.surface.border_color, ThemeColor::Accent);
-        assert_eq!(accent.surface.color, card.surface.color);
-        assert_eq!(
-            accent.surface.padding,
-            card.surface.padding.map(|p| (p * 0.75).max(2.0).round())
-        );
-        assert_eq!(accent.min_width, card.layout.min_width);
-        assert_eq!(accent.max_width, card.layout.max_width);
-        assert_eq!(accent.min_height, card.layout.min_height);
-        assert_eq!(accent.max_height, card.layout.max_height);
-
-        let badge = resolve_base_kit_component(&ds, KitComponent::NanaBadge);
-        let badge_accent =
-            resolve_kit_style(&ds, KitComponent::NanaBadge, &badge, Some("accent"), None);
-        assert_eq!(badge_accent.surface.color, ThemeColor::Accent);
-        assert_eq!(badge_accent.body.color, ThemeColor::TextOnAccent);
-
-        let progress = resolve_base_kit_component(&ds, KitComponent::NanaProgress);
-        let progress_accent = resolve_kit_style(
-            &ds,
-            KitComponent::NanaProgress,
-            &progress,
-            Some("accent"),
-            None,
-        );
-        assert_ne!(progress_accent.surface.color, ThemeColor::Accent);
-
-        let list_item = resolve_base_kit_component(&ds, KitComponent::NanaListItem);
-        assert!(list_item.surface.padding.left >= list_item.surface.padding.top);
-        let alert = resolve_base_kit_component(&ds, KitComponent::NanaAlert);
-        assert!(alert.surface.padding.left >= alert.surface.padding.top);
-    }
+    use nanatype_template::DesignSystem;
 
     fn skin_files(id: &str, skin_toml: &'static [u8]) -> MemoryFiles {
         let pkg = format!(
@@ -650,67 +580,5 @@ import = ["nana_card"]
         )
         .unwrap_err();
         assert!(errs.iter().any(|d| d.field == "skin.kit.import"));
-    }
-
-    #[test]
-    fn validate_override_params_enforces_superset_and_enum_options() {
-        let mut base = BTreeMap::new();
-        base.insert(
-            "mode".into(),
-            ParamSpec {
-                kind: ParamType::Enum,
-                options: vec![
-                    EnumOption {
-                        id: "compact".into(),
-                        ..Default::default()
-                    },
-                    EnumOption {
-                        id: "full".into(),
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            },
-        );
-        base.insert(
-            "show_cover".into(),
-            ParamSpec {
-                kind: ParamType::Bool,
-                ..Default::default()
-            },
-        );
-
-        let mut ok_override = base.clone();
-        ok_override
-            .get_mut("mode")
-            .unwrap()
-            .options
-            .push(EnumOption {
-                id: "ultra".into(),
-                ..Default::default()
-            });
-        ok_override.insert(
-            "accent_glow".into(),
-            ParamSpec {
-                kind: ParamType::Number,
-                ..Default::default()
-            },
-        );
-        assert!(validate_override_params(&base, &ok_override).is_ok());
-
-        let mut missing_param = base.clone();
-        missing_param.remove("show_cover");
-        let err = validate_override_params(&base, &missing_param).unwrap_err();
-        assert!(err.iter().any(|e| e.contains("show_cover")));
-
-        let mut wrong_type = base.clone();
-        wrong_type.get_mut("show_cover").unwrap().kind = ParamType::Number;
-        let err = validate_override_params(&base, &wrong_type).unwrap_err();
-        assert!(err.iter().any(|e| e.contains("type mismatch")));
-
-        let mut missing_opt = base.clone();
-        missing_opt.get_mut("mode").unwrap().options.pop();
-        let err = validate_override_params(&base, &missing_opt).unwrap_err();
-        assert!(err.iter().any(|e| e.contains("full")));
     }
 }

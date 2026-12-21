@@ -53,7 +53,12 @@ pub(crate) fn component_name(ui: Ui, id: &OverlayId) -> String {
                     .custom
                     .iter()
                     .find(|c| &c.id == cid)
-                    .map(|c| (c.label.trim().to_owned(), c.template.clone()))
+                    .map(|c| {
+                        (
+                            c.label.trim().to_owned(),
+                            c.overlay.template.clone().unwrap_or_default(),
+                        )
+                    })
                     .unwrap_or_default()
             });
             if !label.is_empty() && label != *cid {
@@ -163,7 +168,12 @@ pub(super) fn components(ui: Ui) -> AnyView {
                     .overlays
                     .custom
                     .iter()
-                    .map(|c| (c.label.clone(), c.template.clone()))
+                    .map(|c| {
+                        (
+                            c.label.clone(),
+                            c.overlay.template.clone().unwrap_or_default(),
+                        )
+                    })
                     .collect();
                 (in_use(s), names)
             });
@@ -456,8 +466,10 @@ defineMeta({
         settings.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Strict".into(),
-            template: "ext.strict_kit".into(),
-            ..Default::default()
+            overlay: nanatype_settings::OverlaySettings {
+                window: Default::default(),
+                template: Some("ext.strict_kit".into()),
+            },
         });
 
         let ui = Ui::new(Arc::new(settings), subtitle.clone(), Locale::EnUs);

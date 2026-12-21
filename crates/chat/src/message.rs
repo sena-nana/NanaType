@@ -4,10 +4,9 @@
 use crate::blive::chat::{Author, ChatEvent, Guard};
 use crate::twitch;
 use nanatype_model::{
-    AssetRef, Atom, AtomKind, ChatRun, ChatUser, Document, EventInfo, EventKind, Inline, SourceId,
-    SourceKind, Style, TextRun,
+    AssetRef, Atom, AtomKind, ChatFilter, ChatRun, ChatUser, Document, EventInfo, EventKind,
+    ExternalMessageKind, ExternalMessageMeta, Inline, SourceId, SourceKind, Style, TextRun,
 };
-use nanatype_settings::ChatFilter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Platform {
@@ -338,13 +337,13 @@ impl ChatMessage {
     }
 
     /// Metadata identifying this message inside `Core`'s external feed index.
-    pub fn external_meta(&self) -> nanatype_core::ExternalMessageMeta {
+    pub fn external_meta(&self) -> ExternalMessageMeta {
         let kind = match &self.kind {
-            ChatKind::Text => nanatype_core::ExternalMessageKind::Text,
-            ChatKind::SuperChat { .. } => nanatype_core::ExternalMessageKind::SuperChat,
-            _ => nanatype_core::ExternalMessageKind::Other,
+            ChatKind::Text => ExternalMessageKind::Text,
+            ChatKind::SuperChat { .. } => ExternalMessageKind::SuperChat,
+            _ => ExternalMessageKind::Other,
         };
-        nanatype_core::ExternalMessageMeta {
+        ExternalMessageMeta {
             source: SourceId(self.platform.source().into()),
             room: self.room.clone(),
             id: self.id.clone(),

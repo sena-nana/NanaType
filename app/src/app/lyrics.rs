@@ -544,7 +544,8 @@ impl App {
 
         // The now-playing card draws a progress bar that moves while a track plays.
         let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
-            cfg.overlay.visible && cfg.template == nanatype_template::TEMPLATE_NOW_PLAYING
+            cfg.overlay.visible
+                && cfg.overlay.template.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
         });
         let lyrics_now_playing = !hidden_by_state
             && self.settings.overlays.lyrics.template.as_deref()

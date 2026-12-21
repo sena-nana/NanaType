@@ -160,7 +160,7 @@ pub(super) fn template_select(ui: Ui, custom_id: String, locale: Locale) -> AnyV
                 .find(|c| c.id == custom_id)
                 .map(|c| {
                     (
-                        c.template.clone(),
+                        c.overlay.template.clone().unwrap_or_default(),
                         c.overlay.skin.clone(),
                         c.overlay.force_universal_template,
                     )
@@ -187,7 +187,7 @@ pub(super) fn template_select(ui: Ui, custom_id: String, locale: Locale) -> AnyV
                 .find(|c| c.id == cid_tmpl_r)
                 .map(|c| {
                     (
-                        c.template.clone(),
+                        c.overlay.template.clone().unwrap_or_default(),
                         c.overlay.skin.clone(),
                         c.overlay.force_universal_template,
                     )
@@ -243,7 +243,12 @@ pub(crate) fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
                     .custom
                     .iter()
                     .find(|c| c.id == read_id)
-                    .map(|c| (c.template.clone(), c.overlay.force_universal_template))
+                    .map(|c| {
+                        (
+                            c.overlay.template.clone().unwrap_or_default(),
+                            c.overlay.force_universal_template,
+                        )
+                    })
                     .unwrap_or_default()
             });
             let skin = ui
@@ -315,7 +320,7 @@ pub(super) fn skin_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView 
                 .find(|c| c.id == custom_id)
                 .map(|c| {
                     (
-                        c.template.clone(),
+                        c.overlay.template.clone().unwrap_or_default(),
                         c.overlay.skin.clone(),
                         c.overlay.force_universal_template,
                     )
@@ -340,7 +345,7 @@ pub(super) fn skin_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView 
                 .map(|c| {
                     (
                         c.overlay.skin.clone().unwrap_or_default(),
-                        c.template.clone(),
+                        c.overlay.template.clone().unwrap_or_default(),
                         c.overlay.force_universal_template,
                     )
                 })
@@ -363,7 +368,12 @@ pub(super) fn skin_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView 
                 .custom
                 .iter()
                 .find(|c| c.id == cid_write)
-                .map(|c| (c.template.clone(), c.overlay.force_universal_template))
+                .map(|c| {
+                    (
+                        c.overlay.template.clone().unwrap_or_default(),
+                        c.overlay.force_universal_template,
+                    )
+                })
                 .unwrap_or_default()
         });
         let eff_skin = effective_custom_skin(ui, &cid_write, (!v.is_empty()).then_some(v.as_str()));
@@ -377,7 +387,7 @@ pub(super) fn skin_select(ui: Ui, custom_id: String, locale: Locale) -> AnyView 
         {
             return;
         }
-        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaySkinOverride {
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaySkin {
             target: OverlayId::Custom(cid_write.clone()),
             skin: (!v.is_empty()).then_some(v),
         }));
@@ -398,7 +408,7 @@ pub(super) fn compat_banner(ui: Ui, custom_id: String, locale: Locale) -> AnyVie
                     .find(|c| c.id == read)
                     .map(|c| {
                         (
-                            c.template.clone(),
+                            c.overlay.template.clone().unwrap_or_default(),
                             c.overlay.skin.clone(),
                             c.overlay.force_universal_template,
                         )

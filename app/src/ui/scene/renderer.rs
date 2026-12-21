@@ -26,7 +26,7 @@ use nanatype_template::{
     AxisAlign, BindingNamespace, Condition, DecorSpec, DesignSystem, ImageFit, ImageSource,
     JustifyContent, KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec,
     TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextStyleSpec, ThemeColor,
-    resolve_base_kit_component,
+    kit_component_base_style,
 };
 
 use super::super::I18N;
@@ -1826,19 +1826,12 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
     let ctx_kit = ctx.clone();
 
-    let style_spec = ctx
-        .input
-        .skin
-        .provided_components
-        .get(&component)
-        .cloned()
-        .unwrap_or_else(|| {
-            if ctx.force_universal {
-                resolve_base_kit_component(&ctx.design_system, component)
-            } else {
-                nanatype_template::KitComponentStyle::default()
-            }
-        });
+    let style_spec = kit_component_base_style(
+        &ctx.design_system,
+        &ctx.input.skin.provided_components,
+        component,
+        ctx.force_universal,
+    );
     let needs_accent = kit_style_uses_dynamic_accent(&style_spec);
     let has_dynamic_props = props.values().any(|v| match v {
         KitPropValue::Bind(_) => true,

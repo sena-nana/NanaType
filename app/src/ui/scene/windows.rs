@@ -335,7 +335,12 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                     .custom
                     .iter()
                     .find(|c| c.id == cid_key)
-                    .map(|c| (Some(c.template.clone()), c.overlay.force_universal_template))
+                    .map(|c| {
+                        (
+                            c.overlay.template.clone(),
+                            c.overlay.force_universal_template,
+                        )
+                    })
                     .unwrap_or((None, false))
             });
             let ext_ptr = scene_stage
@@ -370,7 +375,7 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             );
             let Some(meta) = scene_stage.resolve_template_meta(
                 &skin,
-                Some(&cfg.template),
+                cfg.overlay.template.as_deref(),
                 None,
                 force_universal,
             ) else {
@@ -769,8 +774,10 @@ mod tests {
         settings.overlays.custom.push(SceneOverlayConfig {
             id: "ov-1".into(),
             label: "Initial".into(),
-            template: tmpl_id.clone(),
-            overlay: Default::default(),
+            overlay: nanatype_settings::OverlaySettings {
+                window: Default::default(),
+                template: Some(tmpl_id.clone()),
+            },
         });
         let ui = Ui::new(
             Arc::new(settings),

@@ -579,17 +579,26 @@ impl TextMatchSettings {
     /// literal alternatives, ignoring case, English words whole.
     fn migrate_words(&mut self) -> bool {
         let words = std::mem::take(&mut self.alert_words);
-        let enabled = self.alert.take().unwrap_or(true);
-        self.skip_symbols = None;
+        let alert = self.alert.take();
+        let enabled = alert.unwrap_or(true);
+        let had_skip_symbols = self.skip_symbols.is_some();
+        let skip_symbols = self.skip_symbols.take().unwrap_or(true);
         let mut pattern = String::new();
         let mut migrated = Vec::new();
         for word in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
             let mut alt = String::new();
-            let ascii = word.chars().all(|c| c.is_ascii_alphanumeric());
+            let ascii = word
+                .chars()
+                .all(|c| narrow_width(c).is_ascii_alphanumeric());
             if ascii {
                 alt.push_str(r"\b");
             }
-            escape_regex_into(word, &mut alt);
+            for (i, c) in word.chars().enumerate() {
+                if i > 0 && skip_symbols {
+                    alt.push_str(r"[^\p{L}\p{N}]*");
+                }
+                push_migrated_char(c, &mut alt);
+            }
             if ascii {
                 alt.push_str(r"\b");
             }
@@ -604,7 +613,7 @@ impl TextMatchSettings {
         if !pattern.is_empty() {
             migrated.push(pattern);
         }
-        let changed = !words.is_empty();
+        let changed = !words.is_empty() || alert.is_some() || had_skip_symbols;
         self.rules
             .extend(migrated.into_iter().map(|pattern| MatchRule {
                 enabled,
@@ -617,8 +626,7 @@ impl TextMatchSettings {
     }
 
     pub(crate) fn sanitize(&mut self) -> bool {
-        let mut dirty = self.migrate_words() | self.alert.take().is_some();
-        dirty |= self.skip_symbols.take().is_some();
+        let mut dirty = self.migrate_words();
         if self.rules.len() > MAX_MATCH_RULES {
             self.rules.truncate(MAX_MATCH_RULES);
             dirty = true;
@@ -641,12 +649,48 @@ impl TextMatchSettings {
     }
 }
 
-/// `text` with regular-expression syntax escaped, appended to `out`.
-fn escape_regex_into(text: &str, out: &mut String) {
-    for c in text.chars() {
-        if r"\.+*?()|[]{}^$#&-~".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
+fn narrow_width(c: char) -> char {
+    match c {
+        '\u{3000}' => ' ',
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        _ => c,
     }
+}
+
+/// Write one old literal character so the migrated regex still folds case and
+/// full-width ASCII, matching the pre-rules matcher's behaviour.
+fn push_migrated_char(c: char, out: &mut String) {
+    let narrow = narrow_width(c);
+    if narrow.is_ascii_alphabetic() {
+        let lower = narrow.to_ascii_lowercase();
+        let upper = narrow.to_ascii_uppercase();
+        let full_lower = char::from_u32(lower as u32 + 0xFEE0).unwrap_or(lower);
+        let full_upper = char::from_u32(upper as u32 + 0xFEE0).unwrap_or(upper);
+        out.push('[');
+        out.push(lower);
+        out.push(upper);
+        out.push(full_lower);
+        out.push(full_upper);
+        out.push(']');
+    } else if narrow.is_ascii_digit() {
+        out.push('[');
+        out.push(narrow);
+        out.push(char::from_u32(narrow as u32 + 0xFEE0).unwrap_or(narrow));
+        out.push(']');
+    } else if narrow != c {
+        out.push_str("(?:");
+        escape_regex_into_char(c, out);
+        out.push('|');
+        escape_regex_into_char(narrow, out);
+        out.push(')');
+    } else {
+        escape_regex_into_char(c, out);
+    }
+}
+
+fn escape_regex_into_char(c: char, out: &mut String) {
+    if r"\.+*?()|[]{}^$#&-~".contains(c) {
+        out.push('\\');
+    }
+    out.push(c);
 }

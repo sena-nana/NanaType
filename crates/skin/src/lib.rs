@@ -41,61 +41,43 @@ pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };
 pub use responsive::*;
-pub use skin_kit::{
-    BASE_KIT_SOURCE, KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints,
-    KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION,
-    STANDARD_VARIANTS, SkinKitConfig, SkinTemplateCompat, all_base_kit_components,
-    check_kit_compatibility, check_skin_template_compat, density_padding_scale,
-    density_spacing_scale, resolve_base_kit_component, resolve_kit_style, standard_density_patch,
-    standard_variant_patch, validate_component_style, validate_override_params,
-};
-pub use toml::Table as TomlTable;
+pub use skin_kit::check_skin_template_compat;
 
-// Re-exports from layered crates for ergonomic downstream usage.
-pub use nanatype_pkg::{
-    DataAccess, DataDisclosure, DataFormat, DataQuery, DataSpec, DataValue, DiagnosticTarget,
-    DirFiles, FileError, INTEGRITY_FILE, JsonConstraints, JsonType, LayeredFiles, LoadedData,
-    LoadedSoundPack, Localized, MANIFEST, MAX_FILE_BYTES, MAX_MATERIAL_VEC4, MAX_PACKAGE_BYTES,
-    MAX_PIPELINE_DEPTH, MAX_PIPELINE_TEXTURE_SIDE, MAX_PIPELINES, MemoryFiles, Meta,
-    PACKAGE_FORMAT, PACKAGE_MANIFEST, PROCESSORS, PackageCapability, PackageFiles, PackageManifest,
-    PackageProject, PackageSeal, ParamSig, PipelineOutput, PipelineSpec, PortSource, PortType,
-    PrefixFiles, ProcessorSignature, SKIN_SCHEMA, SOUNDS_MANIFEST, ScriptSpec, SealIdentity,
-    SealStatus, Severity, ShaderEffect, ShaderTarget, SkinDiagnostic, SkinFiles, SkinOrigin,
-    SoundPackEntry, StrokeCommand, StrokeData, StrokeGlyph, TextData, TextureSource, ZipFiles,
-    clean_path, clean_resource_path, deep_merge, load_data, localized, parse_data, processor,
-    read_manifest, read_sounds, resolve_data, split_reference, supplies_keys, supplies_typing,
-    verify_integrity,
+use nanatype_template::skin_kit::{
+    KitComponent, KitComponentStyle, SKIN_KIT_VERSION, SkinKitConfig,
 };
-pub use nanatype_template::{
-    AxisAlign, Condition, ConditionLiteral, DesignSystem, Edges, EnumOption, ImageFit, ImageSource,
-    JustifyContent, KitPropValue, ListDirection, LogFeedKind, MAX_CONDITION_DEPTH,
-    MAX_CUSTOM_SURFACES, MAX_CUSTOM_TEXT_STYLES, MAX_DECOR, MAX_INTERPOLATION_PARTS, MAX_PARAMS,
-    MAX_SHADOWS, MAX_STOPS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE,
-    MotionTokens, NodeLayout, PaletteSpec, ParamCheck, ParamError, ParamGroup, ParamGroupListing,
-    ParamSet, ParamSpec, ParamType, PositionMode, PresetSpec, ProgressVariant, Resolved,
-    ResolvedTemplate, RevealBindingMode, SizeSpec, SpacingTokens, SurfaceRole, SurfaceRoles,
-    SurfaceSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
-    TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY,
-    TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUBTITLE_LINE,
-    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE,
-    TemplateBundle, TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextAlign, TextPart,
-    TextRole, TextTemplate, ThemeColor, TypedParamBinding, TypographyRoles, ValueFormatter,
-    all_host_binding_paths, builtin_templates, host_binding_kind, is_typescript_lang,
-    load_templates_bundle, sfc_has_typescript, strip_sfc_typescript, strip_typescript_script,
-    text_len, validate_template, validate_template_without_skin_params,
+
+use nanatype_pkg::{
+    DiagnosticTarget, INTEGRITY_FILE, MAX_FILE_BYTES, MAX_PACKAGE_BYTES, PACKAGE_FORMAT,
+    PROCESSORS, PackageProject, PipelineSpec, Severity, ShaderEffect, ShaderTarget, SkinDiagnostic,
+    SkinFiles, clean_resource_path, verify_integrity,
 };
-pub use nanatype_wgsl::{
-    MAX_EXPRESSION_DEPTH, MAX_SHADER_BYTES, MAX_SHADER_NODES, MAX_SHADER_SLOTS, MaterialSpec,
-    SHADER_PRELUDE, ShaderActive, ShaderProgram, ShaderSpec, SlotBinding, SlotComponent,
-    shader_cost, validate_material, validate_shader,
+use nanatype_template::{
+    DesignSystem, MAX_TEMPLATES_PER_PACKAGE, PaletteSpec, ParamCheck, ParamGroup, ParamSpec,
+    ParamType, PresetSpec, ResolvedTemplate, SurfaceRole, TemplateSpec, load_templates_bundle,
+    validate_template,
 };
+use nanatype_wgsl::{MaterialSpec, ShaderSpec};
+
+use nanatype_pkg::{package, shipped};
+use nanatype_template::{design_system, template};
+
+#[cfg(test)]
+use nanatype_pkg::{
+    DataValue, DirFiles, FileError, MANIFEST, MemoryFiles, PACKAGE_MANIFEST, PackageCapability,
+    PackageManifest, SkinOrigin, ZipFiles, clean_path, deep_merge, read_manifest,
+};
+#[cfg(test)]
+use nanatype_template::{
+    MAX_TEMPLATE_DEPTH, ParamError, Resolved, TEMPLATE_NOW_PLAYING, builtin_templates, text_len,
+};
+#[cfg(test)]
+use nanatype_wgsl::{self as wgsl, ShaderActive, shader_cost, validate_material, validate_shader};
+#[cfg(test)]
+use toml::Table as TomlTable;
 
 use nanatype_model::Rgba8;
 use std::collections::BTreeMap;
-
-pub use nanatype_pkg::{data, files, package, project, shipped, sound_pack};
-pub use nanatype_template::{bindings, design_system, template, ts_strip, vue_sfc};
-pub use nanatype_wgsl as wgsl;
 
 /// Resolve a semantic [`ThemeColor`] with optional dynamic cover accent and skin
 /// dialogue nameplate color fallback.

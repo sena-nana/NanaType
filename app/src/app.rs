@@ -1640,7 +1640,7 @@ impl App {
             .map(|entry| entry.skin.as_ref())
             .unwrap_or(active_skin);
         crate::canvas::resolve_overlay_template(
-            &cfg.template,
+            cfg.overlay.template.as_deref().unwrap_or_default(),
             eff_skin,
             Some(external),
             cfg.overlay.force_universal_template,
@@ -2434,7 +2434,7 @@ fn set_overlays_lock_all_in(s: &mut Settings, locked: bool) -> bool {
         &mut s.overlays.lyrics.window,
     ]
     .into_iter()
-    .chain(s.overlays.custom.iter_mut().map(|c| &mut c.overlay))
+    .chain(s.overlays.custom.iter_mut().map(|c| &mut c.overlay.window))
     {
         o.lock = target;
     }
@@ -2486,33 +2486,18 @@ fn set_overlay_skin_in(s: &mut Settings, target: &OverlayId, skin: Option<String
 }
 
 fn set_overlay_template_in(s: &mut Settings, target: &OverlayId, template: Option<String>) -> bool {
-    match target {
-        OverlayId::Custom(cid) => {
-            let Some(template) = template else {
-                return false;
-            };
-            let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == *cid) else {
-                return false;
-            };
-            if cfg.template == template {
-                return false;
-            }
-            cfg.template = template;
-            cfg.overlay.template_params.clear();
-            true
-        }
-        standard => {
-            let Some(o) = standard.overlay_settings_mut(s) else {
-                return false;
-            };
-            if o.template == template {
-                return false;
-            }
-            o.template = template;
-            o.template_params.clear();
-            true
-        }
+    if matches!(target, OverlayId::Custom(_)) && template.is_none() {
+        return false;
     }
+    let Some(o) = target.overlay_settings_mut(s) else {
+        return false;
+    };
+    if o.template == template {
+        return false;
+    }
+    o.template = template;
+    o.template_params.clear();
+    true
 }
 
 impl App {
@@ -2585,18 +2570,6 @@ impl App {
             SettingsMsg::SetCharacterName { index, name } => {
                 self.edit_settings(Settings::sanitize_general, |s| {
                     match s.general.characters.get_mut(index) {
-                        Some(c) => {
-                            c.name = name;
-                            true
-                        }
-                        None => false,
-                    }
-                })
-            }
-            SettingsMsg::SetActiveCharacterName(name) => {
-                self.edit_settings(Settings::sanitize_general, |s| {
-                    let idx = s.general.character;
-                    match s.general.characters.get_mut(idx) {
                         Some(c) => {
                             c.name = name;
                             true
@@ -2850,11 +2823,7 @@ impl App {
                     true
                 })
             }
-            SettingsMsg::SetOverlaySkin { target, skin_id } => self
-                .edit_settings(Settings::sanitize_overlays, |s| {
-                    set_overlay_skin_in(s, &target, Some(skin_id))
-                }),
-            SettingsMsg::SetOverlaySkinOverride { target, skin } => self
+            SettingsMsg::SetOverlaySkin { target, skin } => self
                 .edit_settings(Settings::sanitize_overlays, |s| {
                     set_overlay_skin_in(s, &target, skin)
                 }),
@@ -2883,12 +2852,6 @@ impl App {
             SettingsMsg::ClearFloatingOverlaySizes => {
                 self.edit_settings(Settings::sanitize_overlays, clear_floating_overlay_sizes_in)
             }
-            SettingsMsg::SetInputVisible(visible) => {
-                self.edit_settings(Settings::sanitize_input, |s| {
-                    s.input.visible = visible;
-                    true
-                })
-            }
             SettingsMsg::SetInputAlwaysOnTop(on_top) => {
                 self.edit_settings(Settings::sanitize_input, |s| {
                     s.input.always_on_top = on_top;
@@ -2908,13 +2871,8 @@ impl App {
                 |s| s.overlays.add_custom(&template).is_some(),
             ),
             SettingsMsg::RemoveCustomOverlay(cid) => self.edit_settings(
-                |s| s.sanitize_overlays() | s.sanitize_output(),
-                |s| {
-                    let before = s.overlays.custom.len();
-                    s.overlays.custom.retain(|c| c.id != cid);
-                    s.output.custom.remove(&cid);
-                    s.overlays.custom.len() != before
-                },
+                |s| s.sanitize_overlays() | s.sanitize_skin() | s.sanitize_output(),
+                |s| s.remove_custom_overlay(&cid),
             ),
             SettingsMsg::SetOutputEnabled { target, enabled } => {
                 self.edit_settings(Settings::sanitize_output, |s| {
@@ -4406,8 +4364,8 @@ mod tests {
         })
         .expect("custom template change must mutate");
         assert_eq!(
-            settings.overlays.custom[0].template,
-            nanatype_template::TEMPLATE_CLOCK
+            settings.overlays.custom[0].template.as_deref(),
+            Some(nanatype_template::TEMPLATE_CLOCK)
         );
         assert!(
             settings.overlays.custom[0]

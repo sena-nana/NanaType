@@ -300,12 +300,6 @@ pub fn apply_test_settings_msg(
                 c.name = name;
             }
         }
-        SettingsMsg::SetActiveCharacterName(name) => {
-            let idx = settings.general.character;
-            if let Some(c) = settings.general.characters.get_mut(idx) {
-                c.name = name;
-            }
-        }
         SettingsMsg::SetInputAlwaysOnTop(on_top) => {
             settings.input.always_on_top = on_top;
         }
@@ -317,9 +311,6 @@ pub fn apply_test_settings_msg(
         }
         SettingsMsg::SetInputPresence(p) => {
             settings.general.input_presence = p;
-        }
-        SettingsMsg::SetInputVisible(v) => {
-            settings.input.visible = v;
         }
         SettingsMsg::SetLocale(locale) => {
             settings.general.locale = locale;
@@ -365,12 +356,7 @@ pub fn apply_test_settings_msg(
                 o.force_universal_template = force;
             }
         }
-        SettingsMsg::SetOverlaySkin { target, skin_id } => {
-            if let Some(o) = target.window_config_mut(settings) {
-                o.skin = Some(skin_id);
-            }
-        }
-        SettingsMsg::SetOverlaySkinOverride { target, skin } => {
+        SettingsMsg::SetOverlaySkin { target, skin } => {
             if let Some(o) = target.window_config_mut(settings) {
                 o.skin = skin;
             }

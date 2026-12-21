@@ -56,7 +56,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     warm_ms.sort_by(f64::total_cmp);
     // One immutable output may feed more than one material slot.
     let mut project = nanatype_pkg::PackageProject::capture(&*loaded.files).unwrap();
-    let mut manifest: nanatype_skin::TomlTable = std::str::from_utf8(&project.files["skin.toml"])
+    let mut manifest: nanatype_pkg::TomlTable = std::str::from_utf8(&project.files["skin.toml"])
         .unwrap()
         .parse()
         .unwrap();

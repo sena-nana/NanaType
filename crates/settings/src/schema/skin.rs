@@ -79,9 +79,19 @@ impl SurfacePersonalization {
 pub const SURFACE_DISPLAY: &str = "display";
 /// The profile key of the history window's surface.
 pub const SURFACE_HISTORY: &str = "history";
+/// The profile key of the danmaku window's surface.
+pub const SURFACE_DANMAKU: &str = "danmaku";
+/// The profile key of the lyrics window's surface.
+pub const SURFACE_LYRICS: &str = "lyrics";
 /// Most surfaces one profile keeps: the built-in windows and every scene.
 pub const MAX_SURFACES: usize = MAX_CUSTOM_OVERLAYS + 4;
 const MAX_SURFACE_KEY_BYTES: usize = 64;
+const CUSTOM_SURFACE_PREFIX: &str = "custom.";
+
+/// The personalization key of a custom scene's surface.
+pub fn custom_surface_key(id: &str) -> String {
+    format!("{CUSTOM_SURFACE_PREFIX}{id}")
+}
 
 /// What the user set for one skin: its text, per component, and its
 /// colours, overflow and parts. `None` fields follow the skin.
@@ -374,6 +384,32 @@ impl SkinSettings {
         }
         dirty
     }
+
+    /// Sanitize personalization after the owning look's overlays are known.
+    /// Orphan custom scenes are removed before the count cap is enforced, so
+    /// stale entries cannot displace the live built-in or scene surfaces.
+    pub(crate) fn sanitize_for_overlays(&mut self, overlays: &Overlays) -> bool {
+        let live: BTreeSet<String> = overlays
+            .custom
+            .iter()
+            .map(|scene| scene.id.clone())
+            .collect();
+        let mut dirty = false;
+        for profile in self.personalizations.values_mut() {
+            let before = profile.surfaces.len();
+            profile.surfaces.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    SURFACE_DISPLAY | SURFACE_HISTORY | SURFACE_DANMAKU | SURFACE_LYRICS
+                ) || key
+                    .strip_prefix(CUSTOM_SURFACE_PREFIX)
+                    .is_some_and(|id| live.contains(id))
+            });
+            dirty |= profile.surfaces.len() != before;
+        }
+        dirty |= self.sanitize();
+        dirty
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -537,9 +573,8 @@ impl InputWindowSettings {
 pub struct SceneOverlayConfig {
     pub id: String,
     pub label: String,
-    pub template: String,
     #[serde(flatten)]
-    pub overlay: OverlayWindowConfig,
+    pub overlay: OverlaySettings,
 }
 
 impl Default for SceneOverlayConfig {
@@ -547,9 +582,25 @@ impl Default for SceneOverlayConfig {
         Self {
             id: String::new(),
             label: String::new(),
-            template: "nanatype.now_playing".into(),
-            overlay: OverlayWindowConfig::default(),
+            overlay: OverlaySettings {
+                window: OverlayWindowConfig::default(),
+                template: Some("nanatype.now_playing".into()),
+            },
         }
+    }
+}
+
+impl std::ops::Deref for SceneOverlayConfig {
+    type Target = OverlaySettings;
+
+    fn deref(&self) -> &Self::Target {
+        &self.overlay
+    }
+}
+
+impl std::ops::DerefMut for SceneOverlayConfig {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.overlay
     }
 }
 
@@ -743,7 +794,7 @@ impl Overlays {
             &mut self.lyrics.window,
         ]
         .into_iter()
-        .chain(self.custom.iter_mut().map(|c| &mut c.overlay))
+        .chain(self.custom.iter_mut().map(|c| &mut c.overlay.window))
         {
             o.lock = lock;
         }
@@ -766,10 +817,12 @@ impl Overlays {
         self.custom.push(SceneOverlayConfig {
             id: id.clone(),
             label: id.clone(),
-            template: template.to_owned(),
-            overlay: OverlayWindowConfig {
-                visible: true,
-                ..Default::default()
+            overlay: OverlaySettings {
+                window: OverlayWindowConfig {
+                    visible: true,
+                    ..OverlayWindowConfig::default()
+                },
+                template: Some(template.to_owned()),
             },
         });
         Some(id)
@@ -788,7 +841,9 @@ impl Overlays {
         let mut seen = BTreeSet::new();
         let before = self.custom.len();
         self.custom.retain(|c| {
-            valid_overlay_id(&c.id) && valid_template_id(&c.template) && seen.insert(c.id.clone())
+            valid_overlay_id(&c.id)
+                && c.overlay.template.as_deref().is_some_and(valid_template_id)
+                && seen.insert(c.id.clone())
         });
         if self.custom.len() > MAX_CUSTOM_OVERLAYS {
             self.custom.truncate(MAX_CUSTOM_OVERLAYS);
@@ -796,7 +851,7 @@ impl Overlays {
         dirty |= self.custom.len() != before;
         for c in &mut self.custom {
             super::trim_take(&mut c.label, 64, &mut dirty);
-            sanitize_overlay_window(&mut c.overlay, &mut dirty);
+            sanitize_overlay_window(&mut c.overlay.window, &mut dirty);
         }
         dirty
     }

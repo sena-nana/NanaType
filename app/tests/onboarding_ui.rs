@@ -716,7 +716,8 @@ fn onboarding_cards_step_adds_custom_scene_cards() {
     assert!(h.ui.chrome.settings.with_untracked(|s| {
         s.overlays.custom.len() == 1
             && s.overlays.custom[0].id == "scene-1"
-            && s.overlays.custom[0].template == nanatype_template::TEMPLATE_NOW_PLAYING
+            && s.overlays.custom[0].template.as_deref()
+                == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
             && s.overlays.custom[0].overlay.visible
     }));
     assert!(h.maybe_keyed("input-card-scene-scene-1").is_some());

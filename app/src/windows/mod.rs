@@ -186,7 +186,7 @@ impl OverlayId {
         match self.fixed_meta() {
             Some(meta) => Cow::Borrowed(meta.key),
             None => match self {
-                Self::Custom(id) => Cow::Owned(format!("custom.{id}")),
+                Self::Custom(id) => Cow::Owned(nanatype_settings::custom_surface_key(id)),
                 _ => unreachable!(),
             },
         }
@@ -243,26 +243,6 @@ impl OverlayId {
             Self::History => Some(&s.overlays.history),
             Self::Danmaku => Some(&s.overlays.danmaku),
             Self::Lyrics => Some(&s.overlays.lyrics),
-            Self::Custom(_) => None,
-        }
-    }
-
-    pub fn overlay_settings_mut<'a>(&self, s: &'a mut Settings) -> Option<&'a mut OverlaySettings> {
-        match self {
-            Self::Display => Some(&mut s.overlays.display),
-            Self::History => Some(&mut s.overlays.history),
-            Self::Danmaku => Some(&mut s.overlays.danmaku),
-            Self::Lyrics => Some(&mut s.overlays.lyrics),
-            Self::Custom(_) => None,
-        }
-    }
-
-    pub fn window_config<'a>(&self, s: &'a Settings) -> Option<&'a OverlayWindowConfig> {
-        match self {
-            Self::Display => Some(&s.overlays.display.window),
-            Self::History => Some(&s.overlays.history.window),
-            Self::Danmaku => Some(&s.overlays.danmaku.window),
-            Self::Lyrics => Some(&s.overlays.lyrics.window),
             Self::Custom(id) => s
                 .overlays
                 .custom
@@ -272,15 +252,12 @@ impl OverlayId {
         }
     }
 
-    pub fn window_config_mut<'a>(
-        &self,
-        s: &'a mut Settings,
-    ) -> Option<&'a mut OverlayWindowConfig> {
+    pub fn overlay_settings_mut<'a>(&self, s: &'a mut Settings) -> Option<&'a mut OverlaySettings> {
         match self {
-            Self::Display => Some(&mut s.overlays.display.window),
-            Self::History => Some(&mut s.overlays.history.window),
-            Self::Danmaku => Some(&mut s.overlays.danmaku.window),
-            Self::Lyrics => Some(&mut s.overlays.lyrics.window),
+            Self::Display => Some(&mut s.overlays.display),
+            Self::History => Some(&mut s.overlays.history),
+            Self::Danmaku => Some(&mut s.overlays.danmaku),
+            Self::Lyrics => Some(&mut s.overlays.lyrics),
             Self::Custom(id) => s
                 .overlays
                 .custom
@@ -290,20 +267,23 @@ impl OverlayId {
         }
     }
 
+    pub fn window_config<'a>(&self, s: &'a Settings) -> Option<&'a OverlayWindowConfig> {
+        self.overlay_settings(s).map(|o| &o.window)
+    }
+
+    pub fn window_config_mut<'a>(
+        &self,
+        s: &'a mut Settings,
+    ) -> Option<&'a mut OverlayWindowConfig> {
+        self.overlay_settings_mut(s).map(|o| &mut o.window)
+    }
+
     pub fn skin_override<'a>(&self, s: &'a Settings) -> Option<&'a str> {
         self.window_config(s).and_then(|o| o.skin.as_deref())
     }
 
     pub fn template_id<'a>(&self, s: &'a Settings) -> Option<&'a str> {
-        match self {
-            Self::Custom(id) => s
-                .overlays
-                .custom
-                .iter()
-                .find(|c| c.id == *id)
-                .map(|c| c.template.as_str()),
-            _ => self.overlay_settings(s).and_then(|o| o.template.as_deref()),
-        }
+        self.overlay_settings(s).and_then(|o| o.template.as_deref())
     }
 
     pub const fn standard_template(&self) -> Option<&'static str> {
@@ -1424,18 +1404,22 @@ mod tests {
 
     #[test]
     fn custom_scene_overlays_reconcile_open_place_passthrough_and_close() {
-        use nanatype_settings::{MonitorKey, OverlayWindowConfig, SceneOverlayConfig};
+        use nanatype_settings::{
+            MonitorKey, OverlaySettings, OverlayWindowConfig, SceneOverlayConfig,
+        };
         let skin = skin();
         let mut s = Settings::default();
         s.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Now Playing Card".into(),
-            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
-            overlay: OverlayWindowConfig {
-                visible: true,
-                lock: Lock::Interactive,
-                always_on_top: true,
-                ..Default::default()
+            overlay: OverlaySettings {
+                window: OverlayWindowConfig {
+                    visible: true,
+                    lock: Lock::Interactive,
+                    always_on_top: true,
+                    ..Default::default()
+                },
+                template: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
             },
         });
         let mut manager = WindowManager::default();

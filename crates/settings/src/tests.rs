@@ -599,7 +599,8 @@ fn per_skin_personalizations_survive_restart() {
     p.surface_mut(SURFACE_DISPLAY).text_size = Some(42.0);
     p.surface_mut(SURFACE_HISTORY).text_size = Some(18.0);
     p.surface_mut(SURFACE_HISTORY).line_height = Some(1.7);
-    p.surface_mut("scene-1").text_size = Some(30.0);
+    let scene = s.overlays.add_custom("nanatype.now_playing").unwrap();
+    p.surface_mut(&custom_surface_key(&scene)).text_size = Some(30.0);
     p.box_color = Some(nanatype_model::Rgba8::rgb(1, 2, 3));
     s.skin
         .personalizations
@@ -2083,7 +2084,7 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
     assert!(s.sanitize());
 
     let custom = &s.overlays.custom[0];
-    assert_eq!(custom.template, "nanatype.now_playing");
+    assert_eq!(custom.template.as_deref(), Some("nanatype.now_playing"));
     assert_eq!(custom.label, "My Scene");
     assert_eq!(custom.overlay.size, Some([160.0, 8192.0]));
     let sanitized_out = &s.output.custom[&id];
@@ -2098,6 +2099,77 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
     );
     let back: Settings = serde_json::from_str(&raw).unwrap();
     assert_eq!(back, s);
+}
+
+#[test]
+fn removing_custom_overlay_clears_every_skin_surface_before_id_reuse() {
+    let mut s = Settings::default();
+    let id = s.overlays.add_custom("nanatype.now_playing").unwrap();
+    s.output.custom.insert(
+        id.clone(),
+        SpoutOutput {
+            enabled: true,
+            ..SpoutOutput::default()
+        },
+    );
+    let key = custom_surface_key(&id);
+    for skin in ["test.one", "test.two"] {
+        let mut profile = SkinPersonalization::default();
+        profile.surface_mut(&key).text_size = Some(30.0);
+        profile.surface_mut(SURFACE_DISPLAY).text_size = Some(20.0);
+        s.skin.personalizations.insert(skin.into(), profile);
+    }
+
+    assert!(s.remove_custom_overlay(&id));
+    assert!(!s.output.custom.contains_key(&id));
+    for profile in s.skin.personalizations.values() {
+        assert!(!profile.surfaces.contains_key(&key));
+        assert_eq!(profile.display().text_size, Some(20.0));
+    }
+
+    let reused = s.overlays.add_custom("nanatype.vote").unwrap();
+    assert_eq!(reused, id);
+    for profile in s.skin.personalizations.values() {
+        assert!(!profile.surfaces.contains_key(&key));
+    }
+}
+
+#[test]
+fn orphan_custom_surfaces_are_removed_before_the_surface_cap() {
+    let mut s = Settings::default();
+    let live = s.overlays.add_custom("nanatype.now_playing").unwrap();
+    let profile = s
+        .skin
+        .personalizations
+        .entry("test.skin".into())
+        .or_default();
+    for id in (1..=MAX_SURFACES + 4).map(|i| format!("scene-{i}")) {
+        profile.surface_mut(&custom_surface_key(&id)).text_size = Some(30.0);
+    }
+    for surface in [
+        SURFACE_DISPLAY,
+        SURFACE_HISTORY,
+        SURFACE_DANMAKU,
+        SURFACE_LYRICS,
+    ] {
+        profile.surface_mut(surface).text_size = Some(24.0);
+    }
+
+    assert!(s.sanitize());
+    let profile = &s.skin.personalizations["test.skin"];
+    assert_eq!(profile.surfaces.len(), 5);
+    assert_eq!(
+        profile.surface(&custom_surface_key(&live)).text_size,
+        Some(30.0)
+    );
+    for surface in [
+        SURFACE_DISPLAY,
+        SURFACE_HISTORY,
+        SURFACE_DANMAKU,
+        SURFACE_LYRICS,
+    ] {
+        assert_eq!(profile.surface(surface).text_size, Some(24.0));
+    }
 }
 
 #[test]
@@ -2126,7 +2198,10 @@ fn custom_outputs_stay_while_a_look_has_their_overlay_and_malformed_transfer_fai
         "another character's look still has the overlay"
     );
     here.select_character(0);
-    assert_eq!(here.overlays.custom[0].template, "nanatype.now_playing");
+    assert_eq!(
+        here.overlays.custom[0].template.as_deref(),
+        Some("nanatype.now_playing")
+    );
     assert_eq!(
         here.output.custom.get(&id).map(|o| o.name.as_str()),
         Some("Local Custom")
@@ -2258,14 +2333,18 @@ fn valid_template_id_checks_builtin_dotted_and_external_package_ids() {
     s.overlays.custom.push(SceneOverlayConfig {
         id: "scene-1".into(),
         label: "Valid".into(),
-        template: "com.example.pack/clock".into(),
-        overlay: OverlayWindowConfig::default(),
+        overlay: OverlaySettings {
+            window: OverlayWindowConfig::default(),
+            template: Some("com.example.pack/clock".into()),
+        },
     });
     s.overlays.custom.push(SceneOverlayConfig {
         id: "scene-2".into(),
         label: "Bad".into(),
-        template: "-bad/clock".into(),
-        overlay: OverlayWindowConfig::default(),
+        overlay: OverlaySettings {
+            window: OverlayWindowConfig::default(),
+            template: Some("-bad/clock".into()),
+        },
     });
     assert!(s.sanitize_overlays());
     assert_eq!(s.overlays.display.template, None);
@@ -2407,12 +2486,23 @@ fn old_sensitive_word_lists_become_an_alert_rule() {
     assert!(s.sanitize_text_match());
     let rules = &s.text_match.rules;
     assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0].pattern, r"\bbad\b|敏感|a\.b");
+    assert!(
+        rules[0]
+            .pattern
+            .starts_with(r"\b[bBｂＢ][^\p{L}\p{N}]*[aAａＡ][^\p{L}\p{N}]*[dDｄＤ]\b|")
+    );
+    assert!(rules[0].pattern.contains(r"敏[^\p{L}\p{N}]*感"));
+    assert!(
+        rules[0]
+            .pattern
+            .contains(r"[aAａＡ][^\p{L}\p{N}]*\.[^\p{L}\p{N}]*[bBｂＢ]")
+    );
     assert!(rules[0].alert && rules[0].ignore_case && !rules[0].enabled);
     assert!(rules[0].look.is_empty());
     // Read once: saved without the old fields, and not migrated again.
     let saved = serde_json::to_value(&s.text_match).unwrap();
     assert!(saved.get("alert_words").is_none());
+    assert!(saved.get("skip_symbols").is_none());
     assert!(!s.sanitize_text_match());
     assert_eq!(s.text_match.rules.len(), 1);
 }

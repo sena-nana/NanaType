@@ -354,7 +354,10 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         .custom
         .push(nanatype_settings::SceneOverlayConfig {
             id: "scene-1".into(),
-            template: nanatype_template::TEMPLATE_NOW_PLAYING.into(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
+                ..Default::default()
+            },
             ..Default::default()
         });
     ui.chrome.settings.set(Arc::new(with_components));

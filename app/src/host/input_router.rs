@@ -108,7 +108,7 @@ pub(super) fn key_policy(
                 post.dispatch(Msg::Speech(SpeechMsg::Edit));
             }
             if ui.input.popup.get_untracked().is_open() {
-                post.dispatch(Msg::Host(crate::msg::HostMsg::SetInputPopup(
+                post.dispatch(Msg::Window(crate::msg::WindowMsg::SetInputPopup(
                     InputPopupPanel::None,
                 )));
             }
@@ -122,7 +122,7 @@ pub(super) fn key_policy(
             match layer {
                 DismissedLayer::ClosePrompt => ui.input.close_prompt_open.set(false),
                 DismissedLayer::Popup => {
-                    post.dispatch(Msg::Host(crate::msg::HostMsg::SetInputPopup(
+                    post.dispatch(Msg::Window(crate::msg::WindowMsg::SetInputPopup(
                         InputPopupPanel::None,
                     )));
                 }

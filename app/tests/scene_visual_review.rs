@@ -648,7 +648,7 @@ fn render_all_scenes_for_visual_review() {
                 layout: NodeLayout {
                     width: Some(SizeSpec::Fill),
                     height: Some(SizeSpec::Fill),
-                    padding: Some(nanatype_skin::Edges::all(16.0)),
+                    padding: Some(nanatype_template::Edges::all(16.0)),
                     ..NodeLayout::default()
                 },
                 kind: TemplateNodeKind::Box {
@@ -673,7 +673,7 @@ fn render_all_scenes_for_visual_review() {
                                         layout: NodeLayout {
                                             width: Some(SizeSpec::Fill),
                                             height: Some(SizeSpec::Auto),
-                                            padding: Some(nanatype_skin::Edges::vh(12.0, 8.0)),
+                                            padding: Some(nanatype_template::Edges::vh(12.0, 8.0)),
                                             ..NodeLayout::default()
                                         },
                                         kind: TemplateNodeKind::Box {
@@ -840,7 +840,10 @@ fn render_all_scenes_for_visual_review() {
         let mut overlay_cfg = SceneOverlayConfig {
             id: "np-studio".to_owned(),
             label: "OBS NowPlaying".to_owned(),
-            template: TEMPLATE_NOW_PLAYING.to_owned(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: Some(TEMPLATE_NOW_PLAYING.to_owned()),
+                ..Default::default()
+            },
             ..SceneOverlayConfig::default()
         };
         overlay_cfg.overlay.visible = true;
@@ -895,7 +898,10 @@ fn render_all_scenes_for_visual_review() {
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "sc".to_owned(),
                 label: "SC".to_owned(),
-                template: TEMPLATE_SUPERCHAT_BOARD.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    template: Some(TEMPLATE_SUPERCHAT_BOARD.to_owned()),
+                    ..Default::default()
+                },
                 ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
@@ -1021,7 +1027,10 @@ fn render_all_scenes_for_visual_review() {
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
                 label: "live".to_owned(),
-                template: template.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    template: Some(template.to_owned()),
+                    ..Default::default()
+                },
                 ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
@@ -1162,7 +1171,10 @@ fn render_all_scenes_for_visual_review() {
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
                 label: "live".to_owned(),
-                template: template.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    template: Some(template.to_owned()),
+                    ..Default::default()
+                },
                 ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
@@ -1321,7 +1333,10 @@ fn render_all_scenes_for_visual_review() {
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
                 label: "live".to_owned(),
-                template: template.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    template: Some(template.to_owned()),
+                    ..Default::default()
+                },
                 ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
@@ -1395,7 +1410,10 @@ fn render_all_scenes_for_visual_review() {
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
                 label: "live".to_owned(),
-                template: template.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    template: Some(template.to_owned()),
+                    ..Default::default()
+                },
                 ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
@@ -1531,7 +1549,10 @@ fn render_all_scenes_for_visual_review() {
         let mut cfg = SceneOverlayConfig {
             id: "ticker".to_owned(),
             label: "支持者跑马灯".to_owned(),
-            template: TEMPLATE_TICKER.to_owned(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: Some(TEMPLATE_TICKER.to_owned()),
+                ..Default::default()
+            },
             ..SceneOverlayConfig::default()
         };
         cfg.overlay.visible = true;
@@ -1621,7 +1642,7 @@ fn render_all_scenes_for_visual_review() {
                     layout: NodeLayout {
                         width: Some(SizeSpec::Fill),
                         height: Some(SizeSpec::Fill),
-                        padding: Some(nanatype_skin::Edges::vh(20.0, 16.0)),
+                        padding: Some(nanatype_template::Edges::vh(20.0, 16.0)),
                         ..NodeLayout::default()
                     },
                     kind: TemplateNodeKind::Box {
@@ -1772,7 +1793,10 @@ fn render_all_scenes_for_visual_review() {
         let mut c1 = SceneOverlayConfig {
             id: "np-obs".to_owned(),
             label: "主舞台正在播放".to_owned(),
-            template: TEMPLATE_NOW_PLAYING.to_owned(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: Some(TEMPLATE_NOW_PLAYING.to_owned()),
+                ..Default::default()
+            },
             ..SceneOverlayConfig::default()
         };
         c1.overlay.visible = true;
@@ -1781,7 +1805,10 @@ fn render_all_scenes_for_visual_review() {
         let mut c2 = SceneOverlayConfig {
             id: "lyric-sub".to_owned(),
             label: "副屏竖排歌词".to_owned(),
-            template: TEMPLATE_LYRICS.to_owned(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: Some(TEMPLATE_LYRICS.to_owned()),
+                ..Default::default()
+            },
             ..SceneOverlayConfig::default()
         };
         c2.overlay.visible = false;

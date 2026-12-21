@@ -507,7 +507,7 @@ impl SceneStage {
             OverlayId::Custom(cid) => {
                 let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
                 Some((
-                    Some(cfg.template.clone()),
+                    cfg.overlay.template.clone(),
                     None,
                     cfg.overlay.force_universal_template,
                 ))
@@ -535,7 +535,7 @@ impl SceneStage {
             OverlayId::Custom(cid) => {
                 let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
                 Some((
-                    Some(cfg.template.clone()),
+                    cfg.overlay.template.clone(),
                     None,
                     cfg.overlay.force_universal_template,
                 ))
@@ -563,7 +563,7 @@ impl SceneStage {
             OverlayId::Custom(cid) => {
                 let cfg = s.overlays.custom.iter().find(|c| c.id == *cid)?;
                 (
-                    Some(cfg.template.as_str()),
+                    cfg.overlay.template.as_deref(),
                     None,
                     cfg.overlay.force_universal_template,
                 )

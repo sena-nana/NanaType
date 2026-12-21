@@ -13,6 +13,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 use std::path::Path;
 
+use crate::vue_sfc::NANATYPE_VUE_VALUE_EXPORTS;
 use crate::vue_sfc::sfc::{SfcAttr, find_script_block};
 use nanatype_pkg::{FileError, PackageProject};
 
@@ -34,70 +35,6 @@ impl PackageProjectTsExt for PackageProject {
         export_project(self, dest)
     }
 }
-
-const NANATYPE_VUE_VALUE_EXPORTS: &[&str] = &[
-    "defineMeta",
-    "defineParams",
-    "definePresets",
-    "defineParamGroups",
-    "reactive",
-    "computed",
-    "onEvent",
-    "onTick",
-    "defineCommand",
-    "useData",
-    "drawCanvas",
-    "exportBinding",
-    "NanaFrame",
-    "NanaPanel",
-    "NanaCard",
-    "NanaBadge",
-    "NanaProgress",
-    "NanaDivider",
-    "NanaAvatar",
-    "NanaHeader",
-    "NanaListItem",
-    "NanaAlert",
-    "NanaStat",
-    "NanaCanvas",
-    "Row",
-    "Col",
-    "Column",
-    "Box",
-    "Overlay",
-    "Spacer",
-    "Marquee",
-    "Text",
-    "RichText",
-    "Image",
-    "Progress",
-    "Badge",
-    "Divider",
-    "DialogueFrame",
-    "DialogueSurface",
-    "DialogueContent",
-    "DialogueText",
-    "DialogueReply",
-    "DialogueNameplate",
-    "DialoguePortrait",
-    "DialogueDecor",
-    "DialogueShaders",
-    "DialogueTail",
-    "DialogueContinue",
-    "DialogueSweep",
-    "LogFrame",
-    "LogPanel",
-    "LogDecor",
-    "LogTitle",
-    "LogList",
-    "LogRow",
-    "LogRowField",
-    "LogRowSection",
-    "LogSearch",
-    "Decor",
-    "Shader",
-    "Component",
-];
 
 /// Return `true` if `lang` names a TypeScript dialect (`ts`, `tsx`, `typescript`).
 pub fn is_typescript_lang(lang: &str) -> bool {
