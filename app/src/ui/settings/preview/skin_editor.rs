@@ -18,7 +18,7 @@ use super::{Draft, change, draft};
 use crate::msg::{FontImportFor, Msg, SkinMsg};
 use crate::ui::Ui;
 use crate::ui::kit::{self, gap, hint};
-use crate::ui::settings::controls::section;
+use crate::ui::settings::controls::{section, subheading};
 
 /// The body size (px) and line height (× size) the profile accepts.
 const SIZE_RANGE: (f64, f64) = (8.0, 200.0);
@@ -192,40 +192,6 @@ fn line_slider(ui: Ui, id: &str, surface: &str, default: f32) -> AnyView {
         .into_any()
 }
 
-/// The text colour: a picker, the skin's colour while the draft has none.
-fn color_field(ui: Ui, id: &str, surface: &str, default: Rgba8) -> AnyView {
-    let (read_key, write_key) = (surface.to_owned(), surface.to_owned());
-    let read_id = id.to_owned();
-    let write_id = id.to_owned();
-    let rgba = move || {
-        draft(ui, &read_id)
-            .pane(&read_key)
-            .color
-            .trim()
-            .parse::<Rgba8>()
-            .unwrap_or(default)
-    };
-    // The colour field fills what holds it, so its width is the box's.
-    kit::dense_row(
-        ui.now_t("skin-edit-color"),
-        widget(Stack::row(0.0).with_layout(kit::dense_width)).children(
-            kit::color_field(rgba(), Some(ui.now_t("skin-edit-color")), rgba)
-                .key(surface_key("skin-edit-color", surface))
-                .on(move |e: &ColorChanged| {
-                    let mut c = crate::skin_theme::rgba8_from_f32(e.value);
-                    c.a = 255;
-                    change(ui, &write_id, |d| {
-                        d.pane_mut(&write_key).color = if c == default {
-                            String::new()
-                        } else {
-                            c.to_hex()
-                        }
-                    });
-                }),
-        ),
-    )
-}
-
 /// The font list for `query`: the skin's own first, then every built-in,
 /// installed and imported family any of whose names holds it, each with its
 /// localized name as a hint. `current` stays listed whatever the query, as
@@ -252,15 +218,13 @@ fn font_options(ui: Ui, query: &str, current: &str) -> Vec<SelectOption> {
     options
 }
 
-/// The body font: a list of every family the app can draw, a search field
-/// narrowing it, and an import for a font file that is not installed.
-fn font_select(ui: Ui, id: &str, surface: &str) -> AnyView {
-    let (read_key, write_key) = (surface.to_owned(), surface.to_owned());
+/// The skin-wide body font: a list of every family the app can draw, a
+/// search field narrowing it, and an import for a missing font file.
+fn font_select(ui: Ui, id: &str) -> AnyView {
     let query = signal(String::new());
     let read_id = id.to_owned();
     let write_id = id.to_owned();
     let import_id = id.to_owned();
-    let import_key = surface.to_owned();
     let mut select = Select::new(Some(String::new()))
         .label(ui.now_t("skin-edit-font"))
         .size(ControlSize::Small);
@@ -269,7 +233,7 @@ fn font_select(ui: Ui, id: &str, surface: &str) -> AnyView {
         .placeholder(ui.now_t("font-search"))
         .accessible_name(ui.now_t("font-search"))
         .size(ControlSize::Small)
-        .input_key(surface_key("skin-font-search", surface))
+        .input_key("skin-font-search")
         .shell_style(|style| {
             let l = Arc::make_mut(&mut style.layout);
             l.min_width = Some(LengthSpec::Px(0.0));
@@ -284,9 +248,9 @@ fn font_select(ui: Ui, id: &str, surface: &str) -> AnyView {
         kit::dense_row(
             ui.now_t("skin-edit-font"),
             widget(select)
-                .key(surface_key("skin-edit-font", surface))
+                .key("skin-edit-font")
                 .bind(move |s: &mut Select| {
-                    let font: Arc<str> = draft(ui, &read_id).pane(&read_key).font.trim().into();
+                    let font: Arc<str> = draft(ui, &read_id).font.trim().into();
                     let options = query.with(|q| font_options(ui, q, &font));
                     if s.options != options {
                         s.options = options;
@@ -296,9 +260,7 @@ fn font_select(ui: Ui, id: &str, surface: &str) -> AnyView {
                     }
                 })
                 .on(move |e: &SelectChanged| {
-                    change(ui, &write_id, |d| {
-                        d.pane_mut(&write_key).font = e.value.to_string()
-                    });
+                    change(ui, &write_id, |d| d.font = e.value.to_string());
                 }),
         ),
         {
@@ -315,27 +277,20 @@ fn font_select(ui: Ui, id: &str, surface: &str) -> AnyView {
                     Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
                     btn
                 })
-                .key(surface_key("skin-font-import", surface))
+                .key("skin-font-import")
                 .on_cx(move |_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
+                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinText {
                         skin: import_id.clone(),
-                        surface: import_key.clone(),
                     }));
                 }),
             ));
-            if surface == nanatype_settings::SURFACE_DISPLAY {
-                crate::ui::settings::controls::anchor("font-import", row)
-            } else {
-                row.into_any()
-            }
+            crate::ui::settings::controls::anchor("font-import", row)
         },
     ))
     .into_any()
 }
 
-/// Font, size, colour and line height of component `surface` in skin `id`.
-/// `base`'s dialogue text is its default, or its history text for the
-/// components that draw a message log (`log`).
+/// Size, colour and line height of component `surface` in skin `id`.
 pub(in crate::ui::settings) fn pane_fields(
     ui: Ui,
     id: &str,
@@ -354,17 +309,15 @@ pub(in crate::ui::settings) fn pane_fields(
             .width(LengthSpec::Fill),
     )
     .children((
-        font_select(ui, id, surface),
         size_field(ui, id, surface, text.size),
-        color_field(ui, id, surface, text.color),
         line_slider(ui, id, surface, text.line_height),
     ))
     .into_any()
 }
 
-/// A colour the profile sets over the skin's `default`: a picker, the
-/// skin's colour while the draft has none.
-fn draft_color(
+/// One base-palette colour: a picker showing the skin's own colour while the
+/// draft sets none.
+fn palette_color(
     ui: Ui,
     id: &str,
     label_key: &str,
@@ -389,10 +342,61 @@ fn draft_color(
     )
 }
 
-/// The dialogue box's own colours, what it does with text taller than
-/// itself, and its name plate and ornaments.
-pub(in crate::ui::settings) fn dialogue_fields(ui: Ui, id: &str, base: &PreparedSkin) -> AnyView {
-    let overflow = widget(
+/// The four colours every part of the skin draws from, independent of any
+/// component.
+fn palette_fields(ui: Ui, id: &str, base: &PreparedSkin) -> AnyView {
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .key("skin-palette")
+    .children((
+        subheading(ui, "skins-palette"),
+        palette_color(
+            ui,
+            id,
+            "skins-palette-text",
+            "skin-palette-text",
+            base.dialogue.text.color,
+            |d| d.palette.text,
+            |d, v| d.palette.text = v,
+        ),
+        palette_color(
+            ui,
+            id,
+            "skins-palette-accent",
+            "skin-palette-accent",
+            base.palette().accent,
+            |d| d.palette.accent,
+            |d, v| d.palette.accent = v,
+        ),
+        palette_color(
+            ui,
+            id,
+            "skins-palette-surface",
+            "skin-palette-surface",
+            base.dialogue.box_.color,
+            |d| d.palette.surface,
+            |d, v| d.palette.surface = v,
+        ),
+        palette_color(
+            ui,
+            id,
+            "skins-palette-secondary",
+            "skin-palette-secondary",
+            base.dialogue.nameplate.color,
+            |d| d.palette.secondary,
+            |d, v| d.palette.secondary = v,
+        ),
+    ))
+    .into_any()
+}
+
+/// Display component layout and parts: overflow, auto page turn, name plate
+/// visibility and ornament scales.
+pub(in crate::ui::settings) fn display_layout_fields(ui: Ui, id: &str) -> AnyView {
+    widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
@@ -402,48 +406,12 @@ pub(in crate::ui::settings) fn dialogue_fields(ui: Ui, id: &str, base: &Prepared
             .settings
             .with(|s| crate::windows::display_single_line(s))
     })
-    .children((overflow_select(ui, id), page_auto_slider(ui, id)));
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
-    )
     .children((
-        draft_color(
-            ui,
-            id,
-            "skins-override-name",
-            "skin-part-name-color",
-            base.dialogue.nameplate.color,
-            |d| d.name_color,
-            |d, v| d.name_color = v,
-        ),
-        draft_color(
-            ui,
-            id,
-            "skins-override-box",
-            "skin-part-box-color",
-            base.dialogue.box_.color,
-            |d| d.box_color,
-            |d, v| d.box_color = v,
-        ),
-        overflow,
+        overflow_select(ui, id),
+        page_auto_slider(ui, id),
         part_fields(ui, id),
     ))
     .into_any()
-}
-
-/// The skin's accent colour, which its controls and badges take.
-pub(in crate::ui::settings) fn accent_field(ui: Ui, id: &str, base: &PreparedSkin) -> AnyView {
-    draft_color(
-        ui,
-        id,
-        "skins-override-accent",
-        "skin-accent",
-        base.palette().accent,
-        |d| d.accent,
-        |d, v| d.accent = v,
-    )
 }
 
 /// What the dialogue box does with text taller than itself.
@@ -636,17 +604,19 @@ fn font_missing(font: &str, fallback_font: bool, imported: &[crate::fonts::Famil
 /// Whether `d` sets nothing of its own, so every field follows the skin.
 #[cfg(test)]
 pub(super) fn follows_skin(d: &Draft) -> bool {
-    d.panes.values().all(|p| *p == super::Pane::default())
+    d.font.is_empty()
+        && d.panes.values().all(|pane| *pane == super::Pane::default())
         && *d
             == Draft {
+                font: d.font.clone(),
                 panes: d.panes.clone(),
                 sample: d.sample.clone(),
                 ..Default::default()
             }
 }
 
-/// Every field of skin `id`'s draft in one column, the way the skin page
-/// and the dialogue's and history's pages show them between them.
+/// Every field of skin `id`'s draft in one column, as the outer skin card
+/// shows them.
 #[cfg(test)]
 pub(super) fn editor(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: bool) -> AnyView {
     use nanatype_settings::{SURFACE_DISPLAY, SURFACE_HISTORY};
@@ -657,9 +627,10 @@ pub(super) fn editor(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: b
     )
     .children((
         crate::ui::param_controls::view(*ui, id, base.clone()),
-        accent_field(ui, id, &base),
+        font_select(ui, id),
+        palette_fields(ui, id, &base),
         pane_fields(ui, id, &base, SURFACE_DISPLAY, false),
-        dialogue_fields(ui, id, &base),
+        display_layout_fields(ui, id),
         pane_fields(ui, id, &base, SURFACE_HISTORY, true),
         save_bar(
             ui,
@@ -678,8 +649,8 @@ pub(super) fn editor(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: b
     .into_any()
 }
 
-/// Where skin `id`'s draft stands, and Reset (by `reset`), Discard and
-/// Save beside it. `fonts` are the components whose fonts it checks.
+/// Where skin `id`'s draft stands, and Reset (by `reset`), Discard and Save
+/// beside it.
 pub(in crate::ui::settings) fn save_bar(
     ui: Ui,
     id: &str,
@@ -696,7 +667,7 @@ pub(in crate::ui::settings) fn save_bar(
     let save_base = base.clone();
     let status_id = id.to_owned();
     let pick_id = id.to_owned();
-    let reset_surface = surface.clone().unwrap_or_default();
+    let reset_surface = surface.unwrap_or_default();
     let status = dynamic(
         move || {
             (
@@ -712,10 +683,7 @@ pub(in crate::ui::settings) fn save_bar(
                 return hint(ui.now_t("skin-edit-invalid"));
             };
             let mut notes = Vec::new();
-            let fonts: Vec<String> = match &surface {
-                Some(key) => vec![d.pane(key).font],
-                None => d.panes.values().map(|p| p.font.clone()).collect(),
-            };
+            let fonts = [d.font.clone()];
             // A built-in font the draft names is registered by the sample;
             // register it here too, whichever of them runs first.
             for font in &fonts {
@@ -790,10 +758,16 @@ pub(in crate::ui::settings) fn save_bar(
     .into_any()
 }
 
-/// The skin page's fields: the skin's params and presets and its accent,
-/// what every component of the skin takes.
+/// The outer skin card's fields: skin-wide params and presets, shared font
+/// and base palette.
 pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: bool) -> AnyView {
     let params = crate::ui::param_controls::view(*ui, id, base.clone());
+    let skin_fields = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .children((font_select(ui, id), palette_fields(ui, id, &base)));
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::GROUP)
@@ -801,10 +775,9 @@ pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font:
     )
     .children((
         params,
-        section(
-            ui,
-            "skins-theme",
-            vec![kit::block(accent_field(ui, id, &base))],
+        crate::ui::settings::controls::anchor(
+            "skins-settings",
+            section(ui, "skins-settings", vec![kit::block(skin_fields)]),
         ),
         save_bar(
             ui,
@@ -813,7 +786,7 @@ pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font:
             fallback_font,
             |d, _| {
                 d.params = Default::default();
-                d.accent = None;
+                d.clear_visual_style();
             },
             None,
         ),

@@ -25,21 +25,18 @@ pub const OUTPUT_MAX_SHORT: u32 = 1080;
 /// The smallest side an output has.
 pub const OUTPUT_MIN: u32 = 16;
 
-/// The colours and overflow a profile sets over its skin
-/// ([`SkinPersonalization::overrides`]). Earlier versions kept one set for
-/// every skin in [`SkinSettings`]; loading moves it into the skin in use.
+/// One component's typography: things that affect layout rather than the
+/// skin's visual style. Empty fields follow the skin.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SurfacePersonalization {
-    pub font_family: Option<String>,
     pub text_size: Option<f32>,
     pub line_height: Option<f32>,
-    pub text_color: Option<Rgba8>,
 }
 
 impl SurfacePersonalization {
     pub fn is_empty(&self) -> bool {
-        *self == NO_SURFACE
+        *self == Self::default()
     }
 
     pub fn valid(&self) -> bool {
@@ -48,30 +45,33 @@ impl SurfacePersonalization {
             && self
                 .line_height
                 .is_none_or(|v| v.is_finite() && (1.0..=3.0).contains(&v))
-            && self
-                .font_family
-                .as_ref()
-                .is_none_or(|v| !v.trim().is_empty() && v.len() <= 256)
     }
 
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
         clamp_f32_opt(&mut self.text_size, 28.0, 8.0, 200.0, &mut dirty);
         clamp_f32_opt(&mut self.line_height, 1.4, 1.0, 3.0, &mut dirty);
-        if let Some(v) = &self.font_family {
-            let mut trimmed: String = v.trim().chars().take(256).collect();
-            while trimmed.len() > 256 {
-                trimmed.pop();
-            }
-            if trimmed.is_empty() {
-                self.font_family = None;
-                dirty = true;
-            } else if *v != trimmed {
-                self.font_family = Some(trimmed);
-                dirty = true;
-            }
-        }
         dirty
+    }
+}
+
+/// A surface as earlier files stored it, including per-component font and
+/// color. Loading moves those visual-style fields to the skin profile.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredSurface {
+    font_family: Option<String>,
+    text_size: Option<f32>,
+    line_height: Option<f32>,
+    text_color: Option<Rgba8>,
+}
+
+impl StoredSurface {
+    fn is_empty(&self) -> bool {
+        self.font_family.is_none()
+            && self.text_size.is_none()
+            && self.line_height.is_none()
+            && self.text_color.is_none()
     }
 }
 
@@ -87,19 +87,60 @@ pub const SURFACE_LYRICS: &str = "lyrics";
 pub const MAX_SURFACES: usize = MAX_CUSTOM_OVERLAYS + 4;
 const MAX_SURFACE_KEY_BYTES: usize = 64;
 const CUSTOM_SURFACE_PREFIX: &str = "custom.";
+const MAX_FONT_FAMILY_BYTES: usize = 256;
+
+/// The four base colours every part of a skin draws from: text, accent,
+/// primary surface and secondary surface. `None` fields follow the skin.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinPalette {
+    /// Primary text colour.
+    #[serde(alias = "text_color", skip_serializing_if = "Option::is_none")]
+    pub text: Option<Rgba8>,
+    /// Accent colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<Rgba8>,
+    /// Primary surface colour.
+    #[serde(alias = "box_color", skip_serializing_if = "Option::is_none")]
+    pub surface: Option<Rgba8>,
+    /// Secondary surface colour.
+    #[serde(alias = "name_color", skip_serializing_if = "Option::is_none")]
+    pub secondary: Option<Rgba8>,
+}
+
+impl SkinPalette {
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none()
+            && self.accent.is_none()
+            && self.surface.is_none()
+            && self.secondary.is_none()
+    }
+
+    fn adopt(&mut self, o: &Self) {
+        self.text = self.text.or(o.text);
+        self.accent = self.accent.or(o.accent);
+        self.surface = self.surface.or(o.surface);
+        self.secondary = self.secondary.or(o.secondary);
+    }
+}
 
 /// The personalization key of a custom scene's surface.
 pub fn custom_surface_key(id: &str) -> String {
     format!("{CUSTOM_SURFACE_PREFIX}{id}")
 }
 
-/// What the user set for one skin: its text, per component, and its
-/// colours, overflow and parts. `None` fields follow the skin.
+/// What the user set for one skin: its shared font, base palette,
+/// component typography, overflow and parts. `None` fields follow the skin.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(from = "StoredPersonalization")]
 pub struct SkinPersonalization {
-    /// Text per component instance: [`SURFACE_DISPLAY`], [`SURFACE_HISTORY`],
-    /// `danmaku`, `lyrics` or a custom scene's id.
+    /// Body font family shared by every component of the skin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// The skin-wide base colours every component draws from.
+    #[serde(skip_serializing_if = "SkinPalette::is_empty")]
+    pub palette: SkinPalette,
+    /// Size and line height per component instance.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub surfaces: BTreeMap<String, SurfacePersonalization>,
     /// Values for the skin's declared params that differ from its defaults.
@@ -118,12 +159,6 @@ pub struct SkinPersonalization {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decor_scale: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub name_color: Option<Rgba8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub box_color: Option<Rgba8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub accent: Option<Rgba8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub overflow: Option<Overflow>,
     /// In page mode, turn a full page on its own after this many ms.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,14 +170,20 @@ pub struct SkinPersonalization {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredPersonalization {
-    surfaces: BTreeMap<String, SurfacePersonalization>,
-    display: Option<SurfacePersonalization>,
-    history: Option<SurfacePersonalization>,
+    font_family: Option<String>,
+    palette: SkinPalette,
+    text_color: Option<Rgba8>,
+    /// Temporary skin-wide text block from the intermediate UI revision.
+    text: Option<StoredSurface>,
+    surfaces: BTreeMap<String, StoredSurface>,
+    display: Option<StoredSurface>,
+    history: Option<StoredSurface>,
     #[serde(deserialize_with = "lenient_params")]
     params: BTreeMap<String, ParamValue>,
     name_visible: Option<bool>,
     name_scale: Option<f32>,
     decor_scale: Option<f32>,
+    // Earlier versions kept these four colours at the top level.
     name_color: Option<Rgba8>,
     box_color: Option<Rgba8>,
     accent: Option<Rgba8>,
@@ -158,27 +199,86 @@ impl From<StoredPersonalization> for SkinPersonalization {
                 surfaces.entry(key.to_owned()).or_insert(p);
             }
         }
+        let mut font_family = s
+            .font_family
+            .filter(|font| valid_font_family(font))
+            .or_else(|| {
+                s.text
+                    .as_ref()
+                    .and_then(|text| text.font_family.clone())
+                    .filter(|font| valid_font_family(font))
+            });
+        for key in [
+            SURFACE_DISPLAY,
+            SURFACE_HISTORY,
+            SURFACE_DANMAKU,
+            SURFACE_LYRICS,
+        ] {
+            if font_family.is_none() {
+                font_family = surfaces
+                    .get(key)
+                    .and_then(|surface| surface.font_family.clone())
+                    .filter(|font| valid_font_family(font));
+            }
+        }
+        if font_family.is_none() {
+            font_family = surfaces
+                .values()
+                .find_map(|surface| surface.font_family.clone())
+                .filter(|font| valid_font_family(font));
+        }
+        let text_color = s
+            .text_color
+            .or_else(|| s.text.as_ref().and_then(|text| text.text_color))
+            .or_else(|| {
+                surfaces
+                    .get(SURFACE_DISPLAY)
+                    .and_then(|surface| surface.text_color)
+            })
+            .or_else(|| {
+                surfaces
+                    .get(SURFACE_HISTORY)
+                    .and_then(|surface| surface.text_color)
+            })
+            .or_else(|| surfaces.values().find_map(|surface| surface.text_color));
+        // This intermediate revision had one skin-wide text block. Preserve
+        // its component layout values on the two built-in text surfaces.
+        if let Some(text) = s.text {
+            for key in [SURFACE_DISPLAY, SURFACE_HISTORY] {
+                let surface = surfaces.entry(key.to_owned()).or_default();
+                surface.text_size = surface.text_size.or(text.text_size);
+                surface.line_height = surface.line_height.or(text.line_height);
+            }
+        }
+        let surfaces = surfaces
+            .into_iter()
+            .filter_map(|(key, surface)| {
+                let surface = SurfacePersonalization {
+                    text_size: surface.text_size,
+                    line_height: surface.line_height,
+                };
+                (!surface.is_empty()).then_some((key, surface))
+            })
+            .collect();
+        let palette = SkinPalette {
+            text: s.palette.text.or(text_color),
+            accent: s.palette.accent.or(s.accent),
+            surface: s.palette.surface.or(s.box_color),
+            secondary: s.palette.secondary.or(s.name_color),
+        };
         Self {
+            font_family: font_family.map(|font| font.trim().to_owned()),
+            palette,
             surfaces,
             params: s.params,
             name_visible: s.name_visible,
             name_scale: s.name_scale,
             decor_scale: s.decor_scale,
-            name_color: s.name_color,
-            box_color: s.box_color,
-            accent: s.accent,
             overflow: s.overflow,
             overflow_auto_ms: s.overflow_auto_ms,
         }
     }
 }
-
-const NO_SURFACE: SurfacePersonalization = SurfacePersonalization {
-    font_family: None,
-    text_size: None,
-    line_height: None,
-    text_color: None,
-};
 
 /// Whether `v` is a part scale a profile keeps: in [`SKIN_PART_SCALE`].
 fn part_scale_valid(v: Option<f32>) -> bool {
@@ -227,17 +327,39 @@ fn lenient_params<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
+fn valid_font_family(font: &str) -> bool {
+    let font = font.trim();
+    !font.is_empty() && font.len() <= MAX_FONT_FAMILY_BYTES
+}
+
+fn sanitize_font_family(font: &mut Option<String>, dirty: &mut bool) -> bool {
+    if let Some(value) = font {
+        let mut trimmed: String = value.trim().chars().take(MAX_FONT_FAMILY_BYTES).collect();
+        while trimmed.len() > MAX_FONT_FAMILY_BYTES {
+            trimmed.pop();
+        }
+        let next = valid_font_family(&trimmed).then_some(trimmed);
+        set_if(font, next, dirty);
+    }
+    font.as_deref().is_none_or(valid_font_family)
+}
+
 fn surface_key_valid(key: &str) -> bool {
     !key.is_empty() && key.len() <= MAX_SURFACE_KEY_BYTES
 }
 
+const NO_SURFACE: SurfacePersonalization = SurfacePersonalization {
+    text_size: None,
+    line_height: None,
+};
+
 impl SkinPersonalization {
-    /// The text set for component `key`, or none.
+    /// The typography set for component `key`, or none.
     pub fn surface(&self, key: &str) -> &SurfacePersonalization {
         self.surfaces.get(key).unwrap_or(&NO_SURFACE)
     }
 
-    /// Component `key`'s text, to change.
+    /// Component `key`'s typography, to change.
     pub fn surface_mut(&mut self, key: &str) -> &mut SurfacePersonalization {
         self.surfaces.entry(key.to_owned()).or_default()
     }
@@ -250,28 +372,25 @@ impl SkinPersonalization {
         self.surface(SURFACE_HISTORY)
     }
 
-    /// The colours and overflow this profile sets over its skin.
+    /// The palette and overflow this profile sets over its skin.
     pub fn overrides(&self) -> SkinOverrides {
         SkinOverrides {
-            name_color: self.name_color,
-            box_color: self.box_color,
-            accent: self.accent,
+            palette: self.palette.clone(),
             overflow: self.overflow,
             overflow_auto_ms: self.overflow_auto_ms,
         }
     }
 
-    /// Take the colours and overflow of `o` this profile does not set itself.
+    /// Take the palette and overflow of `o` this profile does not set itself.
     fn adopt(&mut self, o: &SkinOverrides) {
-        self.name_color = self.name_color.or(o.name_color);
-        self.box_color = self.box_color.or(o.box_color);
-        self.accent = self.accent.or(o.accent);
+        self.palette.adopt(&o.palette);
         self.overflow = self.overflow.or(o.overflow);
         self.overflow_auto_ms = self.overflow_auto_ms.or(o.overflow_auto_ms);
     }
 
     pub fn valid(&self) -> bool {
-        self.surfaces.len() <= MAX_SURFACES
+        self.font_family.as_deref().is_none_or(valid_font_family)
+            && self.surfaces.len() <= MAX_SURFACES
             && self
                 .surfaces
                 .iter()
@@ -284,6 +403,7 @@ impl SkinPersonalization {
 
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
+        sanitize_font_family(&mut self.font_family, &mut dirty);
         let before = self.surfaces.len();
         self.surfaces.retain(|k, _| surface_key_valid(k));
         for p in self.surfaces.values_mut() {
@@ -306,17 +426,45 @@ impl SkinPersonalization {
     }
 }
 
-/// What the user sets over every skin. What they set for one skin is its
-/// [`SkinPersonalization`].
+/// What the user sets over a skin's visual style: its base palette and
+/// overflow. Usually a projection of [`SkinPersonalization`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredOverrides")]
 pub struct SkinOverrides {
-    pub name_color: Option<Rgba8>,
-    pub box_color: Option<Rgba8>,
-    pub accent: Option<Rgba8>,
+    #[serde(skip_serializing_if = "SkinPalette::is_empty")]
+    pub palette: SkinPalette,
     pub overflow: Option<Overflow>,
     /// In page mode, turn a full page on its own after this many ms.
     pub overflow_auto_ms: Option<u32>,
+}
+
+/// An override block as earlier versions stored it: colours at the top level
+/// rather than in `palette`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredOverrides {
+    palette: SkinPalette,
+    text_color: Option<Rgba8>,
+    accent: Option<Rgba8>,
+    box_color: Option<Rgba8>,
+    name_color: Option<Rgba8>,
+    overflow: Option<Overflow>,
+    overflow_auto_ms: Option<u32>,
+}
+
+impl From<StoredOverrides> for SkinOverrides {
+    fn from(s: StoredOverrides) -> Self {
+        let mut palette = s.palette;
+        palette.text = palette.text.or(s.text_color);
+        palette.accent = palette.accent.or(s.accent);
+        palette.surface = palette.surface.or(s.box_color);
+        palette.secondary = palette.secondary.or(s.name_color);
+        Self {
+            palette,
+            overflow: s.overflow,
+            overflow_auto_ms: s.overflow_auto_ms,
+        }
+    }
 }
 
 impl SkinOverrides {

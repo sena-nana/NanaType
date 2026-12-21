@@ -213,7 +213,7 @@ const ENTRIES: &[Entry] = &[
         id: "skins",
         title_key: "settings-subtab-skins",
         hint_key: None,
-        aliases: "skin theme library accent params preset 皮肤 皮肤库 主题 强调色 参数 预设 スキン",
+        aliases: "skin theme library palette base text accent surface secondary params preset 皮肤 皮肤库 主题 色板 基础色板 文字色 强调色 表面色 辅助色 参数 预设 スキン パレット",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "skins",
@@ -312,7 +312,7 @@ const ENTRIES: &[Entry] = &[
         id: "component-look",
         title_key: "components-look",
         hint_key: None,
-        aliases: "font size color name plate box overflow page accent dialogue 字体 字号 颜色 名牌 姓名框 展示框颜色 超出 翻页 文本框 字型 顏色 フォント 名前 色",
+        aliases: "font size typography name plate box overflow page dialogue 字体 字号 排版 姓名框 展示框 超出 翻页 文本框 字型 フォント 名前",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         advanced: false,
         anchor_id: "component-look",
@@ -637,23 +637,14 @@ pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
     // The dialogue's own window settings sit on its page under Components.
     let component = matches!(
         e.anchor_id,
-        "windows-background"
-            | "windows-vertical-text"
-            | "font-import"
-            | "skins-single-line"
-            | "component-look"
+        "windows-background" | "windows-vertical-text" | "skins-single-line" | "component-look"
     )
     .then_some(super::BuiltinComponent::Display);
-    let skin = matches!(
-        e.anchor_id,
-        "skins" | "skins-hot-reload" | "skins-advanced-effects"
-    );
     let anchor = super::SettingsAnchor {
         route: e.route,
         advanced: e.advanced,
         anchor_id: e.anchor_id,
         component,
-        skin,
     };
     let tab = &ui.settings_ui.platform_tab;
     match id {
@@ -812,7 +803,6 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                     if id == "playbook" {
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set(false);
-                        ui.settings_ui.skin_settings.set(false);
                         ui.settings_ui.component.set(None);
                         ui.input.playbook_open.set(true);
                         return;

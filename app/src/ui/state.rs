@@ -124,12 +124,11 @@ pub struct SettingsUi {
     /// The merged skin-and-components page shows its skin library instead
     /// of the list; navigating to a page closes it.
     pub skins_library: Signal<bool>,
-    /// The merged skin-and-components page shows the active skin's preview,
-    /// parameters and presets instead of the list.
-    pub skin_settings: Signal<bool>,
     /// The component whose own page shows under Components in place of the
     /// list; navigating to a page closes it.
     pub component: Signal<Option<crate::windows::OverlayId>>,
+    /// The component whose inline window/output switches are expanded.
+    pub component_expanded: Signal<Option<String>>,
     /// The character menu at the top of Appearance & Playback is open: its
     /// own trigger, and every "edit characters" link elsewhere, open it.
     pub character_menu: Signal<bool>,
@@ -250,8 +249,8 @@ impl Ui {
         let settings_search = signal(String::new());
         let settings_advanced_open = signal(false);
         let settings_skins_library = signal(false);
-        let settings_skin = signal(false);
         let settings_component = signal(None);
+        let settings_component_expanded = signal(None);
         let playbook_open = signal(false);
         let input_dock = settings.input.folded_controls;
         let chat_open = settings.input.chat_open;
@@ -259,9 +258,6 @@ impl Ui {
         stage.chrome.live_preview = computed(move || {
             route.get()
                 == settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Components)
-                && (settings_skins_library.get()
-                    || settings_skin.get()
-                    || settings_component.get().is_some())
                 && !playbook_open.get()
                 && settings_search.with(String::is_empty)
         });
@@ -325,8 +321,8 @@ impl Ui {
                 advanced_open: settings_advanced_open,
                 skins_grid: signal(true),
                 skins_library: settings_skins_library,
-                skin_settings: settings_skin,
                 component: settings_component,
+                component_expanded: settings_component_expanded,
                 character_menu: signal(false),
                 packages_filter: signal(plugins::PackageFilter::All),
                 recording: signal(None),

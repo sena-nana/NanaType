@@ -96,8 +96,8 @@ impl App {
             Some(FontImportFor::Selection) => {
                 self.tool(Tool::Font(Some(nanatype_model::FontSlot::Family(family))))
             }
-            Some(FontImportFor::SkinPane { skin, surface }) => {
-                crate::ui::settings::preview::set_font(self.ui, &skin, &surface, &family);
+            Some(FontImportFor::SkinText { skin }) => {
+                crate::ui::settings::preview::set_font(self.ui, &skin, &family);
             }
             None => {}
         }

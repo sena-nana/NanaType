@@ -595,13 +595,16 @@ fn obs_link_round_trips_without_the_runtime_size() {
 fn per_skin_personalizations_survive_restart() {
     let mut s = Settings::default();
     let mut p = SkinPersonalization::default();
-    p.surface_mut(SURFACE_DISPLAY).font_family = Some("Consolas".into());
+    p.font_family = Some("Consolas".into());
+    p.palette = SkinPalette {
+        text: Some(nanatype_model::Rgba8::rgb(10, 20, 30)),
+        accent: Some(nanatype_model::Rgba8::rgb(4, 5, 6)),
+        surface: Some(nanatype_model::Rgba8::rgb(1, 2, 3)),
+        secondary: Some(nanatype_model::Rgba8::rgb(7, 8, 9)),
+    };
     p.surface_mut(SURFACE_DISPLAY).text_size = Some(42.0);
+    p.surface_mut(SURFACE_DISPLAY).line_height = Some(1.7);
     p.surface_mut(SURFACE_HISTORY).text_size = Some(18.0);
-    p.surface_mut(SURFACE_HISTORY).line_height = Some(1.7);
-    let scene = s.overlays.add_custom("nanatype.now_playing").unwrap();
-    p.surface_mut(&custom_surface_key(&scene)).text_size = Some(30.0);
-    p.box_color = Some(nanatype_model::Rgba8::rgb(1, 2, 3));
     s.skin
         .personalizations
         .insert("test.skin".into(), p.clone());
@@ -611,6 +614,17 @@ fn per_skin_personalizations_survive_restart() {
     let loaded: Settings = load_settings(&path).value;
     assert_eq!(loaded.skin.personalizations["test.skin"], p);
     assert_eq!(loaded.skin.id, s.skin.id);
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let profile = &saved["skin"]["personalizations"]["test.skin"];
+    assert_eq!(profile["palette"]["text"], "#0a141e");
+    assert_eq!(profile["palette"]["accent"], "#040506");
+    assert_eq!(profile["palette"]["surface"], "#010203");
+    assert_eq!(profile["palette"]["secondary"], "#070809");
+    assert!(profile.get("text_color").is_none());
+    assert!(profile.get("name_color").is_none());
+    assert!(profile.get("box_color").is_none());
+    assert!(profile.get("accent").is_none());
 }
 
 #[test]
@@ -618,23 +632,23 @@ fn personalization_rejects_invalid_inputs_and_sanitizes_hand_edited_files() {
     let p = SurfacePersonalization {
         text_size: Some(f32::NAN),
         line_height: Some(9.0),
-        font_family: Some("  ".into()),
-        ..Default::default()
     };
     assert!(!p.valid());
     let mut s = Settings::default();
     s.skin.personalizations.insert(
         "test".into(),
         SkinPersonalization {
+            font_family: Some("  ".into()),
             surfaces: [(SURFACE_DISPLAY.to_owned(), p)].into(),
             ..Default::default()
         },
     );
     assert!(s.sanitize());
-    let p = s.skin.personalizations["test"].display();
+    let profile = &s.skin.personalizations["test"];
+    assert_eq!(profile.font_family, None);
+    let p = profile.display();
     assert!(p.valid());
     assert_eq!(p.line_height, Some(3.0));
-    assert_eq!(p.font_family, None);
 }
 
 #[test]
@@ -649,18 +663,29 @@ fn earlier_overrides_and_window_text_move_into_the_profile_of_the_skin_in_use() 
     let a = &loaded.skin.personalizations["a"];
     assert_eq!(a.display().text_size, Some(30.0));
     assert_eq!(a.history().line_height, Some(2.0));
-    assert_eq!(a.box_color, Some(nanatype_model::Rgba8::rgb(1, 2, 3)));
+    assert_eq!(a.palette.surface, Some(nanatype_model::Rgba8::rgb(1, 2, 3)));
     // What the profile set itself stays.
-    assert_eq!(a.accent, Some(nanatype_model::Rgba8::rgb(4, 5, 6)));
+    assert_eq!(a.palette.accent, Some(nanatype_model::Rgba8::rgb(4, 5, 6)));
     assert_eq!(a.overflow, Some(nanatype_model::Overflow::Page));
     // Another skin is not given them.
     let b = &loaded.skin.personalizations["b"];
-    assert_eq!(b.box_color, None);
+    assert_eq!(b.palette.surface, None);
     assert_eq!(b.display().text_size, Some(20.0));
     assert!(loaded.skin.legacy_overrides.is_empty());
     let json = serde_json::to_value(&loaded.skin).unwrap();
     assert!(json.get("overrides").is_none());
     assert!(json["personalizations"]["a"].get("display").is_none());
+    assert!(json["personalizations"]["a"].get("text").is_none());
+    assert_eq!(
+        json["personalizations"]["a"]["palette"]["surface"],
+        "#010203"
+    );
+    assert_eq!(
+        json["personalizations"]["a"]["palette"]["accent"],
+        "#040506"
+    );
+    assert!(json["personalizations"]["a"].get("box_color").is_none());
+    assert!(json["personalizations"]["a"].get("accent").is_none());
     assert_eq!(
         json["personalizations"]["a"]["surfaces"]["display"]["text_size"],
         30.0
@@ -2102,7 +2127,7 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
 }
 
 #[test]
-fn removing_custom_overlay_clears_every_skin_surface_before_id_reuse() {
+fn removing_custom_overlay_preserves_shared_skin_text() {
     let mut s = Settings::default();
     let id = s.overlays.add_custom("nanatype.now_playing").unwrap();
     s.output.custom.insert(
@@ -2112,10 +2137,8 @@ fn removing_custom_overlay_clears_every_skin_surface_before_id_reuse() {
             ..SpoutOutput::default()
         },
     );
-    let key = custom_surface_key(&id);
     for skin in ["test.one", "test.two"] {
         let mut profile = SkinPersonalization::default();
-        profile.surface_mut(&key).text_size = Some(30.0);
         profile.surface_mut(SURFACE_DISPLAY).text_size = Some(20.0);
         s.skin.personalizations.insert(skin.into(), profile);
     }
@@ -2123,53 +2146,81 @@ fn removing_custom_overlay_clears_every_skin_surface_before_id_reuse() {
     assert!(s.remove_custom_overlay(&id));
     assert!(!s.output.custom.contains_key(&id));
     for profile in s.skin.personalizations.values() {
-        assert!(!profile.surfaces.contains_key(&key));
         assert_eq!(profile.display().text_size, Some(20.0));
     }
 
     let reused = s.overlays.add_custom("nanatype.vote").unwrap();
     assert_eq!(reused, id);
-    for profile in s.skin.personalizations.values() {
-        assert!(!profile.surfaces.contains_key(&key));
-    }
 }
 
 #[test]
-fn orphan_custom_surfaces_are_removed_before_the_surface_cap() {
-    let mut s = Settings::default();
-    let live = s.overlays.add_custom("nanatype.now_playing").unwrap();
-    let profile = s
-        .skin
-        .personalizations
-        .entry("test.skin".into())
-        .or_default();
-    for id in (1..=MAX_SURFACES + 4).map(|i| format!("scene-{i}")) {
-        profile.surface_mut(&custom_surface_key(&id)).text_size = Some(30.0);
-    }
-    for surface in [
-        SURFACE_DISPLAY,
-        SURFACE_HISTORY,
-        SURFACE_DANMAKU,
-        SURFACE_LYRICS,
-    ] {
-        profile.surface_mut(surface).text_size = Some(24.0);
-    }
-
-    assert!(s.sanitize());
-    let profile = &s.skin.personalizations["test.skin"];
-    assert_eq!(profile.surfaces.len(), 5);
+fn legacy_surface_style_moves_to_skin_and_layout_stays_per_component() {
+    let loaded: Settings = serde_json::from_str(
+        r##"{"skin":{"personalizations":{"a":{"surfaces":{"display":{"font_family":"Consolas","text_size":24,"text_color":"#0a141e"},"custom.scene":{"text_size":30,"line_height":2.0}},"accent":"#040506"}}}}"##,
+    )
+    .unwrap();
+    let profile = &loaded.skin.personalizations["a"];
+    assert_eq!(profile.font_family.as_deref(), Some("Consolas"));
     assert_eq!(
-        profile.surface(&custom_surface_key(&live)).text_size,
-        Some(30.0)
+        profile.palette.text,
+        Some(nanatype_model::Rgba8::rgb(10, 20, 30))
     );
-    for surface in [
-        SURFACE_DISPLAY,
-        SURFACE_HISTORY,
-        SURFACE_DANMAKU,
-        SURFACE_LYRICS,
-    ] {
-        assert_eq!(profile.surface(surface).text_size, Some(24.0));
-    }
+    assert_eq!(
+        profile.palette.accent,
+        Some(nanatype_model::Rgba8::rgb(4, 5, 6))
+    );
+    assert_eq!(profile.display().text_size, Some(24.0));
+    assert_eq!(profile.surface("custom.scene").text_size, Some(30.0));
+    assert_eq!(profile.surface("custom.scene").line_height, Some(2.0));
+    let json = serde_json::to_value(profile).unwrap();
+    assert!(json["surfaces"]["display"].get("font_family").is_none());
+    assert!(json["surfaces"]["display"].get("text_color").is_none());
+    assert!(json.get("text_color").is_none());
+    assert_eq!(json["palette"]["text"], "#0a141e");
+    assert_eq!(json["palette"]["accent"], "#040506");
+    assert_eq!(json["surfaces"]["display"]["text_size"], 24.0);
+    assert_eq!(json["font_family"], "Consolas");
+}
+
+#[test]
+fn flat_and_palette_colours_share_the_base_palette() {
+    let flat: Settings = serde_json::from_str(
+        r##"{"skin":{"personalizations":{"a":{
+            "text_color":"#010203","accent":"#040506","box_color":"#070809","name_color":"#0a0b0c"
+        }}}}"##,
+    )
+    .unwrap();
+    let p = &flat.skin.personalizations["a"];
+    assert_eq!(p.palette.text, Some(nanatype_model::Rgba8::rgb(1, 2, 3)));
+    assert_eq!(p.palette.accent, Some(nanatype_model::Rgba8::rgb(4, 5, 6)));
+    assert_eq!(p.palette.surface, Some(nanatype_model::Rgba8::rgb(7, 8, 9)));
+    assert_eq!(
+        p.palette.secondary,
+        Some(nanatype_model::Rgba8::rgb(10, 11, 12))
+    );
+
+    let current: Settings = serde_json::from_str(
+        r##"{"skin":{"personalizations":{"a":{"palette":{
+            "text":"#010203","accent":"#040506","surface":"#070809","secondary":"#0a0b0c"
+        }}}}}"##,
+    )
+    .unwrap();
+    assert_eq!(
+        current.skin.personalizations["a"],
+        flat.skin.personalizations["a"]
+    );
+
+    // A palette slot wins over a leftover flat field for the same colour.
+    let mixed: Settings = serde_json::from_str(
+        r##"{"skin":{"personalizations":{"a":{
+            "palette":{"text":"#111213"},"text_color":"#010203"
+        }}}}"##,
+    )
+    .unwrap();
+    assert_eq!(
+        mixed.skin.personalizations["a"].palette.text,
+        Some(nanatype_model::Rgba8::rgb(17, 18, 19))
+    );
 }
 
 #[test]

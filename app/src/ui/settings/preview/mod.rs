@@ -18,7 +18,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use self::skin_editor::{action, controls};
-pub(in crate::ui::settings) use self::skin_editor::{dialogue_fields, pane_fields, save_bar};
+pub(in crate::ui::settings) use self::skin_editor::{display_layout_fields, pane_fields, save_bar};
 pub(in crate::ui::settings) use self::stage::preview_stage;
 use crate::msg::{Msg, SettingsMsg, SkinMsg};
 use crate::ui::kit::{self, gap, hint};
@@ -68,10 +68,9 @@ fn param_schema_version(row: Option<&SkinRow>) -> u64 {
 const COLUMN_W: f32 = 300.0;
 const COLUMN_MIN_W: f32 = 280.0;
 
-/// Set component `surface`'s body font in skin `id`'s editor draft (a font
-/// imported from that component's picker).
-pub fn set_font(ui: Ui, id: &str, surface: &str, family: &str) {
-    change(ui, id, |d| d.pane_mut(surface).font = family.to_owned());
+/// Set skin `id`'s shared body font in its editor draft.
+pub fn set_font(ui: Ui, id: &str, family: &str) {
+    change(ui, id, |d| d.font = family.to_owned());
 }
 
 pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
@@ -231,29 +230,33 @@ mod tests {
     }
 
     #[test]
-    fn drafts_keep_each_skin_and_surface_separate_and_validate_both_before_save() {
+    fn drafts_keep_each_skin_separate_and_validate_typography_before_save() {
         let (ui, base) = fixture();
         let original = ui.chrome.settings.get_untracked();
         change(ui, "nanatype.halo", |d| {
+            d.font = "Consolas".into();
             d.pane_mut("display").size = "48".into();
             d.pane_mut("history").line_height = "2".into();
         });
         change(ui, "nanatype.night", |d| {
-            d.pane_mut("display").size = "32".into()
+            d.font = "Arial".into();
+            d.pane_mut("display").size = "32".into();
         });
         let p = draft(ui, "nanatype.halo").profile(&base).unwrap();
+        assert_eq!(p.font_family.as_deref(), Some("Consolas"));
         assert_eq!(p.display().text_size, Some(48.0));
-        assert_eq!(p.history().text_size, None);
         assert_eq!(p.history().line_height, Some(2.0));
-        assert_eq!(draft(ui, "nanatype.night").pane("display").size, "32");
+        let night = draft(ui, "nanatype.night");
+        assert_eq!(night.font, "Arial");
+        assert_eq!(night.pane("display").size, "32");
         assert!(Arc::ptr_eq(&ui.chrome.settings.get_untracked(), &original));
         for bad in ["NaN", "inf", "201", "7", "abc"] {
             change(ui, "nanatype.halo", |d| {
-                d.pane_mut("history").size = bad.into()
+                d.pane_mut("display").size = bad.into()
             });
             assert!(draft(ui, "nanatype.halo").profile(&base).is_err(), "{bad}");
         }
-        change(ui, "nanatype.halo", |d| d.pane_mut("history").size.clear());
+        change(ui, "nanatype.halo", |d| d.pane_mut("display").size.clear());
         assert!(draft(ui, "nanatype.halo").profile(&base).is_ok());
     }
 
@@ -303,7 +306,7 @@ mod tests {
                 .take_program_messages()
                 .is_empty()
         );
-        change(ui, id, |d| d.pane_mut("history").size = "201".into());
+        change(ui, id, |d| d.pane_mut("display").size = "201".into());
         session.flush().unwrap();
         assert!(
             session
@@ -322,7 +325,7 @@ mod tests {
                 .take_program_messages()
                 .is_empty()
         );
-        change(ui, id, |d| d.pane_mut("history").size.clear());
+        change(ui, id, |d| d.pane_mut("display").size = "42".into());
         session.flush().unwrap();
         click(&mut session, &ui.now_t("skin-edit-save"));
         let messages = session.document_mut().context_mut().take_program_messages();
@@ -343,8 +346,8 @@ mod tests {
         click(&mut session, &ui.now_t("skin-edit-reset"));
         let restored = draft(ui, id).profile(&base).unwrap();
         assert_eq!(*restored.display(), SurfacePersonalization::default());
-        assert_eq!(*restored.history(), SurfacePersonalization::default());
-        change(ui, id, |d| d.pane_mut("history").size = "72".into());
+        assert_eq!(restored.font_family, None);
+        change(ui, id, |d| d.pane_mut("display").size = "72".into());
         click(&mut session, &ui.now_t("skin-edit-discard"));
         assert!(
             !ui.preview
@@ -455,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn each_surface_has_its_own_font_picker_and_typed_values_follow_the_skin() {
+    fn one_skin_font_picker_and_typed_values_follow_the_skin() {
         let (ui, base) = fixture();
         let id = "nanatype.halo";
         let doc_id = DocumentId::new(7).unwrap();
@@ -473,11 +476,11 @@ mod tests {
                 n.agent_path.as_deref().is_some_and(|p| {
                     p.rsplit('/')
                         .next()
-                        .is_some_and(|k| k.starts_with("skin-edit-font-"))
+                        .is_some_and(|k| k == "skin-edit-font" || k.starts_with("skin-edit-font-"))
                 })
             })
             .collect();
-        assert_eq!(fonts.len(), 2, "{fonts:?}");
+        assert_eq!(fonts.len(), 1, "{fonts:?}");
         // The text buttons are icon buttons now, still named by their text.
         for key in ["skin-edit-reset", "skin-edit-discard", "skin-edit-save"] {
             assert!(
@@ -496,9 +499,7 @@ mod tests {
         assert_eq!(draft(ui, id).pane("display").size, "");
 
         // The font list keeps a family typed before it was offered.
-        change(ui, id, |d| {
-            d.pane_mut("display").font = "Some Old Family".into()
-        });
+        change(ui, id, |d| d.font = "Some Old Family".into());
         session.flush().unwrap();
         assert!(
             session
@@ -996,7 +997,7 @@ align = { param = "align" }
     }
 
     #[test]
-    fn the_skin_page_samples_both_and_leaves_each_components_text_to_its_page() {
+    fn the_skin_page_holds_only_skin_visual_style_and_shared_font() {
         let (ui, _) = fixture();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let id = "nanatype.halo";
@@ -1022,25 +1023,33 @@ align = { param = "align" }
             "the surfaces are not a switch"
         );
         for key in [
+            "skin-edit-font",
+            "skin-palette-text",
+            "skin-palette-accent",
+            "skin-palette-surface",
+            "skin-palette-secondary",
+        ] {
+            assert!(
+                dump.iter()
+                    .any(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key))),
+                "{key} is on the skin page"
+            );
+        }
+        for key in [
             "skin-edit-size-display",
-            "skin-edit-size-history",
-            "skin-edit-font-display",
-            "skin-edit-font-history",
+            "skin-edit-line-display",
+            "skin-overflow",
+            "skin-part-name-visible",
+            "skin-part-name-scale",
+            "skin-part-decor-scale",
         ] {
             assert!(
                 !dump
                     .iter()
                     .any(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key))),
-                "{key} is on the component's page"
+                "{key} belongs to the component page"
             );
         }
-        assert!(
-            dump.iter().any(|n| n
-                .agent_path
-                .as_deref()
-                .is_some_and(|p| p.ends_with("skin-accent"))),
-            "the accent is the skin's"
-        );
         assert!(
             dump.iter().any(|n| {
                 n.agent_path
@@ -1054,6 +1063,8 @@ align = { param = "align" }
             dump.iter()
                 .any(|n| n.label.as_deref() == Some(label.as_str()))
         };
+        assert!(has("skins-settings"), "skin settings group is shown");
+        assert!(has("skins-palette"), "base palette group is shown");
         for key in [
             "skin-edit-long-name",
             "skin-edit-history-viewer-name",

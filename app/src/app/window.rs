@@ -109,15 +109,6 @@ impl App {
             WindowMsg::SettingsTarget { route, advanced } => {
                 self.open_settings_target(route, advanced);
             }
-            WindowMsg::SettingsSkin => {
-                self.open_settings_target(
-                    crate::ui::settings::SettingsRoute::LookPlayback(
-                        crate::ui::settings::LookPlaybackTab::Components,
-                    ),
-                    false,
-                );
-                self.ui.settings_ui.skin_settings.set(true);
-            }
             WindowMsg::SettingsComponent(id) => {
                 self.open_settings_target(
                     crate::ui::settings::SettingsRoute::LookPlayback(
@@ -262,12 +253,6 @@ impl App {
                 .and_then(|(a, _)| a.component)
                 .map(crate::ui::settings::BuiltinComponent::overlay)
         });
-        let skin = self.ui.settings_ui.reveal.with_untracked(|r| {
-            r.as_ref()
-                .filter(|(a, _)| a.route == route)
-                .is_some_and(|(a, _)| a.skin)
-        });
-        self.ui.settings_ui.skin_settings.set_if_changed(skin);
         self.ui.settings_ui.component.set_if_changed(component);
         if route
             == crate::ui::settings::SettingsRoute::DanmakuHistory(

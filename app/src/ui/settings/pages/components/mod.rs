@@ -1,11 +1,11 @@
-//! Appearance & Playback → Skins & components: the active skin, then every
-//! window a skin draws (the dialogue, history, danmaku, lyrics and each
-//! custom scene), one row each. A row opens its own page in place of the
-//! list (`ui.settings_ui.component`), the way the skin library opens under
-//! the same page.
+//! Appearance & Playback → Skins & components: the active skin inline,
+//! then every window a skin draws (the dialogue, history, danmaku, lyrics
+//! and each custom scene) as an expandable row. Expanding shows its window
+//! and Spout/Syphon switches; its gear opens the full component page.
 
 use super::*;
 use crate::windows::OverlayId;
+use nana_ui::runtime::view::{collapse, disclosure_toggle, keyed};
 
 mod custom;
 mod look;
@@ -81,52 +81,13 @@ pub(crate) fn component_name(ui: Ui, id: &OverlayId) -> String {
     ui.now_t(key)
 }
 
-/// A component's window at a glance: its size, and whether it is locked,
-/// on top or drawn with a skin of its own.
-fn status_line(ui: Ui, s: &Settings, id: &OverlayId) -> Option<String> {
-    let w = id.window_config(s)?;
-    let mut parts = vec![match w.size {
-        Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-        None => ui.now_t("windows-size-skin"),
-    }];
-    if w.lock == Lock::Locked {
-        parts.push(ui.now_t("windows-lock-locked-short"));
-    }
-    if w.always_on_top {
-        parts.push(ui.now_t("windows-on-top"));
-    }
-    if !w.visible {
-        parts.push(ui.now_t("components-hidden"));
-    }
-    if id.output(s).is_some_and(|o| o.enabled) {
-        parts.push(ui.now_t(if cfg!(target_os = "macos") {
-            "output-syphon"
-        } else {
-            "output-spout"
-        }));
-    }
-    if let Some(skin) = w.skin.as_deref().filter(|k| !k.is_empty()) {
-        let name = ui.media.skins.with(|rows| {
-            rows.iter()
-                .find(|r| r.id == skin)
-                .map_or_else(|| skin.to_owned(), |r| r.name.clone())
-        });
-        parts.push(ui.tr("components-own-skin", &[("skin", name.into())]));
-    }
-    Some(parts.join(" · "))
-}
-
-/// Open component `id`'s page.
+/// Open component `id`'s full settings page.
 fn open_button(ui: Ui, id: OverlayId, name: &str) -> AnyView {
     let label = ui.tr("components-open", &[("name", name.to_owned().into())]);
-    widget(crate::ui::kit::icon_button_small(
-        ti::CHEVRON_RIGHT,
-        label,
-        true,
-    ))
-    .key(format!("component-open-{}", component_key(&id)))
-    .on(move |_: &Activate| ui.settings_ui.component.set(Some(id.clone())))
-    .into_any()
+    widget(crate::ui::kit::icon_button_small(ti::SETTINGS, label, true))
+        .key(format!("component-open-{}", component_key(&id)))
+        .on(move |_: &Activate| ui.settings_ui.component.set(Some(id.clone())))
+        .into_any()
 }
 
 /// A stable node-key fragment for `id`.
@@ -140,18 +101,59 @@ fn component_key(id: &OverlayId) -> String {
     }
 }
 
-/// One component's row: its name, its window at a glance and the way into
-/// its page. Window and Spout/Syphon switches live on that page as explicit
-/// child settings.
-fn component_row(ui: Ui, id: OverlayId) -> Row {
+/// One collapsed component row; expanding shows its two direct output
+/// switches without navigating away.
+fn component_row(ui: Ui, id: OverlayId) -> AnyView {
     let name = component_name(ui, &id);
-    let status_id = id.clone();
-    let control = open_button(ui, id, &name);
-    crate::ui::kit::row_hint_fn(
-        name,
-        move || ui.chrome.settings.with(|s| status_line(ui, s, &status_id)),
-        control,
+    let key = component_key(&id);
+    let toggle_key = key.clone();
+    let toggle_open = move || {
+        ui.settings_ui
+            .component_expanded
+            .with(|open| open.as_deref() == Some(toggle_key.as_str()))
+    };
+    let body_key = key.clone();
+    let body_open = move || {
+        ui.settings_ui
+            .component_expanded
+            .with(|open| open.as_deref() == Some(body_key.as_str()))
+    };
+    let set_key = key.clone();
+    let header = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .padding_xy(inset::CARD, 0.0),
     )
+    .children(keyed(
+        format!("component-toggle-{key}"),
+        disclosure_toggle(name.clone(), toggle_open)
+            .size(ControlSize::Small)
+            .trailing(open_button(ui, id.clone(), &name))
+            .on_toggle(move |next| {
+                if next {
+                    ui.settings_ui.component_expanded.set(Some(set_key.clone()));
+                } else if ui
+                    .settings_ui
+                    .component_expanded
+                    .with_untracked(|open| open.as_deref() == Some(set_key.as_str()))
+                {
+                    ui.settings_ui.component_expanded.set(None);
+                }
+            }),
+    ))
+    .into_any();
+    let switches = window::switch_rows(ui, &id)
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect::<Vec<_>>();
+    let body = widget(Stack::column(0.0).width(LengthSpec::Fill))
+        .key(format!("component-switches-{key}"))
+        .children(switches)
+        .into_any();
+    widget(Stack::column(0.0).width(LengthSpec::Fill))
+        .key(format!("component-row-{key}"))
+        .children((header, collapse(body_open, body)))
+        .into_any()
 }
 
 /// The merged skins-and-components page: the active skin, then every
@@ -187,21 +189,19 @@ pub(super) fn components(ui: Ui) -> AnyView {
             // box of its own to scroll to.
             anchor(
                 "components",
-                section(
+                section_tools(
                     ui,
                     "components-in-use",
+                    vec![add_menu(ui)],
                     ids.iter()
                         .cloned()
-                        .map(|id| component_row(ui, id))
+                        .map(|id| (component_row(ui, id), None))
                         .collect::<Vec<_>>(),
                 ),
             )
         },
     );
-    crate::ui::kit::sections((
-        section(ui, "settings-subtab-skins", vec![skins::current_row(ui)]),
-        list,
-    ))
+    crate::ui::kit::sections((skins::card(ui), list))
 }
 
 /// Under Advanced: the live counts the scene templates read.
@@ -227,8 +227,9 @@ pub(super) fn components_advanced(ui: Ui) -> AnyView {
     )
 }
 
-/// "Add component" in the header: the built-ins not in use, then a scene per
-/// template, each refused with the reason when the main skin cannot draw it.
+/// "Add component" in the in-use heading: the built-ins not in use, then a
+/// scene per template, each refused with the reason when the main skin
+/// cannot draw it.
 pub(super) fn add_menu(ui: Ui) -> AnyView {
     let open = signal(false);
     dynamic(
@@ -570,43 +571,40 @@ defineMeta({
     }
 
     #[test]
-    fn the_dialogues_page_samples_it_and_holds_its_text_colours_and_overflow() {
+    fn the_dialogues_page_owns_layout_but_not_skin_visual_style() {
         let (_, mut session) = page(OverlayId::Display);
+        assert!(keyed(&mut session, "component-preview"));
         for key in [
-            "component-preview",
             "skin-edit-size-display",
-            "skin-part-name-color",
-            "skin-part-box-color",
+            "skin-edit-line-display",
             "skin-overflow",
+            "skin-part-name-visible",
             "skin-part-name-scale",
+            "skin-part-decor-scale",
             "skin-edit-save",
         ] {
-            assert!(keyed(&mut session, key), "{key}");
+            assert!(keyed(&mut session, key), "{key} belongs to the display");
         }
-        assert!(!keyed(&mut session, "skin-edit-size-history"));
-        assert!(
-            !keyed(&mut session, "skin-accent"),
-            "the accent is the skin's"
-        );
+        for key in [
+            "skin-edit-font",
+            "skin-palette-text",
+            "skin-palette-accent",
+            "skin-palette-surface",
+            "skin-palette-secondary",
+        ] {
+            assert!(!keyed(&mut session, key), "{key} belongs to the skin card");
+        }
     }
 
     #[test]
-    fn a_components_own_text_is_kept_under_its_key_in_its_skins_profile() {
-        let (ui, mut session) = page(OverlayId::Danmaku);
-        // It is drawn with its own template and sample danmaku.
+    fn a_scene_page_owns_typography_but_not_font_color_or_skin_style() {
+        let (_, mut session) = page(OverlayId::Danmaku);
         assert!(keyed(&mut session, "component-preview"));
         assert!(keyed(&mut session, "skin-edit-size-danmaku"));
-        assert!(
-            !keyed(&mut session, "skin-overflow"),
-            "only the dialogue has it"
-        );
-        crate::ui::preview::change(*ui, "nanatype.halo", |d| {
-            d.pane_mut("danmaku").size = "30".into()
-        });
-        let profile = crate::ui::preview::draft(*ui, "nanatype.halo")
-            .profile(&ui.display.skin.get_untracked())
-            .unwrap();
-        assert_eq!(profile.surface("danmaku").text_size, Some(30.0));
-        assert!(profile.display().is_empty());
+        assert!(keyed(&mut session, "skin-edit-line-danmaku"));
+        assert!(keyed(&mut session, "skin-edit-save"));
+        assert!(!keyed(&mut session, "skin-edit-font"));
+        assert!(!keyed(&mut session, "skin-palette-text"));
+        assert!(!keyed(&mut session, "skin-overflow"));
     }
 }

@@ -201,7 +201,6 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
         .set(nanatype::ui::settings::SettingsRoute::LookPlayback(
             nanatype::ui::settings::LookPlaybackTab::Components,
         ));
-    ui.settings_ui.skin_settings.set(true);
     ui.chrome.shader_preview.set(true);
     let text = nanatype_markup::parse("机器学习 ML").doc;
     let mut session = common::session().mount_at(100_000, 892, 232, move || {

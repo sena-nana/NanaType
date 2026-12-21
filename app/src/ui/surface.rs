@@ -1309,7 +1309,10 @@ mod tests {
                     .any(|s| matches!(s, BorderImageSlice::Number(v) if *v > 0.))
             );
             let overrides = nanatype_settings::SkinOverrides {
-                box_color: Some(Rgba8::rgb(1, 2, 3)),
+                palette: nanatype_settings::SkinPalette {
+                    surface: Some(Rgba8::rgb(1, 2, 3)),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let personalised = crate::skin_theme::with_overrides(&skin, &overrides);
@@ -1376,7 +1379,10 @@ mod tests {
             ..GradientSpec::default()
         });
         let overrides = nanatype_settings::SkinOverrides {
-            box_color: Some(Rgba8::rgb(1, 2, 3)),
+            palette: nanatype_settings::SkinPalette {
+                surface: Some(Rgba8::rgb(1, 2, 3)),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let s = crate::skin_theme::with_overrides(&skin, &overrides);

@@ -1,30 +1,26 @@
 //! Unsaved skin-editor personalization drafts and size validation.
 use std::collections::BTreeMap;
 
-use nanatype_model::{Overflow, Rgba8};
-use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
+use nanatype_model::Overflow;
+use nanatype_settings::{Settings, SkinPalette, SkinPersonalization, SurfacePersonalization};
 use nanatype_skin::PreparedSkin;
 use nanatype_template::ParamSet;
 
 use super::super::{ChromeStage, PreviewStage, Stage};
 
-/// One component's text, as the editor's fields hold it: empty follows
+/// One component's typography, as the editor's fields hold it: empty follows
 /// the skin.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pane {
-    pub font: String,
     pub size: String,
     pub line_height: String,
-    pub color: String,
 }
 
 impl Pane {
     fn from_saved(p: &SurfacePersonalization) -> Self {
         Self {
-            font: p.font_family.clone().unwrap_or_default(),
             size: p.text_size.map(|v| v.to_string()).unwrap_or_default(),
             line_height: p.line_height.map(|v| v.to_string()).unwrap_or_default(),
-            color: p.text_color.map(|v| v.to_hex()).unwrap_or_default(),
         }
     }
 
@@ -37,24 +33,21 @@ impl Pane {
             }
         };
         let p = SurfacePersonalization {
-            font_family: (!self.font.trim().is_empty()).then(|| self.font.trim().to_owned()),
             text_size: number(&self.size)?,
             line_height: number(&self.line_height)?,
-            text_color: if self.color.trim().is_empty() {
-                None
-            } else {
-                Some(self.color.trim().parse::<Rgba8>().map_err(|_| ())?)
-            },
         };
         p.valid().then_some(p).ok_or(())
     }
 }
 
-/// A skin's unsaved profile: what the skin page and the component pages
-/// edit before Save.
+/// A skin's unsaved profile, edited in the outer skin card before Save.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Draft {
-    /// Each component's text, by [`crate::windows::OverlayId::surface_key`].
+    /// Body font family shared by every component.
+    pub font: String,
+    /// Base colours shared by every component of the skin.
+    pub palette: SkinPalette,
+    /// Each component's size and line height.
     pub panes: BTreeMap<String, Pane>,
     /// The line the dialogue sample types.
     pub sample: String,
@@ -63,9 +56,6 @@ pub struct Draft {
     pub name_visible: Option<bool>,
     pub name_scale: Option<f32>,
     pub decor_scale: Option<f32>,
-    pub name_color: Option<Rgba8>,
-    pub box_color: Option<Rgba8>,
-    pub accent: Option<Rgba8>,
     pub overflow: Option<Overflow>,
     pub overflow_auto_ms: Option<u32>,
 }
@@ -166,10 +156,12 @@ impl Draft {
             .cloned()
             .unwrap_or_default();
         Self {
+            font: p.font_family.unwrap_or_default(),
+            palette: p.palette,
             panes: p
                 .surfaces
                 .iter()
-                .map(|(k, v)| (k.clone(), Pane::from_saved(v)))
+                .map(|(key, surface)| (key.clone(), Pane::from_saved(surface)))
                 .collect(),
             sample: chrome.now_t("skin-edit-sample"),
             params: ParamDraft {
@@ -179,15 +171,12 @@ impl Draft {
             name_visible: p.name_visible,
             name_scale: p.name_scale,
             decor_scale: p.decor_scale,
-            name_color: p.name_color,
-            box_color: p.box_color,
-            accent: p.accent,
             overflow: p.overflow,
             overflow_auto_ms: p.overflow_auto_ms,
         }
     }
 
-    /// Component `key`'s fields; blank ones while it has none.
+    /// Component `key`'s typography; blank while it has none.
     pub fn pane(&self, key: &str) -> Pane {
         self.panes.get(key).cloned().unwrap_or_default()
     }
@@ -196,24 +185,43 @@ impl Draft {
         self.panes.entry(key.to_owned()).or_default()
     }
 
-    /// Every font the draft names.
+    /// The shared font the draft names.
     pub fn fonts(&self) -> Vec<&str> {
-        self.panes.values().map(|p| p.font.as_str()).collect()
+        vec![self.font.as_str()]
     }
 
-    /// Component `key` back to the skin's own text.
+    /// Component `key` back to the skin's own typography.
     pub fn clear_pane(&mut self, key: &str) {
         self.panes.remove(key);
     }
 
-    /// The dialogue box's own settings back to the skin's: its parts,
-    /// colours and overflow.
+    /// The shared font back to the skin's own.
+    pub fn clear_font(&mut self) {
+        self.font.clear();
+    }
+
+    /// The dialogue box's own settings back to the skin's: its parts and
+    /// overflow.
     pub fn clear_dialogue(&mut self) {
         self.name_visible = None;
         self.name_scale = None;
         self.decor_scale = None;
-        self.name_color = None;
-        self.box_color = None;
+        self.overflow = None;
+        self.overflow_auto_ms = None;
+    }
+
+    /// The skin's shared visual style back to its defaults. Component
+    /// typography and display overflow are intentionally left alone.
+    pub fn clear_visual_style(&mut self) {
+        self.font.clear();
+        self.palette = SkinPalette::default();
+    }
+
+    /// The display component's layout behavior back to the skin's defaults.
+    pub fn clear_display_layout(&mut self) {
+        self.name_visible = None;
+        self.name_scale = None;
+        self.decor_scale = None;
         self.overflow = None;
         self.overflow_auto_ms = None;
     }
@@ -221,12 +229,14 @@ impl Draft {
     pub fn profile(&self, base: &PreparedSkin) -> Result<SkinPersonalization, InvalidProfile> {
         let mut surfaces = BTreeMap::new();
         for (key, pane) in &self.panes {
-            let p = pane.parse().map_err(|()| InvalidProfile)?;
-            if !p.is_empty() {
-                surfaces.insert(key.clone(), p);
+            let surface = pane.parse().map_err(|()| InvalidProfile)?;
+            if !surface.is_empty() {
+                surfaces.insert(key.clone(), surface);
             }
         }
         Ok(SkinPersonalization {
+            font_family: (!self.font.trim().is_empty()).then(|| self.font.trim().to_owned()),
+            palette: self.palette.clone(),
             surfaces,
             params: {
                 let mut values = self.params.values.clone();
@@ -236,9 +246,6 @@ impl Draft {
             name_visible: self.name_visible,
             name_scale: self.name_scale,
             decor_scale: self.decor_scale,
-            name_color: self.name_color,
-            box_color: self.box_color,
-            accent: self.accent,
             overflow: self.overflow,
             overflow_auto_ms: self.overflow_auto_ms,
         })

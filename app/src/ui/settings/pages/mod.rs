@@ -137,13 +137,6 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
         SettingsRoute::LookPlayback(tab) => {
             if tab == LookPlaybackTab::Components && ui.settings_ui.skins_library.get_untracked() {
                 skins::library(ui)
-            } else if tab == LookPlaybackTab::Components
-                && ui.settings_ui.skin_settings.get_untracked()
-            {
-                crate::ui::kit::sections((
-                    skins::skins(ui),
-                    collapsible_advanced(ui, "settings-advanced-title", skins::skins_advanced(ui)),
-                ))
             } else if let Some(id) =
                 open_component(ui).filter(|_| tab == LookPlaybackTab::Components)
             {
@@ -157,7 +150,10 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
                         collapsible_advanced(
                             ui,
                             "settings-advanced-title",
-                            components::components_advanced(ui),
+                            crate::ui::kit::sections((
+                                skins::skins_advanced(ui),
+                                components::components_advanced(ui),
+                            )),
                         ),
                     )),
                 };
@@ -225,9 +221,6 @@ pub fn title_key(_ui: Ui, route: SettingsRoute) -> &'static str {
 /// The component whose page is open in place of the Components list, while
 /// it is still in use.
 pub fn open_component(ui: Ui) -> Option<crate::windows::OverlayId> {
-    if ui.settings_ui.skin_settings.get() {
-        return None;
-    }
     ui.settings_ui
         .component
         .get()
@@ -242,9 +235,6 @@ pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(String, &'static str)> {
             if ui.settings_ui.skins_library.get_untracked() {
                 return Some((ui.now_t("skins-library"), "skins-library-back"));
             }
-            if ui.settings_ui.skin_settings.get_untracked() {
-                return Some((skins::current_name(ui), "components-back"));
-            }
             nana_ui::runtime::view::untrack(|| open_component(ui))
                 .map(|id| (component_name(ui, &id), "components-back"))
         }
@@ -256,7 +246,6 @@ pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(String, &'static str)> {
 pub fn close_subpage(ui: Ui, route: SettingsRoute) {
     if route.page() == Page::LookPlayback {
         ui.settings_ui.skins_library.set(false);
-        ui.settings_ui.skin_settings.set(false);
         ui.settings_ui.component.set(None);
     }
 }
@@ -270,13 +259,7 @@ pub fn actions(ui: Ui, route: SettingsRoute) -> Option<AnyView> {
                     Msg::PickFile(FileTarget::ImportSkin)
                 }));
             }
-            if ui.settings_ui.skin_settings.get_untracked() {
-                return None;
-            }
-            let open = nana_ui::runtime::view::untrack(|| open_component(ui));
-            open.is_none().then(|| {
-                crate::ui::kit::hstack((skins::library_button(ui), components::add_menu(ui)))
-            })
+            None
         }
         SettingsRoute::DanmakuHistory(DanmakuHistoryTab::ChatPanel) => {
             Some(tool(ui, ti::MESSAGES, "chat-open-panel", || {

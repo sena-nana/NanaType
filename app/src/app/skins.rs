@@ -169,21 +169,25 @@ impl App {
         // Bake the current personalisation into the copy.
         let mut over = TomlTable::new();
         let mut profile = self.settings.skin.personalizations.get(base).cloned();
-        // The profile's colours become the copy's own, so the copy carries
-        // the look on its own and its profile starts without them.
-        let o = &profile.as_ref().map(|p| p.overrides()).unwrap_or_default();
+        // The profile's surface, secondary and accent colours become the
+        // copy's own, so the copy carries the look on its own and its profile
+        // starts without them.
+        let palette = profile
+            .as_ref()
+            .map(|p| p.palette.clone())
+            .unwrap_or_default();
         if let Some(p) = profile.as_mut() {
-            p.name_color = None;
-            p.box_color = None;
-            p.accent = None;
+            p.palette.secondary = None;
+            p.palette.surface = None;
+            p.palette.accent = None;
         }
         let mut dialogue = TomlTable::new();
-        if let Some(c) = o.box_color {
+        if let Some(c) = palette.surface {
             let mut b = TomlTable::new();
             b.insert("color".into(), c.to_hex().into());
             dialogue.insert("box".into(), b.into());
         }
-        if let Some(c) = o.name_color {
+        if let Some(c) = palette.secondary {
             let mut p = TomlTable::new();
             p.insert("color".into(), c.to_hex().into());
             dialogue.insert("nameplate".into(), p.into());
@@ -191,7 +195,7 @@ impl App {
         if !dialogue.is_empty() {
             over.insert("dialogue".into(), dialogue.into());
         }
-        if let Some(c) = o.accent {
+        if let Some(c) = palette.accent {
             let mut ch = TomlTable::new();
             ch.insert("accent".into(), c.to_hex().into());
             over.insert("chrome".into(), ch.into());

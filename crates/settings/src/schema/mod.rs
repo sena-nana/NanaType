@@ -61,8 +61,9 @@ pub use skin::{
     MAX_SCENE_RULES, MAX_SKIN_PARAMS, MAX_SURFACES, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT,
     OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays,
     SKIN_FRAME_RATES, SKIN_PART_SCALE, SURFACE_DANMAKU, SURFACE_DISPLAY, SURFACE_HISTORY,
-    SURFACE_LYRICS, SceneCharacter, SceneOverlayConfig, SkinOverrides, SkinPersonalization,
-    SkinSettings, SpoutOutput, SurfacePersonalization, custom_surface_key, fit_output_size,
+    SURFACE_LYRICS, SceneCharacter, SceneOverlayConfig, SkinOverrides, SkinPalette,
+    SkinPersonalization, SkinSettings, SpoutOutput, SurfacePersonalization, custom_surface_key,
+    fit_output_size,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 16;

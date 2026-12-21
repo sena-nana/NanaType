@@ -186,14 +186,13 @@ impl OverlayId {
         match self.fixed_meta() {
             Some(meta) => Cow::Borrowed(meta.key),
             None => match self {
-                Self::Custom(id) => Cow::Owned(nanatype_settings::custom_surface_key(id)),
+                Self::Custom(id) => Cow::Owned(format!("custom.{id}")),
                 _ => unreachable!(),
             },
         }
     }
 
-    /// The skin profile key of this window's own text
-    /// ([`nanatype_settings::SkinPersonalization::surfaces`]).
+    /// The skin profile key of this window's own typography.
     pub fn surface_key(&self) -> Cow<'_, str> {
         self.key()
     }

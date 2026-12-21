@@ -126,9 +126,14 @@ fn component_list_opens_child_pages_with_explicit_window_and_output_switches() {
     for _ in 0..4 {
         session.flush().unwrap();
     }
-    // The list is navigation only: its rows open child pages, and the skin
-    // has its own page rather than a sibling Settings tab.
+    // Skin switching and its preview are inline; the component rows expand
+    // in place while their gear still opens the full settings page.
     let dump = session.accessibility_dump();
+    assert!(
+        dump.iter()
+            .any(|n| n.role == "combo-box" && n.label.as_deref() == Some("Current skin")),
+        "no inline current-skin selector"
+    );
     for name in ["Display", "History"] {
         let open = format!("Open {name} settings");
         assert!(
@@ -137,47 +142,25 @@ fn component_list_opens_child_pages_with_explicit_window_and_output_switches() {
             "no settings entry for {name:?}"
         );
     }
-    assert!(
-        dump.iter().any(|n| n
-            .agent_path
-            .as_deref()
-            .is_some_and(|p| p.ends_with("skin-settings-open"))),
-        "no way into the active skin's page"
-    );
-
-    let detail = Ui::new(
-        Arc::new(Settings::default()),
-        common::skin("nanatype.halo"),
-        Locale::EnUs,
-    );
-    detail
-        .settings_ui
-        .route
-        .set(settings::SettingsRoute::LookPlayback(
-            settings::LookPlaybackTab::Components,
-        ));
-    detail
-        .settings_ui
-        .component
-        .set(Some(nanatype::windows::OverlayId::Display));
-    let mut session =
-        common::session()
-            .themed(false)
-            .locale(Locale::EnUs)
-            .mount(1000, 1800, move || settings::settings_window(detail));
-    for _ in 0..4 {
-        session.flush().unwrap();
-    }
+    let header = dump
+        .iter()
+        .find(|n| n.role == "button" && n.label.as_deref() == Some("Display"))
+        .expect("no expandable Display row");
+    session.click_node(header.id).unwrap();
+    session.flush().unwrap();
     let dump = session.accessibility_dump();
-    let output = detail.now_t(if cfg!(target_os = "macos") {
+    let output = ui.now_t(if cfg!(target_os = "macos") {
         "output-syphon"
     } else {
         "output-spout"
     });
-    for name in [detail.now_t("windows-visible"), output] {
+    for name in [ui.now_t("windows-visible"), output] {
         assert!(
-            dump.iter()
-                .any(|n| n.role == "switch" && n.label.as_deref() == Some(name.as_str())),
+            dump.iter().any(|n| {
+                n.role == "switch"
+                    && n.label.as_deref() == Some(name.as_str())
+                    && n.bounds.height > 0.0
+            }),
             "no switch named {name:?}"
         );
     }

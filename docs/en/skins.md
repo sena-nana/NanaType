@@ -58,15 +58,13 @@ Each entry below is a separate skin package living in `crates/skin/builtin/<ID w
 
 The built-in skins are not compiled into the executable. They ship as a folder of the package: `runtime/resources/skins/` on Windows and Linux, `NanaType.app/Contents/Resources/skins/` on macOS, so changing one skin updates only its own files; the fonts they name are in `fonts/` beside it (see [fonts.md](fonts.md)). The package scripts copy `crates/skin/builtin`, leaving out SVG masters and dotfiles. A development build (`cargo run`, tests) reads `crates/skin/builtin` in the source tree; `NANATYPE_BUILTIN_SKINS` names another folder. The folder is read-only: it is read once at startup, not watched, and nothing is installed into or removed from it; your own skins go in the user skin folder. The default skin, Halo, also has a copy in the executable and cannot be deleted: with its folder or the whole `skins/` gone the program still starts and Halo is still there. Any other built-in skin whose folder is deleted simply leaves the library; reinstalling brings it back.
 
-**Settings › Look & Playback › Skins & components › Skin** draws the display box and the history together; beside it you adjust what the whole skin shares: its params, presets and accent color.
+**Settings › Look & Playback › Skins & components › Skin** draws the display box and the history together. **Skin settings** owns the skin's visual style: the body font family, the base palette (text, accent, surface and secondary colors), params and presets. The base palette is a component-independent set of four colors that every component draws from. Font size and line height belong to each component and are edited under **Look** on its page. The display component also keeps overflow, auto page turn, name plate visibility, name plate scale and box ornament scale there. Components cannot choose their own font family.
 
-Each component's own look is on its page: open it under **Settings › Look & Playback › Skins & components › Components**. The top of the page shows that component in the skin it uses; below, adjust the body font (dropdown), font size (number box), line height (slider) and text color (color picker). The display box also has the name plate color, box color, what happens when text overflows, auto page turn, and the name plate and box ornament scales. All of these are kept per skin: the same component in another skin uses that skin's settings. Window size is under the page's **Window** section.
-
-The **Switches** section at the top of a component page controls that component's window and its Spout2 / Syphon output. The input window is not a component; its visibility and always-on-top switches live under **Settings › General**.
+Expand a component under **In use** to control its window and Spout2 / Syphon output directly; the gear opens its page for content, preview and window settings. The input window is not a component; its visibility and always-on-top switches live under **Settings › General**.
 
 Changes show in the preview first; only **Save** writes them to that skin's personal configuration, and saving a different skin does not switch the skin in use.
 
-The controls start at the skin's defaults; setting a value back to the default makes it follow the skin again. **Reset to skin defaults** and **Discard changes** are icon buttons with tooltips; on a component's page reset clears only that component's settings, it also needs a save to take effect, and closing Settings throws away unsaved drafts.
+The controls start at the skin's defaults; setting a value back to the default makes it follow the skin again. **Reset to skin defaults** and **Discard changes** are icon buttons with tooltips; on the skin page reset clears the skin's visual style, font and params, while on a component page it clears that component's typography and display layout. Both need a save to take effect, and closing Settings throws away unsaved drafts.
 
 Personal configuration never modifies the skin's own files.
 
@@ -744,7 +742,7 @@ Gradients can't be drawn on borders; for a gradient border, place a decoration w
 
 Each box supports up to 4 unified `shadows` layers (outer shadows, outer glows via `dx = 0, dy = 0, blur > 0`, and inner borders/shadows via `inset = true`).
 
-Overriding **Box color** in Settings turns off the box's gradient, and overriding **Name plate color** turns off the nameplate's gradient, so the chosen color is visible.
+Overriding the palette's `surface` color in Settings turns off the primary surface's gradient, material and frame decoration; overriding `secondary` turns off its surface gradient, so the chosen color is visible.
 
 ## Fonts
 

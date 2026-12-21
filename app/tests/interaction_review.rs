@@ -750,7 +750,6 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
             ui.settings_ui
                 .route
                 .set(SettingsRoute::LookPlayback(LookPlaybackTab::Components));
-            ui.settings_ui.skin_settings.set(true);
             settings::settings_window(ui)
         },
     );

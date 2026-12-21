@@ -776,7 +776,6 @@ fn skin_preview_fits_settings_through_resizes() {
             false,
             SettingsRoute::LookPlayback(LookPlaybackTab::Components),
         );
-        f.ui.settings_ui.skin_settings.set(true);
         f.session.flush().unwrap();
         let skin = f.ui.display.skin.get_untracked();
         let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
@@ -808,8 +807,6 @@ fn live_preview_clock_runs_only_on_an_open_appearance_preview() {
         false,
         SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
-    assert!(!f.ui.chrome.live_preview.get());
-    f.ui.settings_ui.skin_settings.set(true);
     assert!(f.ui.chrome.live_preview.get());
     f.ui.settings_ui
         .route
@@ -1182,39 +1179,91 @@ fn merged_appearance_page_opens_the_skin_and_component_switches() {
         false,
         SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
-    assert!(titled(&f, "settings-subtab-skins").is_some());
-    assert!(titled(&f, "components-in-use").is_some());
-    let open_skin = f.keyed("skin-settings-open");
-    f.click(&open_skin);
-    f.session.flush().unwrap();
-    assert!(f.ui.settings_ui.skin_settings.get_untracked());
+    let skin_heading = titled(&f, "settings-subtab-skins").unwrap().bounds;
+    let library = f.keyed("skin-library-open").bounds;
+    assert!((skin_heading.y - library.y).abs() < 16.0);
+    assert!(library.x > skin_heading.x);
     assert!(f.keyed("skin-preview").bounds.height > 0.0);
+    let active = f.ui.chrome.settings.get_untracked().skin.id.clone();
+    let active_name =
+        f.ui.media
+            .skins
+            .get_untracked()
+            .iter()
+            .find(|row| row.id == active)
+            .expect("active skin row")
+            .name
+            .clone();
+    let select = f.find("combo-box", "skins-current");
+    f.click(&select);
+    f.session.flush().unwrap();
+    let option = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.role == "option" && !n.disabled && n.label.as_deref() != Some(active_name.as_str())
+        })
+        .expect("another enabled skin option");
+    let target_id =
+        f.ui.media
+            .skins
+            .get_untracked()
+            .iter()
+            .find(|row| Some(row.name.as_str()) == option.label.as_deref())
+            .expect("option's skin row")
+            .id
+            .clone();
+    f.click(&option);
+    f.apply_edits();
+    assert_eq!(f.ui.chrome.settings.get_untracked().skin.id, target_id);
 
-    let mut detail = Fixture::new(
-        Locale::ZhCn,
-        false,
-        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
-    );
-    detail
-        .ui
-        .settings_ui
-        .component
-        .set(Some(nanatype::windows::OverlayId::Display));
-    detail.session.flush().unwrap();
-    let output = if cfg!(target_os = "macos") {
+    let components_heading = titled(&f, "components-in-use").unwrap().bounds;
+    let add = f.keyed("components-add").bounds;
+    assert!((components_heading.y - add.y).abs() < 16.0);
+    assert!(add.x > components_heading.x);
+
+    let output_key = if cfg!(target_os = "macos") {
         "output-syphon"
     } else {
         "output-spout"
     };
-    let switch = detail.find("switch", output);
-    detail.click(&switch);
-    assert!(detail.messages().into_iter().any(|m| matches!(
-        m,
-        Msg::Settings(nanatype::msg::SettingsMsg::SetOutputEnabled {
-            target: nanatype::windows::OverlayId::Display,
-            enabled: true,
-        })
-    )));
+    let output_label = f.ui.now_t(output_key);
+    assert!(
+        !f.session.accessibility_dump().iter().any(|n| {
+            n.role == "switch"
+                && n.label.as_deref() == Some(output_label.as_str())
+                && n.bounds.height > 0.0
+        }),
+        "the output switch should stay collapsed"
+    );
+    let gear = f.reach(650.0, 480.0, |f| f.keyed("component-open-display"));
+    f.click(&gear);
+    f.session.flush().unwrap();
+    assert_eq!(
+        f.ui.settings_ui.component.get_untracked(),
+        Some(nanatype::windows::OverlayId::Display)
+    );
+    assert!(
+        f.ui.settings_ui
+            .component_expanded
+            .get_untracked()
+            .is_none()
+    );
+    f.ui.settings_ui.component.set(None);
+    f.session.flush().unwrap();
+
+    let display = f.reach(650.0, 480.0, |f| f.find("button", "windows-display"));
+    f.click(&display);
+    f.session.flush().unwrap();
+    let switch = f.reach(650.0, 480.0, |f| f.find("switch", output_key));
+    f.click(&switch);
+    f.apply_edits();
+    assert!(f.ui.chrome.settings.get_untracked().output.display.enabled);
+    assert_eq!(
+        f.ui.settings_ui.component_expanded.get_untracked(),
+        Some("display".into())
+    );
 }
 
 #[test]

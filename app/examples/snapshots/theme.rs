@@ -50,7 +50,6 @@ pub fn capture(scene: &Scene, out: &std::path::Path, ih: u32) {
         .set(settings::SettingsRoute::LookPlayback(
             settings::LookPlaybackTab::Components,
         ));
-    ui.settings_ui.skin_settings.set(true);
     shot(
         "settings-Skins",
         out,

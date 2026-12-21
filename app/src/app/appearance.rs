@@ -476,8 +476,6 @@ impl super::App {
             let (base, urls, default_overflow) = self.resolve_overlay_skin(override_id.as_deref());
             let profile = self.settings.skin.personalizations.get(&base.meta.id);
             let overflow_override = profile.and_then(|p| p.overflow);
-            // A component other than the two the skin styles itself draws
-            // the text it set for itself in this skin, if any.
             let own_text = profile
                 .filter(|_| !matches!(overlay, OverlayId::Display | OverlayId::History))
                 .and_then(|p| {
@@ -500,8 +498,6 @@ impl super::App {
                 ),
                 None => base,
             };
-            // The same look as before keeps its skin, so the window does not
-            // redraw for it.
             let skin = if surfaced {
                 before
                     .get(&overlay)
@@ -663,7 +659,7 @@ fn register_skin_fonts(
         .filter(|p| nanatype_skin::is_builtin_font(p))
         .collect();
     if let Some(p) = personalization {
-        for family in p.surfaces.values().filter_map(|s| s.font_family.as_ref()) {
+        if let Some(family) = p.font_family.as_ref() {
             if let Some(font) = crate::ui::preview::builtin_font_by_family(family) {
                 wanted.push(format!("builtin:{}", font.path));
             }

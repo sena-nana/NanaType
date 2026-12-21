@@ -1,7 +1,5 @@
-//! A component's look on its page: a sample of it in the skin it is drawn
-//! in, and the fields of that skin's profile that are this component's own
-//! (its text, and for the dialogue its colours, overflow and parts), saved
-//! with the skin's other settings.
+//! A component's preview and its own layout typography. Visual style and
+//! font family are edited once on the outer skin card.
 
 use nana_ui::runtime::view::{entity_ref, on_mount};
 use nana_ui::runtime::{SizeChanged, Stack};
@@ -20,44 +18,18 @@ fn skin_of(s: &Settings, id: &OverlayId) -> String {
         .to_owned()
 }
 
-/// Whether `id` draws a message log, so its text defaults to the skin's
-/// history text.
 fn draws_log(id: &OverlayId) -> bool {
     matches!(id, OverlayId::History | OverlayId::Danmaku)
 }
 
-/// Where the rest of a built-in component's look is set, as a link.
-fn elsewhere(ui: Ui, id: &OverlayId) -> Option<Row> {
-    let (hint, route, label) = match id {
-        OverlayId::Danmaku => (
-            "components-look-danmaku-hint",
-            SettingsRoute::DanmakuHistory(DanmakuHistoryTab::History),
-            "settings-subtab-history",
-        ),
-        OverlayId::Lyrics => (
-            "components-look-lyrics-hint",
-            SettingsRoute::Stream(StreamTab::Lyrics),
-            "settings-subtab-lyrics",
-        ),
-        _ => return None,
-    };
-    Some(crate::ui::kit::row_text(
-        ui.now_t(hint),
-        None,
-        super::super::history::page_link(ui, route, label),
-    ))
-}
-
-/// Back to the skin's own: the component's text, and for the dialogue its
-/// colours, overflow and parts.
 fn reset(d: &mut preview::Draft, surface: &str) {
     d.clear_pane(surface);
     if surface == nanatype_settings::SURFACE_DISPLAY {
-        d.clear_dialogue();
+        d.clear_display_layout();
     }
 }
 
-/// The sample and the look of component `id`.
+/// The sample of component `id`.
 pub(super) fn look(ui: Ui, id: OverlayId) -> AnyView {
     let key_id = id.clone();
     dynamic(
@@ -116,9 +88,8 @@ pub(super) fn look(ui: Ui, id: OverlayId) -> AnyView {
                 draws_log(&id),
             ))];
             if id == OverlayId::Display {
-                fields.push(block(preview::dialogue_fields(ui, &skin_id, &base)));
+                fields.push(block(preview::display_layout_fields(ui, &skin_id)));
             }
-            fields.extend(elsewhere(ui, &id));
             fields.push(block(preview::save_bar(
                 ui,
                 &skin_id,
@@ -127,20 +98,14 @@ pub(super) fn look(ui: Ui, id: OverlayId) -> AnyView {
                 reset,
                 Some(surface),
             )));
-            widget(
-                Stack::column(0.0)
-                    .gap_step(crate::ui::kit::gap::step::SECTION)
-                    .width(LengthSpec::Fill),
-            )
-            .entity_ref(root)
-            .key("component-look")
-            .children((
-                section(ui, "components-preview", vec![block(sample)]),
-                // The anchor sits on the card: a switch over views lays out
-                // no box of its own to scroll to.
-                anchor("component-look", section(ui, "components-look", fields)),
-            ))
-            .into_any()
+            widget(Stack::column(0.0).width(LengthSpec::Fill))
+                .entity_ref(root)
+                .key("component-look")
+                .children((
+                    section(ui, "components-preview", vec![block(sample)]),
+                    anchor("component-look", section(ui, "components-look", fields)),
+                ))
+                .into_any()
         },
     )
     .into_any()
