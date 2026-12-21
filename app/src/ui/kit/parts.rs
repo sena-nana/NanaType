@@ -486,16 +486,14 @@ pub fn color_field(
     })
 }
 
-/// Unified settings link button, placed in a popover card's top-right corner.
+/// Unified filled settings button, placed in a popover card's top-right corner.
 pub fn settings_link_button(
     label: String,
     on_click: impl Fn(&mut nana_ui::runtime::ViewContext<'_, Button>) + Send + 'static,
 ) -> El<Button> {
     widget(
         Button::new(label)
-            .icon(ti::EXTERNAL_LINK)
-            .icon_size(super::tokens::icon::SM)
-            .kind(ButtonKind::Ghost)
+            .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
     .on_cx(move |_, _: &Activate, cx| on_click(cx))

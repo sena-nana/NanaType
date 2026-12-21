@@ -347,15 +347,21 @@ impl CardHead {
         self
     }
 
-    /// The way to the card's full settings, after its other actions: a gear
-    /// labelled `label` that closes the popup and sends `msg`.
+    /// The way to the card's full settings, after its other actions: a filled
+    /// text button labelled `label` that closes the popup and sends `msg`.
     pub(in crate::ui) fn settings(
         self,
         key: &'static str,
         label: String,
         msg: impl Fn() -> Msg + Send + 'static,
     ) -> Self {
-        self.action(head_action(key, ti::SETTINGS, label, true, msg))
+        self.action(
+            kit::settings_link_button(label, move |cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(msg());
+            })
+            .key(key),
+        )
     }
 
     fn view(self, key: &'static str) -> AnyView {
@@ -597,5 +603,58 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn card_head_settings_is_a_filled_text_button() {
+        let id = DocumentId::new(1).unwrap();
+        let mut document = RuntimeDocument::new(id);
+        document
+            .context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        document
+            .context_mut()
+            .mount_view_root(id, || {
+                card_frame(
+                    "test-card",
+                    CardHead::new(ti::ADJUSTMENTS, "Quick Settings".into()).settings(
+                        "test-open-settings",
+                        "Open full settings".into(),
+                        || Msg::Window(WindowMsg::OpenSettings),
+                    ),
+                    widget(Stack::row(0.0)).into_any(),
+                )
+            })
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(document, 440, 120).unwrap();
+        session.flush().unwrap();
+
+        let button = session
+            .accessibility_dump()
+            .into_iter()
+            .find(|node| {
+                node.agent_path
+                    .as_deref()
+                    .is_some_and(|path| path.rsplit('/').next() == Some("test-open-settings"))
+            })
+            .expect("missing settings button");
+        assert_eq!(button.role, "button");
+        assert_eq!(button.label.as_deref(), Some("Open full settings"));
+        assert!(
+            button.bounds.width > button.bounds.height,
+            "settings action should be a text button: {:?}",
+            button.bounds
+        );
+        let style = session
+            .document()
+            .context()
+            .world()
+            .computed_style(nana_ui::runtime::StableNodeId::new(button.id).unwrap())
+            .expect("missing settings button style");
+        assert!(
+            style.background.is_some(),
+            "settings text button should have a filled background"
+        );
     }
 }
