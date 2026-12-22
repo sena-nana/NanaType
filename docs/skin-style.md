@@ -150,6 +150,8 @@ nana-dialogue[part="box"] {
 ## 迁移原则
 
 - 不保留 v1 兼容分支、`[components.*]` 或旧 `KitComponentStyle` 运行路径。
+- 调色板可以省略 `text_on_accent`、`text_muted` 与 `surface_subtle`：宿主从参数代入后的 `accent`、`text`、`surface`、`border` 推导，换预设时文字对比度随之更新。写了就以写的为准。
+- Skin Kit 各变体（`accent`、`warning` 等）的基准外观由宿主样式表 `crates/skin/src/kit_variants.rs` 提供，皮肤只写与之不同的部分。
 - 28 套内置皮肤、内置模板和示例包全部迁移到 `.ntcss` 与新 WGSL 绑定方式。
 - 绘制只走 `skin.ntcss`；已迁移的 TOML 视觉表出现即报错，不用适配器保留双路径。宿主推算对比度、事件行配色与窗口排版所需的颜色和尺寸由 `crates/skin/src/look.rs` 从解析后的样式读回，清单里不再有第二份；去向见 [Part 契约 §12](skin-parts.md)。
 - 样式表只写与已有规则不同的声明：变体、`@media` 和 `[data-*]` 规则不重复基础规则，条件相同的规则合并为一条。

@@ -109,14 +109,6 @@ pub(crate) struct LoweredResult {
     pub design_system: Option<Table>,
 }
 
-fn contrasting_text(bg: Rgba8) -> Rgba8 {
-    if bg.luminance() > 0.42 {
-        Rgba8::rgb(24, 24, 28)
-    } else {
-        Rgba8::WHITE
-    }
-}
-
 /// Derive a complete [`DesignSystem`] from the look of a [`Skin`]: what stands
 /// underneath its `[design_system]`, if it has one.
 pub fn lower_design_system(skin: &Skin) -> DesignSystem {
@@ -181,7 +173,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
         border,
         text: d.text.color,
         text_muted,
-        text_on_accent: contrasting_text(accent),
+        text_on_accent: accent.ink(),
         success: base_pal.success,
         warning: base_pal.warning,
         danger: base_pal.danger,
@@ -636,6 +628,7 @@ fn apply_ds_options(ds: &mut DesignSystem, options: &SkinLoweringOptions) {
     }
     if let Some(c) = options.accent {
         ds.palette.accent = c;
+        ds.palette.text_on_accent = c.ink();
     }
     let p = &options.display_text;
     if let Some(v) = p.text_size {
@@ -753,6 +746,20 @@ pub(crate) fn design_system_of(
         Some(table) => resolve_design_system_table(&derived, table, diags),
         None => derived,
     };
+    if let Some(named) = authored.and_then(|table| table.get("palette")?.as_table()) {
+        // The colours a palette names may be params. The shades it leaves out
+        // follow whatever those resolve to.
+        let palette = &mut ds.palette;
+        if !named.contains_key("text_on_accent") {
+            palette.text_on_accent = palette.accent.ink();
+        }
+        if !named.contains_key("text_muted") {
+            palette.text_muted = palette.text.mix(palette.surface.with_alpha(255), 0.28);
+        }
+        if !named.contains_key("surface_subtle") {
+            palette.surface_subtle = palette.surface.mix(palette.border, 0.24);
+        }
+    }
     apply_ds_options(&mut ds, options);
     ds
 }

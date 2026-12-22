@@ -32,6 +32,7 @@ pub fn user_style(options: &SkinLoweringOptions) -> Option<StyleSourceFile> {
         ":root",
         [
             color("--accent", options.accent),
+            color("--text-on-accent", options.accent.map(Rgba8::ink)),
             color("--surface", options.box_color),
             color("--text", text_color),
         ],

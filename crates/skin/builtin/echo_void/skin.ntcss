@@ -12,62 +12,56 @@
 
 nana-badge[part="surface"] {
   background-color: #90909022;
-  border-color: var(--border);
   border-width: 0px;
-  border-style: solid;
   border-radius: 0px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36), text-color(var(--text)), text-size(16px));
-  padding: 3px 8px 3px 8px;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
+  padding: 3px 8px;
 }
 
 nana-badge {
-  padding: 3px 8px 3px 8px;
+  padding: 3px 8px;
   gap: 4px;
 }
 
 nana-badge[part="label"] {
   font-family: var(--font-body);
   font-weight: 400;
-  color: #202124;
+  color: var(--text);
   font-size: 13px;
   line-height: 1.2;
-  letter-spacing: 0px;
-  opacity: 1;
 }
 
 nana-divider[part="surface"] {
   background-color: var(--border);
-  border-color: #00000000;
   border-width: 0px;
-  border-style: solid;
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(8px 8px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.72), text-color(var(--text)), text-size(16px));
-  padding: 0px 0px 0px 0px;
+  -nt-decor: decor(anchor(center), size(8px 8px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.72));
+  padding: 0px;
 }
 
 nana-divider {
-  padding: 0px 0px 0px 0px;
+  padding: 0px;
   gap: 8px;
   min-height: 1px;
 }
 
 nana-dialogue[part="box"] {
-  border-color: #cbe0ef;
+  border-color: var(--border);
 }
 
 nana-dialogue[part="content"] {
-  padding: 52px 173px 44px 173px;
+  padding: 52px 173px 44px;
 }
 
 @media (orientation: landscape) {
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(anchor(bottom-left), offset(169px -8px), size(46px 22px), radius(0px), opacity(1), text("SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(228px -8px), size(48px 22px), radius(0px), opacity(1), text("LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(289px -8px), size(62px 22px), radius(0px), opacity(1), text("Q.SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(364px -8px), size(64px 22px), radius(0px), opacity(1), text("Q.LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(441px -8px), size(52px 22px), radius(0px), opacity(1), text("« ‹ › »"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(506px -8px), size(78px 22px), radius(0px), opacity(1), text("HISTORY"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
-    -nt-decor: decor(anchor(bottom-left), offset(597px -8px), size(18px 22px), radius(0px), opacity(1), text("✕"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(169px -8px), size(46px 22px), text("SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(228px -8px), size(48px 22px), text("LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(289px -8px), size(62px 22px), text("Q.SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(364px -8px), size(64px 22px), text("Q.LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(441px -8px), size(52px 22px), text("« ‹ › »"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(506px -8px), size(78px 22px), text("HISTORY"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(597px -8px), size(18px 22px), text("✕"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
   }
 }
 
@@ -79,9 +73,7 @@ nana-dialogue[part="content"] {
   nana-dialogue[data-single-line="false"][part="box"] {
     background-color: #00000000;
     border-width: 0px;
-    border-style: solid;
     border-radius: 0px;
-    -nt-material: none;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
@@ -90,9 +82,7 @@ nana-dialogue[part="content"] {
     background-color: #00000000;
     border-color: #00000000;
     border-width: 0px;
-    border-style: solid;
     border-radius: 0px;
-    box-shadow: none;
   }
 
   nana-dialogue[data-single-line="false"][part="portrait"] {
@@ -112,25 +102,21 @@ nana-dialogue[part="content"] {
 }
 
 nana-dialogue[data-single-line="true"][part="content"] {
-  padding: 8px 20px 8px 20px;
+  padding: 8px 20px;
 }
 
 nana-dialogue[data-single-line="true"][part="box"] {
   background-color: #00000000;
   border-width: 0px;
-  border-style: solid;
   border-radius: 0px;
-  margin: 0px 0px 0px 0px;
-  -nt-material: none;
+  margin: 0px;
 }
 
 nana-dialogue[data-single-line="true"][part="nameplate-surface"] {
   background-color: #00000000;
   border-color: #00000000;
   border-width: 0px;
-  border-style: solid;
   border-radius: 0px;
-  box-shadow: none;
 }
 
 nana-dialogue[data-single-line="true"][part="portrait"] {
@@ -144,24 +130,20 @@ nana-dialogue[data-single-line="true"][part="portrait"] {
 
 @media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 40px 16px 16px 16px;
+    padding: 40px 16px 16px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
     background-color: #00000000;
     border-width: 0px;
-    border-style: solid;
     border-radius: 0px;
-    -nt-material: none;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     background-color: #00000000;
     border-color: #00000000;
     border-width: 0px;
-    border-style: solid;
     border-radius: 0px;
-    box-shadow: none;
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
@@ -183,13 +165,13 @@ nana-dialogue[data-single-line="true"][part="portrait"] {
 
 @media (max-width: 200px) and (max-height: 140px) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 12px 10px 12px 10px;
+    padding: 12px 10px;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 4px;
     padding-inline: 10px;
-    background-color: #888888;
+    background-color: var(--accent);
     border-radius: 10px;
   }
 
@@ -211,11 +193,9 @@ nana-dialogue[data-single-line="true"][part="portrait"] {
 nana-dialogue[part="body"] {
   font-family: var(--font-body);
   font-weight: 400;
-  color: #202124;
+  color: var(--text);
   font-size: 27px;
   line-height: 1.4;
-  letter-spacing: 0px;
-  opacity: 1;
 }
 
 nana-dialogue[part="nameplate-surface"] {
@@ -226,11 +206,9 @@ nana-dialogue[part="nameplate-surface"] {
 nana-dialogue[part="nameplate-text"] {
   font-family: var(--font-name);
   font-weight: 400;
-  color: #202124;
+  color: var(--text);
   font-size: 27px;
   line-height: 1;
-  letter-spacing: 0px;
-  opacity: 1;
 }
 
 nana-dialogue[part="continue"] {
@@ -243,20 +221,18 @@ nana-dialogue[part="continue"] {
 
 nana-history[part="panel"] {
   background-color: #00000000;
-  border-color: #cbe0ef;
   border-width: 0px;
-  border-style: solid;
   border-radius: 0px;
-  margin: 0px 0px 0px 0px;
+  margin: 0px;
 }
 
 nana-history[part="list"] {
-  padding: 12px 12px 12px 12px;
+  padding: 12px;
   row-gap: 9px;
 }
 
 nana-history[part="bubble"] {
-  padding: 0px 0px 0px 0px;
+  padding: 0px;
 }
 
 nana-history[part="body"] {
@@ -265,12 +241,10 @@ nana-history[part="body"] {
   color: #000000;
   font-size: 18px;
   line-height: 1.4;
-  letter-spacing: 0px;
-  opacity: 1;
 }
 
 nana-history[part="time"] {
-  color: #888888;
+  color: var(--text-muted);
   font-size: 15px;
 }
 
@@ -284,11 +258,11 @@ nana-history[part="name-text"] {
 }
 
 nana-history[part="event-icon"] {
-  color: #888888;
+  color: var(--text-muted);
 }
 
 nana-history[data-event="member"][part="bubble"] {
-  background-color: #888888;
+  background-color: var(--accent);
   border-radius: 2px;
   padding: 8px 12px;
 }
@@ -310,7 +284,7 @@ nana-history[data-event="member"][part="event-icon"] {
 
 nana-history[data-event="super_chat"][part="bubble"] {
   background-color: #ffffff;
-  border-color: #888888;
+  border-color: var(--accent);
   border-width: 1px;
   border-radius: 2px;
   padding: 8px 12px;

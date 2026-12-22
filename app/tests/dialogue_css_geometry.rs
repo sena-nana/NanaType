@@ -49,6 +49,7 @@ fn mount(
     document.context_mut().mount_view_root(id, view).unwrap();
     let mut session = RuntimeAgentSession::new(document, viewport.0, viewport.1).unwrap();
     session.set_clear(Some([0.0; 4]));
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session
 }
 
@@ -547,4 +548,164 @@ fn a_skin_without_line_states_asks_for_no_frames_of_its_own() {
         .track
         .see(stage.display.display.get_untracked(), 0);
     assert!(!nanatype::ui::dialogue::frame_demand(stage, 1_100).tick_clock);
+}
+
+/// The skins whose box answers the line: it changes while a line types and as
+/// it leaves, and a `transition` eases it there rather than jumping. Measured
+/// on coverage alone, which the lettering inside the box does not touch.
+#[test]
+fn builtin_boxes_move_with_the_line() {
+    fn coverage(pixels: &[u8]) -> f64 {
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f64::from(p[3]))
+            .sum()
+    }
+    /// The height the sheet's weight rests at, from the top of the window.
+    fn depth(pixels: &[u8]) -> f64 {
+        let moment: f64 = pixels
+            .as_chunks::<{ 640 * 4 }>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(y, row)| y as f64 * coverage(row))
+            .sum();
+        moment / coverage(pixels)
+    }
+    // Each measure falls from typing to settled to exiting.
+    type Measure = fn(&[u8]) -> f64;
+    let skins: [(&str, bool, Measure); 3] = [
+        ("terminal", false, coverage),
+        ("bubble", true, coverage),
+        ("love_letter", true, |pixels| -depth(pixels)),
+    ];
+    for (id, eases, measure) in skins {
+        let skin = common::skin(&format!("nanatype.{id}"));
+        let viewport = (640, 240);
+        let ui = display_ui(skin, false);
+        let stage = ui.stage;
+        let show = |edit: &dyn Fn(&mut DisplayView)| {
+            let mut view = (*stage.display.display.get_untracked()).clone();
+            edit(&mut view);
+            view.revision += 1;
+            stage.display.display.set(Arc::new(view));
+        };
+        stage.display.now.set(1_000);
+        show(&|view| {
+            view.reveal = Reveal {
+                visible_from: 0,
+                shown: 0,
+                hidden_from: 5,
+                segment: Some(SegmentReveal {
+                    origin_ms: 1_000,
+                    start: 0,
+                    reveal_ms: vec![0, 100, 200, 300, 400].into(),
+                }),
+                unit_times: None,
+            };
+        });
+        let mut session = mount(viewport, move || dialogue_box(stage, Source::Display));
+        let mut clock = Duration::ZERO;
+        let mut frame = |advance: u64| {
+            clock += Duration::from_millis(advance);
+            session.flush().unwrap();
+            session
+                .document_mut()
+                .context_mut()
+                .advance_animations(clock);
+            session.document_mut().sync_presentation_clock(clock);
+            session.flush().unwrap();
+            session.screenshot_rgba().unwrap().1
+        };
+        // The artwork decodes off the UI thread.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while coverage(&frame(0)) < 5e6 {
+            assert!(std::time::Instant::now() < deadline, "{id}: no artwork");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let typing = frame(1_000);
+        stage.display.now.set(4_000);
+        frame(0);
+        let easing = frame(90);
+        let settled = frame(1_000);
+        show(&|view| {
+            view.exit = Some(DisplayExit::Fade {
+                at_ms: 4_000,
+                ms: 60_000,
+            });
+        });
+        frame(0);
+        let exiting = frame(1_000);
+        let [t, e, s, x] = [&typing, &easing, &settled, &exiting].map(|p| measure(p));
+        assert!(t > s && s > x, "{id}: {t} > {s} > {x}");
+        if eases {
+            assert!(t > e && e > s, "{id} eases: {t} > {e} > {s}");
+        }
+    }
+}
+
+/// The box's transform and opacity take the whole frame, once.
+#[test]
+fn the_box_transform_and_opacity_apply_once() {
+    let viewport = (320, 160);
+    let plain =
+        r##"nana-dialogue[part="box"] { background: #ff0000; border-width: 0; box-shadow: none; "##;
+    for source in [Source::Display, Source::Preview] {
+        let render = |more: &str| {
+            let skin = skin(&format!("{plain}{more} }}"), None);
+            match source {
+                Source::Display => display_pixels(skin, viewport, false),
+                Source::Preview => preview_pixels(skin, viewport),
+            }
+        };
+        let at = |pixels: &[u8]| bounds(pixels, viewport.0, |p| p[0] > 60 && p[1] < 40).unwrap();
+        let still = at(&render(""));
+        let moved = at(&render("transform: translate(10px, 0);"));
+        assert!(
+            near(i64::from(moved.min_x), i64::from(still.min_x) + 10, 1),
+            "{source:?}: {still:?} -> {moved:?}"
+        );
+        let faded = render("opacity: 0.5;");
+        let center = ((viewport.1 / 2 * viewport.0 + viewport.0 / 2) * 4) as usize;
+        let alpha = faded[center + 3];
+        assert!(near(i64::from(alpha), 128, 3), "{source:?}: {alpha}");
+    }
+}
+
+/// `background-color` eases on the box itself.
+#[test]
+fn the_box_background_eases() {
+    let skin = skin(
+        r##"
+nana-dialogue[part="box"] { background-color: #00ff00; transition: background-color 400ms linear; }
+nana-dialogue[data-overflowing="true"][part="box"] { background-color: #ff0000; }
+"##,
+        None,
+    );
+    let viewport = (320, 160);
+    let stage = display_ui(skin, false).stage;
+    let mut session = mount(viewport, move || dialogue_box(stage, Source::Display));
+    let mut clock = Duration::ZERO;
+    let mut center = |advance: u64| {
+        clock += Duration::from_millis(advance);
+        session.flush().unwrap();
+        session
+            .document_mut()
+            .context_mut()
+            .advance_animations(clock);
+        session.document_mut().sync_presentation_clock(clock);
+        session.flush().unwrap();
+        let at = ((viewport.1 / 2 * viewport.0 + viewport.0 / 2) * 4) as usize;
+        let pixels = session.screenshot_rgba().unwrap().1;
+        [pixels[at], pixels[at + 1]]
+    };
+    center(0);
+    assert_eq!(center(1_000), [0, 255]);
+    stage.display.text_overflowing.set(true);
+    center(0);
+    let [red, green] = center(200);
+    assert!(red > 40 && green > 40, "halfway: {red} {green}");
+    assert_eq!(center(1_000), [255, 0]);
 }

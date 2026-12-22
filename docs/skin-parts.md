@@ -299,6 +299,18 @@ The host only tracks a live state (`presence`, `phase`, `entrance`, `exit`,
 | `data-layer` | `below`, `above` | decor | Layer relative to its host part. |
 | `data-when` | `always`, `speaker`, `display` | decor | Host visibility condition. |
 
+`transition` on `box` eases `transform` (the whole frame moves, name plate and
+ornaments included) and `background-color` between these states. Shadows,
+borders and `opacity` switch at once, and so do the other parts, which are
+rebuilt when a state they follow changes. The built-in `love_letter`, `bubble`
+and `terminal` show the pattern:
+
+```css
+nana-dialogue[part="box"] { transition: transform 260ms ease-out; }
+nana-dialogue[data-phase="typing"][part="box"] { transform: scale(1.012); }
+nana-dialogue[data-phase="exiting"][part="box"] { transform: scale(0.985); }
+```
+
 When `data-single-line="true"`, the host suppresses nameplate, portrait, tail,
 and reply as content policy. A skin cannot opt them back in.
 

@@ -245,9 +245,14 @@ pub fn frame(
     capture_env: &str,
 ) -> Vec<u8> {
     ui.display.now.set(now);
+    // Both clocks, as the host drives them: a transition that starts in this
+    // frame starts now, not at zero.
+    let elapsed = Duration::from_millis(elapsed);
     session
         .document_mut()
-        .sync_presentation_clock(Duration::from_millis(elapsed));
+        .context_mut()
+        .advance_animations(elapsed);
+    session.document_mut().sync_presentation_clock(elapsed);
     clock::capture_at(now, || {
         let (size, rgba) = session.screenshot_rgba().unwrap();
         if let Ok(dir) = std::env::var(capture_env) {

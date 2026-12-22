@@ -177,13 +177,16 @@ pub fn compile_style(
         variables,
         ..StyleCompileOptions::default()
     };
-    // The user's sheet comes first so that its layer is the first one; the
-    // budget stays the author's.
-    let mut cascade = Vec::with_capacity(sources.len() + 1);
+    // The user's sheet comes first so that its layer is the first one, then the
+    // host's variants for the skin to refine; the budget stays the author's.
+    let mut cascade = Vec::with_capacity(sources.len() + 2);
     if let Some(user) = inputs.user {
-        options.budget.max_stylesheet_bytes += user.css.len() + 1;
-        options.budget.max_rules += user.css.matches('{').count();
         cascade.push(user.clone());
+    }
+    cascade.extend(crate::kit_variants::kit_variants(sources));
+    for host in &cascade {
+        options.budget.max_stylesheet_bytes += host.css.len() + 1;
+        options.budget.max_rules += host.css.matches('{').count();
     }
     cascade.extend_from_slice(sources);
     match CompiledSkinStyle::compile_sources(

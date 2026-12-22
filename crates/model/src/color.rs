@@ -67,6 +67,21 @@ impl Rgba8 {
         let (a, b) = (self.luminance(), other.luminance());
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
+
+    /// The foreground that reads best on `self`: the dark ink or white,
+    /// whichever has the higher contrast ratio. Mid-tone backgrounds where the
+    /// soft ink cannot reach 4.5:1 fall back to pure black, which always can.
+    pub fn ink(self) -> Self {
+        let ink = Self::rgb(16, 22, 32);
+        let (dark, light) = (ink.contrast(self), Self::WHITE.contrast(self));
+        if dark < light {
+            Self::WHITE
+        } else if dark >= 4.5 {
+            ink
+        } else {
+            Self::BLACK
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

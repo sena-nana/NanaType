@@ -2219,6 +2219,9 @@ fn render_skin_template_scaled(
     ((size.width, size.height), rgba, nodes)
 }
 
+/// Skins that set the line straight on the stream.
+const BOXLESS_SKINS: [&str; 3] = ["nanatype.echo_void", "nanatype.sonnet", "nanatype.subtitle"];
+
 #[test]
 fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components() {
     use nanatype_pkg::SKIN_SCHEMA;
@@ -2287,8 +2290,27 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             compatible_count += 1;
             rendered_pairs += 1;
 
-            let (size, rgba, _) =
-                render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, gallery_scale);
+            // The text alone would pass for a picture with its box missing.
+            let boxed = [TEMPLATE_DIALOGUE, TEMPLATE_SUBTITLE_LINE].contains(&tmpl_id.as_str())
+                && !BOXLESS_SKINS.contains(&entry.id.as_str());
+            // Artwork decodes off the UI thread and may miss the first picture.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let (size, rgba) = loop {
+                let (size, rgba, _) =
+                    render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, gallery_scale);
+                let pixels = rgba.as_chunks::<4>().0;
+                let solid = pixels.iter().filter(|px| px[3] > 100).count();
+                if !boxed || solid * 5 > pixels.len() * 2 {
+                    break (size, rgba);
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{} / {tmpl_id} lost its box: {solid} of {} pixels are painted",
+                    entry.id,
+                    pixels.len()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            };
             if let Ok(dir) = std::env::var(GALLERY_ENV) {
                 let dir = std::path::Path::new(&dir);
                 std::fs::create_dir_all(dir).unwrap();

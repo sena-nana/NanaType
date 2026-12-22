@@ -3052,9 +3052,7 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         // untinted slot text inherits the component's resolved body style.
         let slot_ctx =
             if component == nanatype_template::KitComponent::NanaBadge || kp.variant.is_some() {
-                let body = kit_ctx
-                    .resolve_component(component, kp.density, kp.variant.as_deref())
-                    .body;
+                let body = kit_ctx.slot_text(component, kp.density, kp.variant.as_deref());
                 RenderCtx {
                     slot_text: Some(Arc::new(body)),
                     style_parents: Arc::clone(&slot_parents),

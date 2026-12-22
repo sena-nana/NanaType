@@ -2323,6 +2323,18 @@ struct RowCssParts {
     event_badge: StylePatch,
 }
 
+/// Colours one line of an event after the cascade: `ink` where the platform's
+/// colour fills the row, else the sheet's own colour as long as it reads.
+fn set_event_ink(look: &EventLook, platform: bool, ink: Rgba8, style: &mut NodeStyle) {
+    let layout = Arc::make_mut(&mut style.layout);
+    let own = layout.paint_colors.color.map(super::style_runtime::rgba8);
+    let color = match own.filter(|_| !platform) {
+        Some(own) => look.legible(own),
+        None => ink,
+    };
+    layout.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(color)));
+}
+
 /// What every part of one row draws from.
 struct RowScope {
     data: RowData,
@@ -2538,11 +2550,9 @@ impl RowScope {
             if let Some((card_name, card_time)) = &mut card_styles {
                 apply_node_text_style(&skin, &css.name_text, card_name);
                 apply_node_text_style(&skin, &css.time, card_time);
-                if let Some(look) = look.as_ref().filter(|_| platform.ink) {
-                    for (style, color) in [(card_name, look.name), (card_time, look.text)] {
-                        Arc::make_mut(&mut style.layout).paint_colors.color =
-                            Some(nana_ui_core::PaintColor::srgb(c(color)));
-                    }
+                if let Some(look) = look.as_ref() {
+                    set_event_ink(look, platform.ink, look.name, card_name);
+                    set_event_ink(look, platform.ink, look.text, card_time);
                 }
             }
             if !css.name_surface.is_empty() {
@@ -3139,10 +3149,7 @@ impl RowScope {
             l.flex_shrink = Some(0.0);
         }
         apply_node_text_style(&self.data.skin, &self.paint.css.event_icon, &mut style);
-        if self.paint.platform.ink {
-            Arc::make_mut(&mut style.layout).paint_colors.color =
-                Some(nana_ui_core::PaintColor::srgb(c(look.icon)));
-        }
+        set_event_ink(look, self.paint.platform.ink, look.icon, &mut style);
         Some(widget(Text::new(glyph).decorative().style(style)).into_any())
     }
 
@@ -3164,10 +3171,14 @@ impl RowScope {
             apply_node_text_style(&self.data.skin, &css.text_only(), &mut text_style);
         }
         let platform = self.paint.platform.badge;
-        if platform {
-            Arc::make_mut(&mut text_style.layout).paint_colors.color =
-                Some(nana_ui_core::PaintColor::srgb(c(lettering)));
-        }
+        // Each is chosen against the plate it stands on.
+        let lettering = if platform {
+            lettering
+        } else {
+            look.own_lettering
+        };
+        Arc::make_mut(&mut text_style.layout).paint_colors.color =
+            Some(nana_ui_core::PaintColor::srgb(c(lettering)));
         let mut base_surface = Surface {
             fill: Some(c(plate)),
             radii: [BADGE_RADIUS; 4],
@@ -3268,8 +3279,12 @@ impl RowScope {
                         base.size *= scale.clamp(0.3, 3.0);
                     }
                 }
-                if let Some(look) = body_look.as_ref().filter(|_| platform_ink) {
-                    base.color = look.text;
+                if let Some(look) = body_look.as_ref() {
+                    base.color = if platform_ink {
+                        look.text
+                    } else {
+                        look.legible(base.color)
+                    };
                 }
                 let dressed = body_look.as_ref().map(|look| look.dress(row.doc()));
                 let doc = dressed.as_ref().unwrap_or_else(|| row.doc());
@@ -3288,14 +3303,14 @@ impl RowScope {
                 } else {
                     let patch = body_patch.clone();
                     let urls = body_urls.clone();
-                    let ink = base.color;
+                    let ink = body_look.is_some().then_some(base.color);
                     widget(
                         Stack::column(0.0)
                             .width(LengthSpec::Fill)
                             .with_layout(move |layout| {
                                 super::style_runtime::apply_style_ops_to_layout(&patch, layout);
                                 super::style_runtime::rewrite_layout_asset_urls(layout, &urls);
-                                if platform_ink {
+                                if let Some(ink) = ink {
                                     layout.paint_colors.color =
                                         Some(nana_ui_core::PaintColor::srgb(c(ink)));
                                 }

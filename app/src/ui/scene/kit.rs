@@ -239,6 +239,25 @@ impl KitContext {
         resolved
     }
 
+    /// The text style untinted slot content of `component` inherits: that of
+    /// the part the component would set its own text in.
+    pub fn slot_text(
+        &self,
+        component: KitComponent,
+        density: KitDensity,
+        variant: Option<&str>,
+    ) -> TextStyleSpec {
+        let mut text = self.resolve_component(component, density, variant).body;
+        let part = match component {
+            KitComponent::NanaBadge => "label",
+            KitComponent::NanaFrame => "content",
+            _ => "body",
+        };
+        self.css_patch(component, part, density, variant, &[])
+            .apply_to_text(&mut text);
+        text
+    }
+
     pub fn css_patch(
         &self,
         component: KitComponent,
@@ -1978,6 +1997,16 @@ pub fn render_kit_component(
         .flatten();
     let mut effective = props.clone();
     root_patch.apply_to_layout(&mut effective.layout);
+    // A skin's `min-height` is a meter's or rule's default thickness; the one
+    // a template asks for replaces it.
+    if props.thickness.is_some()
+        && matches!(
+            component,
+            KitComponent::NanaProgress | KitComponent::NanaDivider
+        )
+    {
+        effective.layout.min_height = props.layout.min_height;
+    }
     let rendered = match component {
         KitComponent::NanaFrame => render_nana_frame(ctx, &effective, slots),
         KitComponent::NanaPanel => render_nana_panel(ctx, &effective, slots),
@@ -4551,6 +4580,32 @@ nana-stat[part="value"] {
                 "missing v2-styled label `{expected}` in {labels:?}"
             );
         }
+    }
+
+    #[test]
+    fn slot_text_takes_the_style_of_the_part_it_replaces() {
+        let skin = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load("nanatype.crayon")
+            .unwrap()
+            .skin;
+        let ctx = KitContext::new(skin);
+        let badge = |variant| ctx.slot_text(KitComponent::NanaBadge, KitDensity::Normal, variant);
+        let patch = |variant| {
+            ctx.css_patch(
+                KitComponent::NanaBadge,
+                "label",
+                KitDensity::Normal,
+                variant,
+                &[],
+            )
+        };
+        for variant in [None, Some("accent")] {
+            let mut label = TextStyleSpec::default();
+            patch(variant).apply_to_text(&mut label);
+            assert_eq!(badge(variant).size, label.size);
+            assert_eq!(badge(variant).color, label.color);
+        }
+        assert_ne!(badge(None).color, badge(Some("accent")).color);
     }
 
     #[test]

@@ -466,4 +466,10 @@ border = "#334155"
         resolved.effective_design_system().palette.accent,
         Rgba8::rgb(0x33, 0x66, 0x99)
     );
+
+    // An ink the palette leaves out reads on the accent the param chose.
+    let ink = |skin: &crate::PreparedSkin| skin.effective_design_system().palette.text_on_accent;
+    assert_eq!(ink(&resolved), Rgba8::WHITE);
+    let (pale, _) = resolve_params(skin, &values(&[("accent_color", text("#ffe0a0"))]), APP);
+    assert_eq!(ink(&pale), Rgba8::rgb(0xff, 0xe0, 0xa0).ink());
 }

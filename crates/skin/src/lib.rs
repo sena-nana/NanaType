@@ -6,6 +6,7 @@
 mod contour;
 pub mod fonts;
 mod geometry;
+mod kit_variants;
 mod load;
 mod look;
 mod lower;

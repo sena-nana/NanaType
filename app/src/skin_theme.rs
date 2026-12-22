@@ -279,19 +279,9 @@ pub fn contrast(a: Rgba8, b: Rgba8) -> f32 {
     a.contrast(b)
 }
 
-/// The foreground that reads best on `bg`: the dark ink or white, whichever
-/// has the higher contrast ratio. Mid-tone backgrounds where the soft ink
-/// cannot reach 4.5:1 fall back to pure black, which always can.
+/// The foreground that reads best on `bg`.
 pub fn on(bg: Rgba8) -> Rgba8 {
-    let ink = Rgba8::rgb(16, 22, 32);
-    let (dark, light) = (contrast(ink, bg), contrast(Rgba8::WHITE, bg));
-    if dark < light {
-        Rgba8::WHITE
-    } else if dark >= 4.5 {
-        ink
-    } else {
-        Rgba8::BLACK
-    }
+    bg.ink()
 }
 
 /// The accent as a foreground on `surface` (focus rings, soft-fill text,

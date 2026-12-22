@@ -80,11 +80,12 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
                 early = pixels;
             }
         }
+        // Written by 4200; the sheet then takes 320 ms to come to rest.
         let stable = frame(
             &mut session,
             ui,
-            base + 4400,
-            4400,
+            base + 4540,
+            4540,
             &format!("{case}-stable"),
             CAPTURES,
         );
@@ -118,8 +119,8 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             frame(
                 &mut session,
                 ui,
-                base + 4500,
-                4500,
+                base + 4590,
+                4590,
                 &format!("{case}-stable-later"),
                 CAPTURES
             )
@@ -246,6 +247,15 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
                 base + 7200,
                 7200,
                 "interrupted-cleared",
+                CAPTURES,
+            );
+            // The empty sheet still sinks back to rest.
+            frame(
+                &mut session,
+                ui,
+                base + 7600,
+                7600,
+                "interrupted-rest",
                 CAPTURES,
             );
             assert!(!session.document().compositor_needs_tick());

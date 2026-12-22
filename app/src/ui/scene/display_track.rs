@@ -47,9 +47,9 @@ use super::style_runtime::{
     apply_node_text_style_with_materials, apply_style_ops_to_layout,
     apply_style_ops_without_transform, apply_surface_style, apply_surface_style_with,
     css_decor_specs as project_css_decor_specs, css_part_anchor, css_part_declared_width,
-    css_part_declares_inset, css_part_transform_2d, css_part_visible, host_motion_suppressed,
-    host_part_env, host_part_states, project_text_material, reapply_surface_owned_style_ops,
-    resolve_host_part_style, rewrite_layout_asset_urls, rgba8,
+    css_part_declares_inset, css_part_transform_2d, css_part_visible, css_transition_implicits,
+    host_motion_suppressed, host_part_env, host_part_states, project_text_material,
+    reapply_surface_owned_style_ops, resolve_host_part_style, rewrite_layout_asset_urls, rgba8,
 };
 use crate::windows::OverlayId;
 
@@ -660,7 +660,10 @@ fn dialogue_budget_tree(contract: nanatype_style::ContractId, ui: Stage, ctx: &B
                 && decor_shown(skin, &decor)
                 && (decor.when != DecorWhen::Speaker || speaker)
         });
-        if visible {
+        // Artwork is declared on the decor part above the box, which a skin may
+        // use without any ornament of its own.
+        let artwork = layer == DecorLayer::Above && has_shader_artwork(ui, skin, ctx.source);
+        if visible || artwork {
             root.push_child(node("decor", &dialogue_decor_states(base.clone(), layer)));
         }
     }
@@ -1191,11 +1194,21 @@ struct SingleLineBounds {
     port_max_h: f32,
 }
 
+/// The box's fade and entrance rise right now, tracked.
+fn presence(display: DisplayStage, chrome: ChromeStage) -> (f32, f32) {
+    box_presence(
+        display,
+        &drawn(display),
+        display.now.get(),
+        chrome.reduced_motion.get(),
+    )
+}
+
 /// The frame and what it holds:
 ///
 /// ```text
-/// outer (overscan + margin)
-///  └ frame (the box's border box; fade and shake move all of it)
+/// outer (overscan + margin; entrance rise and shake)
+///  └ frame (the box's border box; the fade and the authored transform take all of it)
 ///     └ parts, in stacking order (decor below, tail shadow, shaders below,
 ///       box <sweep, shaders above, content <plate, reply, reveal, plate>>,
 ///       tail, decor above, portrait, name plate, continue mark)
@@ -1284,15 +1297,36 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     };
     let mut frame = widget(Stack::fill_column(0.0).with_layout(&*frame_layout));
     frame = frame.bind(move |s: &mut Stack| restyle(s, &*frame_layout));
+    // The box's authored transform and opacity move and fade the whole frame, so
+    // its transform transition plays here too.
+    let reduced_motion = nana_ui::runtime::view::untrack(|| host_motion_suppressed(scope.ui));
+    frame = frame.animate(
+        nana_ui::runtime::view::untrack(|| {
+            box_metrics.with(|metrics| css_transition_implicits(&metrics.box_patch, reduced_motion))
+        })
+        .into_iter()
+        .filter(|implicit| implicit.property == nana_ui_core::AnimatableProperty::Transform),
+    );
+    frame = frame.bind(move |s: &mut Stack| {
+        let fade = match source {
+            Source::Display => presence(display, chrome).0,
+            Source::Preview => 1.0,
+        };
+        let (css_opacity, css_transform) =
+            box_metrics.with(|metrics| (metrics.box_opacity, metrics.box_transform));
+        restyle(s, |l| {
+            l.opacity = Some(fade * css_opacity.unwrap_or(1.0));
+            l.transforms.transform = css_transform.flatten();
+        });
+    });
     if source == Source::Display {
-        frame = frame.bind(move |s: &mut Stack| {
-            // Entrance and exit, whole-box fade and screen shake.
+        // Entrance rise and screen shake, a node further out: they change every
+        // frame and must not set off the skin's own transition.
+        outer = outer.bind(move |s: &mut Stack| {
             let view = drawn(display);
             let now = display.now.get();
-            let reduced = chrome.reduced_motion.get();
-            let (opacity, rise) = box_presence(display, &view, now, reduced);
             let (dx, dy) = match view.shake {
-                Some(sh) if now < sh.at_ms + u64::from(sh.ms) && !reduced => {
+                Some(sh) if now < sh.at_ms + u64::from(sh.ms) && !chrome.reduced_motion.get() => {
                     let left = 1.0 - (now - sh.at_ms) as f32 / sh.ms.max(1) as f32;
                     let step = now / 16;
                     (
@@ -1302,20 +1336,9 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
                 }
                 _ => (0.0, 0.0),
             };
-            let dy = dy + rise;
-            let (css_opacity, css_transform) =
-                box_metrics.with(|metrics| (metrics.box_opacity, metrics.box_transform));
-            let presence = (dx != 0.0 || dy != 0.0).then(|| affine(dx, dy, 0.0, 1.0));
-            let transform = match (presence, css_transform.flatten()) {
-                (Some(host), Some(css)) => Some(host.then(css)),
-                (Some(host), None) => Some(host),
-                (None, Some(css)) => Some(css),
-                (None, None) => None,
-            };
-            let opacity = opacity * css_opacity.unwrap_or(1.0);
+            let dy = dy + presence(display, chrome).1;
             restyle(s, |l| {
-                l.opacity = Some(opacity);
-                l.transforms.transform = transform;
+                l.transforms.transform = (dx != 0.0 || dy != 0.0).then(|| affine(dx, dy, 0.0, 1.0));
             });
         });
     }
@@ -1334,16 +1357,7 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
             scope.ui,
             "dialogue-empty-placeholder",
             placeholder_key,
-            move || {
-                let view = drawn(display);
-                box_presence(
-                    display,
-                    &view,
-                    display.now.get(),
-                    chrome.reduced_motion.get(),
-                )
-                .0
-            },
+            move || presence(display, chrome).0,
         )
     });
     outer.children((placeholder, frame))
@@ -1416,6 +1430,9 @@ fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> An
                 apply_box_surface_ops(&patch, l);
                 reapply_surface_owned_style_ops(&patch, l);
                 rewrite_layout_asset_urls(l, &layout_ctx.urls);
+                // The frame around this node already carries them.
+                l.transforms.transform = None;
+                l.opacity = None;
             }
         }
     };
