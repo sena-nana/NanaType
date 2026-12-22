@@ -62,7 +62,7 @@ guards in section 10:
 | Stylesheet composition | Skin inheritance contributes each ancestor's `skin.ntcss` as one ordered closure; CSS `@import`, network, absolute, and parent-traversal sources are rejected |
 | Fonts | `@font-face` is allowed for package-local font resources; network and absolute sources are forbidden |
 
-NanaUI 04c9cc8 rejects `::part(...)`. Contract v1 therefore uses a public
+NanaUI e85ee26 rejects `::part(...)`. Contract v1 therefore uses a public
 `part` attribute with ordinary attribute selectors. No stylesheet may mix
 `::part()` with the contract syntax.
 

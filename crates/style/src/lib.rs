@@ -7,7 +7,7 @@
 //! runtime resolution against a typed [`PartTree`].
 //!
 //! Contract v1 uses NanaUI's ordinary `[part="name"]` attribute syntax because
-//! NanaUI 04c9cc8 has no `::part()` AST. Only unconditional document-root
+//! NanaUI e85ee26 has no `::part()` AST. Only unconditional document-root
 //! custom properties are compiled; non-root `--*` declarations are rejected.
 //! NanaUI evaluates `@supports` internally, so those predicates can query only
 //! standard NanaUI properties until it exposes a host-property predicate.

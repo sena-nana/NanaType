@@ -1,6 +1,6 @@
 //! Adapter from NanaUI's parsed selector AST to NanaType's semantic part tree.
 //!
-//! NanaUI 04c9cc8 exposes selector parsing and specificity but no runtime
+//! NanaUI e85ee26 exposes selector parsing and specificity but no runtime
 //! matcher. This module walks only that parsed AST; it does not tokenize,
 //! parse, or expand CSS. Contract v1 exposes only registered contract tags,
 //! `[part]`, `[data-template]`, declared states, and declared public
@@ -28,7 +28,7 @@ pub const PART_ATTRIBUTE: &str = "part";
 
 /// Extension seam for mapping NanaUI's parsed selector AST onto semantic parts.
 ///
-/// NanaUI 04c9cc8 does not parse `::part(name)`: after `::` its selector parser
+/// NanaUI e85ee26 does not parse `::part(name)`: after `::` its selector parser
 /// requires an identifier, while `part(...)` is tokenized as a function. This
 /// adapter therefore uses the ordinary CSS attribute selector
 /// `[part="name"]` and never re-tokenizes or re-parses CSS. If a later

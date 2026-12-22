@@ -94,7 +94,7 @@ whole property family with its own ordered list (or `none`), so source order
 inside one block is preserved without letting earlier rules leak through the
 cascade.
 
-标准属性直接使用 NanaUI CSS 能力。NanaUI 04c9cc8 的 `parse_stylesheet` 不接受 `::part(...)`，因此 contract v1 使用公开 `part` 属性选择器。NanaType 扩展属性使用 `-nt-` 命名空间：声明先由 NanaUI 解析、归一化并通过 `expand_vars` 展开变量，再交给 `nanatype-style` 的宿主属性解析器生成类型化操作。
+标准属性直接使用 NanaUI CSS 能力。NanaUI e85ee26 的 `parse_stylesheet` 不接受 `::part(...)`，因此 contract v1 使用公开 `part` 属性选择器。NanaType 扩展属性使用 `-nt-` 命名空间：声明先由 NanaUI 解析、归一化并通过 `expand_vars` 展开变量，再交给 `nanatype-style` 的宿主属性解析器生成类型化操作。
 
 | 扩展属性 | 输出 |
 | --- | --- |
