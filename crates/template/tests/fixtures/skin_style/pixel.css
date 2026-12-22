@@ -1,0 +1,64 @@
+:root {
+  --pixel-paper: #9bbc0f;
+  --pixel-screen: #8bac0f;
+  --pixel-ink: #0f380f;
+  --pixel-shadow: #306230;
+}
+
+nana-card {
+  color: var(--pixel-ink);
+  font-role: accent;
+  padding: 8px 12px;
+}
+
+nana-card::part(surface) {
+  background: var(--pixel-paper);
+  border: 4px solid var(--pixel-ink);
+  border-radius: 0;
+  box-shadow: 4px 4px 0 var(--pixel-ink);
+}
+
+nana-card::part(header) {
+  border: 2px dashed var(--pixel-shadow);
+  padding: 4px 8px;
+}
+
+nana-badge {
+  color: var(--pixel-paper);
+  font-role: accent;
+}
+
+nana-badge::part(surface) {
+  background: var(--pixel-ink);
+  border: 2px solid var(--pixel-ink);
+  border-radius: 0;
+}
+
+nana-stat::part(value) {
+  color: var(--pixel-ink);
+  font-role: accent;
+  font-size: 28px;
+}
+
+nana-progress::part(track) {
+  background: var(--pixel-shadow);
+  border-radius: 0;
+}
+
+nana-progress::part(fill) {
+  background: var(--pixel-ink);
+  border-radius: 0;
+}
+
+nana-list-item::part(surface) {
+  background: var(--pixel-screen);
+  border: 2px solid var(--pixel-ink);
+  border-radius: 0;
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+  padding: 6px 10px;
+}
+
+nana-list-item[data-active="true"]::part(surface) {
+  border-color: var(--pixel-ink);
+  border-width: 4px;
+}

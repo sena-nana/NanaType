@@ -22,9 +22,12 @@ fn png(w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-fn write_skin(dir: &Path, manifest: &str, files: &[(&str, Vec<u8>)]) {
+pub(crate) fn write_skin(dir: &Path, manifest: &str, files: &[(&str, Vec<u8>)]) {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join(MANIFEST), manifest).unwrap();
+    if !files.iter().any(|(path, _)| *path == "skin.ntcss") {
+        fs::write(dir.join("skin.ntcss"), "/* test fixture */\n").unwrap();
+    }
     for (path, bytes) in files {
         let p = dir.join(path);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -70,7 +73,7 @@ fn write_skin(dir: &Path, manifest: &str, files: &[(&str, Vec<u8>)]) {
     }
 }
 
-fn load_dir(dir: &Path) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
+pub(crate) fn load_dir(dir: &Path) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
     let registry = SkinRegistry::new(None, APP);
     struct R<'a>(&'a SkinRegistry);
     impl BaseResolver for R<'_> {
@@ -85,6 +88,14 @@ fn load_dir(dir: &Path) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
         &R(&registry),
         APP,
     )
+}
+
+/// The ornaments the stylesheet declares on the dialogue.
+fn dialogue_decor(skin: &PreparedSkin) -> impl Iterator<Item = &nanatype_style::DecorSpecStyle> {
+    skin.dialogue_declarations().filter_map(|op| match op {
+        nanatype_style::NanaStyleOp::DecorSpec(decor) => Some(decor),
+        _ => None,
+    })
 }
 
 fn errors(result: Result<LoadedSkin, Vec<SkinDiagnostic>>) -> Vec<String> {
@@ -123,8 +134,12 @@ fn directory_loads_and_inherited_edits_remain_fresh_without_rescan() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().join("user.base");
     let child = tmp.path().join("user.child");
-    let manifest = "[meta]\nid='user.base'\n[dialogue.text]\ncolor='#123456'\n";
-    write_skin(&base, manifest, &[]);
+    let manifest = "[meta]\nid='user.base'\n";
+    let sheet = |color: &str| {
+        let css = format!("nana-dialogue[part=\"body\"] {{ color: {color}; }}");
+        [("skin.ntcss", css.into_bytes())]
+    };
+    write_skin(&base, manifest, &sheet("#123456"));
     write_skin(&child, "[meta]\nid='user.child'\nbase='user.base'\n", &[]);
     let mut registry = SkinRegistry::new(Some(tmp.path().to_owned()), APP);
     let old = registry.load("user.child").unwrap();
@@ -140,7 +155,7 @@ fn directory_loads_and_inherited_edits_remain_fresh_without_rescan() {
     ));
     // Same byte length: neither an id cache nor a size-only resource cache
     // may hide an edit to an ancestor.
-    write_skin(&base, &manifest.replace("#123456", "#654321"), &[]);
+    write_skin(&base, manifest, &sheet("#654321"));
     let new = registry.load("user.child").unwrap();
     assert_ne!(old.skin.dialogue.text.color, new.skin.dialogue.text.color);
     registry.rescan();
@@ -283,14 +298,12 @@ fn every_builtin_loads_without_warnings() {
     // A partial `[history.text]` keeps the history defaults, not the dialogue's.
     assert_eq!(night.skin.history.text.size, 18.0);
     let ink = registry.load("nanatype.ink").unwrap();
-    assert!(ink.skin.dialogue.decor.iter().any(|d| d.image.is_some()));
+    assert!(dialogue_decor(&ink.skin).any(|d| d.resource.is_some()));
     let echo = registry.load("nanatype.echo_vanilla").unwrap();
-    assert_eq!(echo.skin.dialogue.decor.len(), 8);
     assert!(echo.skin.dialogue.continue_.glyph.is_empty());
     assert_eq!(echo.skin.history.layout, HistoryLayout::Inline);
     assert!(echo.skin.history.time_seconds);
     assert_eq!(echo.skin.history.title.as_ref().unwrap().text, "HISTORY");
-    assert_eq!(echo.skin.history.decor.len(), 2);
     assert!(echo.skin.history.hide_latest);
     // Skins that say nothing keep the bubble list.
     assert_eq!(night.skin.history.layout, HistoryLayout::Stack);
@@ -399,20 +412,13 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             expected_programs,
             "{name}"
         );
-        assert_eq!(original.skin.dialogue.shader_effects.len(), 1);
-        assert_eq!(
-            original.skin.dialogue.shader_effects[0].target,
-            ShaderTarget::Artwork
-        );
         assert!(original.skin.shaders["artwork"].params.is_empty());
-        let responsive = original.skin.resolve_dialogue((952., 252.)).dialogue;
-        assert_eq!(responsive.shader_effects[0].shader, "artwork");
+        let artwork = original.skin.dialogue_artwork_shaders();
+        for id in ["artwork", "responsive_artwork", "responsive_compact"] {
+            assert!(artwork.contains(id), "{name}: {id}");
+        }
         assert!(original.skin.shaders["artwork"].static_fallback);
-        let portrait = original.skin.resolve_dialogue((300., 1200.)).dialogue;
-        assert_eq!(portrait.shader_effects[0].shader, "responsive_artwork");
         assert_eq!(original.skin.shaders["responsive_artwork"].params, [1., 1.]);
-        let compact = original.skin.resolve_dialogue((300., 240.)).dialogue;
-        assert_eq!(compact.shader_effects[0].shader, "responsive_compact");
         // Gothic draws its glass procedurally; the others sample one ornament.
         assert!(original.skin.shaders["artwork"].textures.len() <= 1);
         let file = tmp.path().join(format!("{name}.ntpkg"));
@@ -462,6 +468,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
                 &format!("my.{name}"),
                 &Localized::from([("en-US".into(), name.into())]),
                 &TomlTable::new(),
+                &Default::default(),
             )
             .unwrap();
         assert_eq!(
@@ -478,7 +485,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     registry.install(&artwork_sample).unwrap();
     let sample = registry.load("example.lunar_atlas").unwrap();
     assert!(sample.skin.meta.base.is_none());
-    assert_eq!(sample.skin.provided_components.len(), 12);
+    assert_eq!(crate::provided_components(&sample.skin).len(), 12);
     for (tmpl_id, tmpl) in crate::builtin_templates() {
         let compat = crate::check_skin_template_compat(&sample.skin, &tmpl.used_components);
         assert!(
@@ -487,10 +494,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             compat.missing_components
         );
     }
-    assert_eq!(
-        sample.skin.dialogue.shader_effects[0].target,
-        ShaderTarget::Artwork
-    );
+    assert!(!sample.skin.dialogue_artwork_shaders().is_empty());
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/aurora.ntpkg");
     registry.install(&file).unwrap();
     registry
@@ -499,6 +503,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             "my.detached",
             &Localized::from([("en-US".into(), "Detached".into())]),
             &TomlTable::new(),
+            &Default::default(),
         )
         .unwrap();
     let detached = tmp.path().join("detached.ntpkg");
@@ -517,8 +522,18 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         .len();
     assert!(loaded.skin.shader_programs.contains_key("aurora"));
     assert_eq!(loaded.skin.shader_programs.len(), halo_shaders + 1);
-    assert_eq!(loaded.skin.dialogue.shader_effects.len(), 1);
-    assert_eq!(loaded.skin.dialogue.shader_effects[0].shader, "aurora");
+    let box_ = crate::user_style::tests::resolve(
+        &loaded.skin,
+        "nana-dialogue",
+        &["root", "box"],
+        &[("single-line", "false")],
+        [920.0, 220.0],
+    );
+    assert!(
+        format!("{:?}", box_.nana_ops).contains("aurora"),
+        "{:?}",
+        box_.nana_ops
+    );
     registry.install(&file).unwrap();
     assert_eq!(
         registry
@@ -539,16 +554,21 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         .len();
     write_skin(
         &tmp.path().join("skins/my.merge"),
-        "[meta]\nschema=6\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
-        &[(
-            "extra.wgsl",
-            b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.accent.rgb,.1);}".to_vec(),
-        )],
+        "[meta]\nschema=6\nid='my.merge'\nbase='nanatype.night'\n[shaders.extra]\nsource='extra.wgsl'\n",
+        &[
+            (
+                "extra.wgsl",
+                b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.accent.rgb,.1);}".to_vec(),
+            ),
+            (
+                "skin.ntcss",
+                br#"nana-dialogue[part="box"] { -nt-shader: effect("extra") fill; }"#.to_vec(),
+            ),
+        ],
     );
     registry.rescan();
     let merged = registry.load("my.merge").unwrap();
     assert_eq!(merged.skin.shader_programs.len(), night_shaders + 1);
-    assert_eq!(merged.skin.dialogue.shader_effects.len(), 1);
     let archive = tmp.path().join("merged.ntpkg");
     registry.export("my.merge", &archive).unwrap();
     let exported = registry.inspect_archive(&archive).unwrap();
@@ -605,15 +625,11 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             );
         }
         assert_eq!(
-            skin.dialogue.shader_effects.len(),
-            usize::from(animated),
+            skin.dialogue_artwork_shaders().contains("artwork"),
+            animated,
             "{name}"
         );
         if animated {
-            assert_eq!(
-                skin.dialogue.shader_effects[0].target,
-                ShaderTarget::Artwork
-            );
             assert!(skin.shaders["artwork"].params.is_empty());
             assert!(skin.shaders["artwork"].textures.len() <= 1);
             assert!(
@@ -652,7 +668,6 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
                 skin.dialogue.box_.frame.is_none(),
                 "{name}: live-artwork skin must not carry a static box frame"
             );
-            assert!(skin.has_dialogue_artwork());
             let preview = skin
                 .meta
                 .preview
@@ -676,7 +691,6 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             !frame.layout_inset,
             "{name}: plate must preserve native padding"
         );
-        assert!(skin.has_dialogue_artwork());
         let image = &frame.image;
         let still = image::load_from_memory(&original.files.read(image).unwrap())
             .unwrap()
@@ -702,7 +716,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
 fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
     let tmp = tempfile::tempdir().unwrap();
     let shader = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(0.);}".to_vec();
-    let good = "[meta]\nschema=6\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=6\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n";
     for manifest in [
         good.replace("schema=6", "schema=1"),
         good.replace("effect.wgsl", "../effect.wgsl"),
@@ -714,11 +728,6 @@ fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
         good.replace(
             "source='effect.wgsl'",
             "source='effect.wgsl'\nintensity=nan",
-        ),
-        good.replace("shader='test'", "shader='missing'"),
-        format!(
-            "{good}{}",
-            "[[dialogue.shader_effects]]\nshader='test'\n".repeat(4)
         ),
         good.replace(
             "source='effect.wgsl'",
@@ -732,15 +741,26 @@ fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
         );
         assert!(load_dir(tmp.path()).is_err(), "accepted {manifest}");
     }
-    write_skin(tmp.path(), good, &[("effect.wgsl", shader)]);
-    assert!(load_dir(tmp.path()).is_ok());
+    for (id, ok) in [("test", true), ("missing", false)] {
+        let css =
+            format!("nana-dialogue[part=\"box\"] {{ -nt-shader: effect(\"{id}\") overlay; }}");
+        write_skin(
+            tmp.path(),
+            good,
+            &[
+                ("effect.wgsl", shader.clone()),
+                ("skin.ntcss", css.into_bytes()),
+            ],
+        );
+        assert_eq!(load_dir(tmp.path()).is_ok(), ok, "{id}");
+    }
 }
 
 #[test]
 fn shaders_declare_when_they_move() {
     let tmp = tempfile::tempdir().unwrap();
     let still = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.line_age);}".to_vec();
-    let good = "[meta]\nschema=6\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=6\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n";
     let with = |fields: &str| good.replace("source=", &format!("{fields}\nsource="));
     for bad in [
         "active=['sometimes']",
@@ -794,7 +814,7 @@ fn shaders_declare_when_they_move() {
 
 #[test]
 fn shader_inputs_record_the_fields_a_program_reads() {
-    let reads = |body: &str| validate_shader(body).unwrap().inputs;
+    let reads = |body: &str| validate_shader(body).unwrap().inputs();
     assert_eq!(
         reads("fn effect(i:EffectInput)->vec4<f32>{return vec4(i.uv, i.phase, 1.);}"),
         0b101
@@ -817,29 +837,35 @@ fn shader_inputs_record_the_fields_a_program_reads() {
 #[test]
 fn decoration_images_validate_packaged_paths_and_bytes() {
     let tmp = tempfile::tempdir().unwrap();
-    let manifest = "[meta]\nid='image-decor'\n[[dialogue.decor]]\nimage='stroke.png'\n[[history.decor]]\nimage='stroke.png'\n";
-    write_skin(tmp.path(), manifest, &[("stroke.png", png(64, 16))]);
+    let css = |image: &str| {
+        let decor = format!("-nt-decor: decor(image(\"{image}\"));");
+        format!(
+            "nana-dialogue[part=\"decor\"] {{ {decor} }}\nnana-history[part=\"panel\"] {{ {decor} }}"
+        )
+        .into_bytes()
+    };
+    let manifest = "[meta]\nid='image-decor'\n";
+    write_skin(
+        tmp.path(),
+        manifest,
+        &[
+            ("stroke.png", png(64, 16)),
+            ("skin.ntcss", css("stroke.png")),
+        ],
+    );
     let loaded = load_dir(tmp.path()).unwrap();
-    assert!(loaded.warnings.is_empty());
-    assert_eq!(
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
         loaded
             .skin
             .referenced_files()
             .iter()
-            .filter(|(_, path, _)| *path == "stroke.png")
-            .count(),
-        2
+            .any(|(_, path, _)| *path == "stroke.png")
     );
     fs::remove_file(tmp.path().join("stroke.png")).unwrap();
-    let fields = errors(load_dir(tmp.path()));
-    assert!(fields.contains(&"dialogue.decor.image".to_owned()));
-    assert!(fields.contains(&"history.decor.image".to_owned()));
-    fs::write(
-        tmp.path().join(MANIFEST),
-        "[meta]\nid='unsafe-decor'\n[[dialogue.decor]]\nimage='../escape.png'\n",
-    )
-    .unwrap();
-    assert!(errors(load_dir(tmp.path())).contains(&"dialogue.decor.image".to_owned()));
+    assert!(errors(load_dir(tmp.path())).contains(&"skin.ntcss".to_owned()));
+    fs::write(tmp.path().join("skin.ntcss"), css("../escape.png")).unwrap();
+    assert!(errors(load_dir(tmp.path())).contains(&"skin.ntcss".to_owned()));
 }
 
 #[test]
@@ -852,7 +878,13 @@ fn builtin_ink_artwork_and_provenance_survive_export_and_inheritance() {
     let exported = registry.inspect_archive(&archive).unwrap();
     let names = Localized::from([("en-US".to_owned(), "My Ink".to_owned())]);
     registry
-        .duplicate("nanatype.ink", "my-ink", &names, &TomlTable::new())
+        .duplicate(
+            "nanatype.ink",
+            "my-ink",
+            &names,
+            &TomlTable::new(),
+            &Default::default(),
+        )
         .unwrap();
     let inherited = registry.load("my-ink").unwrap();
     for path in ["bamboo.png", "ART-LICENSE.txt"] {
@@ -864,7 +896,7 @@ fn builtin_ink_artwork_and_provenance_survive_export_and_inheritance() {
 }
 
 #[test]
-fn new_shape_fields_parse_without_warnings() {
+fn shape_declarations_reach_the_look_without_warnings() {
     let tmp = tempfile::tempdir().unwrap();
     write_skin(
         tmp.path(),
@@ -872,59 +904,85 @@ fn new_shape_fields_parse_without_warnings() {
 [meta]
 id = "x"
 tags = ["cute"]
-[dialogue.box]
-gradient = { kind = "radial", circle = true, stops = [[0, "#fff"], [0.5, "surface"], [1.0, "#00000080"]] }
-radii = [4, 18, 18, 18]
-border_widths = [0, 0, 0, 4]
-border_style = "dashed"
-shadows = [{ color = "#000", dx = 4, dy = 4 }, { color = "accent", blur = 8, inset = true }]
-margin = [0, 0, 24, 0]
 [dialogue.tail]
 side = "left"
 at = 0.5
-[[dialogue.decor]]
-anchor = "bottom_right"
-size = [4, "56%"]
-polygon = [[0, 0], [100, 0], [50, 100]]
-text = "✦"
-text_color = "name_text"
-when = "speaker"
-[[dialogue.decor]]
-inset = [5, 5, 5, 5]
-border_color = "border"
-border_width = 1
 [dialogue.nameplate]
 anchor = "top_right"
 rotate = -3
-border_color = "#000"
-border_width = 2
-text_shadow = { color = "#000", blur = 4 }
 [dialogue.continue]
 anchor = "bottom"
 offset = [0, -6]
 motion = "pulse"
-[dialogue.text]
-align = "center"
-[history]
-name_plate = { color = "accent", radius = 6 }
-avatar = { shape = "circle", ring_color = "#fff", ring_width = 2 }
-[history.bubble]
-radii = [0, 8, 8, 8]
+[history.avatar]
+shape = "circle"
 "##,
-        &[],
+        &[(
+            "skin.ntcss",
+            br##"
+nana-dialogue[part="box"] {
+  background-image: radial-gradient(circle, #fff 0%, #00000080 100%);
+  border-radius: 4px 18px 18px 18px;
+  border-width: 0 0 0 4px;
+  border-style: dashed;
+  box-shadow: 4px 4px #000, inset 0 0 8px red;
+  margin: 0 0 24px 0;
+}
+nana-dialogue[part="body"] { text-align: center; }
+nana-history[part="name-surface"] { background: red; border-radius: 6px; }
+nana-history[part="avatar"] { border: 2px solid #fff; }
+"##
+            .to_vec(),
+        )],
     );
     let loaded = load_dir(tmp.path()).unwrap();
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let d = &loaded.skin.dialogue;
     let g = d.box_.shape.gradient.as_ref().unwrap();
     assert_eq!(g.kind, GradientKind::Radial);
-    assert_eq!(g.stops[1], (0.5, ThemeColor::Surface));
-    assert_eq!(d.decor[0].size, [Len::Px(4.0), Len::Percent(56.0)]);
-    assert_eq!(d.decor[0].text_color, ThemeColor::NameText);
+    assert_eq!(d.box_.shape.radii, Some([4.0, 18.0, 18.0, 18.0]));
+    assert_eq!(d.box_.border_widths(), [0.0, 0.0, 0.0, 4.0]);
+    assert_eq!(d.box_.shape.shadows.len(), 2);
+    assert_eq!(d.box_.margin.bottom, 24.0);
     assert_eq!(d.tail.as_ref().unwrap().side, Edge::Left);
     assert_eq!(d.continue_.motion, ContinueMotion::Pulse);
     assert_eq!(d.text.align, TextAlign::Center);
+    let h = &loaded.skin.history;
+    assert_eq!(h.name_plate.as_ref().unwrap().radius, 6.0);
+    assert_eq!(h.avatar.ring_width, 2.0);
     assert_eq!(loaded.skin.meta.tags, ["cute"]);
+}
+
+#[test]
+fn a_look_in_the_manifest_is_refused_with_its_new_place() {
+    for (field, toml) in [
+        ("dialogue.box", "[dialogue.box]\ncolor = '#fff'"),
+        ("dialogue.padding", "[dialogue]\npadding = 4"),
+        (
+            "dialogue.nameplate.color",
+            "[dialogue.nameplate]\ncolor = '#fff'",
+        ),
+        (
+            "dialogue.responsive.portrait.padding",
+            "[dialogue.responsive.portrait]\npadding = 4",
+        ),
+        (
+            "dialogue.responsive.rules.0.layout.box",
+            "[[dialogue.responsive.rules]]\nlayout = { box = { radius = 4 } }",
+        ),
+        ("history.avatar.size", "[history.avatar]\nsize = 40"),
+        (
+            "history.event.gift.border_color",
+            "[history.event.gift]\nborder_color = '#fff'",
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        write_skin(tmp.path(), &format!("[meta]\nid = 'x'\n{toml}\n"), &[]);
+        let errors = load_dir(tmp.path()).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].field, field);
+        assert!(errors[0].message.contains(SKIN_STYLE_FILE), "{errors:?}");
+    }
 }
 
 #[test]
@@ -932,7 +990,6 @@ fn default_dialogue_is_unstyled_and_has_no_continue_animation() {
     let skin = Skin::default();
     let d = &skin.dialogue;
     assert!(d.tail.is_none());
-    assert!(d.decor.is_empty());
     assert!(d.box_.shape.gradient.is_none());
     assert_eq!(d.box_.margin, Edges::ZERO);
     assert_eq!(d.continue_.offset, [-14.0, -8.0]);
@@ -995,19 +1052,25 @@ fn event_styles_fall_back_field_by_field() {
 id = "events"
 [history.event]
 layout = "card"
-color = "#102030"
-radius = 8
 icon = "★"
-gradient = { angle = 90, stops = [[0, "#102030"], [1, "#203040"]] }
-badge = { color = "accent" }
+badge = true
 [history.event.gift]
 layout = "notice"
 [history.event.super_chat]
-color = "#ffffff"
 price_color = "fill"
 sparkle = true
 "##,
-        &[],
+        &[(
+            "skin.ntcss",
+            br##"
+nana-history[data-source="event"][part="bubble"] { background-color: #102030; }
+nana-history[data-event="gift"][part="bubble"] {
+  background-image: linear-gradient(90deg, #102030, #203040);
+}
+nana-history[data-event="super_chat"][part="bubble"] { background-color: #ffffff; }
+"##
+            .to_vec(),
+        )],
     );
     let loaded = load_dir(tmp.path()).unwrap();
     assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
@@ -1016,22 +1079,27 @@ sparkle = true
 
     let gift = events.resolve(EventKind::Gift);
     assert_eq!(gift.layout, Some(HistoryEventLayout::Notice));
-    assert_eq!(gift.radius, Some(8.0));
     assert_eq!(gift.icon.as_deref(), Some("★"));
-    assert!(gift.shape.gradient.is_some());
-    assert!(gift.badge.is_some());
+    assert_eq!(gift.badge, Some(true));
 
-    // A kind with its own fill does not keep the shared gradient over it.
     let paid = events.resolve(EventKind::SuperChat);
     assert_eq!(paid.layout, Some(HistoryEventLayout::Card));
     assert_eq!(paid.price_color, Some(EventPriceColor::Fill));
-    assert!(paid.shape.gradient.is_none());
 
     // Kinds without a table, and events of no known kind, use the shared one.
     assert_eq!(events.resolve(EventKind::Member), events.style);
     assert_eq!(events.resolve(EventKind::Notice), events.style);
-    assert!(events.style.has_surface());
-    assert!(!HistoryEventStyle::default().has_surface());
+
+    // The sheet dresses each kind.
+    let fill = |kind| events.colors[&kind].fill;
+    assert_eq!(fill(EventKind::Gift), Rgba8::rgb(0x10, 0x20, 0x30));
+    assert_eq!(fill(EventKind::SuperChat), Rgba8::rgb(255, 255, 255));
+    assert_eq!(fill(EventKind::Notice), Rgba8::rgb(0x10, 0x20, 0x30));
+    assert!(
+        EventKind::ALL
+            .iter()
+            .all(|kind| events.colors[kind].has_surface)
+    );
 
     write_skin(
         tmp.path(),
@@ -1060,9 +1128,6 @@ entrance_ms = 460
 entrance_ease = 'gentle'
 name_format = '【{name}】'
 align = 'center'
-[history.separator]
-color = '#ffffff30'
-fade = true
 [history.recede]
 step = 0.25
 "##,
@@ -1073,7 +1138,6 @@ step = 0.25
     assert_eq!((h.entrance_ms, h.entrance_ease), (460, HistoryEase::Gentle));
     assert_eq!(h.align, HistoryAlign::Center);
     assert_eq!(h.name("奈奈"), "【奈奈】");
-    assert!(h.separator.as_ref().unwrap().fade);
     // The newest row is whole; older ones step down to the floor.
     let recede = h.recede.unwrap();
     assert_eq!(recede.opacity(0), 1.0);
@@ -1084,7 +1148,7 @@ step = 0.25
 
     write_skin(
         tmp.path(),
-        "[meta]\nid = 'rows'\n[history]\nentrance_ms = 9000\nname_format = 'nobody'\n[history.separator]\nwidth = 99\n[history.recede]\nfloor = 2\n",
+        "[meta]\nid = 'rows'\n[history]\nentrance_ms = 9000\nname_format = 'nobody'\n[history.recede]\nfloor = 2\n",
         &[],
     );
     let errors = load_dir(tmp.path()).unwrap_err();
@@ -1094,73 +1158,42 @@ step = 0.25
         [
             "history.entrance_ms",
             "history.name_format",
-            "history.separator",
             "history.recede"
         ]
     );
 }
 
 #[test]
-fn unknown_keys_inside_decor_warn() {
+fn a_look_the_stylesheet_draws_is_an_error_in_the_manifest() {
     let tmp = tempfile::tempdir().unwrap();
+    for (field, body) in [
+        ("skin", "[skin.kit]\nversion = 1"),
+        ("components", "[components.nana_card.surface]\nradius = 4"),
+        ("dialogue.decor", "[[dialogue.decor]]\ntext = 'a'"),
+        ("dialogue.shader_effects", "[dialogue]\nshader_effects = []"),
+        ("history.decor", "[[history.decor]]\ntext = 'a'"),
+        ("history.separator", "[history.separator]\nwidth = 1"),
+        (
+            "dialogue.responsive.portrait.decor",
+            "[dialogue.responsive.portrait]\ndecor = []",
+        ),
+        (
+            "dialogue.responsive.rules.0.layout.shader_effects",
+            "[[dialogue.responsive.rules]]\nlayout = { shader_effects = [] }",
+        ),
+    ] {
+        write_skin(tmp.path(), &format!("[meta]\nid = 'x'\n{body}\n"), &[]);
+        assert_eq!(errors(load_dir(tmp.path())), [field], "{body}");
+    }
+    // Any other unknown key only warns.
     write_skin(
         tmp.path(),
-        r#"[meta]
-id = "x"
-[[dialogue.decor]]
-text = "a"
-[[dialogue.decor]]
-sparkle = true
-"#,
+        "[meta]\nid = 'x'\n[dialogue]\nsparkle = 1\n",
         &[],
     );
     let skin = load_dir(tmp.path()).unwrap();
     assert_eq!(skin.warnings.len(), 1, "{:?}", skin.warnings);
-    assert_eq!(skin.warnings[0].field, "dialogue.decor.1.sparkle");
-}
-
-#[test]
-fn decor_motion_loads_and_validates_nested_fields() {
-    let tmp = tempfile::tempdir().unwrap();
-    let manifest = |motion: &str| {
-        format!("[meta]\nid = \"motion-test\"\n[[dialogue.decor]]\nmotion = {{ {motion} }}\n")
-    };
-    write_skin(
-        tmp.path(),
-        &manifest("kind = \"breathe\", period_s = 6, amplitude = 0.12, phase = 0.25"),
-        &[],
-    );
-    let loaded = load_dir(tmp.path()).unwrap();
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    let motion = loaded.skin.dialogue.decor[0].motion.unwrap();
-    assert_eq!(motion.kind, DecorMotionKind::Breathe);
-    assert_eq!(motion.phase, 0.25);
-    for (config, field) in [
-        ("kind = \"float\", period_s = 0", "period_s"),
-        ("kind = \"float\", amplitude = nan", "amplitude"),
-        ("kind = \"float\", amplitude = 33", "amplitude"),
-        ("kind = \"breathe\", amplitude = 1.1", "amplitude"),
-        ("kind = \"float\", phase = -0.1", "phase"),
-    ] {
-        write_skin(tmp.path(), &manifest(config), &[]);
-        assert!(
-            errors(load_dir(tmp.path())).contains(&format!("dialogue.decor.0.motion.{field}")),
-            "{config}"
-        );
-    }
-    write_skin(tmp.path(), &manifest("kind = \"float\", typo = 1"), &[]);
-    let loaded = load_dir(tmp.path()).unwrap();
-    assert_eq!(loaded.warnings[0].field, "dialogue.decor.0.motion.typo");
-    write_skin(
-        tmp.path(),
-        "[meta]\nid = \"old-skin\"\n[[dialogue.decor]]\nrotate = 15\n",
-        &[],
-    );
-    assert!(
-        load_dir(tmp.path()).unwrap().skin.dialogue.decor[0]
-            .motion
-            .is_none()
-    );
+    assert_eq!(skin.warnings[0].field, "dialogue.sparkle");
 }
 
 #[test]
@@ -1195,18 +1228,22 @@ fn vector_presets_are_opt_in_and_unknown_presets_are_rejected() {
     let tmp = tempfile::tempdir().unwrap();
     write_skin(
         tmp.path(),
-        "[meta]\nid='vector'\n[dialogue.box]\ncontour='cloud'\n[[dialogue.decor]]\nmotif='blossom'\n[history]\nname_plate={contour='ribbon'}\n[history.bubble]\ncontour='chat'\n",
-        &[],
+        "[meta]\nid='vector'\n",
+        &[(
+            "skin.ntcss",
+            br#"
+nana-dialogue[part="box"] { -nt-contour: cloud; }
+nana-history[part="name-surface"] { background: red; -nt-contour: ribbon; }
+nana-history[part="bubble"] { -nt-contour: chat; }
+"#
+            .to_vec(),
+        )],
     );
     let loaded = load_dir(tmp.path()).unwrap();
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     assert_eq!(
         loaded.skin.dialogue.box_.shape.contour,
         Some(ContourPreset::Cloud)
-    );
-    assert_eq!(
-        loaded.skin.dialogue.decor[0].motif,
-        Some(MotifPreset::Blossom)
     );
     assert_eq!(
         loaded
@@ -1219,14 +1256,15 @@ fn vector_presets_are_opt_in_and_unknown_presets_are_rejected() {
             .contour,
         Some(ContourPreset::Ribbon)
     );
-    for invalid in [
-        "[dialogue.box]\ncontour='missing'",
-        "[[dialogue.decor]]\nmotif='script()'",
-        "[history.bubble]\ncontour='missing'",
-    ] {
-        write_skin(tmp.path(), &format!("[meta]\nid='bad'\n{invalid}"), &[]);
-        assert!(load_dir(tmp.path()).is_err());
-    }
+    write_skin(
+        tmp.path(),
+        "[meta]\nid='bad'\n",
+        &[(
+            "skin.ntcss",
+            br#"nana-dialogue[part="box"] { -nt-contour: missing; }"#.to_vec(),
+        )],
+    );
+    assert!(load_dir(tmp.path()).is_err());
 }
 
 #[test]
@@ -1309,46 +1347,14 @@ fn motifs_are_deterministic_bounded_and_have_no_external_resources() {
 }
 
 #[test]
-fn too_many_decorations_fail() {
+fn package_metadata_belongs_to_the_child() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut manifest = String::from("[meta]\nid = \"x\"\n");
-    for _ in 0..17 {
-        manifest.push_str("[[dialogue.decor]]\nradius = 1\n");
-    }
-    write_skin(tmp.path(), &manifest, &[]);
-    assert!(errors(load_dir(tmp.path())).contains(&"dialogue.decor".to_owned()));
-}
-
-#[test]
-fn decor_lists_replace_on_inheritance() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("a");
     write_skin(
-        &dir,
-        r#"[meta]
-id = "a"
-base = "nanatype.ink"
-[[dialogue.decor]]
-text = "x"
-"#,
+        tmp.path(),
+        "[meta]\nid = \"a\"\nbase = \"nanatype.ink\"\n",
         &[],
     );
-    let skin = load_dir(&dir).unwrap();
-    assert_eq!(skin.skin.dialogue.decor.len(), 1);
-    // Package metadata belongs to the child, including its catalogue tags.
-    assert!(skin.skin.meta.tags.is_empty());
-    let dir = tmp.path().join("b");
-    write_skin(
-        &dir,
-        r#"[meta]
-id = "b"
-base = "nanatype.ink"
-[dialogue]
-decor = []
-"#,
-        &[],
-    );
-    assert!(load_dir(&dir).unwrap().skin.dialogue.decor.is_empty());
+    assert!(load_dir(tmp.path()).unwrap().skin.meta.tags.is_empty());
 }
 
 #[test]
@@ -1442,10 +1448,11 @@ fn a_user_skin_inherits_from_its_base_and_keeps_its_own_identity() {
 id = "sakura"
 base = "nanatype.night"
 name = { en-US = "Sakura" }
-[dialogue.box]
-color = "#ffe0ecf0"
 "##,
-        &[],
+        &[(
+            "skin.ntcss",
+            br##"nana-dialogue[part="box"] { background-color: #ffe0ecf0; }"##.to_vec(),
+        )],
     );
     let skin = load_dir(&dir).unwrap();
     assert_eq!(skin.skin.meta.id, "sakura");
@@ -1495,11 +1502,6 @@ fn validation_fails_closed() {
             &[],
         ),
         (
-            "dialogue.text.size",
-            "[meta]\nid = \"x\"\n[dialogue.text]\nsize = 0\n",
-            &[],
-        ),
-        (
             "dialogue.portrait.image",
             "[meta]\nid = \"x\"\n[dialogue.portrait]\nimage = \"../evil.png\"\n",
             &[],
@@ -1508,11 +1510,6 @@ fn validation_fails_closed() {
             "dialogue.portrait.image",
             "[meta]\nid = \"x\"\n[dialogue.portrait]\nimage = \"missing.png\"\n",
             &[],
-        ),
-        (
-            "dialogue.box.frame",
-            "[meta]\nid = \"x\"\n[dialogue.box]\nframe = { image = \"f.png\", slice = [3, 3, 3, 3] }\n",
-            &[("f.png", png(4, 4))],
         ),
         (
             "fonts.body.file",
@@ -1528,102 +1525,6 @@ fn validation_fails_closed() {
             "dialogue.continue.image",
             "[meta]\nid = \"x\"\n[dialogue.continue]\nimage = \"c.png\"\n",
             &[("c.png", b"garbage".to_vec())],
-        ),
-        (
-            "history.name_weight",
-            "[meta]
-id = \"x\"
-[history]
-name_weight = 50
-",
-            &[],
-        ),
-        (
-            "history.name_plate.border_width",
-            "[meta]\nid='x'\n[history.name_plate]\nborder_widths=[0,-1,0,0]\n",
-            &[],
-        ),
-        (
-            "history.name_plate.padding",
-            "[meta]\nid='x'\n[history.name_plate]\npadding=[-1,2]\n",
-            &[],
-        ),
-        (
-            "history.name_plate.shadows",
-            "[meta]\nid='x'\n[history.name_plate]\nshadows=[{color='#000',blur=-1}]\n",
-            &[],
-        ),
-        (
-            "history.panel.padding",
-            "[meta]
-id = \"x\"
-[history.panel]
-padding = [-1, 0, 0, 0]
-",
-            &[],
-        ),
-        (
-            "history.decor.0.polygon",
-            "[meta]
-id = \"x\"
-[[history.decor]]
-polygon = [[0, 0], [1, 1]]
-",
-            &[],
-        ),
-        (
-            "dialogue.box.gradient",
-            r##"[meta]
-id = "x"
-[dialogue.box]
-gradient = { stops = [[0, "#fff"]] }
-"##,
-            &[],
-        ),
-        (
-            "dialogue.box.gradient",
-            r##"[meta]
-id = "x"
-[dialogue.box]
-gradient = { stops = [[0.6, "#fff"], [0.2, "#000"]] }
-"##,
-            &[],
-        ),
-        (
-            "dialogue.box.radius",
-            r##"[meta]
-id = "x"
-[dialogue.box]
-radii = [1, 2, -3, 4]
-"##,
-            &[],
-        ),
-        (
-            "dialogue.box.shadows",
-            r##"[meta]
-id = "x"
-[dialogue.box]
-shadows = [{ color = "#000" }, { color = "#000" }, { color = "#000" }, { color = "#000" }, { color = "#000" }]
-"##,
-            &[],
-        ),
-        (
-            "dialogue.box.margin",
-            r##"[meta]
-id = "x"
-[dialogue.box]
-margin = [100, 0, 100, 0]
-"##,
-            &[],
-        ),
-        (
-            "dialogue.decor.0.polygon",
-            r##"[meta]
-id = "x"
-[[dialogue.decor]]
-polygon = [[0, 0], [1, 1]]
-"##,
-            &[],
         ),
         (
             "dialogue.continue.frames",
@@ -1672,25 +1573,35 @@ fn malformed_toml_and_bad_colours_are_errors() {
     assert!(!errors(load_dir(tmp.path())).is_empty());
     write_skin(
         tmp.path(),
-        "[meta]\nid = \"x\"\n[dialogue.text]\ncolor = \"red\"\n",
+        "[meta]\nid = \"x\"\n[mention]\nfill = \"red\"\n",
         &[],
     );
     assert!(!errors(load_dir(tmp.path())).is_empty());
 }
 
 #[test]
-fn a_valid_nine_slice_frame_loads() {
+fn nine_slice_frames_load_when_their_insets_fit_the_image() {
     let tmp = tempfile::tempdir().unwrap();
-    write_skin(
-        tmp.path(),
-        "[meta]\nid = \"x\"\n[dialogue.box]\nframe = { image = \"images/f.png\", slice = [8, 8, 8, 8] }\n",
-        &[("images/f.png", png(32, 32))],
-    );
-    let skin = load_dir(tmp.path()).unwrap();
+    let load = |slice: u32| {
+        let css = format!(
+            "nana-dialogue[part=\"box\"] {{ -nt-frame: nine-slice(\"images/f.png\", {slice}px, {slice}px, {slice}px, {slice}px) fill scale(1) no-repeat; }}"
+        );
+        write_skin(
+            tmp.path(),
+            "[meta]\nid = \"x\"\n",
+            &[
+                ("images/f.png", png(32, 32)),
+                ("skin.ntcss", css.into_bytes()),
+            ],
+        );
+        load_dir(tmp.path())
+    };
+    let skin = load(8).unwrap();
     assert_eq!(
         skin.skin.dialogue.box_.frame.as_ref().unwrap().slice,
         [8, 8, 8, 8]
     );
+    assert_eq!(errors(load(16)), [SKIN_STYLE_FILE]);
 }
 
 #[test]
@@ -1763,24 +1674,56 @@ fn install_export_duplicate_and_remove() {
     assert_eq!(back.skin.meta.version, "1.2.0");
 
     let mut over = TomlTable::new();
-    let mut text = TomlTable::new();
-    text.insert("size".into(), 34.into());
     let mut dialogue = TomlTable::new();
-    dialogue.insert("text".into(), text.into());
+    dialogue.insert("overflow_auto_ms".into(), 3400.into());
     over.insert("dialogue".into(), dialogue.into());
     let mut name = Localized::new();
     name.insert("en-US".into(), "Big cats".into());
     registry
-        .duplicate("cats", "cats-big", &name, &over)
+        .duplicate("cats", "cats-big", &name, &over, &Default::default())
         .unwrap();
     let big = registry.load("cats-big").unwrap();
-    assert_eq!(big.skin.dialogue.text.size, 34.0);
+    assert_eq!(big.skin.dialogue.overflow_auto_ms, Some(3400));
     assert!(big.skin.dialogue.portrait.visible, "inherited from cats");
     assert!(big.files.exists("p.png"), "base files are layered in");
 
     registry.remove("cats-big").unwrap();
     assert!(registry.entry("cats-big").is_none());
     assert!(registry.remove("nanatype.halo").is_err());
+}
+
+#[test]
+fn a_copy_carries_the_look_it_was_made_with() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut registry = SkinRegistry::new(Some(tmp.path().to_owned()), APP);
+    let [red, green, blue] =
+        [(200, 0, 0), (0, 200, 0), (0, 0, 200)].map(|(r, g, b)| Rgba8::rgb(r, g, b));
+    let look = SkinLoweringOptions {
+        box_color: Some(red),
+        name_color: Some(green),
+        accent: Some(blue),
+        ..Default::default()
+    };
+    registry
+        .duplicate(
+            "nanatype.ink",
+            "my.ink",
+            &Localized::new(),
+            &TomlTable::new(),
+            &look,
+        )
+        .unwrap();
+    let copy = registry.load("my.ink").unwrap().skin;
+    assert_eq!(copy.dialogue.box_.color, red);
+    assert!(copy.dialogue.box_.frame.is_none());
+    assert_eq!(copy.dialogue.nameplate.color, green);
+    assert_eq!(copy.dialogue.continue_.color, blue);
+    // The user can still give the copy other colours.
+    let again = SkinLoweringOptions {
+        box_color: Some(green),
+        ..Default::default()
+    };
+    assert_eq!(lower_skin(&copy, &again, APP).0.dialogue.box_.color, green);
 }
 
 #[test]
@@ -1882,14 +1825,15 @@ fn echo_menu_rows_show_only_on_the_display() {
         "nanatype.echo_void",
     ] {
         let skin = reg.load(id).unwrap().skin;
-        let menu: Vec<_> = skin
-            .dialogue
-            .decor
-            .iter()
+        let menu: Vec<_> = dialogue_decor(&skin)
             .filter(|d| !d.text.is_empty())
             .collect();
-        assert_eq!(menu.len(), 7, "{id}");
-        assert!(menu.iter().all(|d| d.when == DecorWhen::Display), "{id}");
+        assert!(!menu.is_empty(), "{id}");
+        assert!(
+            menu.iter()
+                .all(|d| d.when == nanatype_style::DecorWhenStyle::Display),
+            "{id}"
+        );
     }
     let d: DecorSpec = toml::from_str("when = \"display\"").unwrap();
     assert_eq!(d.when, DecorWhen::Display);
@@ -2307,7 +2251,13 @@ fn crayon_materials_are_lazy_validated_and_roundtrip_with_their_fallbacks() {
     drop(exported);
     let names = Localized::from([("en-US".into(), "Pencil copy".into())]);
     registry
-        .duplicate("nanatype.crayon", "my-crayon", &names, &toml::Table::new())
+        .duplicate(
+            "nanatype.crayon",
+            "my-crayon",
+            &names,
+            &toml::Table::new(),
+            &Default::default(),
+        )
         .unwrap();
     let inherited = registry.load("my-crayon").unwrap();
     assert_eq!(
@@ -2421,12 +2371,6 @@ fn responsive_inheritance_keeps_configuration_and_exports_all_variant_assets() {
             .responsive,
         loaded.skin.dialogue.responsive
     );
-    write_skin(
-        dir.path(),
-        &format!("{old}\n[dialogue.responsive.portrait]\ndecor=[{{aspect_ratio=0}}]\n"),
-        &[],
-    );
-    assert!(load_dir(dir.path()).is_err());
 }
 
 #[test]
@@ -2456,16 +2400,15 @@ fn archive_entries_cannot_inflate_past_their_declared_size() {
 #[test]
 fn responsive_layouts_merge_onto_the_base_dialogue() {
     let dir = tempfile::tempdir().unwrap();
-    let base = "[meta]\nid='user.partial'\n[dialogue.box]\nradius=6\ncolor='#102030'\n\
-                border_color='#ff0000'\nshadows=[{color='#000',dx=1},{color='#000',dx=2}]\n\
-                [dialogue.box.gradient]\nangle=45\nstops=[[0,'#000'],[1,'#fff']]\n\
-                [dialogue.nameplate]\nborder_color='#ffffff'\n";
+    let base = "[meta]\nid='user.partial'\n[dialogue.continue]\nglyph='V'\nfps=6\n\
+                [dialogue.nameplate]\noffset=[4, 8]\nrotate=3\n\
+                [dialogue.nameplate.typography]\ninitial_scale=1.5\ninitial_weight=700\nglyph_scales=[1, 2]\n";
     write_skin(
         dir.path(),
         &format!(
-            "{base}[dialogue.responsive.portrait]\nunset=['nameplate.border_color']\n\
-             nameplate={{}}\nbox={{radius=2, gradient={{angle=90}}, shadows=[{{color='#000',dx=9}}]}}\n\
-             [[dialogue.responsive.rules]]\nmax_width=200\nlayout={{box={{}}}}\n"
+            "{base}[dialogue.responsive.portrait]\nunset=['nameplate.typography.initial_weight']\n\
+             nameplate={{offset=[1, 2], typography={{glyph_scales=[3]}}}}\ncontinue={{fps=9}}\n\
+             [[dialogue.responsive.rules]]\nmax_width=200\nlayout={{continue={{}}}}\n"
         ),
         &[],
     );
@@ -2473,25 +2416,23 @@ fn responsive_layouts_merge_onto_the_base_dialogue() {
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let skin = &loaded.skin;
     let portrait = skin.resolve_dialogue((300., 1200.)).dialogue;
-    assert_eq!(portrait.box_.radius, 2.);
-    assert_eq!(portrait.box_.color, skin.dialogue.box_.color);
-    assert_eq!(portrait.box_.border_color, skin.dialogue.box_.border_color);
-    let grad = portrait.box_.shape.gradient.as_ref().unwrap();
+    assert_eq!(portrait.nameplate.offset, [1., 2.]);
+    assert_eq!(portrait.nameplate.rotate, 3.);
+    let typography = portrait.nameplate.typography.as_ref().unwrap();
+    assert_eq!(typography.initial_scale, 1.5, "tables merge field by field");
+    assert_eq!(typography.initial_weight, None);
+    assert_eq!(typography.glyph_scales, [3.], "arrays replace");
     assert_eq!(
-        (grad.angle, grad.stops.len()),
-        (90., 2),
-        "tables merge field by field"
+        (portrait.continue_.glyph.as_str(), portrait.continue_.fps),
+        ("V", 9.)
     );
-    assert_eq!(portrait.box_.shape.shadows.len(), 1, "arrays replace");
-    assert!(portrait.nameplate.border_color.is_none());
     // Naming a spec, even empty, resets it to the base over the portrait variant.
     let narrow = skin.resolve_dialogue((200., 1200.)).dialogue;
-    assert_eq!(narrow.box_, skin.dialogue.box_);
-    assert!(narrow.nameplate.border_color.is_none());
+    assert_eq!(narrow.continue_, skin.dialogue.continue_);
 
     let manifest = toml::to_string(&standalone_manifest(skin).unwrap()).unwrap();
     assert!(
-        manifest.contains("unset = [\"nameplate.border_color\"]"),
+        manifest.contains("unset = [\"nameplate.typography.initial_weight\"]"),
         "{manifest}"
     );
     write_skin(dir.path(), &manifest, &[]);
@@ -2499,7 +2440,7 @@ fn responsive_layouts_merge_onto_the_base_dialogue() {
 
     write_skin(
         dir.path(),
-        &format!("{base}[dialogue.responsive.portrait]\nunset=['box.nope']\n"),
+        &format!("{base}[dialogue.responsive.portrait]\nunset=['nameplate.nope']\n"),
         &[],
     );
     assert!(
@@ -2693,7 +2634,7 @@ defineParams({
     assert!(
         resolved
             .design_system
-            .resolve_surface(&SurfaceRole::Custom("vinyl_disc".into()))
+            .resolve_surface(&nanatype_template::SurfaceRole::Custom("vinyl_disc".into()))
             .is_some()
     );
 }
@@ -2839,17 +2780,17 @@ schema = 6
 name = { en-US = "Partial DS" }
 description = { en-US = "Partial DS" }
 
-[dialogue.box]
-color = "#101420ee"
-radius = 18.0
-
-[dialogue.text]
-color = "#f0f4ff"
-
 [design_system.palette]
 accent = "#ff00aa"
 "##,
-        &[],
+        &[(
+            "skin.ntcss",
+            br##"
+nana-dialogue[part="box"] { background-color: #101420ee; border-radius: 18px; }
+nana-dialogue[part="body"] { color: #f0f4ff; }
+"##
+            .to_vec(),
+        )],
     );
     let loaded = load(
         Arc::new(DirFiles::new(tmp.path().to_path_buf())),

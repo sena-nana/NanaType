@@ -231,6 +231,11 @@ mod tests {
         .unwrap();
         std::fs::write(pkg_dir.join("skin.toml"), "[chrome]\naccent='#0876d0'\n").unwrap();
         std::fs::write(
+            pkg_dir.join("skin.ntcss"),
+            ":root { --accent: #0876d0; }\nnana-frame[part=\"surface\"] { border-width: 0px; }\n",
+        )
+        .unwrap();
+        std::fs::write(
             pkg_dir.join("templates/nanatype.now_playing.vue"),
             "<script setup>\nconst state = reactive({ title: 'override' });\n</script><template><Text id=\"t\">{{ state.title }}</Text></template>\n",
         )

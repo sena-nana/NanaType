@@ -1,0 +1,64 @@
+:root {
+  --gothic-wine: #2a1420;
+  --gothic-night: #17111a;
+  --gothic-silver: #a8a9b4;
+  --gothic-rose: #b3224a;
+  --gothic-text: #f3e6ec;
+}
+
+nana-card {
+  color: var(--gothic-text);
+  padding: 10px 14px;
+}
+
+nana-card::part(surface) {
+  background: linear-gradient(145deg, #2a1420 0%, #17111a 100%);
+  border: 1px solid var(--gothic-silver);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #a8a9b466, 0 0 8px #b3224a44;
+}
+
+nana-card::part(header) {
+  border: 1px solid #a8a9b44d;
+  border-radius: 1px;
+  padding: 6px 10px;
+}
+
+nana-badge::part(surface) {
+  background: var(--gothic-rose);
+  border: 1px solid var(--gothic-silver);
+  border-radius: 2px;
+  box-shadow: 0 0 6px #b3224a55;
+  color: #ffffff;
+}
+
+nana-stat::part(value) {
+  color: var(--gothic-text);
+  font-role: name;
+  font-size: 30px;
+  letter-spacing: 1px;
+}
+
+nana-progress::part(track) {
+  background: #4a454c;
+  border: 1px solid var(--gothic-silver);
+  border-radius: 2px;
+}
+
+nana-progress::part(fill) {
+  background: linear-gradient(90deg, #8e1a3b 0%, #e0527a 100%);
+  border-radius: 2px;
+}
+
+nana-list-item::part(surface) {
+  background: #2a1420;
+  border: 1px solid #a8a9b480;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #b3224a33;
+  padding: 8px 12px;
+}
+
+nana-list-item[data-active="true"]::part(surface) {
+  border-color: var(--gothic-rose);
+  border-width: 2px;
+}

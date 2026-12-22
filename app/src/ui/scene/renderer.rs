@@ -2,17 +2,18 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use nana_ui::runtime::scene_contract::TypeBehavior;
 use nana_ui::runtime::view::{
-    AnyView, Computed, El, IntoView, Signal, StyledComponent, computed, dynamic, each, signal,
-    untrack, watch_effect, when as when_view, widget,
+    AnyView, Computed, El, InteractiveStateHandle, IntoView, PSEUDO_ACTIVE, PSEUDO_FOCUS,
+    PSEUDO_FOCUS_VISIBLE, PSEUDO_HOVER, PSEUDO_SELECTED, Signal, StyledComponent, computed,
+    dynamic, each, interactive_state, signal, untrack, watch_effect, when as when_view, widget,
 };
 use nana_ui::runtime::{
-    AccessibilityRole, AccessibilityState, ComponentView, MutationQueue, NodeKind, NodeStyle,
-    PaintContext, PaintPath, Painter, RichTextView, SizeChanged, StableNodeId, Stack, Text,
-    UiMutation, UiWorld,
+    AccessibilityRole, AccessibilityState, ComponentView, FocusWithinChanged, MutationQueue,
+    NodeKind, NodeStyle, PaintContext, PaintPath, Painter, RichTextView, SizeChanged, StableNodeId,
+    Stack, Text, UiMutation, UiWorld,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat,
@@ -21,27 +22,40 @@ use nana_ui_core::{
 };
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
-use nanatype_skin::PreparedSkin;
+use nanatype_skin::{LoadedStyle, PreparedSkin};
+use nanatype_style::{CompiledSkinStyle, ContractId, PartId, PartNode, PartTree, StyleResolveEnv};
 use nanatype_template::{
     AxisAlign, BindingNamespace, Condition, DecorSpec, DesignSystem, ImageFit, ImageSource,
-    JustifyContent, KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, SurfaceSpec,
-    TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, TextStyleSpec, ThemeColor,
-    kit_component_base_style,
+    JustifyContent, KitComponent, KitDensity, KitPropValue, ListDirection, NodeLayout, NodeStep,
+    PositionMode, SizeSpec, SurfaceSpec, TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec,
+    TextStyleSpec, ThemeColor,
 };
 
 use super::super::I18N;
 use super::super::dialogue::Source as DialogueSource;
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
+use super::super::shader_effects::{
+    RuntimeShaderAdmission, RuntimeShaderDecision, enter_scene_shader_admission,
+};
 use super::super::surface::{
     Surface, SurfaceLayers, affine, apply_text_style, calc, render_surface_with_layers_by,
-    restyle_surface,
+    render_surface_with_layers_exact_by, restyle_surface,
 };
 use super::super::{ChromeStage, DisplayStage, PluginStage, SceneStage, Stage, c, restyle};
 use super::context::{
     BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, SceneEvalCtx,
     eval_binding, eval_condition, eval_text_template,
 };
-use super::kit::{KitContext, KitPropReader, KitProps, KitSlots, render_kit_component};
+use super::kit::{
+    KitContext, KitPropReader, KitProps, KitSizeTracker, KitSlots, ReactiveStyleContext,
+    apply_reactive_style_patch, reactive_host_layers, render_kit_component,
+};
+use super::style_runtime::{
+    ContainerBoxState, ContainerSource, StylePatch, container_declaration, css_motion_node,
+    css_transition_implicits, qualify_patch_resources, reapply_surface_owned_style_ops,
+    resolve_part_with_scratch, rewrite_layout_asset_urls, set_container_sources,
+    style_env_with_containers,
+};
 use crate::domain::live::{ChatSceneItem, ChatSceneState};
 
 #[derive(Clone)]
@@ -76,17 +90,116 @@ struct RenderCtx {
     plugins: PluginStage,
     design_system: Arc<DesignSystem>,
     materials_enabled: bool,
-    force_universal: bool,
     item: Option<Signal<Arc<ListItemOwned>>>,
     key_suffix: Option<String>,
     /// Text style of the Skin Kit component whose slot is being rendered,
     /// for body and caption text that does not set a colour of its own
     /// (text on a badge's own fill).
     slot_text: Option<Arc<TextStyleSpec>>,
+    /// Public component/part ancestry for skin stylesheet matching.
+    style_parents: Arc<Vec<PartNode>>,
+    /// Structural IR address of the node currently being rendered.
+    part_path: Arc<Vec<NodeStep>>,
+    /// Already-rendered public template part ancestors, outermost first.
+    part_ancestors: Arc<Vec<String>>,
+    /// Explicit part exports keyed by structural IR path.
+    template_parts: Arc<BTreeMap<Vec<NodeStep>, String>>,
+    /// Measured component/part boxes, outermost first. Template-part queries
+    /// resolve against these real boxes instead of the window viewport.
+    containers: Arc<Vec<ContainerSource>>,
     /// Active `<DisplayTrack>` reveal scope when rendering descendant nodes
     /// (so `<RichTextReveal :bind="dialogue.document" follow-overflow />` binds
     /// directly to the host's scroll/overflow port).
     display_reveal: Option<super::display_track::DisplayRevealScope>,
+    shader_admission: Arc<RuntimeShaderAdmission>,
+}
+
+const TEMPLATE_PART_INTERACTION_MASK: u8 =
+    PSEUDO_HOVER | PSEUDO_ACTIVE | PSEUDO_FOCUS | PSEUDO_FOCUS_VISIBLE | PSEUDO_SELECTED;
+
+#[derive(Clone)]
+struct TemplatePartStyleResolver {
+    style: Arc<CompiledSkinStyle>,
+    contract: ContractId,
+    names: Vec<String>,
+}
+
+impl TemplatePartStyleResolver {
+    fn new(ctx: &RenderCtx, part: &str) -> Option<Self> {
+        let template_id = resolve_template_id(&ctx.input.template);
+        let (style, registry) = if ctx
+            .input
+            .skin
+            .part_registry
+            .template_contract(template_id)
+            .is_some()
+        {
+            (
+                Arc::clone(&ctx.input.skin.style.compiled),
+                Arc::clone(&ctx.input.skin.part_registry),
+            )
+        } else {
+            external_template_style(
+                ctx.input.skin.clone(),
+                ctx.input.template.clone(),
+                template_id,
+            )?
+        };
+        let contract = registry.template_contract(template_id)?.clone();
+        let mut names = Vec::with_capacity(ctx.part_ancestors.len() + 2);
+        names.push("root".to_owned());
+        names.extend(ctx.part_ancestors.iter().cloned());
+        if part != "root" {
+            names.push(part.to_owned());
+        }
+        if !registry.has_part(&contract, part) {
+            return None;
+        }
+        let target_part = PartId::new(contract.clone(), names.last()?.clone());
+        if !style.has_rules_for_part(&target_part) {
+            return None;
+        }
+        Some(Self {
+            style,
+            contract,
+            names,
+        })
+    }
+
+    fn resolve(
+        &self,
+        env: &StyleResolveEnv,
+        states: BTreeMap<String, String>,
+        loaded: &LoadedStyle,
+    ) -> StylePatch {
+        let Some((tree, target)) = PartTree::chain(self.names.iter().map(|name| {
+            PartNode::new(PartId::new(self.contract.clone(), name.clone()))
+                .with_states(states.clone())
+        })) else {
+            return StylePatch::default();
+        };
+        let mut patch = resolve_part_with_scratch(&self.style, &tree, &target, env)
+            .map(StylePatch::from_resolved)
+            .unwrap_or_default();
+        qualify_patch_resources(&mut patch, loaded);
+        patch
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TemplatePartSignals {
+    size: Signal<Option<[f32; 2]>>,
+    interactive: InteractiveStateHandle,
+    focus_within: Signal<bool>,
+}
+
+struct TemplatePartRuntime {
+    resolver: TemplatePartStyleResolver,
+    ctx: RenderCtx,
+    when: Option<Condition>,
+    signals: TemplatePartSignals,
+    container: ContainerSource,
+    initial_patch: StylePatch,
 }
 
 fn decor_uses_dynamic_accent(spec: &DecorSpec) -> bool {
@@ -119,31 +232,6 @@ fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
 
 fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
     spec.color == ThemeColor::DynamicCoverAccent
-}
-
-fn slot_uses_dynamic_accent(slot: Option<&nanatype_template::KitTextSlot>) -> bool {
-    slot.and_then(|s| s.style.as_ref())
-        .is_some_and(text_style_uses_dynamic_accent)
-}
-
-fn kit_style_uses_dynamic_accent(style: &nanatype_template::KitComponentStyle) -> bool {
-    surface_uses_dynamic_accent(&style.surface)
-        || slot_uses_dynamic_accent(style.heading.as_ref())
-        || slot_uses_dynamic_accent(style.body.as_ref())
-        || slot_uses_dynamic_accent(style.meta.as_ref())
-        || style.variants.values().any(|v| {
-            v.color == Some(ThemeColor::DynamicCoverAccent)
-                || v.border_color == Some(ThemeColor::DynamicCoverAccent)
-                || v.shadows
-                    .as_ref()
-                    .is_some_and(|ss| ss.iter().any(|s| s.color == ThemeColor::DynamicCoverAccent))
-                || v.decor
-                    .as_ref()
-                    .is_some_and(|decor| decor.iter().any(decor_uses_dynamic_accent))
-                || v.heading_color == Some(ThemeColor::DynamicCoverAccent)
-                || v.body_color == Some(ThemeColor::DynamicCoverAccent)
-                || v.meta_color == Some(ThemeColor::DynamicCoverAccent)
-        })
 }
 
 /// Interactive wrapper around a [`Stack`] that participates in hit-testing and
@@ -202,7 +290,11 @@ impl ComponentView for ClickableAction {
 }
 
 impl RenderCtx {
-    fn eval_now<R>(&self, f: impl FnOnce(&SceneEvalCtx<'_>) -> R) -> R {
+    fn eval_with_item<R>(
+        &self,
+        item: Option<&ListItemOwned>,
+        f: impl FnOnce(&SceneEvalCtx<'_>) -> R,
+    ) -> R {
         let input = &self.input;
         let scene = self.scene;
         let plugins = self.plugins;
@@ -225,6 +317,14 @@ impl RenderCtx {
         };
         let plugin_lookup =
             |pkg: &str, key: &str| -> BindingValue { plugins.state_signal(pkg, key).get() };
+        let item = item.map(ListItemOwned::as_eval);
+        let lazy_item = if item.is_some() {
+            None
+        } else {
+            self.item
+                .is_some()
+                .then(|| LazyScene::new(&lazy_item_loader))
+        };
 
         let eval_ctx = SceneEvalCtx {
             media: LazyScene::new(&media),
@@ -238,15 +338,16 @@ impl RenderCtx {
             urls: &input.urls,
             chat: LazyScene::new(&chat),
             clock: LazyScene::new(&clock),
-            item: None,
-            lazy_item: self
-                .item
-                .is_some()
-                .then(|| LazyScene::new(&lazy_item_loader)),
+            item,
+            lazy_item,
             state_lookup: Some(&state_lookup),
             plugin_lookup: Some(&plugin_lookup),
         };
         f(&eval_ctx)
+    }
+
+    fn eval_now<R>(&self, f: impl FnOnce(&SceneEvalCtx<'_>) -> R) -> R {
+        self.eval_with_item(None, f)
     }
 
     fn scoped_key(&self, id: Option<&String>) -> Option<String> {
@@ -384,13 +485,7 @@ fn plugin_row_key(
 }
 
 fn resolve_template_id(spec: &TemplateSpec) -> &str {
-    if !spec.id.is_empty() {
-        spec.id.as_str()
-    } else if let Some(over) = &spec.overrides {
-        over.as_str()
-    } else {
-        spec.name.values().next().map(String::as_str).unwrap_or("")
-    }
+    super::compat::template_identity(spec)
 }
 
 fn render_compat_placeholder(
@@ -450,6 +545,441 @@ fn render_compat_placeholder(
         .into_any()
 }
 
+fn kit_budget_props(
+    props: &BTreeMap<String, KitPropValue>,
+    variant: &Option<String>,
+    density: &Option<KitDensity>,
+    ctx: &RenderCtx,
+    item: Option<&ListItemOwned>,
+) -> KitProps {
+    let mut out = KitProps {
+        density: density.unwrap_or_default(),
+        variant: variant.clone(),
+        ..Default::default()
+    };
+    for (name, value) in props {
+        let value = ctx.eval_with_item(item, |eval_ctx| match value {
+            KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
+            KitPropValue::Text(tmpl) => BindingValue::String(eval_text_template(tmpl, eval_ctx)),
+            KitPropValue::Number(number) => BindingValue::Number(*number),
+            KitPropValue::Bool(value) => BindingValue::Bool(*value),
+        });
+        out.apply_binding(name, &value);
+    }
+    out
+}
+
+fn kit_part_present(
+    component: KitComponent,
+    part: &str,
+    props: &KitProps,
+    slots: &BTreeMap<String, Vec<TemplateNode>>,
+) -> bool {
+    let has_slot = |name: &str| slots.get(name).is_some_and(|nodes| !nodes.is_empty());
+    let non_empty = |value: &Option<String>| value.as_ref().is_some_and(|value| !value.is_empty());
+    match component {
+        KitComponent::NanaFrame => match part {
+            "root" | "surface" => true,
+            "content" => has_slot("default"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaPanel => match part {
+            "root" | "surface" => true,
+            "header" | "title" => has_slot("title") || non_empty(&props.title),
+            "body" => has_slot("default"),
+            "footer" => has_slot("footer"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaCard => {
+            let header = has_slot("leading")
+                || has_slot("title")
+                || non_empty(&props.title)
+                || has_slot("trailing");
+            match part {
+                "root" | "surface" => true,
+                "header" => header,
+                "leading" => has_slot("leading"),
+                "title" => has_slot("title") || non_empty(&props.title),
+                "trailing" => has_slot("trailing"),
+                "body" => has_slot("default"),
+                "footer" => has_slot("footer"),
+                "decor" => has_slot("decor"),
+                _ => false,
+            }
+        }
+        KitComponent::NanaBadge => match part {
+            "root" | "surface" => true,
+            "leading" => has_slot("leading"),
+            "label" => {
+                !has_slot("default")
+                    && (non_empty(&props.label)
+                        || non_empty(&props.text)
+                        || non_empty(&props.title))
+            }
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaProgress => match part {
+            "root" | "surface" => true,
+            "track" => props.progress_variant == nanatype_template::ProgressVariant::Bar,
+            "ring" => props.progress_variant == nanatype_template::ProgressVariant::Ring,
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaDivider => match part {
+            "root" | "surface" => true,
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaAvatar => match part {
+            "root" | "surface" => true,
+            "picture" => non_empty(&props.avatar_url),
+            "fallback" => !non_empty(&props.avatar_url),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaHeader => match part {
+            "root" | "surface" | "titles" => true,
+            "leading" => has_slot("leading"),
+            "title" => has_slot("title") || non_empty(&props.title),
+            "subtitle" => has_slot("subtitle") || non_empty(&props.subtitle),
+            "trailing" => has_slot("trailing"),
+            "body" => has_slot("default"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaListItem => match part {
+            "root" | "surface" | "content" => true,
+            "leading" => has_slot("leading"),
+            "title" => has_slot("title") || non_empty(&props.title),
+            "subtitle" => has_slot("subtitle") || non_empty(&props.subtitle),
+            "body" => has_slot("default"),
+            "trailing" => has_slot("trailing"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaAlert => match part {
+            "root" | "surface" | "stripe" | "content" => true,
+            "leading" => has_slot("leading"),
+            "title" => has_slot("title") || non_empty(&props.title),
+            "body" => non_empty(&props.text),
+            "trailing" => has_slot("trailing"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaStat => match part {
+            "root" | "surface" => true,
+            "label" => has_slot("title") || non_empty(&props.label) || non_empty(&props.title),
+            "value" => non_empty(&props.value),
+            "delta" => non_empty(&props.delta),
+            "trailing" => has_slot("trailing"),
+            "body" => has_slot("default"),
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+        KitComponent::NanaCanvas => match part {
+            "root" | "surface" => true,
+            "decor" => has_slot("decor"),
+            _ => false,
+        },
+    }
+}
+
+fn kit_budget_states(
+    component: KitComponent,
+    props: &KitProps,
+    env: &StyleResolveEnv,
+) -> BTreeMap<String, String> {
+    let mut states = BTreeMap::new();
+    states.insert(
+        "variant".into(),
+        props.variant.clone().unwrap_or_else(|| "default".into()),
+    );
+    states.insert("density".into(), props.density.as_str().into());
+    states.insert(
+        "reduced-motion".into(),
+        state_bool(env.media.reduced_motion == nana_ui_core::MediaReducedMotion::Reduce),
+    );
+    if component == KitComponent::NanaListItem && props.active {
+        states.insert("active".into(), "true".into());
+        states.insert("selected".into(), "true".into());
+    }
+    if component == KitComponent::NanaProgress {
+        let value = props.progress.unwrap_or(0.0);
+        let fraction = props
+            .max
+            .filter(|max| *max > 0.0)
+            .map(|max| (value / max).clamp(0.0, 1.0))
+            .unwrap_or_else(|| value.clamp(0.0, 1.0));
+        states.insert(
+            "progress-variant".into(),
+            match props.progress_variant {
+                nanatype_template::ProgressVariant::Bar => "bar",
+                nanatype_template::ProgressVariant::Ring => "ring",
+            }
+            .into(),
+        );
+        states.insert("complete".into(), state_bool(fraction >= 1.0));
+    }
+    states
+}
+
+fn kit_budget_nodes(
+    ctx: &RenderCtx,
+    component: KitComponent,
+    props: &KitProps,
+    slots: &BTreeMap<String, Vec<TemplateNode>>,
+    env: &StyleResolveEnv,
+) -> Vec<PartNode> {
+    let skin = &ctx.input.skin;
+    let Some(plan) = skin.shader_plan.as_deref() else {
+        return Vec::new();
+    };
+    let Some(root_part) = super::kit::kit_part_id(component, "root", &skin.part_registry) else {
+        return Vec::new();
+    };
+    if !plan.binds_contract(&root_part.contract) {
+        return Vec::new();
+    }
+    super::kit::component_tree(
+        component,
+        &skin.part_registry,
+        kit_budget_states(component, props, env),
+        |part| kit_part_present(component, part, props, slots),
+    )
+    .map(|tree| tree.root)
+    .into_iter()
+    .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_template_budget_nodes(
+    node: &TemplateNode,
+    path: &mut Vec<NodeStep>,
+    contract: &ContractId,
+    ctx: &RenderCtx,
+    item: Option<&ListItemOwned>,
+    env: &StyleResolveEnv,
+) -> Vec<PartNode> {
+    if !template_part_visible_with_item(ctx, item, node.when.as_ref()) {
+        return Vec::new();
+    }
+    let mut descendants = Vec::new();
+    match &node.kind {
+        TemplateNodeKind::Box { children, .. }
+        | TemplateNodeKind::Row { children, .. }
+        | TemplateNodeKind::Column { children, .. }
+        | TemplateNodeKind::Marquee { children, .. }
+        | TemplateNodeKind::DisplayTrack { children, .. }
+        | TemplateNodeKind::LogFeed { children, .. } => {
+            for (index, child) in children.iter().enumerate() {
+                path.push(NodeStep::Child(index));
+                descendants.extend(collect_template_budget_nodes(
+                    child, path, contract, ctx, item, env,
+                ));
+                path.pop();
+            }
+        }
+        TemplateNodeKind::List {
+            bind,
+            key_expr,
+            reverse,
+            max_items,
+            item: item_node,
+            ..
+        } => {
+            let max_items = max_items.map(usize::from).unwrap_or(64);
+            if let Some(rows) =
+                list_rows_snapshot(bind, key_expr.as_ref(), max_items, *reverse, ctx)
+            {
+                path.push(NodeStep::ListItem);
+                for (_, row) in rows.iter() {
+                    descendants.extend(collect_template_budget_nodes(
+                        item_node,
+                        path,
+                        contract,
+                        ctx,
+                        Some(row),
+                        env,
+                    ));
+                }
+                path.pop();
+            }
+        }
+        TemplateNodeKind::KitComponent {
+            component,
+            variant,
+            density,
+            props,
+            slots,
+            ..
+        } => {
+            for (slot, nodes) in slots {
+                for (index, child) in nodes.iter().enumerate() {
+                    path.push(NodeStep::KitSlot {
+                        slot: slot.clone(),
+                        index,
+                    });
+                    descendants.extend(collect_template_budget_nodes(
+                        child, path, contract, ctx, item, env,
+                    ));
+                    path.pop();
+                }
+            }
+            let props = kit_budget_props(props, variant, density, ctx, item);
+            let mut kit = kit_budget_nodes(ctx, *component, &props, slots, env);
+            if let Some(root) = kit.first_mut() {
+                root.children.extend(descendants);
+                descendants = kit;
+            }
+        }
+        TemplateNodeKind::Text { .. }
+        | TemplateNodeKind::RichText { .. }
+        | TemplateNodeKind::RichTextReveal { .. }
+        | TemplateNodeKind::Image { .. } => {}
+    }
+
+    if let Some(part) = ctx.template_parts.get(path) {
+        let mut node = PartNode::new(PartId::new(contract.clone(), part.clone()));
+        node.states = template_budget_states(ctx, env, item, true);
+        node.children = descendants;
+        return vec![node];
+    }
+    descendants
+}
+
+#[derive(Clone, PartialEq)]
+struct TemplateBudgetKey {
+    tree: PartTree,
+    env: StyleResolveEnv,
+}
+
+fn template_budget_key(ctx: &RenderCtx, template_id: &str) -> Option<TemplateBudgetKey> {
+    let skin = &ctx.input.skin;
+    let plan = skin.shader_plan.as_deref()?;
+    let contract = skin
+        .part_registry
+        .template_contract(template_id)
+        .cloned()
+        .unwrap_or_else(|| ContractId::new("template", template_id, 1));
+    let mut env = template_style_env(ctx);
+    if env.container.is_none() {
+        env.container = Some(nanatype_style::ContainerContext {
+            name: None,
+            container_type: nana_ui_core::ContainerType::Size,
+            width: env.media.width,
+            height: env.media.height,
+        });
+    }
+    let mut root = PartNode::new(PartId::new(contract.clone(), "root"));
+    root.states = template_budget_states(ctx, &env, None, true);
+    let mut path = vec![NodeStep::Root];
+    root.children = collect_template_budget_nodes(
+        &ctx.input.template.root,
+        &mut path,
+        &contract,
+        ctx,
+        None,
+        &env,
+    );
+    if !plan.binds_contract(&contract)
+        && !root
+            .children
+            .iter()
+            .any(|child| plan_touches_tree(plan, child))
+    {
+        return None;
+    }
+    Some(TemplateBudgetKey {
+        tree: PartTree::new(root),
+        env,
+    })
+}
+
+fn plan_touches_tree(plan: &nanatype_style::ShaderPlan, node: &PartNode) -> bool {
+    plan.binds_part(&node.part)
+        || node
+            .children
+            .iter()
+            .any(|child| plan_touches_tree(plan, child))
+}
+
+fn install_template_shader_admission(
+    ctx: RenderCtx,
+    template_id: String,
+    decision: Signal<RuntimeShaderDecision>,
+) {
+    let key_ctx = ctx.clone();
+    let key = computed(move || template_budget_key(&key_ctx, &template_id));
+    watch_effect(move || match key.get() {
+        None => {
+            decision.set_if_changed(RuntimeShaderDecision::Unmanaged);
+        }
+        Some(key) => {
+            match RuntimeShaderDecision::from_part_tree(&ctx.input.skin, &key.tree, &key.env) {
+                Ok(next) => {
+                    decision.set_if_changed(next);
+                }
+                Err(errors) => {
+                    let already_denied = decision
+                        .with_untracked(|current| *current == RuntimeShaderDecision::Denied);
+                    if !already_denied {
+                        RuntimeShaderDecision::report_denied(&ctx.input.skin, &errors);
+                    }
+                    decision.set_if_changed(RuntimeShaderDecision::Denied);
+                }
+            }
+        }
+    });
+}
+
+fn template_scene_touches_shader(input: &SceneInput, template_id: &str) -> bool {
+    let Some(plan) = input.skin.shader_plan.as_deref() else {
+        return false;
+    };
+    let contract = input
+        .skin
+        .part_registry
+        .template_contract(template_id)
+        .cloned()
+        .unwrap_or_else(|| ContractId::new("template", template_id, 1));
+    plan.binds_contract(&contract) || template_node_touches_plan(&input.template.root, input, plan)
+}
+
+fn template_node_touches_plan(
+    node: &TemplateNode,
+    input: &SceneInput,
+    plan: &nanatype_style::ShaderPlan,
+) -> bool {
+    match &node.kind {
+        TemplateNodeKind::Box { children, .. }
+        | TemplateNodeKind::Row { children, .. }
+        | TemplateNodeKind::Column { children, .. }
+        | TemplateNodeKind::Marquee { children, .. }
+        | TemplateNodeKind::DisplayTrack { children, .. }
+        | TemplateNodeKind::LogFeed { children, .. } => children
+            .iter()
+            .any(|child| template_node_touches_plan(child, input, plan)),
+        TemplateNodeKind::List { item, .. } => template_node_touches_plan(item, input, plan),
+        TemplateNodeKind::KitComponent {
+            component, slots, ..
+        } => {
+            super::kit::kit_part_id(*component, "root", &input.skin.part_registry)
+                .is_some_and(|part| plan.binds_contract(&part.contract))
+                || slots
+                    .values()
+                    .flatten()
+                    .any(|child| template_node_touches_plan(child, input, plan))
+        }
+        TemplateNodeKind::Text { .. }
+        | TemplateNodeKind::RichText { .. }
+        | TemplateNodeKind::RichTextReveal { .. }
+        | TemplateNodeKind::Image { .. } => false,
+    }
+}
+
 /// Render a declarative [`TemplateSpec`] into a reactive NanaUI view tree.
 pub fn render_scene(mut input: SceneInput) -> AnyView {
     // Fields bound to `{ param = … }` take this overlay's values.
@@ -487,13 +1017,41 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
             render_compat_placeholder(&template_id, &compat, &ds, chrome.locale.get_untracked());
         return outer.children(placeholder).into_any();
     }
+    if input
+        .skin
+        .part_registry
+        .template_contract(&template_id)
+        .is_none()
+        && let Some((compiled, registry)) =
+            external_template_style(input.skin.clone(), input.template.clone(), &template_id)
+    {
+        let mut rebound = (*input.skin).clone();
+        rebound.part_registry = registry;
+        rebound.style.compiled = compiled;
+        for error in rebound.rebuild_style_shader_plan() {
+            nanatype_diag::report!(
+                crate::diag::SKIN_STYLE_SHADER_BUDGET;
+                "skin={} template={} shader budget: {}",
+                rebound.skin.meta.id,
+                template_id,
+                error.message
+            );
+        }
+        input.skin = Arc::new(rebound);
+    }
 
     let fit = input.template.fit;
     let design_size = [
         input.template.default_size[0].max(1.0),
         input.template.default_size[1].max(1.0),
     ];
-    let ctx = RenderCtx {
+    let mut template_parts = BTreeMap::new();
+    for export in &input.template.parts {
+        for binding in &export.bindings {
+            template_parts.insert(binding.path.clone(), export.name.clone());
+        }
+    }
+    let mut ctx = RenderCtx {
         scene: input.stage.scene,
         chrome,
         display: input.stage.display,
@@ -501,13 +1059,36 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         input: input.clone(),
         design_system: ds,
         materials_enabled,
-        force_universal,
         item: None,
         key_suffix: None,
         slot_text: None,
+        style_parents: Arc::new(Vec::new()),
+        part_path: Arc::new(vec![NodeStep::Root]),
+        part_ancestors: Arc::new(Vec::new()),
+        template_parts: Arc::new(template_parts),
+        containers: Arc::new(Vec::new()),
         display_reveal: None,
+        shader_admission: Arc::new(RuntimeShaderAdmission::unmanaged()),
     };
-    let content = render_node(&input.template.root, &ctx);
+    let shader_admission = if template_scene_touches_shader(&ctx.input, &template_id) {
+        let (admission, decision) = RuntimeShaderAdmission::dynamic();
+        ctx.shader_admission = Arc::new(admission.clone());
+        install_template_shader_admission(ctx.clone(), template_id.clone(), decision);
+        admission
+    } else {
+        RuntimeShaderAdmission::unmanaged()
+    };
+    let _shader_admission_guard = enter_scene_shader_admission(shader_admission);
+    let root_runtime = TemplatePartRuntime::new(&ctx, "root", None);
+    let mut content_ctx = ctx.clone();
+    if let Some(runtime) = &root_runtime {
+        content_ctx.containers = runtime.child_containers(&ctx.containers);
+    }
+    let content = render_node(&input.template.root, &content_ctx);
+    let content = match root_runtime {
+        Some(runtime) => runtime.wrap(content),
+        None => content,
+    };
     let content = match fit {
         TemplateFit::Reflow => content,
         TemplateFit::Scale => fit_to_bounds(content, size_sig, overscan, design_size),
@@ -748,7 +1329,7 @@ fn render_marquee(
     let reduced = ctx.chrome.reduced_motion;
     // Children side by side, as one copy of the line.
     let copy = |ctx: &RenderCtx| -> AnyView {
-        let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+        let views: Vec<AnyView> = render_children(children, ctx);
         widget(
             Stack::row(0.0)
                 .align(nana_ui_core::AlignSpec::Center)
@@ -828,20 +1409,436 @@ fn render_marquee(
 }
 
 fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
-    match &node.kind {
-        TemplateNodeKind::Box { .. } => render_box_node(node, ctx),
-        TemplateNodeKind::Row { .. } => render_row_node(node, ctx),
-        TemplateNodeKind::Column { .. } => render_column_node(node, ctx),
-        TemplateNodeKind::Marquee { .. } => render_marquee_node(node, ctx),
-        TemplateNodeKind::Text { .. } => render_text_node(node, ctx),
-        TemplateNodeKind::RichText { .. } => render_rich_text_node(node, ctx),
-        TemplateNodeKind::RichTextReveal { .. } => render_rich_text_reveal_node(node, ctx),
-        TemplateNodeKind::DisplayTrack { .. } => render_display_track_node(node, ctx),
-        TemplateNodeKind::LogFeed { .. } => render_log_feed_node(node, ctx),
-        TemplateNodeKind::Image { .. } => render_image_node(node, ctx),
-        TemplateNodeKind::List { .. } => render_list_node(node, ctx),
-        TemplateNodeKind::KitComponent { .. } => render_kit_component_node(node, ctx),
+    let public_part = ctx.template_parts.get(ctx.part_path.as_ref()).cloned();
+    let runtime = public_part
+        .as_deref()
+        .and_then(|part| TemplatePartRuntime::new(ctx, part, node.when.as_ref()));
+    let mut child_ctx = ctx.clone();
+    if let Some(part) = &public_part {
+        Arc::make_mut(&mut child_ctx.part_ancestors).push(part.clone());
     }
+    if let Some(runtime) = &runtime {
+        child_ctx.containers = runtime.child_containers(&ctx.containers);
+    }
+    let view = match &node.kind {
+        TemplateNodeKind::Box { .. } => render_box_node(node, &child_ctx),
+        TemplateNodeKind::Row { .. } => render_row_node(node, &child_ctx),
+        TemplateNodeKind::Column { .. } => render_column_node(node, &child_ctx),
+        TemplateNodeKind::Marquee { .. } => render_marquee_node(node, &child_ctx),
+        TemplateNodeKind::Text { .. } => render_text_node(node, &child_ctx),
+        TemplateNodeKind::RichText { .. } => render_rich_text_node(node, &child_ctx),
+        TemplateNodeKind::RichTextReveal { .. } => render_rich_text_reveal_node(node, &child_ctx),
+        TemplateNodeKind::DisplayTrack { .. } => render_display_track_node(node, &child_ctx),
+        TemplateNodeKind::LogFeed { .. } => render_log_feed_node(node, &child_ctx),
+        TemplateNodeKind::Image { .. } => render_image_node(node, &child_ctx),
+        TemplateNodeKind::List { .. } => render_list_node(node, &child_ctx),
+        TemplateNodeKind::KitComponent { .. } => render_kit_component_node(node, &child_ctx),
+    };
+    match runtime {
+        Some(runtime) => runtime.wrap(view),
+        None => view,
+    }
+}
+
+fn render_children(children: &[TemplateNode], ctx: &RenderCtx) -> Vec<AnyView> {
+    children
+        .iter()
+        .enumerate()
+        .map(|(index, child)| render_node(child, &ctx.with_step(NodeStep::Child(index))))
+        .collect()
+}
+
+impl RenderCtx {
+    fn with_step(&self, step: NodeStep) -> Self {
+        let mut ctx = self.clone();
+        Arc::make_mut(&mut ctx.part_path).push(step);
+        ctx
+    }
+}
+
+fn template_style_env(ctx: &RenderCtx) -> StyleResolveEnv {
+    let [width, height] = ctx.input.size.get();
+    let mut env = StyleResolveEnv::default();
+    env.media.width = width.max(0.0);
+    env.media.height = height.max(0.0);
+    env.media.reduced_motion = if ctx.input.stage.chrome.reduced_motion.get() {
+        nana_ui_core::MediaReducedMotion::Reduce
+    } else {
+        nana_ui_core::MediaReducedMotion::NoPreference
+    };
+    set_container_sources(&mut env, &ctx.containers);
+    env
+}
+
+fn template_part_visible(ctx: &RenderCtx, when: Option<&Condition>) -> bool {
+    when.is_none_or(|cond| ctx.eval_now(|eval_ctx| eval_condition(cond, eval_ctx)))
+}
+
+fn template_part_selected(ctx: &RenderCtx) -> bool {
+    let Some(item) = ctx.item else {
+        return false;
+    };
+    let item = item.get();
+    template_item_selected(Some(item.as_ref()))
+}
+
+fn template_item_selected(item: Option<&ListItemOwned>) -> bool {
+    match item {
+        Some(ListItemOwned::Lyric(line)) => line.active,
+        Some(ListItemOwned::Generic(fields)) => fields
+            .get("selected")
+            .or_else(|| fields.get("active"))
+            .is_some_and(BindingValue::is_truthy),
+        Some(ListItemOwned::History(_) | ListItemOwned::Chat(_)) | None => false,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TemplatePartVisualState {
+    visible: bool,
+    hover: bool,
+    active: bool,
+    focus: bool,
+    focus_visible: bool,
+    focus_within: bool,
+    selected: bool,
+}
+
+fn write_template_part_states(
+    states: &mut BTreeMap<String, String>,
+    ctx: &RenderCtx,
+    env: &StyleResolveEnv,
+    visual: TemplatePartVisualState,
+) {
+    let width = env.media.width;
+    let height = env.media.height;
+    states.insert(
+        "width-class".into(),
+        if width < 320.0 {
+            "narrow"
+        } else if width < 720.0 {
+            "regular"
+        } else {
+            "wide"
+        }
+        .into(),
+    );
+    states.insert(
+        "height-class".into(),
+        if height < 240.0 {
+            "short"
+        } else if height < 480.0 {
+            "regular"
+        } else {
+            "tall"
+        }
+        .into(),
+    );
+    states.insert(
+        "orientation".into(),
+        if (width - height).abs() < 1.0 {
+            "square"
+        } else if width > height {
+            "landscape"
+        } else {
+            "portrait"
+        }
+        .into(),
+    );
+    states.insert(
+        "reduced-motion".into(),
+        if env.media.reduced_motion == nana_ui_core::MediaReducedMotion::Reduce {
+            "true"
+        } else {
+            "false"
+        }
+        .into(),
+    );
+    states.insert("visible".into(), state_bool(visual.visible));
+    states.insert("hover".into(), state_bool(visual.hover));
+    states.insert("active".into(), state_bool(visual.active));
+    states.insert("focus".into(), state_bool(visual.focus));
+    states.insert("focus-visible".into(), state_bool(visual.focus_visible));
+    states.insert("focus-within".into(), state_bool(visual.focus_within));
+    states.insert("selected".into(), state_bool(visual.selected));
+    states.insert(
+        "single-line".into(),
+        state_bool(ctx.input.single_line.get()),
+    );
+}
+
+fn template_budget_states(
+    ctx: &RenderCtx,
+    env: &StyleResolveEnv,
+    item: Option<&ListItemOwned>,
+    visible: bool,
+) -> BTreeMap<String, String> {
+    let mut states = BTreeMap::new();
+    write_template_part_states(
+        &mut states,
+        ctx,
+        env,
+        TemplatePartVisualState {
+            visible,
+            hover: false,
+            active: false,
+            focus: false,
+            focus_visible: false,
+            focus_within: false,
+            selected: template_item_selected(item),
+        },
+    );
+    states
+}
+
+fn template_part_states(
+    ctx: &RenderCtx,
+    env: &StyleResolveEnv,
+    signals: &TemplatePartSignals,
+    visible: bool,
+) -> BTreeMap<String, String> {
+    let focus_within = signals.focus_within.get();
+    let mut states = BTreeMap::new();
+    write_template_part_states(
+        &mut states,
+        ctx,
+        env,
+        TemplatePartVisualState {
+            visible,
+            hover: signals.interactive.hovered(),
+            active: signals.interactive.active(),
+            focus: signals.interactive.focused() || focus_within,
+            focus_visible: signals.interactive.focus_visible() || focus_within,
+            focus_within,
+            selected: signals.interactive.selected() || template_part_selected(ctx),
+        },
+    );
+    states
+}
+
+fn template_part_visible_with_item(
+    ctx: &RenderCtx,
+    item: Option<&ListItemOwned>,
+    when: Option<&Condition>,
+) -> bool {
+    when.is_none_or(|cond| ctx.eval_with_item(item, |eval_ctx| eval_condition(cond, eval_ctx)))
+}
+
+fn state_bool(value: bool) -> String {
+    if value { "true" } else { "false" }.to_owned()
+}
+
+impl TemplatePartRuntime {
+    fn new(ctx: &RenderCtx, part: &str, when: Option<&Condition>) -> Option<Self> {
+        let resolver = TemplatePartStyleResolver::new(ctx, part)?;
+        let signals = TemplatePartSignals {
+            size: signal(None::<[f32; 2]>),
+            interactive: interactive_state(),
+            focus_within: signal(false),
+        };
+        let initial_patch = untrack(|| {
+            let env = template_style_env(ctx);
+            let visible = template_part_visible(ctx, when);
+            let states = template_part_states(ctx, &env, &signals, visible);
+            resolver.resolve(&env, states, &ctx.input.skin.style)
+        });
+        let (container_type, names) = container_declaration(&initial_patch);
+        let container = ContainerSource::new(ContainerBoxState {
+            measured: None,
+            container_type,
+            names,
+        });
+        Some(Self {
+            resolver,
+            ctx: ctx.clone(),
+            when: when.cloned(),
+            signals,
+            container,
+            initial_patch,
+        })
+    }
+
+    fn child_containers(&self, base: &Arc<Vec<ContainerSource>>) -> Arc<Vec<ContainerSource>> {
+        let mut sources = (**base).clone();
+        sources.push(self.container);
+        Arc::new(sources)
+    }
+
+    fn wrap(self, view: AnyView) -> AnyView {
+        let Self {
+            resolver,
+            ctx,
+            when,
+            signals,
+            container,
+            initial_patch,
+        } = self;
+        let mut base_stack = Stack::column(0.0);
+        let base_layout = base_stack.layout_mut().clone();
+        let patch_resolver = resolver.clone();
+        let patch_ctx = ctx.clone();
+        let patch_when = when.clone();
+        let patch_signal = computed(move || {
+            let env = template_style_env(&patch_ctx);
+            let visible = template_part_visible(&patch_ctx, patch_when.as_ref());
+            let states = template_part_states(&patch_ctx, &env, &signals, visible);
+            patch_resolver.resolve(&env, states, &patch_ctx.input.skin.style)
+        });
+        let kit = KitContext {
+            skin: ctx.input.skin.clone(),
+            ds: ctx.design_system.clone(),
+            urls: ctx.input.urls.clone(),
+            materials_enabled: ctx.materials_enabled,
+            stage: Some(ctx.input.stage),
+            dialogue_source: ctx.input.dialogue_source,
+            style_parents: Arc::new(Vec::new()),
+            style_env: StyleResolveEnv::default(),
+            shader_admission: Some(Arc::clone(&ctx.shader_admission)),
+            reactive_style: None,
+            size_tracker: None,
+        };
+        apply_reactive_style_patch(&kit, &initial_patch, &base_layout, &mut base_stack);
+        let (initial_surface, layers) =
+            reactive_host_layers(&kit, &initial_patch, patch_signal, vec![view]);
+        let reduced_motion = ctx.input.stage.chrome.reduced_motion.get_untracked()
+            || !ctx
+                .input
+                .stage
+                .chrome
+                .settings
+                .with(|settings| settings.skin.motion);
+        let motion_node = css_motion_node(
+            &ctx.input.skin,
+            std::iter::once(&initial_patch),
+            reduced_motion,
+        );
+        let transitions = css_transition_implicits(&initial_patch, reduced_motion);
+        let measures_container = resolver.style.has_container_queries();
+        let size = signals.size;
+        let handle = signals.interactive;
+        let focus_within = signals.focus_within;
+        let when_bind = when;
+        let ctx_bind = ctx;
+        let initial_layout_patch = initial_patch;
+        let layout_urls = Arc::clone(&ctx_bind.input.urls);
+        render_surface_with_layers_exact_by(
+            Some(&initial_surface),
+            base_stack,
+            move |layout| {
+                reapply_surface_owned_style_ops(&initial_layout_patch, layout);
+                rewrite_layout_asset_urls(layout, &layout_urls);
+            },
+            None,
+            layers,
+            move |mut el| {
+                if !transitions.is_empty() {
+                    el = el.animate(transitions);
+                }
+                if let Some(node) = motion_node {
+                    el = el.node_ref(node);
+                }
+                if measures_container {
+                    el = el.on(move |event: &SizeChanged| {
+                        size.set_if_changed(Some([event.width, event.height]));
+                    });
+                }
+                el.on(move |event: &FocusWithinChanged| {
+                    focus_within.set_if_changed(event.focused);
+                })
+                .track_interactive_state(handle, TEMPLATE_PART_INTERACTION_MASK)
+                .bind(move |stack: &mut Stack| {
+                    let patch = patch_signal.get();
+                    let (container_type, names) = container_declaration(&patch);
+                    container.set_state(ContainerBoxState {
+                        measured: size.get(),
+                        container_type,
+                        names,
+                    });
+                    apply_reactive_style_patch(&kit, &patch, &base_layout, stack);
+                    if !template_part_visible(&ctx_bind, when_bind.as_ref()) {
+                        stack.layout_mut().hidden = true;
+                    }
+                })
+            },
+        )
+    }
+}
+
+struct ExternalTemplateStyleEntry {
+    skin: Weak<PreparedSkin>,
+    template: Weak<TemplateSpec>,
+    style: Option<Arc<nanatype_style::CompiledSkinStyle>>,
+    registry: Option<Arc<nanatype_style::PartRegistry>>,
+}
+
+type ExternalTemplateStyleKey = (usize, usize);
+type ExternalTemplateStyleCache =
+    Mutex<Vec<(ExternalTemplateStyleKey, ExternalTemplateStyleEntry)>>;
+
+static EXTERNAL_TEMPLATE_STYLES: LazyLock<ExternalTemplateStyleCache> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Bind an already-compiled skin sheet to a template package contract that was
+/// installed after the skin itself. CSS is never reparsed; only selector
+/// bindings and the part index are rebuilt and cached per live pair.
+fn external_template_style(
+    skin: Arc<PreparedSkin>,
+    template: Arc<TemplateSpec>,
+    template_id: &str,
+) -> Option<(
+    Arc<nanatype_style::CompiledSkinStyle>,
+    Arc<nanatype_style::PartRegistry>,
+)> {
+    let key = (Arc::as_ptr(&skin) as usize, Arc::as_ptr(&template) as usize);
+    let mut cache = EXTERNAL_TEMPLATE_STYLES
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    cache.retain(|(_, entry)| entry.skin.strong_count() > 0 && entry.template.strong_count() > 0);
+    if let Some((_, entry)) = cache.iter().find(|(cached, _)| *cached == key) {
+        return entry.style.clone().zip(entry.registry.clone());
+    }
+    let compiled = skin.compiled_style();
+    let mut registry = (*skin.part_registry).clone();
+    let built = match template.register_template_parts_for_id(template_id, &mut registry) {
+        Ok(_) => match compiled.with_registry(&registry) {
+            Ok(style) => Some((Arc::new(style), Arc::new(registry))),
+            Err(errors) => {
+                for error in errors {
+                    nanatype_diag::report!(
+                        crate::diag::SKIN_STYLE_REBIND_FAILED;
+                        "skin={} template={} part-style: {}",
+                        skin.meta.id,
+                        template_id,
+                        error.message
+                    );
+                }
+                None
+            }
+        },
+        Err(error) => {
+            nanatype_diag::report!(
+                crate::diag::SKIN_STYLE_REBIND_FAILED;
+                "skin={} template={} contract: {}",
+                skin.meta.id,
+                template_id,
+                error
+            );
+            None
+        }
+    };
+    if cache.len() >= 64 {
+        cache.remove(0);
+    }
+    cache.push((
+        key,
+        ExternalTemplateStyleEntry {
+            skin: Arc::downgrade(&skin),
+            template: Arc::downgrade(&template),
+            style: built.as_ref().map(|(style, _)| style.clone()),
+            registry: built.as_ref().map(|(_, registry)| registry.clone()),
+        },
+    ));
+    built
 }
 
 #[inline(never)]
@@ -886,7 +1883,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let default_padding = surface_spec_opt
         .filter(|_| layout.padding.is_none())
         .map(|s| s.padding.to_ltrb());
-    let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+    let views: Vec<AnyView> = render_children(children, ctx);
 
     render_surface_with_layers_by(
         Some(&init_surface),
@@ -972,7 +1969,7 @@ fn render_row_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         el = el.key(key);
     }
     el = attach_when(el, when.as_ref(), ctx);
-    let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+    let views: Vec<AnyView> = render_children(children, ctx);
     el.children(views).into_any()
 }
 
@@ -1002,7 +1999,7 @@ fn render_column_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         el = el.key(key);
     }
     el = attach_when(el, when.as_ref(), ctx);
-    let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+    let views: Vec<AnyView> = render_children(children, ctx);
     el.children(views).into_any()
 }
 
@@ -1584,6 +2581,170 @@ fn render_image_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     attach_when(el, when.as_ref(), ctx).into_any()
 }
 
+type ListRowsComputed = Computed<Arc<Vec<(String, ListItemOwned)>>>;
+
+fn plugin_list_rows(
+    rows: Vec<BTreeMap<String, BindingValue>>,
+    max_items: usize,
+    reverse: bool,
+    key_field: Option<&str>,
+) -> Arc<Vec<(String, ListItemOwned)>> {
+    let mut used = HashSet::new();
+    let mut slice: Vec<(String, ListItemOwned)> = rows
+        .into_iter()
+        .take(max_items)
+        .enumerate()
+        .map(|(idx, map)| {
+            let k = key_field
+                .and_then(|field| map.get(field))
+                .and_then(|v| match v {
+                    BindingValue::String(s) if !s.trim().is_empty() => {
+                        let cand = format!("p:{s}");
+                        used.insert(cand.clone()).then_some(cand)
+                    }
+                    BindingValue::Number(n) if n.is_finite() => {
+                        let cand = format!("p:{}", v.as_text());
+                        used.insert(cand.clone()).then_some(cand)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| plugin_row_key(&map, idx, &mut used));
+            (k, ListItemOwned::Generic(map))
+        })
+        .collect();
+    if reverse {
+        slice.reverse();
+    }
+    Arc::new(slice)
+}
+
+fn list_rows_snapshot(
+    bind: &nanatype_template::BindingPath,
+    key_expr: Option<&String>,
+    max_items: usize,
+    reverse: bool,
+    ctx: &RenderCtx,
+) -> Option<Arc<Vec<(String, ListItemOwned)>>> {
+    let key_field = key_expr.map(|b| {
+        b.as_str()
+            .strip_prefix("item.")
+            .unwrap_or(b.as_str())
+            .to_owned()
+    });
+    match bind.namespace() {
+        BindingNamespace::Lyrics => {
+            let mut slice: Vec<(String, ListItemOwned)> = ctx.input.lyrics.with(|l| {
+                l.lines
+                    .iter()
+                    .take(max_items)
+                    .map(|li| (format!("l{}", li.index), ListItemOwned::Lyric(li.clone())))
+                    .collect()
+            });
+            if reverse {
+                slice.reverse();
+            }
+            Some(Arc::new(slice))
+        }
+        BindingNamespace::History => {
+            let mut slice: Vec<(String, ListItemOwned)> = ctx.input.history.with(|rows| {
+                let start = rows.len().saturating_sub(max_items);
+                rows[start..]
+                    .iter()
+                    .map(|hr| {
+                        (
+                            format!("h{}", hr.key),
+                            ListItemOwned::History(Arc::clone(hr)),
+                        )
+                    })
+                    .collect()
+            });
+            if reverse {
+                slice.reverse();
+            }
+            Some(Arc::new(slice))
+        }
+        BindingNamespace::State => {
+            let path = bind.as_str().to_owned();
+            let key = path.strip_prefix("state.").unwrap_or("");
+            let rows = match ctx.input.script_package.as_deref() {
+                Some(pkg) => match ctx.plugins.state_signal(pkg, key).get() {
+                    BindingValue::List(items) => items.as_ref().clone(),
+                    _ => Vec::new(),
+                },
+                None => Vec::new(),
+            };
+            Some(plugin_list_rows(
+                rows,
+                max_items,
+                reverse,
+                key_field.as_deref(),
+            ))
+        }
+        BindingNamespace::Plugin => {
+            let plugin_target = bind
+                .plugin_parts()
+                .map(|(pkg, key)| (pkg.to_owned(), key.to_owned()))?;
+            let rows = match ctx
+                .plugins
+                .state_signal(&plugin_target.0, &plugin_target.1)
+                .get()
+            {
+                BindingValue::List(items) => items.as_ref().clone(),
+                _ => Vec::new(),
+            };
+            Some(plugin_list_rows(
+                rows,
+                max_items,
+                reverse,
+                key_field.as_deref(),
+            ))
+        }
+        BindingNamespace::Chat | BindingNamespace::Stream => {
+            let path = bind.as_str().to_owned();
+            let all_rows = ctx
+                .input
+                .stage
+                .scene
+                .chat_scene
+                .with(|c| chat_list_rows(c, &path));
+            let mut slice: Vec<(String, ListItemOwned)> =
+                all_rows.into_iter().take(max_items).collect();
+            if reverse {
+                slice.reverse();
+            }
+            Some(Arc::new(slice))
+        }
+        _ => None,
+    }
+}
+
+fn list_rows_source(
+    bind: &nanatype_template::BindingPath,
+    key_expr: Option<&String>,
+    max_items: usize,
+    reverse: bool,
+    ctx: &RenderCtx,
+) -> Option<ListRowsComputed> {
+    let supported = match bind.namespace() {
+        BindingNamespace::Lyrics
+        | BindingNamespace::History
+        | BindingNamespace::State
+        | BindingNamespace::Chat
+        | BindingNamespace::Stream => true,
+        BindingNamespace::Plugin => bind.plugin_parts().is_some(),
+        _ => false,
+    };
+    if !supported {
+        return None;
+    }
+    let bind = bind.clone();
+    let key_expr = key_expr.cloned();
+    let ctx = ctx.clone();
+    Some(computed(move || {
+        list_rows_snapshot(&bind, key_expr.as_ref(), max_items, reverse, &ctx).unwrap_or_default()
+    }))
+}
+
 #[inline(never)]
 fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let (id, when, layout) = (&node.id, &node.when, &node.layout);
@@ -1604,140 +2765,9 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let row = *direction == ListDirection::Row;
     let reverse = *reverse;
     let max_items = max_items.map(usize::from).unwrap_or(64);
-    let key_field = key_expr.as_ref().map(|b| {
-        b.as_str()
-            .strip_prefix("item.")
-            .unwrap_or(b.as_str())
-            .to_owned()
-    });
     let item_tmpl = (**item).clone();
-    let bind_ns = bind.namespace();
-    let bind_path = bind.as_str().to_owned();
-    let plugin_target = bind
-        .plugin_parts()
-        .map(|(pkg, key)| (pkg.to_owned(), key.to_owned()));
     let ctx_list = ctx.clone();
-
-    let build_plugin_rows = move |rows: Vec<BTreeMap<String, BindingValue>>,
-                                  key_field: Option<&str>|
-          -> Arc<Vec<(String, ListItemOwned)>> {
-        let mut used = HashSet::new();
-        let mut slice: Vec<(String, ListItemOwned)> = rows
-            .into_iter()
-            .take(max_items)
-            .enumerate()
-            .map(|(idx, map)| {
-                let k = key_field
-                    .and_then(|field| map.get(field))
-                    .and_then(|v| match v {
-                        BindingValue::String(s) if !s.trim().is_empty() => {
-                            let cand = format!("p:{s}");
-                            used.insert(cand.clone()).then_some(cand)
-                        }
-                        BindingValue::Number(n) if n.is_finite() => {
-                            let cand = format!("p:{}", v.as_text());
-                            used.insert(cand.clone()).then_some(cand)
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| plugin_row_key(&map, idx, &mut used));
-                (k, ListItemOwned::Generic(map))
-            })
-            .collect();
-        if reverse {
-            slice.reverse();
-        }
-        Arc::new(slice)
-    };
-
-    type ListRowsComputed = Computed<Arc<Vec<(String, ListItemOwned)>>>;
-    let rows_computed: Option<ListRowsComputed> = match bind_ns {
-        BindingNamespace::Lyrics => {
-            let ctx_src = ctx_list.clone();
-            Some(computed(move || {
-                let mut slice: Vec<(String, ListItemOwned)> = ctx_src.input.lyrics.with(|l| {
-                    l.lines
-                        .iter()
-                        .take(max_items)
-                        .map(|li| (format!("l{}", li.index), ListItemOwned::Lyric(li.clone())))
-                        .collect()
-                });
-                if reverse {
-                    slice.reverse();
-                }
-                Arc::new(slice)
-            }))
-        }
-        BindingNamespace::History => {
-            let ctx_src = ctx_list.clone();
-            Some(computed(move || {
-                let mut slice: Vec<(String, ListItemOwned)> = ctx_src.input.history.with(|rows| {
-                    let start = rows.len().saturating_sub(max_items);
-                    rows[start..]
-                        .iter()
-                        .map(|hr| {
-                            (
-                                format!("h{}", hr.key),
-                                ListItemOwned::History(Arc::clone(hr)),
-                            )
-                        })
-                        .collect()
-                });
-                if reverse {
-                    slice.reverse();
-                }
-                Arc::new(slice)
-            }))
-        }
-        BindingNamespace::State => {
-            let ctx_src = ctx_list.clone();
-            let path = bind_path.clone();
-            let key_field = key_field.clone();
-            Some(computed(move || {
-                let key = path.as_str().strip_prefix("state.").unwrap_or("");
-                let rows = match ctx_src.input.script_package.as_deref() {
-                    Some(pkg) => match ctx_src.plugins.state_signal(pkg, key).get() {
-                        BindingValue::List(items) => items.as_ref().clone(),
-                        _ => Vec::new(),
-                    },
-                    None => Vec::new(),
-                };
-                build_plugin_rows(rows, key_field.as_deref())
-            }))
-        }
-        BindingNamespace::Plugin => {
-            let ctx_src = ctx_list.clone();
-            let key_field = key_field.clone();
-            plugin_target.map(|(pkg, key)| {
-                computed(move || {
-                    let rows = match ctx_src.plugins.state_signal(&pkg, &key).get() {
-                        BindingValue::List(items) => items.as_ref().clone(),
-                        _ => Vec::new(),
-                    };
-                    build_plugin_rows(rows, key_field.as_deref())
-                })
-            })
-        }
-        BindingNamespace::Chat | BindingNamespace::Stream => {
-            let ctx_src = ctx_list.clone();
-            let path = bind_path.clone();
-            Some(computed(move || {
-                let all_rows = ctx_src
-                    .input
-                    .stage
-                    .scene
-                    .chat_scene
-                    .with(|c| chat_list_rows(c, &path));
-                let mut slice: Vec<(String, ListItemOwned)> =
-                    all_rows.into_iter().take(max_items).collect();
-                if reverse {
-                    slice.reverse();
-                }
-                Arc::new(slice)
-            }))
-        }
-        _ => None,
-    };
+    let rows_computed = list_rows_source(bind, key_expr.as_ref(), max_items, reverse, ctx);
 
     let list_view = if let Some(source_rows) = rows_computed {
         let item_signals: Arc<Mutex<HashMap<String, Signal<Arc<ListItemOwned>>>>> = Arc::default();
@@ -1767,7 +2797,7 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     key_suffix,
                     ..ctx_row.clone()
                 };
-                render_node(&item_tmpl, &item_ctx)
+                render_node(&item_tmpl, &item_ctx.with_step(NodeStep::ListItem))
             },
         )
         .container(stack_el)
@@ -1826,24 +2856,16 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
     let ctx_kit = ctx.clone();
 
-    let style_spec = kit_component_base_style(
-        &ctx.design_system,
-        &ctx.input.skin.provided_components,
-        component,
-        ctx.force_universal,
-    );
-    let needs_accent = kit_style_uses_dynamic_accent(&style_spec);
     let has_dynamic_props = props.values().any(|v| match v {
         KitPropValue::Bind(_) => true,
         KitPropValue::Text(tmpl) => tmpl.has_bindings(),
         KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
     });
 
-    let reactive_reader = (has_dynamic_props || needs_accent).then(|| {
+    let reactive_reader = has_dynamic_props.then(|| {
         let props_eval = Arc::clone(&props);
         let ctx_eval = ctx_kit.clone();
         let props_dyn = Arc::clone(&props);
-        let media_sig = ctx_kit.input.media;
         KitPropReader::new(
             move |name| {
                 let val = props_eval.get(name)?;
@@ -1854,13 +2876,6 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     KitPropValue::Bool(b) => BindingValue::Bool(*b),
                 }))
             },
-            move || {
-                if needs_accent {
-                    media_sig.with(|m| m.cover_accent)
-                } else {
-                    None
-                }
-            },
             move |name| {
                 props_dyn.get(name).is_some_and(|v| match v {
                     KitPropValue::Bind(_) => true,
@@ -1868,52 +2883,170 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
                 })
             },
-            needs_accent,
         )
     });
 
-    let render_once = move || {
-        let accent = untrack(|| {
-            if needs_accent {
-                ctx_kit.input.media.with(|m| m.cover_accent)
-            } else {
-                None
-            }
-        });
-        let mut kp = KitProps {
-            id: ctx_kit.scoped_key(id.as_ref()),
-            layout: layout.clone(),
-            density: density.unwrap_or_default(),
-            variant: variant.clone(),
-            canvas_signal: canvas_sig,
-            reactive: reactive_reader.clone(),
-            ..Default::default()
-        };
-        untrack(|| {
-            ctx_kit.eval_now(|eval_ctx| {
-                for (name, val) in props.as_ref() {
-                    let bv = match val {
-                        KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
-                        KitPropValue::Text(tmpl) => {
-                            BindingValue::String(eval_text_template(tmpl, eval_ctx))
-                        }
-                        KitPropValue::Number(n) => BindingValue::Number(*n),
-                        KitPropValue::Bool(b) => BindingValue::Bool(*b),
-                    };
-                    kp.apply_binding(name, &bv);
-                }
+    let make_props = {
+        let ctx_kit = ctx_kit.clone();
+        let props = Arc::clone(&props);
+        let id = id.clone();
+        let layout = layout.clone();
+        let variant = variant.clone();
+        let reactive_reader = reactive_reader.clone();
+        move || -> KitProps {
+            let mut kp = KitProps {
+                id: ctx_kit.scoped_key(id.as_ref()),
+                layout: layout.clone(),
+                density: density.unwrap_or_default(),
+                variant: variant.clone(),
+                canvas_signal: canvas_sig,
+                reactive: reactive_reader.clone(),
+                ..Default::default()
+            };
+            untrack(|| {
+                ctx_kit.eval_now(|eval_ctx| {
+                    for (name, val) in props.as_ref() {
+                        let bv = match val {
+                            KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
+                            KitPropValue::Text(tmpl) => {
+                                BindingValue::String(eval_text_template(tmpl, eval_ctx))
+                            }
+                            KitPropValue::Number(n) => BindingValue::Number(*n),
+                            KitPropValue::Bool(b) => BindingValue::Bool(*b),
+                        };
+                        kp.apply_binding(name, &bv);
+                    }
+                });
             });
-        });
+            kp
+        }
+    };
+    let initial_props = make_props();
+
+    let viewport = ctx_kit.input.size;
+    let reduced_motion = ctx_kit.input.stage.chrome.reduced_motion;
+    let media_now = move || {
+        let [viewport_width, viewport_height] = viewport.get_untracked();
+        nana_ui_core::MediaEnv {
+            width: viewport_width.max(0.0),
+            height: viewport_height.max(0.0),
+            reduced_motion: if reduced_motion.get_untracked() {
+                nana_ui_core::MediaReducedMotion::Reduce
+            } else {
+                nana_ui_core::MediaReducedMotion::NoPreference
+            },
+            ..Default::default()
+        }
+    };
+    let outer_media = media_now();
+    let outer_env = untrack(|| style_env_with_containers(outer_media, &ctx_kit.containers));
+    let declaration_ctx = KitContext {
+        skin: ctx_kit.input.skin.clone(),
+        ds: ctx_kit.design_system.clone(),
+        urls: ctx_kit.input.urls.clone(),
+        materials_enabled: ctx_kit.materials_enabled,
+        stage: Some(ctx_kit.input.stage),
+        dialogue_source: ctx_kit.input.dialogue_source,
+        style_parents: Arc::clone(&ctx_kit.style_parents),
+        style_env: outer_env,
+        shader_admission: Some(Arc::clone(&ctx_kit.shader_admission)),
+        reactive_style: None,
+        size_tracker: None,
+    };
+    let (container_type, container_names) =
+        declaration_ctx.root_container_declaration(component, &initial_props);
+    let self_container = ContainerSource::new(ContainerBoxState {
+        measured: None,
+        container_type,
+        names: container_names.clone(),
+    });
+    let mut component_containers = (*ctx_kit.containers).clone();
+    component_containers.push(self_container);
+    let component_containers = Arc::new(component_containers);
+
+    let compiled_queries = ctx_kit.input.skin.compiled_style().has_container_queries();
+    let relevant = if compiled_queries {
+        untrack(|| {
+            declaration_ctx.relevant_container_sources(
+                component,
+                &initial_props,
+                &component_containers,
+            )
+        })
+    } else {
+        Vec::new()
+    };
+    let tracks_size = relevant
+        .iter()
+        .any(|(index, _)| *index + 1 == component_containers.len());
+    let relevant_containers = relevant
+        .into_iter()
+        .map(|(_, source)| source)
+        .collect::<Vec<_>>();
+    // Unrelated components keep no reactive style context at all: ordinary
+    // skins add neither a SizeChanged listener nor a style-binding effect.
+    let reactive_style = (!relevant_containers.is_empty()).then(|| {
+        ReactiveStyleContext::new(
+            Arc::new(relevant_containers),
+            ctx_kit.input.size,
+            ctx_kit.input.stage.chrome.reduced_motion,
+        )
+    });
+    let size_tracker = tracks_size.then(|| KitSizeTracker::new(self_container));
+
+    let build_component = Arc::new(move || -> AnyView {
+        let kp = make_props();
+        let mut component_states = BTreeMap::new();
+        component_states.insert(
+            "variant".into(),
+            kp.variant.clone().unwrap_or_else(|| "default".into()),
+        );
+        component_states.insert("density".into(), kp.density.as_str().into());
+        if component == nanatype_template::KitComponent::NanaListItem && kp.active {
+            component_states.insert("active".into(), "true".into());
+        }
+        if component == nanatype_template::KitComponent::NanaProgress {
+            let value = kp.progress.unwrap_or(0.0);
+            let fraction = kp
+                .max
+                .filter(|max| *max > 0.0)
+                .map(|max| (value / max).clamp(0.0, 1.0))
+                .unwrap_or_else(|| value.clamp(0.0, 1.0));
+            component_states.insert(
+                "progress-variant".into(),
+                match kp.progress_variant {
+                    nanatype_template::ProgressVariant::Bar => "bar",
+                    nanatype_template::ProgressVariant::Ring => "ring",
+                }
+                .into(),
+            );
+            component_states.insert(
+                "complete".into(),
+                if fraction >= 1.0 { "true" } else { "false" }.into(),
+            );
+        }
+        let media = media_now();
+        let style_env = style_env_with_containers(media, &component_containers);
+        let mut root_node = PartNode::new(
+            super::kit::kit_part_id(component, "root", &ctx_kit.input.skin.part_registry)
+                .expect("builtin Skin Kit root part"),
+        );
+        root_node.states = component_states;
+        let mut child_parents = (*ctx_kit.style_parents).clone();
+        child_parents.push(root_node);
+        let slot_parents = Arc::new(child_parents);
         let kit_ctx = KitContext {
             skin: ctx_kit.input.skin.clone(),
             ds: ctx_kit.design_system.clone(),
             urls: ctx_kit.input.urls.clone(),
             materials_enabled: ctx_kit.materials_enabled,
-            dynamic_accent: accent,
             stage: Some(ctx_kit.input.stage),
             dialogue_source: ctx_kit.input.dialogue_source,
-            overrides: Arc::clone(&ctx_kit.input.skin.provided_components),
-            force_universal: ctx_kit.force_universal,
+            style_parents: Arc::clone(&ctx_kit.style_parents),
+            style_env,
+            shader_admission: Some(Arc::clone(&ctx_kit.shader_admission)),
+            reactive_style: reactive_style.clone(),
+            size_tracker,
         };
         // A badge or variant container draws its own fill/surface, so
         // untinted slot text inherits the component's resolved body style.
@@ -1924,17 +3057,35 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     .body;
                 RenderCtx {
                     slot_text: Some(Arc::new(body)),
+                    style_parents: Arc::clone(&slot_parents),
+                    containers: Arc::clone(&component_containers),
                     ..ctx_kit.clone()
                 }
             } else {
-                ctx_kit.clone()
+                RenderCtx {
+                    style_parents: slot_parents,
+                    containers: Arc::clone(&component_containers),
+                    ..ctx_kit.clone()
+                }
             };
         let slot_views: BTreeMap<String, Vec<AnyView>> = slots
             .iter()
             .map(|(k, nodes)| {
                 (
                     k.clone(),
-                    nodes.iter().map(|n| render_node(n, &slot_ctx)).collect(),
+                    nodes
+                        .iter()
+                        .enumerate()
+                        .map(|(index, node)| {
+                            render_node(
+                                node,
+                                &slot_ctx.with_step(NodeStep::KitSlot {
+                                    slot: k.clone(),
+                                    index,
+                                }),
+                            )
+                        })
+                        .collect(),
                 )
             })
             .collect();
@@ -1955,17 +3106,18 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         } else {
             view
         }
-    };
+    });
 
     if let Some(cond) = when.clone() {
         let ctx_when = ctx.clone();
+        let build_component = Arc::clone(&build_component);
         when_view(
             move || ctx_when.eval_now(|ec| eval_condition(&cond, ec)),
-            render_once,
+            move || untrack(|| build_component()),
         )
         .into_any()
     } else {
-        render_once()
+        untrack(|| build_component())
     }
 }
 
@@ -1994,10 +3146,7 @@ fn render_display_track_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     display_reveal: Some(reveal_scope.clone()),
                     ..ctx_children.clone()
                 };
-                children
-                    .iter()
-                    .map(|c| render_node(c, &child_ctx))
-                    .collect()
+                render_children(&children, &child_ctx)
             },
         );
         if needs_wrapper {
@@ -2051,10 +3200,7 @@ fn render_log_feed_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         let ctx_children = ctx_log.clone();
         let log_view =
             super::log_feed::render_log_feed(ctx_log.input.stage, feed, searchable, move || {
-                children
-                    .iter()
-                    .map(|c| render_node(c, &ctx_children))
-                    .collect()
+                render_children(&children, &ctx_children)
             });
         if needs_wrapper {
             let nl = nl.clone();
@@ -2964,11 +4110,16 @@ mod tests {
             input: input.clone(),
             design_system: Arc::new(input.skin.effective_design_system().clone()),
             materials_enabled: false,
-            force_universal: false,
             item: None,
             key_suffix: None,
             slot_text: None,
+            style_parents: Arc::new(Vec::new()),
+            part_path: Arc::new(vec![NodeStep::Root]),
+            part_ancestors: Arc::new(Vec::new()),
+            template_parts: Arc::new(BTreeMap::new()),
+            containers: Arc::new(Vec::new()),
             display_reveal: None,
+            shader_admission: Arc::new(RuntimeShaderAdmission::unmanaged()),
         };
         let speaker_bp = BindingPath::parse("dialogue.speaker.name").unwrap();
 
@@ -3244,10 +4395,9 @@ const state = reactive({ count: 0, label: "Ready" });
     #[test]
     fn incompatible_skin_renders_placeholder_unless_force_universal() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut restricted_skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
-        Arc::make_mut(&mut restricted_skin.provided_components).clear();
-        restricted_skin.components.clear();
-        let skin = Arc::new(restricted_skin);
+        // Subtitle intentionally styles only its badge; the now-playing
+        // template requires frame and progress components.
+        let skin = registry.load("nanatype.subtitle").unwrap().skin;
 
         let template =
             Arc::new(nanatype_template::builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
@@ -3478,6 +4628,173 @@ const state = reactive({ count: 0, label: "Ready" });
         assert!(
             find_id(&session, "Alpha").is_none(),
             "removed row Alpha unmounted"
+        );
+    }
+
+    #[test]
+    fn exported_template_part_renders_compiled_ntcss_at_runtime() {
+        fn leak(value: String) -> &'static [u8] {
+            Box::leak(value.into_bytes().into_boxed_slice())
+        }
+        let package = leak(
+            r#"
+format = 1
+schema = 6
+id = "test.tpl"
+version = "1.0.0"
+min_app = "1.0.0"
+capabilities = ["skin", "template"]
+"#
+            .into(),
+        );
+        let css = leak(
+            r#"
+template[data-template="test.tpl/widget"][part="title"] {
+  width: 120px;
+  height: 40px;
+  background: #123456;
+}
+"#
+            .into(),
+        );
+        let template = leak(
+            r#"
+<template>
+  <Text part="title">Styled</Text>
+</template>
+"#
+            .into(),
+        );
+        let files: Arc<dyn nanatype_pkg::SkinFiles> = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            ("package.toml", package),
+            ("skin.ntcss", css),
+            ("templates/widget.vue", template),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .expect("css-only template package loads");
+        let skin = loaded.skin;
+        let template = Arc::new(
+            skin.templates
+                .get("test.tpl/widget")
+                .cloned()
+                .expect("template is loaded under its canonical package id"),
+        );
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+        let media = stage.scene.media_scene;
+        let lyrics = stage.scene.lyrics_scene;
+        let display = stage.lyrics.display;
+        let history = stage.history.rows;
+        let input = SceneInput {
+            stage,
+            skin,
+            template,
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media,
+            lyrics,
+            display,
+            history,
+            size: signal([240.0, 100.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
+            force_universal: true,
+        };
+        let id = DocumentId::new(91).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || render_scene(input.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 240, 100).unwrap();
+        let pixels = session.screenshot_rgba().unwrap();
+        assert!(
+            pixels
+                .1
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0..3] == [0x12, 0x34, 0x56]),
+            "compiled template part background must be painted"
+        );
+    }
+
+    #[test]
+    fn template_part_state_map_carries_visibility_and_focus_sources() {
+        let skin = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load("nanatype.halo")
+            .unwrap()
+            .skin;
+        let template = Arc::new(builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+        let input = SceneInput {
+            stage,
+            skin: stage.display.skin.get(),
+            template,
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.scene.media_scene,
+            lyrics: stage.scene.lyrics_scene,
+            display: stage.lyrics.display,
+            history: stage.history.rows,
+            size: signal([360.0, 180.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
+            force_universal: false,
+        };
+        let ctx = RenderCtx {
+            scene: input.stage.scene,
+            chrome: input.stage.chrome,
+            display: input.stage.display,
+            plugins: input.stage.plugin,
+            input: input.clone(),
+            design_system: Arc::new(input.skin.effective_design_system().clone()),
+            materials_enabled: false,
+            item: None,
+            key_suffix: None,
+            slot_text: None,
+            style_parents: Arc::new(Vec::new()),
+            part_path: Arc::new(vec![NodeStep::Root]),
+            part_ancestors: Arc::new(Vec::new()),
+            template_parts: Arc::new(BTreeMap::new()),
+            containers: Arc::new(Vec::new()),
+            display_reveal: None,
+            shader_admission: Arc::new(RuntimeShaderAdmission::unmanaged()),
+        };
+        let signals = TemplatePartSignals {
+            size: signal(None::<[f32; 2]>),
+            interactive: interactive_state(),
+            focus_within: signal(false),
+        };
+        let env = StyleResolveEnv::default();
+        let hidden = template_part_states(&ctx, &env, &signals, false);
+        assert_eq!(hidden.get("visible").map(String::as_str), Some("false"));
+        signals.focus_within.set(true);
+        let focused = template_part_states(&ctx, &env, &signals, true);
+        assert_eq!(focused.get("visible").map(String::as_str), Some("true"));
+        assert_eq!(focused.get("focus").map(String::as_str), Some("true"));
+        assert_eq!(
+            focused.get("focus-visible").map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            focused.get("focus-within").map(String::as_str),
+            Some("true")
         );
     }
 }

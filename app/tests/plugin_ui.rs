@@ -666,9 +666,10 @@ fn skin_plus_script_override_resolves_script_package_for_and_renders() {
          capabilities=['skin','script']\n",
     )
     .unwrap();
+    std::fs::write(pkg.join("skin.toml"), "[chrome]\naccent='#0876d0'\n").unwrap();
     std::fs::write(
-        pkg.join("skin.toml"),
-        "[chrome]\naccent='#0876d0'\n\n[skin.kit]\nversion=1\nimport=['nana_panel']\n",
+        pkg.join("skin.ntcss"),
+        "nana-panel[part=\"surface\"] { background-color: #10203080; }\n",
     )
     .unwrap();
     std::fs::write(

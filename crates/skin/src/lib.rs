@@ -7,15 +7,19 @@ mod contour;
 pub mod fonts;
 mod geometry;
 mod load;
+mod look;
 mod lower;
 pub mod manifest;
 mod params;
+pub mod part_style;
 mod pipeline;
 mod prepared;
 mod raw;
 mod registry;
 pub mod responsive;
 pub mod skin_kit;
+mod style;
+mod user_style;
 
 #[cfg(test)]
 mod tests;
@@ -27,9 +31,7 @@ pub use fonts::{
 };
 pub use geometry::*;
 pub use load::{BaseResolver, LoadedSkin, MAX_IMAGE_SIDE, SKIN_TAGS, load, standalone_manifest};
-pub use lower::{
-    SkinLoweringOptions, SurfaceTextOverrides, lower_design_system, lower_skin, scale_nameplate,
-};
+pub use lower::{SkinLoweringOptions, SurfaceTextOverrides, lower_skin};
 pub use manifest::*;
 pub use params::{
     ParamSite, coerce_values, resolve as resolve_params, retain_valid as retain_valid_params,
@@ -41,20 +43,17 @@ pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };
 pub use responsive::*;
-pub use skin_kit::check_skin_template_compat;
-
-use nanatype_template::skin_kit::{
-    KitComponent, KitComponentStyle, SKIN_KIT_VERSION, SkinKitConfig,
-};
+pub use skin_kit::{check_skin_template_compat, provided_components};
+pub use style::{LoadedStyle, MAX_SKIN_STYLESHEET_BYTES, SKIN_STYLE_FILE};
 
 use nanatype_pkg::{
     DiagnosticTarget, INTEGRITY_FILE, MAX_FILE_BYTES, MAX_PACKAGE_BYTES, PACKAGE_FORMAT,
-    PROCESSORS, PackageProject, PipelineSpec, Severity, ShaderEffect, ShaderTarget, SkinDiagnostic,
-    SkinFiles, clean_resource_path, verify_integrity,
+    PROCESSORS, PackageProject, PipelineSpec, Severity, SkinDiagnostic, SkinFiles,
+    clean_resource_path, verify_integrity,
 };
 use nanatype_template::{
     DesignSystem, MAX_TEMPLATES_PER_PACKAGE, PaletteSpec, ParamCheck, ParamGroup, ParamSpec,
-    ParamType, PresetSpec, ResolvedTemplate, SurfaceRole, TemplateSpec, load_templates_bundle,
+    ParamType, PresetSpec, ResolvedTemplate, TemplateSpec, load_templates_bundle,
     validate_template,
 };
 use nanatype_wgsl::{MaterialSpec, ShaderSpec};

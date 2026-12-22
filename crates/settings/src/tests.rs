@@ -594,13 +594,15 @@ fn obs_link_round_trips_without_the_runtime_size() {
 #[test]
 fn per_skin_personalizations_survive_restart() {
     let mut s = Settings::default();
-    let mut p = SkinPersonalization::default();
-    p.font_family = Some("Consolas".into());
-    p.palette = SkinPalette {
-        text: Some(nanatype_model::Rgba8::rgb(10, 20, 30)),
-        accent: Some(nanatype_model::Rgba8::rgb(4, 5, 6)),
-        surface: Some(nanatype_model::Rgba8::rgb(1, 2, 3)),
-        secondary: Some(nanatype_model::Rgba8::rgb(7, 8, 9)),
+    let mut p = SkinPersonalization {
+        font_family: Some("Consolas".into()),
+        palette: SkinPalette {
+            text: Some(nanatype_model::Rgba8::rgb(10, 20, 30)),
+            accent: Some(nanatype_model::Rgba8::rgb(4, 5, 6)),
+            surface: Some(nanatype_model::Rgba8::rgb(1, 2, 3)),
+            secondary: Some(nanatype_model::Rgba8::rgb(7, 8, 9)),
+        },
+        ..Default::default()
     };
     p.surface_mut(SURFACE_DISPLAY).text_size = Some(42.0);
     p.surface_mut(SURFACE_DISPLAY).line_height = Some(1.7);

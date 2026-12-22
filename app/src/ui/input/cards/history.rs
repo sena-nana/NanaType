@@ -103,7 +103,7 @@ fn overlay_switches(ui: Ui, target: OverlayId, prefix: &'static str) -> AnyView 
                 move |visible| {
                     Msg::Settings(SettingsMsg::SetOverlayVisible {
                         target: window_target.clone(),
-                        visible: visible,
+                        visible,
                     })
                 },
             ),

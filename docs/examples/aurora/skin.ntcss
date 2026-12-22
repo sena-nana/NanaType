@@ -1,0 +1,5 @@
+/* The aurora sits in the box's own fill, below the text. The base skin's
+   compact layouts keep their static print. */
+nana-dialogue[part="box"] {
+  -nt-shader: effect("aurora") fill;
+}

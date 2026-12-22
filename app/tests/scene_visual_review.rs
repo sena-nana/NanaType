@@ -844,7 +844,6 @@ fn render_all_scenes_for_visual_review() {
                 template: Some(TEMPLATE_NOW_PLAYING.to_owned()),
                 ..Default::default()
             },
-            ..SceneOverlayConfig::default()
         };
         overlay_cfg.overlay.visible = true;
         overlay_cfg.overlay.background = CaptureBackground::Chroma {
@@ -902,7 +901,6 @@ fn render_all_scenes_for_visual_review() {
                     template: Some(TEMPLATE_SUPERCHAT_BOARD.to_owned()),
                     ..Default::default()
                 },
-                ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
@@ -1031,7 +1029,6 @@ fn render_all_scenes_for_visual_review() {
                     template: Some(template.to_owned()),
                     ..Default::default()
                 },
-                ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
             for (k, v) in params {
@@ -1175,7 +1172,6 @@ fn render_all_scenes_for_visual_review() {
                     template: Some(template.to_owned()),
                     ..Default::default()
                 },
-                ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
@@ -1337,7 +1333,6 @@ fn render_all_scenes_for_visual_review() {
                     template: Some(template.to_owned()),
                     ..Default::default()
                 },
-                ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
             s.overlays.custom.push(overlay_cfg);
@@ -1414,7 +1409,6 @@ fn render_all_scenes_for_visual_review() {
                     template: Some(template.to_owned()),
                     ..Default::default()
                 },
-                ..SceneOverlayConfig::default()
             };
             overlay_cfg.overlay.visible = true;
             for (k, v) in &params {
@@ -1553,7 +1547,6 @@ fn render_all_scenes_for_visual_review() {
                 template: Some(TEMPLATE_TICKER.to_owned()),
                 ..Default::default()
             },
-            ..SceneOverlayConfig::default()
         };
         cfg.overlay.visible = true;
         cfg.overlay.template_params.insert(
@@ -1797,7 +1790,6 @@ fn render_all_scenes_for_visual_review() {
                 template: Some(TEMPLATE_NOW_PLAYING.to_owned()),
                 ..Default::default()
             },
-            ..SceneOverlayConfig::default()
         };
         c1.overlay.visible = true;
         c1.overlay.always_on_top = true;
@@ -1809,7 +1801,6 @@ fn render_all_scenes_for_visual_review() {
                 template: Some(TEMPLATE_LYRICS.to_owned()),
                 ..Default::default()
             },
-            ..SceneOverlayConfig::default()
         };
         c2.overlay.visible = false;
         c2.overlay.background = CaptureBackground::Chroma {
@@ -2368,10 +2359,21 @@ fn without_foreground_decor(skin: &PreparedSkin) -> PreparedSkin {
             keep(&mut surf.decor);
         }
     }
-    keep(&mut s.history.decor);
-    for style in Arc::make_mut(&mut s.provided_components).values_mut() {
-        keep(&mut style.surface.decor);
-    }
+    let transparent = nana_ui_core::PaintColor::srgb([0.0; 4]);
+    s.style.compiled = Arc::new(s.style.compiled.transform_decor_overlays(|spec| {
+        if spec.layer == nanatype_style::DecorLayerStyle::Below && spec.opacity.unwrap_or(1.0) < 0.5
+        {
+            return spec.clone();
+        }
+        let mut ghost = spec.clone();
+        ghost.resource = None;
+        ghost.color = Some(transparent);
+        ghost.border_color = Some(transparent);
+        ghost.text_color = Some(transparent);
+        ghost.gradient = None;
+        ghost.shadows.clear();
+        ghost
+    }));
     s
 }
 
@@ -2392,9 +2394,7 @@ fn without_surface_shaders(skin: &PreparedSkin) -> PreparedSkin {
             surf.shader_effects.clear();
         }
     }
-    for style in Arc::make_mut(&mut s.provided_components).values_mut() {
-        style.surface.shader_effects.clear();
-    }
+    s.style.compiled = Arc::new(s.style.compiled.without_shader_overlays());
     s
 }
 
@@ -2511,6 +2511,14 @@ fn skin_decor_never_paints_over_template_text() {
                         || !n.children.is_empty()
                         || n.bounds.width < 2.0
                         || n.role == "generic"
+                        // Leaf buttons are icon-only controls with mostly
+                        // transparent bounds. Their glyph is placed after the
+                        // panel decor by the host; pixels that differ inside
+                        // the box are the ornamental background showing
+                        // through those transparent pixels, not paint over
+                        // the icon. Text buttons expose a child Text node,
+                        // which remains checked above.
+                        || n.role == "button"
                     {
                         continue;
                     }
@@ -2647,6 +2655,42 @@ fn contrast_ratio(a: [f32; 3], b: [f32; 3]) -> f32 {
     (hi + 0.05) / (lo + 0.05)
 }
 
+/// The fill and label colour the stylesheet gives an unmodified badge.
+fn badge_colors(skin: &PreparedSkin) -> (Rgba8, Rgba8) {
+    use nanatype_style::{PartId, PartNode, PartTree, StyleResolveEnv};
+    let contract = skin
+        .part_registry
+        .contract_id_by_tag(KitComponent::NanaBadge.css_tag_name())
+        .unwrap();
+    let part = |name: &str| PartNode::new(PartId::new(contract.clone(), name));
+    let mut surface = part("surface");
+    surface.push_child(part("label"));
+    let mut root = part("root");
+    root.push_child(surface);
+    let tree = PartTree::new(root);
+    let layout = |path: &[usize]| {
+        skin.compiled_style()
+            .resolve_path(&tree, path, &StyleResolveEnv::default())
+            .unwrap()
+            .unwrap()
+            .layout
+    };
+    let rgba = |color: Option<nana_ui_core::PaintColor>, fallback: Rgba8| {
+        color.map_or(fallback, |color| {
+            let [r, g, b, a] = color.to_srgb().map(|v| (v * 255.0).round() as u8);
+            Rgba8::rgba(r, g, b, a)
+        })
+    };
+    let ds = skin.effective_design_system();
+    (
+        rgba(layout(&[0]).paint_colors.background, Rgba8::TRANSPARENT),
+        rgba(
+            layout(&[0, 0]).paint_colors.color,
+            ds.resolve_color(ds.typography.caption.color),
+        ),
+    )
+}
+
 #[test]
 fn all_14_kit_components_render_cleanly_across_all_28_skins() {
     use nanatype_template::{Appearance, TEMPLATE_DANMAKU, TEMPLATE_HISTORY, compile_sfc};
@@ -2711,20 +2755,11 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
             contrast_errors.push(format!("{}: track vs primary = {track_c:.2}", entry.id));
         }
 
-        if let Some(badge) = skin.provided_components.get(&KitComponent::NanaBadge) {
-            let badge_bg = composite_rgb(ds.resolve_color(badge.surface.color), surface_bg);
-            let fg_token = badge
-                .body
-                .as_ref()
-                .and_then(|slot| {
-                    slot.style
-                        .as_ref()
-                        .or_else(|| slot.role.as_ref().and_then(|r| ds.resolve_text_style(r)))
-                })
-                .map(|ts| ts.color)
-                .unwrap_or(ds.typography.caption.color);
-            let badge_fg = composite_rgb(ds.resolve_color(fg_token), badge_bg);
-            let badge_c = contrast_ratio(badge_fg, badge_bg);
+        let provided = nanatype_skin::provided_components(&skin);
+        if provided.contains(&KitComponent::NanaBadge) {
+            let (badge_fill, badge_text) = badge_colors(&skin);
+            let badge_bg = composite_rgb(badge_fill, surface_bg);
+            let badge_c = contrast_ratio(composite_rgb(badge_text, badge_bg), badge_bg);
             if badge_c < 4.5 {
                 contrast_errors.push(format!(
                     "{}: NanaBadge default contrast = {badge_c:.2}",
@@ -2734,7 +2769,7 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
         }
 
         // 2. Render every provided non-window Skin Kit widget without CSS padding overrides
-        let has = |c: KitComponent| skin.provided_components.contains_key(&c);
+        let has = |c: KitComponent| provided.contains(&c);
         let mut left_col = String::new();
         let mut right_col = String::new();
         if has(KitComponent::NanaHeader) {

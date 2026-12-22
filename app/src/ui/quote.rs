@@ -1,6 +1,7 @@
 //! A quoted chat message: above horizontal text, beside vertical display text.
 //! History always keeps its horizontal quote. Both use the skin's `reply` spec.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
@@ -12,6 +13,11 @@ use nanatype_template::TextStrokeSpec;
 
 use super::{Stage, c};
 use crate::skin_theme::{contrast, on};
+use crate::ui::scene::style_runtime::{
+    StylePatch, apply_node_text_style, apply_style_ops_to_layout, apply_surface_style,
+    host_motion_suppressed, host_part_states, resolve_host_part_style,
+};
+use crate::ui::surface::Surface;
 
 /// What the quote is drawn over, when that is one known colour: the
 /// dialogue box's fill on the display, the history panel's in history.
@@ -66,25 +72,90 @@ pub fn colors(
 /// Transparent overlays need a contrasting outline when no skin outline exists.
 pub fn quote_view(
     ui: Stage,
-    skin: &PreparedSkin,
+    skin: &Arc<PreparedSkin>,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
     backdrop: Option<Rgba8>,
 ) -> AnyView {
-    quote_view_on(ui, skin, spec, reply, text, backdrop, false)
+    let states = host_part_states(
+        ui.display.size.get_untracked(),
+        ui.chrome.reduced_motion.get_untracked(),
+        [("source", "chat")],
+    );
+    quote_view_with_states(
+        ui,
+        skin,
+        spec,
+        reply,
+        text,
+        backdrop,
+        states,
+        ui.display.size.get_untracked(),
+        ui.chrome.reduced_motion.get_untracked(),
+    )
 }
 
-/// Display quotes follow their own window; history quotes always stay horizontal.
-pub fn display_quote_view(
+/// History rows pass their resolved row states so quote selectors match the
+/// same source, event, grouping, and layout states as the owning row.
+#[allow(clippy::too_many_arguments)]
+pub fn quote_view_with_states(
     ui: Stage,
-    skin: &PreparedSkin,
+    skin: &Arc<PreparedSkin>,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
     backdrop: Option<Rgba8>,
+    states: BTreeMap<String, String>,
+    size: [f32; 2],
+    reduced: bool,
 ) -> AnyView {
-    quote_view_on(ui, skin, spec, reply, text, backdrop, true)
+    let css = QuoteCss::resolve(skin, "nana-history", &states, size, reduced);
+    quote_view_on(ui, skin, spec, reply, text, backdrop, false, css)
+}
+
+/// The stylesheet's say over a quote and its parts.
+#[derive(Clone, Default, PartialEq)]
+pub struct QuoteCss {
+    reply: StylePatch,
+    rule: StylePatch,
+    avatar: StylePatch,
+    name: StylePatch,
+    text: StylePatch,
+}
+
+impl QuoteCss {
+    /// Resolve the quote of host contract `tag`.
+    pub fn resolve(
+        skin: &PreparedSkin,
+        tag: &str,
+        states: &BTreeMap<String, String>,
+        size: [f32; 2],
+        reduced: bool,
+    ) -> Self {
+        let part = |name| resolve_host_part_style(skin, tag, name, states.clone(), size, reduced);
+        Self {
+            reply: part("reply"),
+            rule: part("reply-rule"),
+            avatar: part("reply-avatar"),
+            name: part("reply-name"),
+            text: part("reply-text"),
+        }
+    }
+}
+
+/// Display quotes follow their own window; history quotes always stay
+/// horizontal.
+pub fn display_quote_view(
+    ui: Stage,
+    skin: &Arc<PreparedSkin>,
+    spec: &ReplySpec,
+    reply: &ChatRef,
+    text: &TextSpec,
+    backdrop: Option<Rgba8>,
+    css: QuoteCss,
+) -> AnyView {
+    quote_view_on(ui, skin, spec, reply, text, backdrop, true, css)
 }
 
 fn quote_size(spec: &ReplySpec, text: &TextSpec) -> f32 {
@@ -99,15 +170,38 @@ pub fn column_width(spec: &ReplySpec, text: &TextSpec) -> f32 {
     (size * 1.4).round() + (size * 0.5).round().max(6.) + 9.
 }
 
+#[allow(clippy::too_many_arguments)]
 fn quote_view_on(
     ui: Stage,
-    skin: &PreparedSkin,
+    skin: &Arc<PreparedSkin>,
     spec: &ReplySpec,
     reply: &ChatRef,
     text: &TextSpec,
     backdrop: Option<Rgba8>,
     responsive: bool,
+    css: QuoteCss,
 ) -> AnyView {
+    let QuoteCss {
+        reply: reply_patch,
+        rule: rule_patch,
+        avatar: avatar_patch,
+        name: name_patch,
+        text: text_patch,
+    } = css;
+    let urls = ui.display.asset_urls.get_untracked();
+    let surface_for = |patch: &StylePatch, mut surface: Surface| {
+        apply_surface_style(skin, patch, &mut surface, &urls, host_motion_suppressed(ui));
+        if patch.border_color().is_none() {
+            surface.border = None;
+        }
+        surface
+    };
+    let reply_surface =
+        (!reply_patch.is_empty()).then(|| surface_for(&reply_patch, Surface::default()));
+    let avatar_surface =
+        (!avatar_patch.is_empty()).then(|| surface_for(&avatar_patch, Surface::default()));
+    let avatar_urls = urls.clone();
+    let reply_urls = urls.clone();
     let vertical = move || responsive && super::dialogue::vertical_text(ui);
     let size = quote_size(spec, text);
     let name_height = (reply.user.name.chars().count() + 1) as f32 * size;
@@ -151,11 +245,42 @@ fn quote_view_on(
         }
         st
     };
+    let mut name_style = style(name_color, 700, true);
+    {
+        let l = Arc::make_mut(&mut name_style.layout);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.max_width = Some(LengthSpec::Percent(40.0));
+    }
+    apply_node_text_style(skin, &name_patch, &mut name_style);
+    let mut text_style = style(color, 400, false);
+    {
+        let l = Arc::make_mut(&mut text_style.layout);
+        l.width = Some(LengthSpec::Fill);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.max_width = Some(LengthSpec::Percent(100.0));
+    }
+    apply_node_text_style(skin, &text_patch, &mut text_style);
     let opacity = spec.opacity.clamp(0.0, 1.0);
     let avatar = widget(Stack::row(0.0).with_layout(move |l| {
         l.opacity = Some(opacity);
         l.flex_shrink = Some(0.0);
     }))
+    .bind(move |s: &mut Stack| {
+        if let Some(surface) = &avatar_surface {
+            surface.apply(s.layout_mut());
+            if surface.opacity.is_none() {
+                s.layout_mut().opacity = Some(opacity);
+            }
+        }
+        {
+            apply_style_ops_to_layout(&avatar_patch, s.layout_mut());
+            crate::ui::scene::style_runtime::rewrite_layout_asset_urls(
+                s.layout_mut(),
+                &avatar_urls,
+            );
+        }
+    })
     .children(super::avatar::asset_avatar(
         ui,
         reply.user.avatar.as_ref().map(ToString::to_string),
@@ -164,7 +289,29 @@ fn quote_view_on(
         c(skin.palette().accent),
     ));
     let mut bar = c(skin.palette().accent);
-    bar[3] *= opacity;
+    let mut rule_width = 3.0;
+    let mut rule_opacity = spec.opacity.clamp(0.0, 1.0);
+    {
+        let patch = &rule_patch;
+        if let Some(color) = patch.fill().filter(|_| patch.gradient().is_none()) {
+            bar = color.to_srgb();
+        }
+        if let Some(color) = patch.border_color() {
+            bar = color.to_srgb();
+        }
+        if let Some(widths) = patch.border_widths([0.0; 4]) {
+            rule_width = widths.into_iter().fold(0.0, f32::max);
+        }
+        if patch.hidden() {
+            rule_width = 0.0;
+        }
+        if let Some(opacity) = patch.layout.opacity {
+            rule_opacity = opacity.clamp(0.0, 1.0);
+        }
+    }
+    let preserve_reply_border =
+        reply_patch.border_color().is_some() || reply_patch.border_widths([0.0; 4]).is_some();
+    bar[3] *= rule_opacity;
     widget(
         Stack::row((size * 0.4).round())
             .align(AlignSpec::Center)
@@ -177,7 +324,7 @@ fn quote_view_on(
                 l.border_sides.top_width = Some(0.0);
                 l.border_sides.right_width = Some(0.0);
                 l.border_sides.bottom_width = Some(0.0);
-                l.border_sides.left_width = Some(3.0);
+                l.border_sides.left_width = Some(rule_width);
                 l.paint_colors.border = Some(nana_ui_core::PaintColor::srgb(bar));
                 l.border_style = Some(nana_ui_core::BorderStyle::Solid);
                 l.padding_left = Some(LengthSpec::Px((size * 0.5).round().max(6.0)));
@@ -193,7 +340,7 @@ fn quote_view_on(
                 nana_ui_core::FlexDirection::Row
             });
             l.width = Some(if v {
-                LengthSpec::Px((size * 1.4).round() + (size * 0.5).round().max(6.) + 3.)
+                LengthSpec::Px((size * 1.4).round() + (size * 0.5).round().max(6.) + rule_width)
             } else {
                 LengthSpec::Fill
             });
@@ -201,8 +348,12 @@ fn quote_view_on(
             l.min_height = Some(LengthSpec::Px(0.));
             l.margin_bottom = Some(LengthSpec::Px(if v { 0. } else { 4. }));
             l.margin_left = Some(LengthSpec::Px(if v { 6. } else { 0. }));
-            l.border_sides.left_width = Some(if v { 0. } else { 3. });
-            l.border_sides.right_width = Some(if v { 3. } else { 0. });
+            l.border_sides.top_width = Some(0.0);
+            l.border_sides.bottom_width = Some(0.0);
+            l.border_sides.left_width = Some(if v { 0. } else { rule_width });
+            l.border_sides.right_width = Some(if v { rule_width } else { 0. });
+            l.paint_colors.border = Some(nana_ui_core::PaintColor::srgb(bar));
+            l.border_style = Some(nana_ui_core::BorderStyle::Solid);
             l.padding_left = Some(LengthSpec::Px(if v {
                 0.
             } else {
@@ -223,20 +374,26 @@ fn quote_view_on(
             } else {
                 nana_ui_core::OverflowSpec::Visible
             };
+            if let Some(surface) = &reply_surface {
+                surface.apply(l);
+            }
+            apply_style_ops_to_layout(&reply_patch, l);
+            crate::ui::scene::style_runtime::rewrite_layout_asset_urls(l, &reply_urls);
+            if !preserve_reply_border {
+                l.border_sides.top_width = Some(0.0);
+                l.border_sides.bottom_width = Some(0.0);
+                l.border_sides.left_width = Some(if v { 0. } else { rule_width });
+                l.border_sides.right_width = Some(if v { rule_width } else { 0. });
+                l.paint_colors.border = Some(nana_ui_core::PaintColor::srgb(bar));
+                l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+            }
         });
     })
     .children((
         avatar,
         widget(
             Text::new(format!("{}：", reply.user.name))
-                .style({
-                    let mut st = style(name_color, 700, true);
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.flex_shrink = Some(1.0);
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.max_width = Some(LengthSpec::Percent(40.0));
-                    st
-                })
+                .style(name_style)
                 .truncating(),
         )
         .key("reply-quote-name")
@@ -282,31 +439,20 @@ fn quote_view_on(
             });
         })
         .children(
-            widget(
-                Text::new(reply.text.clone())
-                    .style({
-                        let mut st = style(color, 400, false);
-                        let l = Arc::make_mut(&mut st.layout);
-                        l.width = Some(LengthSpec::Fill);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.max_width = Some(LengthSpec::Percent(100.0));
-                        st
-                    })
-                    .truncating(),
-            )
-            .key("reply-quote-text")
-            .bind(move |t: &mut Text| {
-                let v = vertical();
-                let l = Arc::make_mut(&mut t.style.layout);
-                l.writing_mode = Some(if v {
-                    nana_ui_core::WritingModeSpec::VerticalRl
-                } else {
-                    nana_ui_core::WritingModeSpec::HorizontalTb
-                });
-                l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
-                l.height = v.then_some(LengthSpec::Fill);
-                l.min_height = Some(LengthSpec::Px(0.));
-            }),
+            widget(Text::new(reply.text.clone()).style(text_style).truncating())
+                .key("reply-quote-text")
+                .bind(move |t: &mut Text| {
+                    let v = vertical();
+                    let l = Arc::make_mut(&mut t.style.layout);
+                    l.writing_mode = Some(if v {
+                        nana_ui_core::WritingModeSpec::VerticalRl
+                    } else {
+                        nana_ui_core::WritingModeSpec::HorizontalTb
+                    });
+                    l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
+                    l.height = v.then_some(LengthSpec::Fill);
+                    l.min_height = Some(LengthSpec::Px(0.));
+                }),
         ),
     ))
     .into_any()
@@ -359,6 +505,7 @@ mod tests {
                             &quote("本地回复"),
                             &skin.dialogue.text,
                             None,
+                            QuoteCss::default(),
                         )),
                     widget(Stack::fill_column(0.))
                         .key("history")
@@ -416,7 +563,7 @@ mod tests {
             let places = [
                 (
                     "display",
-                    backdrop(d.box_.color, skin.has_dialogue_artwork()),
+                    backdrop(d.box_.color, !skin.dialogue_artwork_shaders().is_empty()),
                     &d.reply,
                     d.text.color,
                 ),

@@ -208,15 +208,12 @@ impl PreviewJob {
                 let skin = &loaded.skin;
                 let animate = self.play
                     && self.effects
-                    && (skin
-                        .dialogue
-                        .shader_effects
+                    && (crate::ui::shader_effects::dialogue_shader_ids(skin)
                         .iter()
-                        .any(|e| skin.shaders.get(&e.shader).is_some_and(|s| s.animated))
+                        .any(|id| skin.shaders.get(id).is_some_and(|s| s.animated))
                         || skin.dialogue.reveal.light.is_some()
                         || skin.entrance_needs_text_layout()
-                        || skin.dialogue.reveal.scramble.is_some()
-                        || skin.dialogue.decor.iter().any(|d| d.shader.is_some()));
+                        || skin.dialogue.reveal.scramble.is_some());
                 let urls =
                     (!builtin).then(|| crate::assets::skin_preview_urls(skin, &*loaded.files));
                 (Some((loaded.skin.clone(), urls)), Vec::new(), animate)

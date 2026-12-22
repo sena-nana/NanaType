@@ -28,7 +28,6 @@ pub fn audit(
         let text = SurfacePersonalization {
             text_size: font,
             line_height: font.map(|_| 1.8),
-            ..Default::default()
         };
         let p = SkinPersonalization {
             surfaces: [

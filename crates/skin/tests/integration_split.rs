@@ -13,7 +13,9 @@ use nanatype_pkg::{
     PackageCapability, PackageManifest, PackageProject, SKIN_SCHEMA, SOUNDS_MANIFEST, SealIdentity,
     SkinFiles, SkinOrigin, StrokeData, load_data, qualify_resources, resolve_data,
 };
-use nanatype_skin::{SkinRegistry, check_skin_template_compat, load, resolve_template};
+use nanatype_skin::{
+    SkinRegistry, check_skin_template_compat, load, provided_components, resolve_template,
+};
 use nanatype_template::{
     BindingNamespace, KitComponent, PackageProjectTsExt, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
     TEMPLATE_HISTORY, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_TODO, TEMPLATE_VOTE,
@@ -30,6 +32,7 @@ fn put(
     base: Option<&str>,
     skin: Option<&str>,
 ) {
+    let writes_skin = capabilities.contains(&PackageCapability::Skin);
     let dir = root.join(id);
     fs::create_dir_all(&dir).unwrap();
     let package = PackageManifest {
@@ -59,6 +62,13 @@ fn put(
     .unwrap();
     if let Some(skin) = skin {
         fs::write(dir.join("skin.toml"), skin).unwrap();
+        if writes_skin {
+            fs::write(
+                dir.join("skin.ntcss"),
+                ":root { --surface: #ffffff; }\nnana-frame[part=\"surface\"] { background: var(--surface); }\n",
+            )
+            .unwrap();
+        }
     }
 }
 
@@ -371,7 +381,7 @@ fn capabilities_must_match_content() {
         None,
         None,
     );
-    assert!(fails("styleless").contains("skin.toml"));
+    assert!(fails("styleless").contains("skin.ntcss"));
     put(
         dir.path(),
         "undeclared",
@@ -380,7 +390,7 @@ fn capabilities_must_match_content() {
         None,
         Some(""),
     );
-    assert!(fails("undeclared").contains("skin.toml"));
+    assert!(fails("undeclared").contains("skin.ntcss"));
     put(
         dir.path(),
         "empty",
@@ -521,6 +531,7 @@ fn signed_mixed_packages_roundtrip_without_rewriting_signed_bytes() {
     p.files = BTreeMap::from([
         (PACKAGE_MANIFEST.into(), b"format=1\nschema=6\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
         ("skin.toml".into(), b"[chrome]\naccent='#123456'\n".to_vec()),
+        ("skin.ntcss".into(), b":root { --accent: #123456; }\nnana-frame[part=\"surface\"] { background: var(--accent); }\n".to_vec()),
         ("templates/widget.vue".into(), b"<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n".to_vec()),
         ("notes.txt".into(), b"editable".to_vec()),
     ]);
@@ -843,15 +854,9 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
             "{}: must declare explicit [design_system]",
             entry.id
         );
-        assert!(
-            skin.skin_kit.is_some(),
-            "{}: missing explicit [skin.kit]",
-            entry.id
-        );
-
         if !specialized.contains(&entry.id.as_str()) {
             assert_eq!(
-                skin.provided_components.len(),
+                provided_components(skin).len(),
                 KitComponent::ALL.len(),
                 "{}: general skin must support all 14 Skin Kit v1 components",
                 entry.id
@@ -915,24 +920,6 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
 
     let night = registry.load("nanatype.night").unwrap().skin;
     let parchment = registry.load("nanatype.parchment").unwrap().skin;
-    let celestial = registry.load("nanatype.celestial").unwrap().skin;
-    assert!(
-        night.provided_components[&KitComponent::NanaFrame]
-            .surface
-            .shape
-            .shadows
-            .iter()
-            .any(|s| s.blur > 0.0 && !s.inset)
-    );
-    assert!(
-        celestial.provided_components[&KitComponent::NanaFrame]
-            .surface
-            .shape
-            .shadows
-            .iter()
-            .any(|s| s.inset && s.spread > 0.0)
-    );
-
     for (id, skin) in [("night", &night), ("parchment", &parchment)] {
         let np = resolve_template(TEMPLATE_NOW_PLAYING, skin, None).unwrap();
         assert!(np.from_skin_override, "{id} should override now_playing");

@@ -134,9 +134,20 @@ impl PackageManifest {
                     .iter()
                     .any(|p| p.starts_with("templates/") && p.ends_with(".vue"))
             });
-        if has(PackageCapability::Skin) != exists(crate::MANIFEST) {
+        let inherited_skin = self
+            .meta
+            .base
+            .as_ref()
+            .is_some_and(|base| self.dependencies.contains_key(base) && base != &self.meta.id);
+        let has_skin_style = exists("skin.ntcss") || inherited_skin;
+        if has(PackageCapability::Skin) != has_skin_style {
             return Err(invalid(
-                "the skin capability and skin.toml must appear together",
+                "the skin capability and skin.ntcss must appear together",
+            ));
+        }
+        if exists(crate::MANIFEST) && !(has(PackageCapability::Skin) && has_skin_style) {
+            return Err(invalid(
+                "skin.toml requires the skin capability and skin.ntcss",
             ));
         }
         if has(PackageCapability::Sounds) != exists(crate::SOUNDS_MANIFEST) {
@@ -569,7 +580,7 @@ fn qualify_surface_spec(surface: &mut toml::Table, owner: &str) {
     qualify_decor_array(surface, owner);
 }
 
-fn qualify_resources_skin_kit_and_ds(table: &mut toml::Table, owner: &str) {
+fn qualify_design_system_resources(table: &mut toml::Table, owner: &str) {
     if let Some(toml::Value::Table(ds)) = table.get_mut("design_system")
         && let Some(toml::Value::Table(surfaces)) = ds.get_mut("surfaces")
     {
@@ -583,17 +594,6 @@ fn qualify_resources_skin_kit_and_ds(table: &mut toml::Table, owner: &str) {
                 if let Some(spec) = spec.as_table_mut() {
                     qualify_surface_spec(spec, owner);
                 }
-            }
-        }
-    }
-    if let Some(toml::Value::Table(components)) = table.get_mut("components") {
-        for (_, comp) in components.iter_mut() {
-            if let Some(surface) = comp
-                .as_table_mut()
-                .and_then(|c| c.get_mut("surface"))
-                .and_then(toml::Value::as_table_mut)
-            {
-                qualify_surface_spec(surface, owner);
             }
         }
     }
@@ -704,7 +704,7 @@ pub fn qualify_resources(table: &mut toml::Table, owner: &str) {
             qualify_str_field(keys, "backspace", owner);
         }
     }
-    qualify_resources_skin_kit_and_ds(table, owner);
+    qualify_design_system_resources(table, owner);
 }
 
 #[cfg(test)]

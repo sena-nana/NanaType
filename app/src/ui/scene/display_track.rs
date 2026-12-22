@@ -5,7 +5,7 @@
 //! Uses [`crate::skin_theme::resolve_dialogue`] (built on `Skin::resolve_dialogue`)
 //! so responsive layouts never clone the full `Skin`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -15,28 +15,42 @@ use nana_ui::runtime::view::{
 use nana_ui::runtime::{NodeStyle, RichTextView, SizeChanged, Stack, Text};
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat,
-    JustifySpec, LayoutStyle, LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec,
-    RichSpanStyle, RichText,
+    JustifySpec, LayoutStyle, LengthSpec, OverflowSpec, PaintTransform, PointerEventsSpec,
+    PositionSpec, RichSpanStyle, RichText,
 };
-use nanatype_core::{DisplayView, Reveal};
-use nanatype_model::{Document, Entrance, EntranceKind, Overflow, Rgba8};
+use nanatype_core::{DisplayExit, DisplayView, Reveal};
+use nanatype_model::{Document, Entrance, EntranceKind, Rgba8};
 use nanatype_skin::{
     ContinueMotion, Dialogue, NameplateSpec, NameplateTypographySpec, PreparedSkin,
     ResolvedDialogue, Side, Skin, anchor_frac, continue_motion, decor_motion, place, sprite_frame,
     tail_geometry,
 };
+use nanatype_style::{PartNode, PartTree, StyleResolveEnv};
 use nanatype_template::{Anchor, DecorLayer, DecorSpec, DecorWhen, Edge, Edges, ThemeColor};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::super::dialogue::text_node::{Base, Timing, document_on, skin_mask};
+use super::super::dialogue::text_node::{Base, Timing, document_on, resolve_entrance, skin_mask};
 use super::super::dialogue::track::{
-    box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line,
+    box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line, line_phase,
 };
 use super::super::overflow;
+use super::super::quote::QuoteCss;
+use super::super::shader_effects::{
+    RuntimeShaderAdmission, RuntimeShaderDecision, enter_scene_shader_admission,
+};
 use super::super::surface::{
     self, Surface, SurfaceLayers, affine, calc, len, render_surface_with_layers_by, surface_stack,
 };
 use super::super::{ChromeStage, DisplayStage, I18N, PreviewStage, SceneStage, Stage, c, restyle};
+use super::style_runtime::{
+    StylePatch, apply_box_frame_ops, apply_box_surface_ops, apply_content_layout_ops,
+    apply_node_text_style_with_materials, apply_style_ops_to_layout,
+    apply_style_ops_without_transform, apply_surface_style, apply_surface_style_with,
+    css_decor_specs as project_css_decor_specs, css_part_anchor, css_part_declared_width,
+    css_part_declares_inset, css_part_transform_2d, css_part_visible, host_motion_suppressed,
+    host_part_env, host_part_states, project_text_material, reapply_surface_owned_style_ops,
+    resolve_host_part_style, rewrite_layout_asset_urls, rgba8,
+};
 use crate::windows::OverlayId;
 
 /// What a dialogue box shows.
@@ -78,15 +92,633 @@ impl BoxCtx {
         self.urls.get(&format!("skin:{path}")).cloned()
     }
 
-    fn box_surface_for(&self, resolved: &ResolvedDialogue, materials_enabled: bool) -> Surface {
-        let frame = resolved.dialogue.box_.frame.as_ref();
-        Surface::dialogue_box_for(
+    fn box_patch(&self, ui: Stage) -> StylePatch {
+        box_css_patch(ui, &self.skin, self.source)
+    }
+
+    /// The box as the stylesheet draws it. An outline takes the tail in, so
+    /// that both are one path.
+    fn box_surface(
+        &self,
+        ui: Stage,
+        resolved: &ResolvedDialogue,
+        materials_enabled: bool,
+    ) -> Surface {
+        let mut surface = Surface::default();
+        let patch = self.box_patch(ui);
+        apply_surface_style_with(
             &self.skin,
-            &resolved.dialogue,
-            frame.and_then(|f| self.url(&f.image)),
             materials_enabled,
+            &patch,
+            &mut surface,
+            &self.urls,
+            host_motion_suppressed(ui),
+        );
+        if surface.contour.is_some() && resolved.dialogue.tail.is_some() {
+            let shown = css_part_visible(&self.tail_patch(ui, &resolved.dialogue), true);
+            surface.tail = resolved.dialogue.tail.clone().filter(|_| shown);
+        }
+        surface
+    }
+
+    fn tail_patch(&self, ui: Stage, dialogue: &Dialogue) -> StylePatch {
+        let size = css_canvas_size(ui, &self.skin);
+        resolve_host_part_style(
+            &self.skin,
+            "nana-dialogue",
+            "tail",
+            tail_states(ui, &self.skin, self.source, size, dialogue),
+            size,
+            ui.chrome.reduced_motion.get_untracked(),
         )
     }
+
+    /// The box surface at the window's current size.
+    pub fn surface(&self, ui: Stage) -> Surface {
+        let [width, height] = css_canvas_size(ui, &self.skin);
+        self.box_surface(
+            ui,
+            &self.skin.resolve_dialogue((width, height)),
+            super::super::materials::enabled(ui),
+        )
+    }
+}
+
+fn box_css_patch(ui: Stage, skin: &PreparedSkin, source: Source) -> StylePatch {
+    let size = css_canvas_size(ui, skin);
+    let states = dialogue_states(ui, skin, source, size);
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    resolve_host_part_style(skin, "nana-dialogue", "box", states, size, reduced)
+}
+
+fn content_css_patch(ui: Stage, skin: &PreparedSkin, source: Source) -> StylePatch {
+    let size = css_canvas_size(ui, skin);
+    let states = dialogue_states(ui, skin, source, size);
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    resolve_host_part_style(skin, "nana-dialogue", "content", states, size, reduced)
+}
+
+/// The states that move while a line plays. Each is `None` when no dialogue
+/// rule selects on it, so a skin only pays for (and restyles with) the ones it
+/// uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct LineStates {
+    presence: Option<&'static str>,
+    phase: Option<&'static str>,
+    entrance: Option<&'static str>,
+    exit: Option<&'static str>,
+    overflowing: Option<&'static str>,
+}
+
+impl LineStates {
+    fn iter(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        [
+            ("presence", self.presence),
+            ("phase", self.phase),
+            ("entrance", self.entrance),
+            ("exit", self.exit),
+            ("overflowing", self.overflowing),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+    }
+}
+
+/// The line's current states, tracked. The preview is a still sample: always
+/// shown and settled.
+fn line_states(ui: Stage, skin: &PreparedSkin, source: Source) -> LineStates {
+    let mut states = LineStates::default();
+    let Some(contract) = skin.part_registry.contract_id_by_tag("nana-dialogue") else {
+        return states;
+    };
+    let used = skin.compiled_style().selected_states(contract);
+    let live = source == Source::Display;
+    let display = ui.display;
+    if used.contains("presence") {
+        states.presence = Some(if live {
+            display.track.presence_state(display.now.get())
+        } else {
+            "shown"
+        });
+    }
+    if used.contains("phase") {
+        states.phase = Some(if live {
+            line_phase(display, ui.chrome, display.now.get())
+        } else {
+            "settled"
+        });
+    }
+    if used.contains("entrance") {
+        let reduced = ui.chrome.reduced_motion.get();
+        let setting = ui.chrome.settings.with(|s| s.playback.entrance);
+        let view = drawn_for(ui, source);
+        let entrance = resolve_entrance(&view.doc, setting, view.entrance).0;
+        states.entrance = Some(match entrance.kind {
+            _ if reduced || entrance.ms == 0 => "none",
+            EntranceKind::None => "none",
+            EntranceKind::Fade => "fade",
+            EntranceKind::Pop => "pop",
+            EntranceKind::SlideUp => "slide_up",
+        });
+    }
+    if used.contains("exit") {
+        states.exit = Some(match drawn_for(ui, source).exit {
+            None => "none",
+            Some(DisplayExit::Fade { .. }) => "fade",
+            Some(DisplayExit::Presentation { .. }) => "presentation",
+        });
+    }
+    if used.contains("overflowing") {
+        states.overflowing = Some(if live && display.text_overflowing.get() {
+            "true"
+        } else {
+            "false"
+        });
+    }
+    states
+}
+
+/// The states every dialogue part shares, untracked: callers that restyle
+/// with them track [`line_states`] and the window's own signals themselves.
+fn dialogue_states(
+    ui: Stage,
+    skin: &PreparedSkin,
+    source: Source,
+    size: [f32; 2],
+) -> BTreeMap<String, String> {
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    let vertical = css_vertical_text(ui, skin);
+    let name_side = vertical.then(|| {
+        let left = ui.chrome.settings.with_untracked(|settings| {
+            ui.display
+                .overlay
+                .with_untracked(|id| id.name_on_left(settings, skin))
+        });
+        ("name-side", if left { "left" } else { "right" })
+    });
+    let line = nana_ui::runtime::view::untrack(|| line_states(ui, skin, source));
+    host_part_states(
+        size,
+        reduced,
+        [
+            (
+                "source",
+                match source {
+                    Source::Display => "display",
+                    Source::Preview => "preview",
+                },
+            ),
+            (
+                "single-line",
+                if skin.dialogue.overflow.unwrapped() {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
+            ("writing", if vertical { "vertical" } else { "horizontal" }),
+            ("overflow", skin.dialogue.overflow.key()),
+        ]
+        .into_iter()
+        .chain(name_side)
+        .chain(line.iter()),
+    )
+}
+
+/// [`dialogue_states`] for the tail, which also knows the edge it stands on.
+fn tail_states(
+    ui: Stage,
+    skin: &PreparedSkin,
+    source: Source,
+    size: [f32; 2],
+    d: &Dialogue,
+) -> BTreeMap<String, String> {
+    let mut states = dialogue_states(ui, skin, source, size);
+    if let Some(tail) = &d.tail {
+        states.insert(
+            "edge".into(),
+            match tail.side {
+                Edge::Top => "top",
+                Edge::Right => "right",
+                Edge::Bottom => "bottom",
+                Edge::Left => "left",
+            }
+            .into(),
+        );
+    }
+    states
+}
+
+/// [`dialogue_states`] for the quoted message and its parts.
+fn reply_states(
+    ui: Stage,
+    skin: &PreparedSkin,
+    source: Source,
+    size: [f32; 2],
+) -> BTreeMap<String, String> {
+    let mut states = dialogue_states(ui, skin, source, size);
+    let flow = if css_vertical_text(ui, skin) {
+        "column"
+    } else {
+        "row"
+    };
+    states.insert("flow".into(), flow.into());
+    states
+}
+
+/// `nameplate` states: where the plate stands. `column` is the side of the
+/// text it takes a column on, `true` for the left one.
+pub(crate) fn nameplate_states(
+    mut states: BTreeMap<String, String>,
+    p: &NameplateSpec,
+    column: Option<bool>,
+) -> BTreeMap<String, String> {
+    let placement = match column {
+        Some(true) => "column_start",
+        Some(false) => "column_end",
+        None => "anchored",
+    };
+    states.insert("placement".into(), placement.into());
+    states.insert("anchor".into(), p.anchor.token().into());
+    states
+}
+
+fn portrait_states(
+    mut states: BTreeMap<String, String>,
+    p: &nanatype_skin::PortraitSpec,
+) -> BTreeMap<String, String> {
+    let side = match p.side {
+        Side::Left => "left",
+        Side::Right => "right",
+    };
+    states.insert("side".into(), side.into());
+    states
+}
+
+/// States of `continue` and of the mark in it.
+fn continue_states(
+    mut states: BTreeMap<String, String>,
+    spec: &nanatype_skin::ContinueSpec,
+) -> BTreeMap<String, String> {
+    let motion = match spec.motion {
+        ContinueMotion::None => "none",
+        ContinueMotion::Bob => "bob",
+        ContinueMotion::Blink => "blink",
+        ContinueMotion::Pulse => "pulse",
+    };
+    states.insert("motion".into(), motion.into());
+    states.insert("anchor".into(), spec.anchor.token().into());
+    states
+}
+
+/// States of the `decor` part that stands on `layer`.
+pub(crate) fn decor_states(
+    mut states: BTreeMap<String, String>,
+    layer: DecorLayer,
+) -> BTreeMap<String, String> {
+    let layer = match layer {
+        DecorLayer::Below => "below",
+        DecorLayer::Above => "above",
+    };
+    states.insert("layer".into(), layer.into());
+    states
+}
+
+/// [`decor_states`] of the dialogue, whose contract also names a condition
+/// and a motion for decor.
+pub(crate) fn dialogue_decor_states(
+    states: BTreeMap<String, String>,
+    layer: DecorLayer,
+) -> BTreeMap<String, String> {
+    let mut states = decor_states(states, layer);
+    states.insert("when".into(), "always".into());
+    states.insert("motion".into(), "none".into());
+    states
+}
+
+/// `nameplate` states for the name itself: whether the speaker's own colour
+/// goes to the initial glyph only.
+pub(crate) fn nameplate_text_states(
+    mut nameplate: BTreeMap<String, String>,
+    p: &NameplateSpec,
+) -> BTreeMap<String, String> {
+    let initial = p
+        .typography
+        .as_ref()
+        .is_some_and(|typography| typography.speaker_color_on_initial);
+    nameplate.insert(
+        "speaker-color".into(),
+        if initial { "true" } else { "false" }.into(),
+    );
+    nameplate
+}
+
+#[derive(Clone, PartialEq)]
+struct BoxCssMetrics {
+    box_patch: StylePatch,
+    content_patch: StylePatch,
+    /// Overscan plus the resolved CSS/TOML box margin, `[top, right, bottom,
+    /// left]`, already capped to the host safe region.
+    outer_padding: [f32; 4],
+    /// Resolved content padding in `[top, right, bottom, left]` pixels.
+    content_padding: [f32; 4],
+    avail_h: f32,
+    /// Maximum frame width in pixels for single-line bounds and a CSS width
+    /// declaration. A `width: auto`/`fill`/`shrink` declaration resolves to the
+    /// available inner width.
+    width_cap: f32,
+    box_opacity: Option<f32>,
+    box_transform: Option<Option<PaintTransform>>,
+}
+
+impl BoxCssMetrics {
+    fn single_line_bounds(&self, size: [f32; 2], material_padding: bool) -> SingleLineBounds {
+        let [cw, ch] = size;
+        let [pt, pr, pb, pl] = self.content_padding;
+        let right_cap = if material_padding { 0.18 } else { 0.25 };
+        let pad = [
+            pl.min(cw * 0.25),
+            pt.min(ch * 0.20),
+            pr.min(cw * right_cap),
+            pb.min(ch * 0.20),
+        ];
+        SingleLineBounds {
+            avail_h: self.avail_h,
+            max_frame_w: self.width_cap,
+            pad,
+            port_max_w: (self.width_cap - pad[0] - pad[2]).max(1.0),
+            port_max_h: (self.avail_h - pad[1] - pad[3]).max(1.0),
+        }
+    }
+}
+
+fn box_css_metrics(ui: Stage, skin: &PreparedSkin, source: Source, d: &Dialogue) -> BoxCssMetrics {
+    let size = css_canvas_size(ui, skin);
+    let [cw, ch] = size;
+    let box_patch = box_css_patch(ui, skin, source);
+    let content_patch = content_css_patch(ui, skin, source);
+
+    let mut margin_layout = LayoutStyle::default();
+    let margin = d.box_.margin;
+    margin_layout.margin_top = Some(LengthSpec::Px(margin.top));
+    margin_layout.margin_right = Some(LengthSpec::Px(margin.right));
+    margin_layout.margin_bottom = Some(LengthSpec::Px(margin.bottom));
+    margin_layout.margin_left = Some(LengthSpec::Px(margin.left));
+    apply_style_ops_to_layout(&box_patch, &mut margin_layout);
+    let margin = margin_layout.resolved_margin_against(Some(cw));
+    let margin = [margin.top, margin.right, margin.bottom, margin.left];
+
+    let overscan = d.overscan;
+    let outer_padding = [
+        (overscan + margin[0]).clamp(0.0, ch * 0.20),
+        (overscan + margin[1]).clamp(0.0, cw * 0.20),
+        (overscan + margin[2]).clamp(0.0, ch * 0.20),
+        (overscan + margin[3]).clamp(0.0, cw * 0.20),
+    ];
+    let avail_w = (cw - outer_padding[3] - outer_padding[1]).max(1.0);
+    let avail_h = (ch - outer_padding[0] - outer_padding[2]).max(1.0);
+
+    let width_cap = match css_part_declared_width(&box_patch) {
+        Some(
+            LengthSpec::Auto
+            | LengthSpec::Shrink
+            | LengthSpec::Fill
+            | LengthSpec::MinContent
+            | LengthSpec::MaxContent
+            | LengthSpec::FitContent,
+        ) => avail_w,
+        Some(width) => width
+            .resolve_with(Some(avail_w), Some((cw, ch)))
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .map(|value| value.clamp(1.0, avail_w))
+            .unwrap_or(avail_w),
+        None => (avail_w * d.box_.width_fraction).clamp(1.0, avail_w),
+    };
+
+    let mut content_layout = LayoutStyle::default();
+    let padding = d.padding;
+    content_layout.padding_top = Some(LengthSpec::Px(padding.top));
+    content_layout.padding_right = Some(LengthSpec::Px(padding.right));
+    content_layout.padding_bottom = Some(LengthSpec::Px(padding.bottom));
+    content_layout.padding_left = Some(LengthSpec::Px(padding.left));
+    apply_style_ops_to_layout(&content_patch, &mut content_layout);
+    let padding = content_layout.resolved_padding_against(Some(width_cap));
+    let mirrored_columns = ui.chrome.settings.with_untracked(|settings| {
+        ui.display
+            .overlay
+            .with_untracked(|id| id.name_on_left(settings, skin))
+    });
+    let content_padding = if mirrored_columns {
+        [padding.top, padding.left, padding.bottom, padding.right]
+    } else {
+        [padding.top, padding.right, padding.bottom, padding.left]
+    };
+
+    BoxCssMetrics {
+        box_opacity: box_patch.layout.opacity,
+        box_transform: css_part_transform_2d(&box_patch),
+        box_patch,
+        content_patch,
+        outer_padding,
+        content_padding,
+        avail_h,
+        width_cap,
+    }
+}
+
+fn dialogue_budget_tree(contract: nanatype_style::ContractId, ui: Stage, ctx: &BoxCtx) -> PartTree {
+    let skin = &ctx.skin;
+    let size = dialogue_budget_size(ui, skin);
+    // Tracked here, so the plan follows the states `dialogue_states` reads.
+    let _ = line_states(ui, skin, ctx.source);
+    let base = dialogue_states(ui, skin, ctx.source, size);
+    let resolved = resolve_ctx_dialogue(ui.display, ui.scene, ui.chrome, ctx);
+    let view = drawn_for(ui, ctx.source);
+    let overlay = ui.display.overlay.with(|id| id.clone());
+    let speaker = !view.speaker.name.trim().is_empty();
+    let single_line = skin.dialogue.overflow.unwrapped();
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    let quote_on_display = ui
+        .chrome
+        .settings
+        .with(|settings| settings.integrations.chat.quote_on_display);
+    let has_reply = ctx.source == Source::Display
+        && !view.empty
+        && view.reply.is_some()
+        && !single_line
+        && skin.dialogue.reply.visible
+        && quote_on_display
+        && overlay != OverlayId::Lyrics;
+    let (vertical, left) = ui.chrome.settings.with(|settings| {
+        ui.display.overlay.with(|id| {
+            (
+                id.vertical_text(settings, skin),
+                id.name_on_left(settings, skin),
+            )
+        })
+    });
+    let d = &resolved.dialogue;
+    let column = plate_in_column(&d.nameplate, vertical, left).then_some(left);
+    let nameplate = nameplate_states(base.clone(), &d.nameplate, column);
+    let portrait = portrait_states(base.clone(), &d.portrait);
+    let continue_states = continue_states(base.clone(), &d.continue_);
+
+    let node = |name: &str, states: &BTreeMap<String, String>| {
+        PartNode::new(contract.part(name)).with_states(states.clone())
+    };
+    let mut content = node("content", &base);
+    if has_reply {
+        let states = reply_states(ui, skin, ctx.source, size);
+        content.push_child(
+            node("reply", &states).with_children(
+                ["reply-rule", "reply-avatar", "reply-name", "reply-text"]
+                    .map(|name| node(name, &states)),
+            ),
+        );
+    }
+    content.push_child(node("body", &base));
+    let mut root = node("root", &base).with_children([
+        node("backdrop", &base),
+        node("box", &base).with_children([content]),
+    ]);
+    if resolved.dialogue.tail.is_some() {
+        let tail_states = tail_states(ui, skin, ctx.source, size, &resolved.dialogue);
+        let box_surface = ctx.box_surface(ui, &resolved, super::super::materials::enabled(ui));
+        if !box_surface.integrates_tail()
+            && css_part_visible(&ctx.tail_patch(ui, &resolved.dialogue), true)
+        {
+            root.push_child(node("tail", &tail_states));
+        }
+    }
+    let nameplate_patch = resolve_host_part_style(
+        skin,
+        "nana-dialogue",
+        "nameplate",
+        nameplate.clone(),
+        size,
+        reduced,
+    );
+    if speaker
+        && !single_line
+        && !skin.speaker_decor_hidden
+        && css_part_visible(&nameplate_patch, resolved.dialogue.nameplate.visible)
+    {
+        let text = nameplate_text_states(nameplate.clone(), &d.nameplate);
+        root.push_child(node("nameplate", &nameplate).with_children([
+            node("nameplate-surface", &nameplate),
+            node("nameplate-text", &text),
+        ]));
+    }
+    let portrait_patch = resolve_host_part_style(
+        skin,
+        "nana-dialogue",
+        "portrait",
+        portrait.clone(),
+        size,
+        reduced,
+    );
+    let portrait_visible = css_part_visible(&portrait_patch, resolved.dialogue.portrait.visible)
+        && ctx.source != Source::Preview
+        && !single_line
+        && overlay != OverlayId::Lyrics
+        && !view.empty;
+    if portrait_visible {
+        root.push_child(node("portrait", &portrait));
+    }
+    let continue_spec = &resolved.dialogue.continue_;
+    let continue_shown = continue_spec
+        .image
+        .as_ref()
+        .and_then(|path| ctx.url(path))
+        .is_some()
+        || !continue_spec.glyph.is_empty();
+    let continue_patch = resolve_host_part_style(
+        skin,
+        "nana-dialogue",
+        "continue",
+        continue_states.clone(),
+        size,
+        reduced,
+    );
+    let continue_live = match ctx.source {
+        Source::Display => !view.empty && view.continue_indicator,
+        Source::Preview => true,
+    };
+    if continue_shown
+        && continue_live
+        && css_part_visible(&continue_patch, true)
+        && !super::super::shader_effects::owns_continue(ui, ctx.source, skin)
+    {
+        root.push_child(
+            node("continue", &continue_states)
+                .with_children([node("continue-mark", &continue_states)]),
+        );
+    }
+    for layer in [DecorLayer::Below, DecorLayer::Above] {
+        let visible = css_decor_specs(ui, ctx, layer).into_iter().any(|decor| {
+            decor.layer == layer
+                && decor_shown(skin, &decor)
+                && (decor.when != DecorWhen::Speaker || speaker)
+        });
+        if visible {
+            root.push_child(node("decor", &dialogue_decor_states(base.clone(), layer)));
+        }
+    }
+    PartTree::new(root)
+}
+
+#[derive(Clone, PartialEq)]
+struct DialogueBudgetKey {
+    tree: PartTree,
+    env: StyleResolveEnv,
+}
+
+fn dialogue_budget_key(
+    ui: Stage,
+    ctx: &BoxCtx,
+    contract: nanatype_style::ContractId,
+) -> DialogueBudgetKey {
+    let size = dialogue_budget_size(ui, &ctx.skin);
+    let reduced = ui.chrome.reduced_motion.get();
+    let tree = dialogue_budget_tree(contract, ui, ctx);
+    let (env, _) = host_part_env(ctx.skin.compiled_style(), &tree, size, reduced);
+    DialogueBudgetKey { tree, env }
+}
+
+fn dialogue_shader_admission(ui: Stage, ctx: &BoxCtx) -> RuntimeShaderAdmission {
+    let Some(contract) = ctx.skin.part_registry.contract_id_by_tag("nana-dialogue") else {
+        return RuntimeShaderAdmission::Unmanaged;
+    };
+    let Some(plan) = &ctx.skin.shader_plan else {
+        return RuntimeShaderAdmission::Unmanaged;
+    };
+    if !plan.binds_contract(contract) {
+        return RuntimeShaderAdmission::Unmanaged;
+    }
+    let contract = contract.clone();
+    let key = {
+        let ctx = ctx.clone();
+        computed(move || dialogue_budget_key(ui, &ctx, contract.clone()))
+    };
+    let (admission, decision) = RuntimeShaderAdmission::dynamic();
+    let skin = ctx.skin.clone();
+    watch_effect(move || {
+        let key = key.get();
+        match RuntimeShaderDecision::from_part_tree(&skin, &key.tree, &key.env) {
+            Ok(next) => {
+                decision.set_if_changed(next);
+            }
+            Err(errors) => {
+                let already_denied =
+                    decision.with_untracked(|current| *current == RuntimeShaderDecision::Denied);
+                if !already_denied {
+                    RuntimeShaderDecision::report_denied(&skin, &errors);
+                }
+                decision.set_if_changed(RuntimeShaderDecision::Denied);
+            }
+        }
+    });
+    admission
 }
 
 /// Scoped context passed from `<DisplayTrack>` into descendant `<RichTextReveal>`
@@ -240,6 +872,47 @@ pub(crate) fn canvas_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
     ui.display.canvas_size(ui.scene, ui.chrome, skin)
 }
 
+/// Read the canvas size for style resolution without subscribing a persistent
+/// node builder to viewport changes. Viewport-dependent CSS is applied by the
+/// existing reactive bind/layout closures, not by rebuilding child views.
+fn css_canvas_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
+    let size = ui.display.size.get_untracked();
+    if size[0] > 0.0 && size[1] > 0.0 {
+        return size;
+    }
+    let settings = ui.chrome.settings.get_untracked();
+    ui.scene.external_templates.with_untracked(|external| {
+        ui.display.overlay.with_untracked(|overlay| {
+            let (width, height) =
+                crate::canvas::size_of_with_templates(overlay, skin, &settings, Some(&**external));
+            [width, height]
+        })
+    })
+}
+
+fn dialogue_budget_size(ui: Stage, skin: &PreparedSkin) -> [f32; 2] {
+    let size = ui.display.size.get();
+    if size[0] > 0.0 && size[1] > 0.0 {
+        return size;
+    }
+    let settings = ui.chrome.settings.get();
+    ui.scene.external_templates.with(|external| {
+        ui.display.overlay.with(|overlay| {
+            let (width, height) =
+                crate::canvas::size_of_with_templates(overlay, skin, &settings, Some(&**external));
+            [width, height]
+        })
+    })
+}
+
+fn css_vertical_text(ui: Stage, skin: &PreparedSkin) -> bool {
+    ui.chrome.settings.with_untracked(|settings| {
+        ui.display
+            .overlay
+            .with_untracked(|overlay| overlay.vertical_text(settings, skin))
+    })
+}
+
 fn resolve_ctx_dialogue(
     display: DisplayStage,
     scene: SceneStage,
@@ -247,16 +920,10 @@ fn resolve_ctx_dialogue(
     ctx: &BoxCtx,
 ) -> ResolvedDialogue {
     let [w, h] = display.canvas_size(scene, chrome, &ctx.skin);
-    let (mut resolved, left) = chrome.settings.with(|s| {
-        (
-            crate::skin_theme::resolve_dialogue(
-                &ctx.skin,
-                (w, h),
-                &crate::skin_theme::overrides_for(s, &ctx.skin.meta.id),
-            ),
-            display.overlay.with(|id| id.name_on_left(s, &ctx.skin)),
-        )
-    });
+    let mut resolved = ctx.skin.resolve_dialogue((w, h));
+    let left = chrome
+        .settings
+        .with(|s| display.overlay.with(|id| id.name_on_left(s, &ctx.skin)));
     if left {
         mirror_plate(&mut resolved.dialogue);
     }
@@ -296,9 +963,11 @@ struct DialogueScope {
     scene: SceneStage,
     ctx: BoxCtx,
     resolved: Computed<Arc<ResolvedDialogue>>,
+    box_metrics: Computed<BoxCssMetrics>,
+    line_states: Computed<LineStates>,
     single_line: bool,
-    overscan: f32,
     material_padding: bool,
+    shader_admission: Arc<RuntimeShaderAdmission>,
 }
 
 impl DialogueScope {
@@ -309,16 +978,29 @@ impl DialogueScope {
         let resolved_ctx = ctx.clone();
         let resolved =
             computed(move || Arc::new(resolve_ctx_dialogue(display, scene, chrome, &resolved_ctx)));
+        let line_skin = ctx.skin.clone();
+        let metrics_skin = ctx.skin.clone();
+        let metrics_source = ctx.source;
+        let line_states = computed(move || line_states(ui, &line_skin, metrics_source));
+        let box_metrics = computed(move || {
+            let _ = ui.chrome.reduced_motion.get();
+            let _ = line_states.get();
+            let dialogue = resolved.get();
+            box_css_metrics(ui, &metrics_skin, metrics_source, &dialogue.dialogue)
+        });
+        let shader_admission = Arc::new(dialogue_shader_admission(ui, &ctx));
         Self {
             ui,
             display,
             chrome,
             scene,
             single_line: ctx.skin.dialogue.overflow.unwrapped(),
-            overscan: ctx.skin.dialogue.overscan,
             material_padding: ctx.skin.dialogue.box_.shape.material.is_some(),
+            shader_admission,
             ctx,
             resolved,
+            box_metrics,
+            line_states,
         }
     }
 
@@ -390,6 +1072,7 @@ fn dialogue_frame(
     };
     dynamic(key, move |_| {
         let scope = DialogueScope::new(ui, BoxCtx::active_in(display, preview, source));
+        let _admission_guard = enter_scene_shader_admission((*scope.shader_admission).clone());
         let held = parts(&scope);
         frame_view(&scope, held).into_any()
     })
@@ -508,36 +1191,6 @@ struct SingleLineBounds {
     port_max_h: f32,
 }
 
-fn single_line_bounds(
-    [cw, ch]: [f32; 2],
-    overscan: f32,
-    d: &Dialogue,
-    material_padding: bool,
-) -> SingleLineBounds {
-    let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
-    let outer_pad_t = (overscan + mt).min(ch * 0.20);
-    let outer_pad_r = (overscan + mr).min(cw * 0.20);
-    let outer_pad_b = (overscan + mb).min(ch * 0.20);
-    let outer_pad_l = (overscan + ml).min(cw * 0.20);
-    let avail_w = (cw - outer_pad_l - outer_pad_r).max(1.0);
-    let avail_h = (ch - outer_pad_t - outer_pad_b).max(1.0);
-    let max_frame_w = (avail_w * d.box_.width_fraction).max(1.0);
-    let right_cap = if material_padding { 0.18 } else { 0.25 };
-    let pad = [
-        d.padding.left.min(cw * 0.25),
-        d.padding.top.min(ch * 0.20),
-        d.padding.right.min(cw * right_cap),
-        d.padding.bottom.min(ch * 0.20),
-    ];
-    SingleLineBounds {
-        avail_h,
-        max_frame_w,
-        pad,
-        port_max_w: (max_frame_w - pad[0] - pad[2]).max(1.0),
-        port_max_h: (avail_h - pad[1] - pad[3]).max(1.0),
-    }
-}
-
 /// The frame and what it holds:
 ///
 /// ```text
@@ -554,26 +1207,19 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
     let ctx = scope.ctx.clone();
     let source = ctx.source;
     let single_line = scope.single_line;
-    let overscan = scope.overscan;
     let material_padding = scope.material_padding;
     let resolved = scope.resolved;
+    let box_metrics = scope.box_metrics;
 
     let outer_layout = move |l: &mut LayoutStyle| {
-        let margin = resolved.with(|r| r.dialogue.box_.margin.to_trbl());
-        let [top, right, bottom, left] = margin.map(|m| LengthSpec::Px(overscan + m));
+        let [top, right, bottom, left] =
+            box_metrics.with(|metrics| metrics.outer_padding.map(LengthSpec::Px));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.min_height = Some(LengthSpec::Px(0.0));
-        let cap = |v| match v {
-            LengthSpec::Px(px) => LengthSpec::min2(
-                nana_ui_core::LengthAtom::Px(px),
-                nana_ui_core::LengthAtom::Percent(20.0),
-            ),
-            v => v,
-        };
-        l.padding_left = Some(cap(left));
-        l.padding_right = Some(cap(right));
-        l.padding_top = Some(cap(top));
-        l.padding_bottom = Some(cap(bottom));
+        l.padding_left = Some(left);
+        l.padding_right = Some(right);
+        l.padding_top = Some(top);
+        l.padding_bottom = Some(bottom);
         l.align_items = AlignSpec::Center;
         if single_line {
             l.justify_content = if !display.vertical_text(chrome) {
@@ -602,11 +1248,9 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
             let fraction = resolved.with(|r| r.dialogue.box_.width_fraction);
             if single_line {
                 if !display.vertical_text(chrome) {
-                    let bounds = resolved.with(|r| {
-                        single_line_bounds(
+                    let bounds = box_metrics.with(|metrics| {
+                        metrics.single_line_bounds(
                             display.canvas_size(scene, chrome, &frame_skin),
-                            overscan,
-                            &r.dialogue,
                             material_padding,
                         )
                     });
@@ -635,6 +1279,7 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
             if drag_window {
                 l.pointer_events = Some(PointerEventsSpec::None);
             }
+            box_metrics.with(|metrics| apply_box_frame_ops(&metrics.box_patch, l));
         })
     };
     let mut frame = widget(Stack::fill_column(0.0).with_layout(&*frame_layout));
@@ -658,10 +1303,19 @@ fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
                 _ => (0.0, 0.0),
             };
             let dy = dy + rise;
+            let (css_opacity, css_transform) =
+                box_metrics.with(|metrics| (metrics.box_opacity, metrics.box_transform));
+            let presence = (dx != 0.0 || dy != 0.0).then(|| affine(dx, dy, 0.0, 1.0));
+            let transform = match (presence, css_transform.flatten()) {
+                (Some(host), Some(css)) => Some(host.then(css)),
+                (Some(host), None) => Some(host),
+                (None, Some(css)) => Some(css),
+                (None, None) => None,
+            };
+            let opacity = opacity * css_opacity.unwrap_or(1.0);
             restyle(s, |l| {
                 l.opacity = Some(opacity);
-                l.transforms.transform =
-                    (dx != 0.0 || dy != 0.0).then_some(affine(dx, dy, 0.0, 1.0));
+                l.transforms.transform = transform;
             });
         });
     }
@@ -703,36 +1357,42 @@ fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> An
     let chrome = scope.chrome;
     let scene = scope.scene;
     let single_line = scope.single_line;
-    let overscan = scope.overscan;
     let material_padding = scope.material_padding;
     let resolved = scope.resolved;
+    let box_metrics = scope.box_metrics;
+    let line_states = scope.line_states;
     let box_ctx = scope.ctx.clone();
+    let layout_ctx = box_ctx.clone();
+    let surface_admission = Arc::clone(&scope.shader_admission);
 
     let resolve_surface_and_bounds = move || {
+        let _admission_guard = enter_scene_shader_admission((*surface_admission).clone());
         let materials_enabled = super::super::materials::enabled(ui);
-        let surface = {
-            let r = resolved.get();
-            let surface = box_ctx.box_surface_for(&r, materials_enabled);
-            if r.has_shader_artwork() {
+        // The box patch below reads these untracked.
+        let _ = line_states.get();
+        let (surface, horizontal_single, bounds) = {
+            let surface = box_ctx.box_surface(ui, &resolved.get(), materials_enabled);
+            let surface = if has_shader_artwork(ui, &box_ctx.skin, box_ctx.source) {
                 surface.artwork_shell()
             } else {
                 surface
-            }
+            };
+            let horizontal_single = single_line && !display.vertical_text(chrome);
+            let bounds = horizontal_single.then(|| {
+                box_metrics.with(|metrics| {
+                    metrics.single_line_bounds(
+                        display.canvas_size(scene, chrome, &box_ctx.skin),
+                        material_padding,
+                    )
+                })
+            });
+            (surface, horizontal_single, bounds)
         };
-        let horizontal_single = single_line && !display.vertical_text(chrome);
-        let bounds = horizontal_single.then(|| {
-            resolved.with(|r| {
-                single_line_bounds(
-                    display.canvas_size(scene, chrome, &box_ctx.skin),
-                    overscan,
-                    &r.dialogue,
-                    material_padding,
-                )
-            })
-        });
         (surface, horizontal_single, bounds)
     };
-    let apply_box_layout = |bounds: Option<SingleLineBounds>| {
+    let apply_box_layout = move |bounds: Option<SingleLineBounds>| {
+        let layout_ctx = layout_ctx.clone();
+        let shader_artwork = has_shader_artwork(ui, &layout_ctx.skin, layout_ctx.source);
         move |l: &mut LayoutStyle| {
             if let Some(bounds) = &bounds {
                 l.width = Some(LengthSpec::Shrink);
@@ -740,6 +1400,9 @@ fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> An
                 l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
                 l.max_height = Some(LengthSpec::Px(bounds.avail_h));
                 l.flex_grow = Some(0.0);
+            } else {
+                l.width = Some(LengthSpec::Fill);
+                l.height = Some(LengthSpec::Fill);
             }
             l.min_width = Some(LengthSpec::Px(0.0));
             l.min_height = Some(LengthSpec::Px(0.0));
@@ -748,6 +1411,12 @@ fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> An
             l.padding_top = Some(LengthSpec::Px(0.));
             l.padding_right = Some(LengthSpec::Px(0.));
             l.padding_bottom = Some(LengthSpec::Px(0.));
+            if !shader_artwork {
+                let patch = layout_ctx.box_patch(ui);
+                apply_box_surface_ops(&patch, l);
+                reapply_surface_owned_style_ops(&patch, l);
+                rewrite_layout_asset_urls(l, &layout_ctx.urls);
+            }
         }
     };
 
@@ -757,13 +1426,22 @@ fn dialogue_surface(scope: &DialogueScope, content_children: Vec<AnyView>) -> An
     } else {
         Stack::fill_column(0.0)
     };
+    let css_box_shaders = super::super::shader_effects::surface_layers(
+        ui,
+        scope.ctx.source,
+        &scope.ctx.skin,
+        &init_surface,
+    );
     let layers = SurfaceLayers {
         below_shaders: vec![
             dialogue_sweep(scope),
             dialogue_shaders(scope, DecorLayer::Above),
-        ],
+        ]
+        .into_iter()
+        .chain(css_box_shaders)
+        .collect(),
         content: vec![dialogue_content(scope, content_children)],
-        extra_overlays: vec![shader_error_overlay(ui, &scope.ctx, resolved)],
+        extra_overlays: vec![shader_error_overlay(ui, &scope.ctx)],
         ..SurfaceLayers::default()
     };
     render_surface_with_layers_by(
@@ -792,27 +1470,25 @@ fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
     let chrome = scope.chrome;
     let scene = scope.scene;
     let single_line = scope.single_line;
-    let overscan = scope.overscan;
     let material_padding = scope.material_padding;
-    let resolved = scope.resolved;
+    let box_metrics = scope.box_metrics;
     let text_skin = scope.ctx.skin.clone();
+    let urls = scope.ctx.urls.clone();
     widget(Stack::fill_column(0.))
         .bind(move |s: &mut Stack| {
             let vertical = chrome
                 .settings
                 .with(|s| display.overlay.with(|id| id.vertical_text(s, &text_skin)));
             let horizontal_single = single_line && !vertical;
-            let (padding, bounds) = resolved.with(|r| {
+            let size = display.canvas_size(scene, chrome, &text_skin);
+            let (padding, bounds, content_patch) = box_metrics.with(|metrics| {
+                let [top, right, bottom, left] = metrics.content_padding;
+                let bounds =
+                    horizontal_single.then(|| metrics.single_line_bounds(size, material_padding));
                 (
-                    r.dialogue.padding.to_ltrb(),
-                    horizontal_single.then(|| {
-                        single_line_bounds(
-                            display.canvas_size(scene, chrome, &text_skin),
-                            overscan,
-                            &r.dialogue,
-                            material_padding,
-                        )
-                    }),
+                    [left, top, right, bottom],
+                    bounds,
+                    metrics.content_patch.clone(),
                 )
             });
             restyle(s, |l| {
@@ -876,6 +1552,8 @@ fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
                 });
                 l.min_width = Some(LengthSpec::Px(0.));
                 l.min_height = Some(LengthSpec::Px(0.));
+                apply_content_layout_ops(&content_patch, l);
+                rewrite_layout_asset_urls(l, &urls);
             });
         })
         .children(children)
@@ -892,22 +1570,41 @@ fn dialogue_reply(scope: &DialogueScope) -> AnyView {
 /// The name plate at `placement`.
 fn dialogue_nameplate(scope: &DialogueScope, placement: NameplatePlacement) -> AnyView {
     match placement {
-        NameplatePlacement::Anchored => {
-            input_skin_layer(scope.ui, &scope.ctx, scope.resolved, nameplate)
-        }
-        NameplatePlacement::ColumnStart => {
-            column_nameplate(scope.ui, &scope.ctx, scope.resolved, false)
-        }
-        NameplatePlacement::ColumnEnd => {
-            column_nameplate(scope.ui, &scope.ctx, scope.resolved, true)
+        NameplatePlacement::Anchored => input_skin_layer(
+            scope.ui,
+            &scope.ctx,
+            scope.resolved,
+            Arc::clone(&scope.shader_admission),
+            nameplate,
+        ),
+        placement @ (NameplatePlacement::ColumnStart | NameplatePlacement::ColumnEnd) => {
+            let ui = scope.ui;
+            let ctx = scope.ctx.clone();
+            let resolved = scope.resolved;
+            let admission = Arc::clone(&scope.shader_admission);
+            let left = placement == NameplatePlacement::ColumnEnd;
+            let key_skin = ctx.skin.clone();
+            let source = ctx.source;
+            dynamic(
+                move || layer_key(ui, &key_skin, source),
+                move |_| {
+                    let _guard = enter_scene_shader_admission((*admission).clone());
+                    column_nameplate(ui, &ctx, resolved, left)
+                },
+            )
+            .into_any()
         }
     }
 }
 
 fn dialogue_portrait(scope: &DialogueScope) -> AnyView {
-    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, |ui, ctx, r| {
-        portrait(ui, ctx, &r.dialogue).into_any()
-    })
+    input_skin_layer(
+        scope.ui,
+        &scope.ctx,
+        scope.resolved,
+        Arc::clone(&scope.shader_admission),
+        |ui, ctx, r| portrait(ui, ctx, &r.dialogue).into_any(),
+    )
 }
 
 /// The skin's still ornaments on `layer`.
@@ -916,9 +1613,10 @@ fn dialogue_decor(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
         scope.ui,
         &scope.ctx,
         scope.resolved,
+        Arc::clone(&scope.shader_admission),
         match layer {
-            DecorLayer::Below => |ui, ctx, r| decor_views(ui, ctx, r, DecorLayer::Below).into_any(),
-            DecorLayer::Above => |ui, ctx, r| decor_views(ui, ctx, r, DecorLayer::Above).into_any(),
+            DecorLayer::Below => |ui, ctx, _| decor_views(ui, ctx, DecorLayer::Below).into_any(),
+            DecorLayer::Above => |ui, ctx, _| decor_views(ui, ctx, DecorLayer::Above).into_any(),
         },
     )
 }
@@ -926,8 +1624,9 @@ fn dialogue_decor(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
 /// The tail: its shadow below the box, itself above.
 fn dialogue_tail(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
     fn build(ui: Stage, ctx: &BoxCtx, r: &ResolvedDialogue, layer: DecorLayer) -> AnyView {
-        let surface = ctx.box_surface_for(r, super::super::materials::enabled(ui));
-        let (below, above) = tail(&ctx.skin, r, &surface);
+        let surface = ctx.box_surface(ui, r, super::super::materials::enabled(ui));
+        let patch = ctx.tail_patch(ui, &r.dialogue);
+        let (below, above) = tail(&ctx.skin, r, &surface, &patch);
         match layer {
             DecorLayer::Below => below.into_any(),
             DecorLayer::Above => above.into_any(),
@@ -937,6 +1636,7 @@ fn dialogue_tail(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
         scope.ui,
         &scope.ctx,
         scope.resolved,
+        Arc::clone(&scope.shader_admission),
         match layer {
             DecorLayer::Below => |ui, ctx, r| build(ui, ctx, r, DecorLayer::Below),
             DecorLayer::Above => |ui, ctx, r| build(ui, ctx, r, DecorLayer::Above),
@@ -946,17 +1646,27 @@ fn dialogue_tail(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
 
 /// The skin's GPU programs on `layer`, with the ornaments they paint.
 fn dialogue_shaders(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
-    responsive_shaders(scope.ui, &scope.ctx, scope.resolved, layer)
+    responsive_shaders(scope, layer)
 }
 
 fn dialogue_continue(scope: &DialogueScope) -> AnyView {
-    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, |ui, ctx, r| {
-        continue_indicator(ui, ctx, &r.dialogue).into_any()
-    })
+    input_skin_layer(
+        scope.ui,
+        &scope.ctx,
+        scope.resolved,
+        Arc::clone(&scope.shader_admission),
+        |ui, ctx, r| continue_indicator(ui, ctx, &r.dialogue).into_any(),
+    )
 }
 
 fn dialogue_sweep(scope: &DialogueScope) -> AnyView {
-    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, sweep_layer)
+    input_skin_layer(
+        scope.ui,
+        &scope.ctx,
+        scope.resolved,
+        Arc::clone(&scope.shader_admission),
+        sweep_layer,
+    )
 }
 
 /// A dashed outline of the window, shown as its content (`presence`, 0..1)
@@ -1005,18 +1715,11 @@ pub(crate) fn empty_placeholder(
 /// Explicit error overlay rendered inside the dialogue box when its
 /// `ShaderTarget::Artwork` program failed or was disabled by GPU policy,
 /// instead of silently masking the error with a static image.
-fn shader_error_overlay(
-    ui: Stage,
-    ctx: &BoxCtx,
-    resolved: Computed<Arc<ResolvedDialogue>>,
-) -> AnyView {
+fn shader_error_overlay(ui: Stage, ctx: &BoxCtx) -> AnyView {
     let ctx = ctx.clone();
     dynamic(
         move || {
-            let err = {
-                let r = resolved.get();
-                super::super::shader_effects::artwork_error(ui, &ctx.skin, &r)
-            };
+            let err = super::super::shader_effects::artwork_error(ui, ctx.source, &ctx.skin);
             (err, ui.chrome.locale.get())
         },
         move |(err, locale)| {
@@ -1058,42 +1761,40 @@ fn shader_error_overlay(
 
 /// Custom GPU paint always precedes the text, even for ornaments whose
 /// static artwork is drawn above the box.
-fn shader_layers(
-    ui: Stage,
-    ctx: &BoxCtx,
-    resolved: &ResolvedDialogue,
-    surface: &Surface,
-    layer: DecorLayer,
-) -> Vec<AnyView> {
+fn shader_layers(ui: Stage, ctx: &BoxCtx, layer: DecorLayer) -> Vec<AnyView> {
     let mut layers = Vec::new();
-    let d = &resolved.dialogue;
     let materials_enabled = super::super::materials::enabled(ui);
-    for effect in d
-        .shader_effects
-        .iter()
-        .filter(|_| layer == DecorLayer::Above)
-    {
-        if let Some(v) = super::super::shader_effects::view(
+    if layer == DecorLayer::Above {
+        let patch = dialogue_decor_patch(ui, &ctx.skin, ctx.source, layer);
+        let mut shader_surface = Surface::default();
+        let urls = ui.display.asset_urls.get_untracked();
+        apply_surface_style(
+            &ctx.skin,
+            &patch,
+            &mut shader_surface,
+            &urls,
+            host_motion_suppressed(ui),
+        );
+        // Artwork owns the box canvas and must stay beneath text, even though
+        // its contract selector is the dialogue decor layer. Overlay effects
+        // remain in `decor_views` above the text.
+        shader_surface
+            .shader_effects
+            .retain(|effect| effect.target == nanatype_pkg::ShaderTarget::Artwork);
+        layers.extend(super::super::shader_effects::surface_layers(
             ui,
             ctx.source,
             &ctx.skin,
-            &effect.shader,
-            surface.clone(),
-            effect.target,
-        ) {
-            layers.push(v);
-        }
+            &shader_surface,
+        ));
     }
-    for dec in &d.decor {
-        if dec.layer != layer {
+    for dec in &css_decor_specs(ui, ctx, layer) {
+        if dec.layer != layer || !decor_shown(&ctx.skin, dec) {
             continue;
         }
         let Some(id) = &dec.shader else {
             continue;
         };
-        if !decor_shown(&ctx.skin, dec) {
-            continue;
-        }
         let shape = Surface::decor_image_for(
             &ctx.skin,
             dec,
@@ -1131,29 +1832,27 @@ fn shader_layers(
     layers
 }
 
-fn responsive_shaders(
-    ui: Stage,
-    ctx: &BoxCtx,
-    resolved: Computed<Arc<ResolvedDialogue>>,
-    layer: DecorLayer,
-) -> AnyView {
-    let ctx = ctx.clone();
+fn responsive_shaders(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
+    let ui = scope.ui;
+    let ctx = scope.ctx.clone();
+    let admission = Arc::clone(&scope.shader_admission);
     dynamic(
         move || ui.display.size.get(),
-        move |_| shader_art(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get()), layer),
+        move |_| {
+            let _admission_guard =
+                enter_scene_shader_admission((*admission).clone());
+            shader_art(ui, &ctx, layer)
+        },
     )
     .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
     .into_any()
 }
 
 /// The skin's GPU programs on one layer, with the ornaments they paint.
-fn shader_art(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue, layer: DecorLayer) -> AnyView {
-    let materials_enabled = super::super::materials::enabled(ui);
-    let surface = ctx.box_surface_for(resolved, materials_enabled);
-    let layers = shader_layers(ui, ctx, resolved, &surface, layer);
-    let art: Vec<_> = resolved
-        .dialogue
-        .decor
+fn shader_art(ui: Stage, ctx: &BoxCtx, layer: DecorLayer) -> AnyView {
+    let layers = shader_layers(ui, ctx, layer);
+    let decor_items = css_decor_specs(ui, ctx, layer);
+    let art: Vec<_> = decor_items
         .iter()
         .filter(|d| d.layer == layer && d.shader.is_some() && decor_shown(&ctx.skin, d))
         .map(|d| decor_view(ui, ctx, d))
@@ -1163,23 +1862,40 @@ fn shader_art(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue, layer: Decor
 
 /// A skin layer rebuilt from the resolved layout when the window's size or
 /// writing direction changes.
+/// Everything a layer beside the text is built from, tracked: such a layer is
+/// rebuilt when any of it changes.
+fn layer_key(
+    ui: Stage,
+    skin: &PreparedSkin,
+    source: Source,
+) -> ([f32; 2], (bool, bool), bool, LineStates) {
+    let sides = ui.chrome.settings.with(|s| {
+        ui.display
+            .overlay
+            .with(|id| (id.vertical_text(s, skin), id.name_on_left(s, skin)))
+    });
+    (
+        ui.display.size.get(),
+        sides,
+        ui.chrome.reduced_motion.get(),
+        line_states(ui, skin, source),
+    )
+}
+
 fn input_skin_layer(
     ui: Stage,
     ctx: &BoxCtx,
     resolved: Computed<Arc<ResolvedDialogue>>,
+    admission: Arc<RuntimeShaderAdmission>,
     build: fn(Stage, &BoxCtx, &ResolvedDialogue) -> AnyView,
 ) -> AnyView {
     let ctx = ctx.clone();
     let skin = ctx.skin.clone();
-    let key = move || {
-        let sides = ui.chrome.settings.with(|s| {
-            ui.display
-                .overlay
-                .with(|id| (id.vertical_text(s, &skin), id.name_on_left(s, &skin)))
-        });
-        (ui.display.size.get(), sides)
-    };
-    dynamic(key, move |_| build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get())))
+    let source = ctx.source;
+    dynamic(move || layer_key(ui, &skin, source), move |_| {
+        let _admission_guard = enter_scene_shader_admission((*admission).clone());
+        build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get()))
+    })
         .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
         .into_any()
 }
@@ -1188,7 +1904,7 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
     let source = ctx.source;
     let materials_enabled = super::super::materials::enabled(ui);
     let sweep = super::super::effects::sweep::effective(&resolved.dialogue.sweep).then(|| {
-        let surface = ctx.box_surface_for(resolved, materials_enabled);
+        let surface = ctx.box_surface(ui, resolved, materials_enabled);
         let spec = resolved.dialogue.sweep.clone();
         dynamic(
             move || {
@@ -1221,8 +1937,23 @@ fn reply_quote(ui: Stage) -> AnyView {
         return widget(Stack::column(0.0)).into_any();
     }
     let quote = dynamic(
-        move || drawn(display).revision,
-        move |_| {
+        move || {
+            let css = display.skin.with(|skin| {
+                // Tracks what the states below read; the quote itself is only
+                // rebuilt when its look comes out different.
+                let _ = layer_key(ui, skin, Source::Display);
+                let size = css_canvas_size(ui, skin);
+                QuoteCss::resolve(
+                    skin,
+                    "nana-dialogue",
+                    &reply_states(ui, skin, Source::Display, size),
+                    size,
+                    ui.chrome.reduced_motion.get_untracked(),
+                )
+            });
+            (drawn(display).revision, css)
+        },
+        move |(_, css)| {
             let skin = display.skin.get_untracked();
             let view = drawn_untracked_for(ui, Source::Display);
             let shown = !view.empty
@@ -1240,8 +1971,9 @@ fn reply_quote(ui: Stage) -> AnyView {
                     &skin.dialogue.text,
                     super::super::quote::backdrop(
                         skin.dialogue.box_.color,
-                        skin.has_dialogue_artwork(),
+                        has_dialogue_artwork(ui, &skin, Source::Display),
                     ),
+                    css.clone(),
                 ),
                 None => widget(Stack::column(0.0)).into_any(),
             }
@@ -1299,17 +2031,12 @@ fn text_port(
     content: AnyView,
 ) -> AnyView {
     let port_skin = skin.clone();
-    let overscan = skin.dialogue.overscan;
     let material_padding = skin.dialogue.box_.shape.material.is_some();
     let port_stack = move || {
         if single_line && !vertical_text(ui) {
             let bounds = resolved.with(|r| {
-                single_line_bounds(
-                    canvas_size(ui, &port_skin),
-                    overscan,
-                    &r.dialogue,
-                    material_padding,
-                )
+                let metrics = box_css_metrics(ui, &port_skin, source, &r.dialogue);
+                metrics.single_line_bounds(canvas_size(ui, &port_skin), material_padding)
             });
             Stack::column(0.0).with_layout(move |l| {
                 l.position = PositionSpec::Relative;
@@ -1388,11 +2115,34 @@ fn text_port(
         .into_any()
 }
 
-/// The typewriter's text, rebuilt when the display view changes.
+/// The body's own style, tracking the states of the line.
+fn body_css_patch(ui: Stage, skin: &PreparedSkin, source: Source) -> StylePatch {
+    let _ = line_states(ui, skin, source);
+    let size = css_canvas_size(ui, skin);
+    let states = dialogue_states(ui, skin, source, size);
+    resolve_host_part_style(
+        skin,
+        "nana-dialogue",
+        "body",
+        states,
+        size,
+        ui.chrome.reduced_motion.get_untracked(),
+    )
+}
+
+/// The typewriter's text, rebuilt when the display view changes, or when a
+/// state of the line changes how the body looks. Anything else keeps the text
+/// node, and with it the document's identity.
 fn line_text(ui: Stage, source: Source) -> impl IntoView {
     dynamic(
-        move || drawn_for(ui, source).revision,
-        move |_| {
+        move || {
+            let skin = ui.display.skin.get_untracked();
+            (
+                drawn_for(ui, source).revision,
+                body_css_patch(ui, &skin, source),
+            )
+        },
+        move |(_, patch)| {
             let skin = ui.display.skin.get_untracked();
             let reduced = ui.chrome.reduced_motion.get_untracked();
             let view = drawn_untracked_for(ui, source);
@@ -1400,6 +2150,11 @@ fn line_text(ui: Stage, source: Source) -> impl IntoView {
                 return widget(Stack::column(0.0)).into_any();
             }
             let mut base = Base::dialogue(&skin, view.entrance, reduced);
+            base.apply_css(&skin, patch);
+            let materials_enabled = super::super::materials::enabled(ui);
+            if let Some(material) = project_text_material(&skin, patch, materials_enabled) {
+                base.material = material;
+            }
             base.sticker_scale = ui
                 .chrome
                 .settings
@@ -1424,9 +2179,10 @@ fn line_text(ui: Stage, source: Source) -> impl IntoView {
                 base.masks.freeze_reveal = Some(std::time::Duration::ZERO);
             }
             let (doc, reveal) = view.page();
-            let follow =
-                (skin.dialogue.overflow != Overflow::Clip).then(|| overflow::PageKey::of(&view));
-            document_on(ui, &doc, &base, Timing::Reveal(reveal), follow, source)
+            // Published in every overflow mode: `data-overflowing` measures it
+            // even where the text never scrolls.
+            let page = overflow::PageKey::of(&view);
+            document_on(ui, &doc, &base, Timing::Reveal(reveal), Some(page), source)
         },
     )
 }
@@ -1580,22 +2336,68 @@ fn column_nameplate(
     let named = has_speaker(ui, &ctx);
     let name = speaker(ui, &ctx);
     let color = speaker_color(ui, &ctx);
-    let spec = move |skin: &PreparedSkin| {
-        let (vertical, on_left) = ui.chrome.settings.with(|s| {
-            ui.display
-                .overlay
-                .with(|id| (id.vertical_text(s, skin), id.name_on_left(s, skin)))
-        });
-        let r = resolved.get();
-        let p = &r.dialogue.nameplate;
-        let shown = on_left == left && plate_in_column(p, vertical, on_left) && p.visible;
-        (r, shown)
-    };
     let key = if left {
         "dialogue-nameplate-column-left"
     } else {
         "dialogue-nameplate-column"
     };
+    let (column_nameplate_patch, column_surface_patch, column_text_patch) = {
+        let size = css_canvas_size(ui, &ctx.skin);
+        let reduced = ui.chrome.reduced_motion.get_untracked();
+        let base_nameplate =
+            nana_ui::runtime::view::untrack(|| resolved.get().dialogue.nameplate.clone());
+        let states = nameplate_states(
+            dialogue_states(ui, &ctx.skin, ctx.source, size),
+            &base_nameplate,
+            Some(left),
+        );
+        (
+            resolve_host_part_style(
+                &ctx.skin,
+                "nana-dialogue",
+                "nameplate",
+                states.clone(),
+                size,
+                reduced,
+            ),
+            resolve_host_part_style(
+                &ctx.skin,
+                "nana-dialogue",
+                "nameplate-surface",
+                states.clone(),
+                size,
+                reduced,
+            ),
+            resolve_host_part_style(
+                &ctx.skin,
+                "nana-dialogue",
+                "nameplate-text",
+                nameplate_text_states(states, &base_nameplate),
+                size,
+                reduced,
+            ),
+        )
+    };
+    let column_nameplate_for_spec = Arc::new(column_nameplate_patch);
+    let spec = {
+        let column_nameplate_patch = Arc::clone(&column_nameplate_for_spec);
+        move |skin: &PreparedSkin| {
+            let (vertical, on_left) = ui.chrome.settings.with(|s| {
+                ui.display
+                    .overlay
+                    .with(|id| (id.vertical_text(s, skin), id.name_on_left(s, skin)))
+            });
+            let r = resolved.get();
+            let p = &r.dialogue.nameplate;
+            let shown = on_left == left
+                && plate_in_column(p, vertical, on_left)
+                && !r.dialogue.overflow.unwrapped()
+                && !skin.speaker_decor_hidden
+                && css_part_visible(&column_nameplate_patch, p.visible);
+            (r, shown)
+        }
+    };
+    let spec_for_label = spec.clone();
     let label = nameplate_label_view(
         label_ctx.skin.clone(),
         label_ctx.skin.dialogue.nameplate.typography.clone(),
@@ -1603,7 +2405,8 @@ fn column_nameplate(
         name,
         color,
         move |col_skin| {
-            let (r, shown) = spec(col_skin);
+            let (r, shown) = spec_for_label(col_skin);
+            let column_text_patch = column_text_patch.clone();
             shown.then(|| {
                 let p = r.dialogue.nameplate.clone();
                 let mut st = plate_label_style(ui, col_skin, &r.dialogue);
@@ -1614,10 +2417,17 @@ fn column_nameplate(
                     (ui.display.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
                 ));
                 l.text_overflow_ellipsis = true;
+                apply_node_text_style_with_materials(
+                    col_skin,
+                    &column_text_patch,
+                    &mut st,
+                    super::super::materials::enabled(ui),
+                );
                 (st, p)
             })
         },
     );
+    let column_nameplate_layout = Arc::clone(&column_nameplate_for_spec);
     render_surface_with_layers_by(
         None,
         Stack::column(0.0),
@@ -1630,24 +2440,28 @@ fn column_nameplate(
                 let shown = shown && named();
                 let p = &r.dialogue.nameplate;
                 let materials_enabled = super::super::materials::enabled(ui);
-                let plate = Surface::nameplate_for(
+                let mut plate = Surface::default();
+                apply_surface_style_with(
                     &ctx.skin,
-                    p,
-                    p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
                     materials_enabled,
+                    &column_surface_patch,
+                    &mut plate,
+                    &ctx.urls,
+                    host_motion_suppressed(ui),
                 );
                 let [along, across] = p.padding;
                 let gap = (p.size * 0.5).round().max(6.0);
                 let rotate = p.rotate;
+                let layout_patch = column_surface_patch.clone();
+                let nameplate_layout_patch = Arc::clone(&column_nameplate_layout);
+                let layout_urls = ctx.urls.clone();
                 *s = surface_stack(
                     Some(&plate),
                     Stack::column(0.0).padding_xy(across, along),
                     move |l| {
-                        l.display = Some(if shown {
-                            nana_ui_core::DisplaySpec::Flex
-                        } else {
-                            nana_ui_core::DisplaySpec::None
-                        });
+                        // The plate runs down with its name, so its logical
+                        // padding turns with it.
+                        l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
                         l.align_self = Some(AlignSpec::Start);
                         l.width = Some(LengthSpec::Shrink);
                         l.height = Some(LengthSpec::Shrink);
@@ -1664,6 +2478,15 @@ fn column_nameplate(
                         l.pointer_events = Some(PointerEventsSpec::None);
                         l.transforms.transform =
                             (rotate != 0.0).then(|| affine(0.0, 0.0, rotate, 1.0));
+                        apply_style_ops_to_layout(&layout_patch, l);
+                        apply_style_ops_to_layout(&nameplate_layout_patch, l);
+                        rewrite_layout_asset_urls(l, &layout_urls);
+                        l.hidden = !shown;
+                        l.display = Some(if shown {
+                            nana_ui_core::DisplaySpec::Flex
+                        } else {
+                            nana_ui_core::DisplaySpec::None
+                        });
                     },
                 );
             })
@@ -1683,13 +2506,19 @@ pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
     if plate_in_column(p, vertical, left) {
         return None::<AnyView>.into_any();
     }
-    let artwork_clearance = if resolved.has_dialogue_artwork() || d.responsive.is_some() {
-        d.padding.right
+    let artwork_clearance = if d.responsive.is_some() || has_dialogue_artwork(ui, skin, ctx.source)
+    {
+        box_css_metrics(ui, skin, ctx.source, d).content_padding[1]
     } else {
         0.
     };
+    let decor_items = {
+        let mut items = css_decor_specs(ui, ctx, DecorLayer::Below);
+        items.extend(css_decor_specs(ui, ctx, DecorLayer::Above));
+        items
+    };
     let right_clearance = if p.anchor == Anchor::TopLeft {
-        d.decor
+        decor_items
             .iter()
             .filter(|dec| {
                 dec.anchor == Anchor::TopRight && dec.offset[1] <= 24.0 && dec.opacity > 0.0
@@ -1702,14 +2531,49 @@ pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
     } else {
         0.0
     };
+    let (nameplate_patch, surface_patch, text_patch) = {
+        let size = css_canvas_size(ui, skin);
+        let reduced = ui.chrome.reduced_motion.get_untracked();
+        let states = nameplate_states(dialogue_states(ui, skin, ctx.source, size), p, None);
+        (
+            resolve_host_part_style(
+                skin,
+                "nana-dialogue",
+                "nameplate",
+                states.clone(),
+                size,
+                reduced,
+            ),
+            resolve_host_part_style(
+                skin,
+                "nana-dialogue",
+                "nameplate-surface",
+                states.clone(),
+                size,
+                reduced,
+            ),
+            resolve_host_part_style(
+                skin,
+                "nana-dialogue",
+                "nameplate-text",
+                nameplate_text_states(states, p),
+                size,
+                reduced,
+            ),
+        )
+    };
     let materials_enabled = super::super::materials::enabled(ui);
-    let plate = Surface::nameplate_for(
+    let mut plate = Surface::default();
+    apply_surface_style_with(
         skin,
-        p,
-        p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
         materials_enabled,
+        &surface_patch,
+        &mut plate,
+        &ctx.urls,
+        host_motion_suppressed(ui),
     );
     let mut st = plate_label_style(ui, skin, d);
+    apply_node_text_style_with_materials(skin, &text_patch, &mut st, materials_enabled);
     {
         let l = Arc::make_mut(&mut st.layout);
         l.min_width = Some(LengthSpec::Px(0.0));
@@ -1717,7 +2581,7 @@ pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         l.flex_shrink = Some(1.0);
         l.text_overflow_ellipsis = true;
     }
-    let visible = p.visible;
+    let visible = css_part_visible(&nameplate_patch, p.visible);
     let name = speaker(ui, ctx);
     let named = has_speaker(ui, ctx);
     let color = speaker_color(ui, ctx);
@@ -1733,8 +2597,17 @@ pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         l.text_overflow_ellipsis = true;
     }
     let rotate = p.rotate;
-    let anchor = p.anchor;
+    let anchor = css_part_anchor(&nameplate_patch, p.anchor);
     let pad = p.padding;
+    let transform_offset = css_part_transform_2d(&nameplate_patch)
+        .and_then(|transform| transform)
+        .or_else(|| css_part_transform_2d(&surface_patch).and_then(|transform| transform))
+        .map_or([ox, oy], |transform| [transform.e, transform.f]);
+    let inward = if anchor_frac(anchor)[0] >= 1.0 {
+        -transform_offset[0]
+    } else {
+        transform_offset[0]
+    };
     let label = nameplate_label_view(
         skin.clone(),
         p.typography.clone(),
@@ -1746,59 +2619,85 @@ pub(crate) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
             move |_| Some((st.clone(), plate_spec.clone()))
         },
     );
+    let plate_shaders =
+        super::super::shader_effects::surface_layers(ui, ctx.source, &ctx.skin, &plate);
+    let surface_layout_patch = surface_patch.clone();
+    let nameplate_layout_patch = nameplate_patch;
+    let surface_layout_urls = ctx.urls.clone();
     let plate_view = surface::render_surface_with_layers(
         Some(&plate),
         Stack::row(0.0).padding_xy(pad[0], pad[1]),
         move |l| {
             l.transforms.transform = Some(affine(ox, oy, rotate, 1.0));
-            let inward = if anchor_frac(anchor)[0] >= 1.0 {
-                -ox
-            } else {
-                ox
-            };
             l.min_width = Some(LengthSpec::Px(0.0));
             l.max_width = Some(calc(100.0, -inward.max(0.0) - right_clearance));
+            apply_style_ops_to_layout(&surface_layout_patch, l);
+            apply_style_ops_to_layout(&nameplate_layout_patch, l);
+            rewrite_layout_asset_urls(l, &surface_layout_urls);
         },
         Some("dialogue-nameplate".into()),
-        SurfaceLayers::with_content(vec![label]),
+        SurfaceLayers {
+            below_shaders: plate_shaders,
+            content: vec![label],
+            ..SurfaceLayers::default()
+        },
     );
+    let single_line_skin = skin.dialogue.overflow.unwrapped();
+    let speaker_decor_hidden = skin.speaker_decor_hidden;
     widget(anchor_layer(anchor, 3))
-        .visible(move || visible && named())
+        .visible(move || visible && named() && !single_line_skin && !speaker_decor_hidden)
         .children(plate_view)
         .into_any()
 }
 
 fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     let p = d.portrait.clone();
-    let p_visible = p.visible;
+    let skin = ctx.skin.clone();
     let source = ctx.source;
     let [w, h] = p.size;
-    widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Px(w))
-            .height(LengthSpec::Px(h))
-            .with_layout(move |l| {
-                overlay(l);
-                l.offset_bottom = Some(LengthSpec::Px(p.offset[1]));
-                match p.side {
-                    Side::Left => l.offset_left = Some(LengthSpec::Px(-w * 0.5 + p.offset[0])),
-                    Side::Right => l.offset_right = Some(LengthSpec::Px(-w * 0.5 - p.offset[0])),
+    let size = css_canvas_size(ui, &skin);
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    let patch = {
+        let states = portrait_states(dialogue_states(ui, &skin, source, size), &p);
+        resolve_host_part_style(&skin, "nana-dialogue", "portrait", states, size, reduced)
+    };
+    let visible = css_part_visible(&patch, p.visible);
+    let stands_on_side = !css_part_declares_inset(&patch);
+    let single_line = skin.dialogue.overflow.unwrapped();
+    let mut surface = Surface::default();
+    apply_surface_style(
+        &skin,
+        &patch,
+        &mut surface,
+        &ctx.urls,
+        host_motion_suppressed(ui),
+    );
+    let shaders = super::super::shader_effects::surface_layers(ui, source, &skin, &surface);
+    let layout_patch = patch.clone();
+    let layout_urls = ctx.urls.clone();
+    let layout_fn = move |l: &mut LayoutStyle| {
+        overlay(l);
+        l.width = Some(LengthSpec::Px(w));
+        l.height = Some(LengthSpec::Px(h));
+        l.border_radius = Some(p.radius);
+        if stands_on_side {
+            l.offset_bottom = Some(LengthSpec::Px(0.0));
+            match p.side {
+                Side::Left => {
+                    l.offset_left = Some(LengthSpec::Px(-w * 0.5));
                 }
-                l.border_radius = Some(p.radius);
-            }),
-    )
-    .key("dialogue-portrait")
-    .visible(move || {
-        p_visible
-            && source != Source::Preview
-            && ui.display.overlay.with(|id| *id != OverlayId::Lyrics)
-            && ui
-                .display
-                .skin
-                .with(|s| !s.dialogue.overflow.unwrapped() && s.dialogue.portrait.visible)
-            && !(source == Source::Display && drawn(ui.display).empty)
-    })
-    .bind(move |s: &mut Stack| {
+                Side::Right => {
+                    l.offset_right = Some(LengthSpec::Px(-w * 0.5));
+                }
+            }
+        }
+        apply_style_ops_to_layout(&layout_patch, l);
+        rewrite_layout_asset_urls(l, &layout_urls);
+    };
+    let mut base_layout = patch.layout.clone();
+    rewrite_layout_asset_urls(&mut base_layout, &ctx.urls);
+    let base_layers = base_layout.paint.background_layers.clone();
+    let bind = move |s: &mut Stack| {
         let variant = ui.display.display.with(|v| v.portrait.clone());
         let url = ui.display.portraits.with(|map| {
             variant
@@ -1814,13 +2713,34 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
         let url = url.or_else(|| {
             avatar.and_then(|a| ui.display.asset_urls.with(|urls| urls.get(&a).cloned()))
         });
-        restyle(s, |l| {
-            l.paint.background_layers = url
-                .map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Contain))
-                .into_iter()
-                .collect();
-        });
-    })
+        let mut layers = base_layers.clone();
+        if let Some(url) = url {
+            layers.push(BackgroundImage::url_with_fit(
+                url,
+                BackgroundImageFit::Contain,
+            ));
+        }
+        restyle(s, |l| l.paint.background_layers = layers.clone());
+    };
+    let visible_gate = move || {
+        visible
+            && source != Source::Preview
+            && !single_line
+            && ui.display.overlay.with(|id| *id != OverlayId::Lyrics)
+            && !(source == Source::Display && drawn(ui.display).empty)
+    };
+    render_surface_with_layers_by(
+        Some(&surface),
+        Stack::row(0.0),
+        layout_fn,
+        Some("dialogue-portrait".into()),
+        SurfaceLayers {
+            below_shaders: shaders,
+            ..SurfaceLayers::default()
+        },
+        move |el| el.visible(visible_gate).bind(bind),
+    )
+    .into_any()
 }
 
 fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
@@ -1859,11 +2779,73 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
 }
 
 /// Whether a decor belongs on a box of `source` at all.
-fn decor_shown(skin: &PreparedSkin, dec: &DecorSpec) -> bool {
+pub(crate) fn decor_shown(skin: &PreparedSkin, dec: &DecorSpec) -> bool {
     match dec.when {
         DecorWhen::Always | DecorWhen::Display => true,
         DecorWhen::Speaker => !skin.speaker_decor_hidden,
     }
+}
+
+/// The program that owns the dialogue box canvas, once the cascade is applied.
+pub fn artwork_shader(ui: Stage, skin: &PreparedSkin, source: Source) -> Option<String> {
+    let patch = dialogue_decor_patch(ui, skin, source, DecorLayer::Above);
+    let shader = patch.nana_ops.iter().rev().find_map(|op| match op {
+        nanatype_style::NanaStyleOp::Shader(shader)
+            if matches!(shader.source, nanatype_style::StyleSource::None)
+                || shader.target == nanatype_style::ShaderTarget::Artwork =>
+        {
+            Some(shader)
+        }
+        _ => None,
+    })?;
+    skin.shader_id(&shader.source)
+}
+
+/// Whether an artwork program owns the dialogue box canvas.
+fn has_shader_artwork(ui: Stage, skin: &PreparedSkin, source: Source) -> bool {
+    artwork_shader(ui, skin, source).is_some()
+}
+
+/// Whether authored artwork stands behind the line: an artwork program, or a
+/// plate whose frame does not inset the text.
+fn has_dialogue_artwork(ui: Stage, skin: &PreparedSkin, source: Source) -> bool {
+    has_shader_artwork(ui, skin, source)
+        || box_css_patch(ui, skin, source)
+            .nana_ops
+            .iter()
+            .rev()
+            .find_map(|op| match op {
+                nanatype_style::NanaStyleOp::Frame(frame) => {
+                    Some(frame.resource.is_some() && !frame.layout_inset)
+                }
+                _ => None,
+            })
+            .unwrap_or(false)
+}
+
+fn dialogue_decor_patch(
+    ui: Stage,
+    skin: &PreparedSkin,
+    source: Source,
+    layer: DecorLayer,
+) -> StylePatch {
+    let size = css_canvas_size(ui, skin);
+    let reduced = ui.chrome.reduced_motion.get_untracked();
+    let states = dialogue_decor_states(dialogue_states(ui, skin, source, size), layer);
+    resolve_host_part_style(skin, "nana-dialogue", "decor", states, size, reduced)
+}
+
+fn css_decor_specs(ui: Stage, ctx: &BoxCtx, layer: DecorLayer) -> Vec<DecorSpec> {
+    let patch = dialogue_decor_patch(ui, &ctx.skin, ctx.source, layer);
+    let mut specs = project_css_decor_specs(&patch, layer);
+    let [width, height] = css_canvas_size(ui, &ctx.skin);
+    nanatype_skin::resolve_decor_list(
+        &mut specs,
+        (width, height),
+        ctx.skin.decor_scale,
+        ctx.skin.dialogue.overflow.unwrapped(),
+    );
+    specs
 }
 
 /// One decoration, absolutely placed on its parent; `visible` hides it.
@@ -1962,19 +2944,45 @@ where
 
 /// Non-shader decorations for `layer`. Shader-bearing decor items (both above
 /// and below) are rendered exclusively by [`shader_art`].
-fn decor_views(
-    ui: Stage,
-    ctx: &BoxCtx,
-    resolved: &ResolvedDialogue,
-    layer: DecorLayer,
-) -> Vec<AnyView> {
-    resolved
-        .dialogue
-        .decor
-        .iter()
-        .filter(|d| d.layer == layer && d.shader.is_none() && decor_shown(&ctx.skin, d))
-        .map(|d| decor_view(ui, ctx, d))
-        .collect()
+fn decor_views(ui: Stage, ctx: &BoxCtx, layer: DecorLayer) -> Vec<AnyView> {
+    let mut views = Vec::new();
+    let decor_patch = dialogue_decor_patch(ui, &ctx.skin, ctx.source, layer);
+    for decor in project_css_decor_specs(&decor_patch, layer) {
+        if decor.layer != layer || !decor_shown(&ctx.skin, &decor) {
+            continue;
+        }
+        if decor.shader.is_none() {
+            views.push(decor_view(ui, ctx, &decor));
+        }
+    }
+    if layer == DecorLayer::Above
+        && decor_patch
+            .nana_ops
+            .iter()
+            .any(|op| matches!(op, nanatype_style::NanaStyleOp::Shader(_)))
+    {
+        let mut shader_surface = Surface::default();
+        let urls = ui.display.asset_urls.get_untracked();
+        apply_surface_style(
+            &ctx.skin,
+            &decor_patch,
+            &mut shader_surface,
+            &urls,
+            host_motion_suppressed(ui),
+        );
+        shader_surface
+            .shader_effects
+            .retain(|effect| effect.target != nanatype_pkg::ShaderTarget::Artwork);
+        if !shader_surface.shader_effects.is_empty() {
+            views.extend(super::super::shader_effects::surface_layers(
+                ui,
+                ctx.source,
+                &ctx.skin,
+                &shader_surface,
+            ));
+        }
+    }
+    views
 }
 
 /// The tail's shadow triangles (drawn under the box) and its border and
@@ -1983,6 +2991,7 @@ fn tail(
     skin: &Skin,
     resolved: &ResolvedDialogue,
     surface: &Surface,
+    patch: &StylePatch,
 ) -> (Vec<AnyView>, Vec<AnyView>) {
     let d = &resolved.dialogue;
     let Some(t) = &d.tail else {
@@ -1993,16 +3002,25 @@ fn tail(
         return (Vec::new(), Vec::new());
     }
     let edge = t.side;
-    let border = if resolved.has_dialogue_artwork() {
-        b.shape.border_widths(b.border_width)[edge.index()]
-    } else {
-        b.border_widths()[edge.index()]
-    };
+    if patch.hidden() {
+        return (Vec::new(), Vec::new());
+    }
+    let border = patch
+        .border_widths(b.border_widths())
+        .unwrap_or_else(|| b.border_widths())[edge.index()];
     let g = tail_geometry(t, border);
-    let fill = c(skin.color(t.color.unwrap_or(ThemeColor::Surface)));
+    let fill = patch
+        .flat_fill()
+        .map_or_else(|| skin.color(t.color.unwrap_or(ThemeColor::Surface)), rgba8);
+    let border_color = patch.border_color().map_or(b.border_color, rgba8);
+    let opacity = patch.layout.opacity;
     let along = t.at * 100.0;
     let [x, y, w, h] = g.rect;
     let node = move |dx: f32, dy: f32, shape: Surface| -> AnyView {
+        let mut shape = shape;
+        if let Some(opacity) = opacity {
+            shape.opacity = Some(opacity);
+        }
         widget(
             shape
                 .stack(
@@ -2038,10 +3056,10 @@ fn tail(
         above.push(node(
             0.0,
             0.0,
-            Surface::tail_part(c(b.border_color), &g.outer),
+            Surface::tail_part(c(border_color), &g.outer),
         ));
     }
-    above.push(node(0.0, 0.0, Surface::tail_part(fill, &g.inner)));
+    above.push(node(0.0, 0.0, Surface::tail_part(c(fill), &g.inner)));
     (below, above)
 }
 
@@ -2075,8 +3093,34 @@ fn continue_indicator_on(
     let image = cs.image.as_ref().and_then(|i| ctx.url(i));
     let hidden = image.is_none() && cs.glyph.is_empty();
     let skin = ctx.skin.clone();
+    let materials_enabled = super::super::materials::enabled(ui);
     let frames = cs.frames.max(1);
     let fps = cs.fps;
+    let (continue_patch, mark_patch) = {
+        let size = css_canvas_size(ui, &skin);
+        let reduced = ui.chrome.reduced_motion.get_untracked();
+        let states = continue_states(dialogue_states(ui, &skin, source, size), &cs);
+        (
+            resolve_host_part_style(
+                &skin,
+                "nana-dialogue",
+                "continue",
+                states.clone(),
+                size,
+                reduced,
+            ),
+            resolve_host_part_style(
+                &skin,
+                "nana-dialogue",
+                "continue-mark",
+                states,
+                size,
+                reduced,
+            ),
+        )
+    };
+    let visible = css_part_visible(&continue_patch, true);
+    let anchor = css_part_anchor(&continue_patch, cs.anchor);
     let child: AnyView = match image {
         Some(u) => {
             let [iw, ih] = cs.image_size.unwrap_or([cs.size * 1.4; 2]);
@@ -2108,29 +3152,85 @@ fn continue_indicator_on(
                 l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(cs.color)));
                 l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
             }
+            apply_node_text_style_with_materials(&skin, &mark_patch, &mut st, materials_enabled);
             widget(Text::new(cs.glyph.clone()).decorative().style(st))
                 .key("dialogue-continue-glyph")
                 .into_any()
         }
     };
-    let [ox, oy] = cs.offset;
-    let (motion, bob, period) = (cs.motion, cs.bob_px, cs.period_s);
-    let mut mark = widget(
-        Stack::row(0.0)
-            .with_layout(move |l| l.transforms.transform = Some(affine(ox, oy, 0.0, 1.0))),
-    );
+    let base_transform = match css_part_transform_2d(&continue_patch) {
+        Some(Some(transform)) => transform,
+        Some(None) => affine(0.0, 0.0, 0.0, 1.0),
+        None => affine(cs.offset[0], cs.offset[1], 0.0, 1.0),
+    };
+    let (mut motion, mut bob, mut period) = (cs.motion, cs.bob_px, cs.period_s);
+    let mut css_motion = false;
+    for op in continue_patch.nana_ops.iter().chain(&mark_patch.nana_ops) {
+        let nanatype_style::NanaStyleOp::Motion(motion_style) = op else {
+            continue;
+        };
+        if let Some(preset) = motion_style.preset.as_deref() {
+            css_motion = true;
+            motion = match preset {
+                "none" => ContinueMotion::None,
+                "bob" | "float" => ContinueMotion::Bob,
+                "blink" => ContinueMotion::Blink,
+                "pulse" | "breathe" => ContinueMotion::Pulse,
+                _ => motion,
+            };
+        }
+        if let Some(duration_ms) = motion_style.duration_ms {
+            period = (duration_ms / 1000.0).max(0.1);
+        }
+    }
+    if css_motion && motion == ContinueMotion::Bob && bob <= 0.0 {
+        bob = 4.0;
+    }
+    let mut mark =
+        widget(Stack::row(0.0).with_layout(move |l| l.transforms.transform = Some(base_transform)));
     if animate && motion != ContinueMotion::None {
         let node = nana_ui::runtime::view::node_ref();
         super::super::motion::periodic(node, period, move |t| {
             let (dy, opacity, scale) = continue_motion(motion, bob, period, t as f32);
-            (affine(ox, oy + dy, 0.0, scale), opacity)
+            (base_transform.then(affine(0.0, dy, 0.0, scale)), opacity)
         });
         mark = mark.node_ref(node);
     }
-    widget(anchor_layer(cs.anchor, 3))
+    let mark_content = if continue_patch.is_empty() {
+        mark.children(child).into_any()
+    } else {
+        let mut surface = Surface::default();
+        apply_surface_style_with(
+            &skin,
+            materials_enabled,
+            &continue_patch,
+            &mut surface,
+            &ctx.urls,
+            host_motion_suppressed(ui),
+        );
+        let layout_patch = continue_patch.clone();
+        let layout_urls = ctx.urls.clone();
+        let shaders = super::super::shader_effects::surface_layers(ui, ctx.source, &skin, &surface);
+        surface::render_surface_with_layers(
+            Some(&surface),
+            Stack::row(0.0),
+            move |l| {
+                apply_style_ops_without_transform(&layout_patch, l);
+                rewrite_layout_asset_urls(l, &layout_urls);
+            },
+            None,
+            SurfaceLayers {
+                below_shaders: shaders,
+                content: vec![mark.children(child).into_any()],
+                ..SurfaceLayers::default()
+            },
+        )
+    };
+    widget(anchor_layer(anchor, 3))
         .key("dialogue-continue")
         .visible(move || {
-            !hidden
+            visible
+                && !hidden
                 && match source {
                     Source::Display => {
                         let v = drawn(ui.display);
@@ -2140,7 +3240,7 @@ fn continue_indicator_on(
                 }
                 && !super::super::shader_effects::owns_continue(ui, source, &skin)
         })
-        .children(mark.children(child))
+        .children(mark_content)
 }
 
 /// Frame `i` of a horizontal sprite sheet of `frames` frames.
@@ -2159,5 +3259,109 @@ fn sprite(url: &str, frames: u32, i: u32) -> BackgroundImage {
         },
         repeat: BackgroundRepeat::NoRepeat,
         sampling: nana_ui_core::ImageSampling::Resample,
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    #[test]
+    fn parts_carry_the_states_of_the_layout_they_stand_in() {
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
+        skin.dialogue.overflow = nanatype_model::Overflow::Scroll;
+        skin.dialogue.tail = Some(nanatype_skin::TailSpec {
+            side: Edge::Left,
+            ..Default::default()
+        });
+        skin.dialogue.nameplate.typography = Some(NameplateTypographySpec {
+            speaker_color_on_initial: true,
+            ..Default::default()
+        });
+        let skin = Arc::new(skin);
+        let ui = Stage::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::ZhCn,
+        );
+        let size = [600.0, 200.0];
+        let state = |states: &BTreeMap<String, String>, name: &str| states.get(name).cloned();
+        let tail = tail_states(ui, &skin, Source::Display, size, &skin.dialogue);
+        assert_eq!(state(&tail, "edge").as_deref(), Some("left"));
+        assert_eq!(state(&tail, "name-side"), None);
+        let name = nameplate_text_states(BTreeMap::new(), &skin.dialogue.nameplate);
+        assert_eq!(state(&name, "speaker-color").as_deref(), Some("true"));
+        for (vertical, flow, side) in [(false, "row", None), (true, "column", Some("right"))] {
+            ui.chrome
+                .settings
+                .update(|s| Arc::make_mut(s).overlays.display.vertical_text = vertical);
+            let reply = reply_states(ui, &skin, Source::Display, size);
+            assert_eq!(state(&reply, "flow").as_deref(), Some(flow));
+            assert_eq!(state(&reply, "name-side").as_deref(), side);
+        }
+        // No rule of this skin looks at the line, so nothing tracks it.
+        assert_eq!(
+            line_states(ui, &skin, Source::Display),
+            LineStates::default()
+        );
+    }
+
+    #[test]
+    fn the_budget_counts_in_the_container_the_root_declares() {
+        let skin = Arc::new(crate::ui::test_skin::skin(
+            "",
+            "nana-dialogue[part=\"root\"] { container: stage / size; }",
+            &[],
+        ));
+        let ui = Stage::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::ZhCn,
+        );
+        ui.display.size.set([500.0, 200.0]);
+        let ctx = BoxCtx {
+            skin: skin.clone(),
+            urls: Arc::default(),
+            source: Source::Display,
+            preview_name: String::new(),
+        };
+        let contract = skin
+            .part_registry
+            .contract_id_by_tag("nana-dialogue")
+            .unwrap();
+        let key = dialogue_budget_key(ui, &ctx, contract.clone());
+        let container = key.env.container.expect("the root is a container");
+        assert_eq!(container.name.as_deref(), Some("stage"));
+        assert_eq!([container.width, container.height], [500.0, 200.0]);
+        let checked = skin.part_registry.validate_tree(&key.tree);
+        assert!(checked.is_ok(), "{checked:?}");
+    }
+
+    #[test]
+    fn name_scale_grows_the_stylesheet_plate() {
+        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let base = registry.load("nanatype.sakura").unwrap().skin;
+        let (large, _) = nanatype_skin::lower_skin(
+            &base,
+            &nanatype_skin::SkinLoweringOptions {
+                name_scale: Some(1.5),
+                ..Default::default()
+            },
+            env!("CARGO_PKG_VERSION"),
+        );
+        let size = |skin: &PreparedSkin| {
+            let states = host_part_states([900.0, 220.0], false, [("single-line", "false")]);
+            let patch = resolve_host_part_style(
+                skin,
+                "nana-dialogue",
+                "nameplate-text",
+                states,
+                [900.0, 220.0],
+                false,
+            );
+            patch.layout.font_size.expect("sakura sizes its name")
+        };
+        assert!((size(&large) - size(&base) * 1.5).abs() < 0.01);
     }
 }

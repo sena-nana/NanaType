@@ -24,7 +24,13 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
     assert!(urls.contains_key("skin:still.png"));
     let names = Localized::from([("en-US".to_owned(), "My Ink".to_owned())]);
     registry
-        .duplicate("nanatype.ink", "my-ink", &names, &TomlTable::new())
+        .duplicate(
+            "nanatype.ink",
+            "my-ink",
+            &names,
+            &TomlTable::new(),
+            &Default::default(),
+        )
         .unwrap();
     let copy = registry.load("my-ink").unwrap();
     let copy_urls = nanatype::assets::skin_image_urls(&*copy.files, copy.files.list());
@@ -51,19 +57,21 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
             }
         }
     }
-    let decor = loaded
+    let image = loaded
         .skin
-        .dialogue
-        .decor
-        .iter()
-        .find(|d| d.image.is_some())
+        .dialogue_declarations()
+        .find_map(|op| match op {
+            nanatype_style::NanaStyleOp::DecorSpec(decor) => decor.resource.as_ref(),
+            _ => None,
+        })
         .unwrap();
-    let surface = Surface::decor_image(
-        &loaded.skin,
-        decor,
-        urls.get(&format!("skin:{}", decor.image.as_ref().unwrap()))
-            .cloned(),
-    );
+    let url = urls.get(&format!("skin:{}", image.path)).cloned();
+    assert!(url.is_some(), "{} is not packaged", image.path);
+    let decor = nanatype_template::DecorSpec {
+        image: Some(image.path.to_string()),
+        ..Default::default()
+    };
+    let surface = Surface::decor_image(&loaded.skin, &decor, url);
     assert!(!surface.is_vector());
     let mut session = common::session().mount(200, 180, move || {
         widget(Stack::row(0.0).padding(10.0)).children(widget(

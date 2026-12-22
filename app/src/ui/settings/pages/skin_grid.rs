@@ -12,7 +12,7 @@
 //! its ornament glyphs come from the skin, independent of the UI locale. The nodes it builds
 //! are still, so the cards cost nothing per frame.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
@@ -22,8 +22,15 @@ use nana_ui_core::{
     PositionSpec, RadiusTier, TransformOrigin,
 };
 use nanatype_skin::{PreparedSkin, place, tail_geometry};
-use nanatype_template::{DecorLayer, Edge, Len, TextAlign, ThemeColor};
+use nanatype_template::{DecorLayer, Edge, Edges, Len, TextAlign, ThemeColor};
 
+use crate::ui::scene::display_track::{
+    dialogue_decor_states, nameplate_states, nameplate_text_states,
+};
+use crate::ui::scene::style_runtime::{
+    apply_surface_style, css_decor_specs as project_css_decor_specs, css_part_visible,
+    host_part_states, resolve_host_part_style,
+};
 use crate::ui::surface::{Surface, affine};
 use crate::ui::{SkinRow, c};
 
@@ -141,22 +148,70 @@ impl Thumb {
         let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
         let bh = (d.region[1] - mt - mb).max(24.0);
         let native_width = (d.region[0] - ml - mr) * d.box_.width_fraction;
-        let artwork = d
-            .shader_effects
-            .iter()
-            .any(|e| e.target == nanatype_pkg::ShaderTarget::Artwork);
+        let css_size = d.region;
+        let skin_arc = Arc::new(skin.clone());
+        let css_states = host_part_states(
+            css_size,
+            false,
+            [
+                ("source", "display"),
+                (
+                    "single-line",
+                    if d.overflow.unwrapped() {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                ),
+                ("writing", "horizontal"),
+                ("overflow", d.overflow.key()),
+            ],
+        );
+        let box_patch = resolve_host_part_style(
+            skin,
+            "nana-dialogue",
+            "box",
+            css_states.clone(),
+            css_size,
+            false,
+        );
+        let css_decor_patches = [DecorLayer::Below, DecorLayer::Above].map(|layer| {
+            let states = dialogue_decor_states(css_states.clone(), layer);
+            let patch =
+                resolve_host_part_style(skin, "nana-dialogue", "decor", states, css_size, false);
+            (layer, patch)
+        });
+        let artwork = css_decor_patches.iter().any(|(_, patch)| {
+            patch.nana_ops.iter().any(|op| {
+                matches!(
+                    op,
+                    nanatype_style::NanaStyleOp::Shader(shader)
+                        if shader.target == nanatype_style::ShaderTarget::Artwork
+                )
+            })
+        });
         let bw = if artwork {
             native_width.max(bh)
         } else {
             native_width.clamp(bh, bh * MAX_ASPECT)
         };
         let sx = bw / native_width.max(1.0);
-        let mut box_surface = Surface::dialogue_box_for(
+        let mut box_surface = Surface::default();
+        apply_surface_style(&skin_arc, &box_patch, &mut box_surface, urls, false);
+        let body_patch = resolve_host_part_style(
             skin,
-            d,
-            d.box_.frame.as_ref().and_then(|f| url(&f.image)),
+            "nana-dialogue",
+            "body",
+            css_states.clone(),
+            css_size,
             false,
         );
+        let text_size = body_patch.layout.font_size.unwrap_or(d.text.size);
+        let thumb_text_color = body_patch
+            .layout
+            .paint_colors
+            .color
+            .map_or_else(|| c(d.text.color), nana_ui_core::PaintColor::to_srgb);
         if box_surface.frame.is_none()
             && artwork
             && let Some(preview_url) = skin.meta.preview.as_deref().and_then(url)
@@ -184,21 +239,35 @@ impl Thumb {
                 t.length *= sx;
             }
         }
-        let size = d.text.size.max(8.0);
+        let size = text_size.max(8.0);
         let pitch = size * d.text.line_height.max(1.0);
-        let [pl, pt, pr, pb] = d.padding.to_ltrb();
+        let part = |name: &str, states: &BTreeMap<String, String>| {
+            resolve_host_part_style(skin, "nana-dialogue", name, states.clone(), css_size, false)
+        };
+        let padding = part("content", &css_states).padding().unwrap_or(d.padding);
+        let [pl, pt, pr, pb] = padding.to_ltrb();
         let room = (bh - pt - pb).max(pitch);
         let lines = ((room / pitch).floor() as usize).clamp(1, 2);
         let p = &d.nameplate;
-        let plate = p.visible.then(|| {
-            let name = p.size.max(8.0);
-            let bar = [name * 2.2, name * 0.5];
-            let (pw, ph) = (
-                bar[0] + 2.0 * p.padding[0],
-                name * 1.25 + 2.0 * p.padding[1],
+        let plate_states = nameplate_states(css_states.clone(), p, None);
+        let shown = css_part_visible(&part("nameplate", &plate_states), p.visible);
+        let plate = shown.then(|| {
+            let surface_patch = part("nameplate-surface", &plate_states);
+            let text_patch = part(
+                "nameplate-text",
+                &nameplate_text_states(plate_states.clone(), p),
             );
+            let [left, top, right, bottom] = surface_patch
+                .padding()
+                .unwrap_or(Edges::vh(p.padding[1], p.padding[0]))
+                .to_ltrb();
+            let name = text_patch.layout.font_size.unwrap_or(p.size).max(8.0);
+            let bar = [name * 2.2, name * 0.5];
+            let (pw, ph) = (bar[0] + left + right, name * 1.25 + top + bottom);
             let [fx, fy] = nanatype_skin::anchor_frac(p.anchor);
             let [ox, oy] = p.offset;
+            let mut surface = Surface::default();
+            apply_surface_style(&skin_arc, &surface_patch, &mut surface, urls, false);
             Plate {
                 rect: [
                     (fx * (native_width - pw) + ox) * sx,
@@ -206,13 +275,12 @@ impl Thumb {
                     pw * sx,
                     ph,
                 ],
-                surface: Surface::nameplate_for(
-                    skin,
-                    p,
-                    p.frame.as_ref().and_then(|f| url(&f.image)),
-                    false,
-                ),
-                text_color: c(p.text_color),
+                surface,
+                text_color: text_patch
+                    .layout
+                    .paint_colors
+                    .color
+                    .map_or_else(|| c(p.text_color), nana_ui_core::PaintColor::to_srgb),
                 bar: [bar[0] * sx, bar[1]],
             }
         });
@@ -255,7 +323,20 @@ impl Thumb {
             let fill = skin.color(tail.color.unwrap_or(ThemeColor::Surface));
             above.push(part(0.0, 0.0, c(fill), &g.inner));
         }
-        for dec in &d.decor {
+        let mut decor_specs = Vec::new();
+        for (layer, patch) in &css_decor_patches {
+            let mut layer_specs = project_css_decor_specs(patch, *layer);
+            nanatype_skin::resolve_decor_list(
+                &mut layer_specs,
+                (css_size[0], css_size[1]),
+                skin.decor_scale,
+                d.overflow.unwrapped(),
+            );
+            decor_specs.extend(layer_specs.into_iter().filter(|decor| {
+                decor.layer == *layer && crate::ui::scene::display_track::decor_shown(skin, decor)
+            }));
+        }
+        for dec in &decor_specs {
             let rect = if let Some(inset) = dec.inset {
                 let [t, r, b, l] = inset.to_trbl();
                 [
@@ -328,7 +409,7 @@ impl Thumb {
             box_rect: shift([0.0, 0.0, bw, bh]),
             box_surface,
             padding: [pl * sx, pt, pr * sx, pb],
-            text_color: c(d.text.color),
+            text_color: thumb_text_color,
             stroke: d
                 .text
                 .stroke
@@ -634,6 +715,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn css_only_skin_styles_its_library_thumbnail() {
+        let files: Arc<dyn nanatype_pkg::SkinFiles> = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            (
+                "package.toml",
+                br#"
+format = 1
+schema = 6
+id = "test.thumbnail"
+version = "1.0.0"
+min_app = "1.0.0"
+capabilities = ["skin"]
+"#,
+            ),
+            (
+                "skin.ntcss",
+                br#"
+nana-dialogue[part="box"] {
+  background: #c02040;
+  border: 2px solid #102030;
+}
+nana-dialogue[part="body"] {
+  color: #40c080;
+}
+"#,
+            ),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .unwrap();
+        let thumb = Thumb::of(&loaded.skin, &HashMap::new());
+        let [r, g, b, a] = thumb.box_surface.fill.expect("CSS box fill");
+        assert!((r - 0xc0 as f32 / 255.0).abs() < 0.001);
+        assert!((g - 0x20 as f32 / 255.0).abs() < 0.001);
+        assert!((b - 0x40 as f32 / 255.0).abs() < 0.001);
+        assert_eq!(a, 1.0);
+        assert_eq!(
+            thumb.box_surface.border.map(|border| border.widths),
+            Some([2.0; 4])
+        );
+        let expected_text = c(nanatype_model::Rgba8::rgb(0x40, 0xc0, 0x80))[1];
+        assert!((thumb.text_color[1] - expected_text).abs() < 0.001);
+    }
+
+    #[test]
     fn miniature_cache_does_not_keep_a_removed_skin_or_its_programs_alive() {
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
@@ -699,14 +828,6 @@ mod tests {
                     "{}: {:?}",
                     entry.id,
                     part.rect
-                );
-            }
-            assert!(t.above.len() >= skin.dialogue.decor.len(), "{}", entry.id);
-            if skin.dialogue.tail.is_some() && !t.box_surface.integrates_tail() {
-                assert!(
-                    !t.below.is_empty() || t.above.len() > skin.dialogue.decor.len(),
-                    "{}",
-                    entry.id
                 );
             }
         }

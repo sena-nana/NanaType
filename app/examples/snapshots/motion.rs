@@ -14,12 +14,9 @@ pub fn capture(
     use nanatype::{clock, ui::shader_effects};
     let frames = frames.clamp(4, 512);
     let skin = ui.display.skin.get_untracked();
-    let effect = skin
-        .dialogue
-        .shader_effects
-        .first()
-        .expect("artwork effect");
-    let period = (skin.shaders[&effect.shader].period_s * 1000.).round() as u64;
+    let artwork =
+        dialogue::artwork_shader(*ui, &skin, dialogue::Source::Display).expect("artwork effect");
+    let period = (skin.shaders[&artwork].period_s * 1000.).round() as u64;
     // Object motion follows dialogue status. Freeze the relevant real status
     // for these captures rather than requiring the completed state to animate.
     let status = match skin.meta.id.as_str() {

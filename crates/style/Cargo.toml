@@ -1,0 +1,12 @@
+[package]
+name = "nanatype-style"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "NanaType skin style contracts, NanaUI CSS integration, and runtime style resolution"
+
+[dependencies]
+nana-ui-core.workspace = true
+nana-ui-css.workspace = true
+nanatype-wgsl.workspace = true

@@ -1,0 +1,418 @@
+/* adv: palette, spacing, radii and host font-role handles */
+:root {
+  --accent: #ffffff;
+  --surface: #0d0d12;
+  --surface-alt: #0d0d12d9;
+  --surface-subtle: #2a2a2e;
+  --border: #ffffff60;
+  --text: #ffffff;
+  --text-muted: #b8bcc6;
+  --text-on-accent: #0f1014;
+}
+
+nana-frame[part="surface"] {
+  background-color: #0d0d12d9;
+  background-image: linear-gradient(180deg, #0d0d12a8 0%, #050507f0 100%);
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(top), offset(0px 5px), size(94% 1px), radius(0px), gradient(linear-gradient(90deg, #ffffff00 0%, #ffffffcc 50%, #ffffff00 100%)), shadow(0px, 1px, 4px, 0px, #000000bf, outset), opacity(1), text-color(var(--text)), text-size(16px));
+  -nt-decor: decor(anchor(bottom), offset(0px -5px), size(94% 1px), radius(0px), gradient(linear-gradient(90deg, #ffffff00 0%, #ffffffcc 50%, #ffffff00 100%)), shadow(0px, 1px, 4px, 0px, #000000bf, outset), opacity(1), text-color(var(--text)), text-size(16px));
+  padding: 12px 16px 12px 16px;
+}
+
+nana-frame {
+  padding: 12px 16px 12px 16px;
+  gap: 24px;
+}
+
+nana-frame[part="content"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #ffffff;
+  font-size: 34px;
+  line-height: 1.5;
+  letter-spacing: 0px;
+  text-align: left;
+  opacity: 1;
+  text-shadow: 0px 1px 3px #00000099;
+}
+
+nana-badge[part="surface"] {
+  background-color: #2a2a2f;
+  border-color: var(--border);
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 6px;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36), text-color(var(--text)), text-size(16px));
+  padding: 3px 8px 3px 8px;
+}
+
+nana-badge {
+  padding: 3px 8px 3px 8px;
+  gap: 4px;
+}
+
+nana-badge[part="label"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-divider[part="surface"] {
+  background-color: #ffffffaa;
+  background-image: linear-gradient(90deg, #ffffff00 0%, #ffffffaa 50%, #ffffff00 100%);
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(center), size(13px 9px), color(#0d0d12), radius(2px), opacity(1), text("◆"), text-color(#ffffff), text-size(7px));
+  padding: 0px 0px 0px 0px;
+}
+
+nana-divider {
+  padding: 0px 0px 0px 0px;
+  gap: 8px;
+  min-height: 1px;
+}
+
+nana-dialogue[part="box"] {
+  -nt-frame: nine-slice("still.png", 72px, 80px, 24px, 80px) fill scale(1) no-repeat no-layout-inset;
+  background-color: #05050700;
+}
+
+nana-dialogue[part="content"] {
+  padding: 82px 96px 20px 96px;
+}
+
+@media (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 24px 56px 72px 20px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="box"] {
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    width: 100%;
+    -nt-frame: none;
+    -nt-material: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    padding-block: 4px;
+    background-color: #3a3d46;
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    box-shadow: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
+    font-size: 17px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="portrait"] {
+    position: absolute;
+    display: none;
+    width: 160px;
+    height: 200px;
+    bottom: 0px;
+    left: -80px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="continue"] {
+    justify-self: flex-start;
+    transform: translate(12px, -8px);
+  }
+
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("responsive_print") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
+}
+
+nana-dialogue[data-single-line="true"][part="content"] {
+  padding: 10px 34px 10px 22px;
+}
+
+nana-dialogue[data-single-line="true"][part="box"] {
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  margin: 0px 0px 0px 0px;
+  -nt-frame: none;
+  -nt-material: none;
+}
+
+nana-dialogue[data-single-line="true"][part="nameplate-surface"] {
+  background-color: #00000000;
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+nana-dialogue[data-single-line="true"][part="portrait"] {
+  position: absolute;
+  display: none;
+  width: 160px;
+  height: 200px;
+  bottom: 0px;
+  left: -80px;
+}
+
+nana-dialogue[data-single-line="true"][part="continue"] {
+  font-size: 14px;
+  align-self: center;
+  transform: translate(-10px, 0px);
+}
+
+nana-dialogue[data-single-line="true"][part="decor"] {
+  -nt-shader: effect("single_line_print") artwork;
+}
+
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: none;
+}
+
+@media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 46px 18px 14px 18px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="box"] {
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    width: 100%;
+    -nt-frame: none;
+    -nt-material: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    padding-block: 2px;
+    padding-inline: 8px;
+    background-color: #3a3d46;
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    box-shadow: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
+    font-size: 17px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("compact_print") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
+}
+
+@media (max-width: 240px) and (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 16px 48px 48px 12px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 16px 48px 24px 12px;
+  }
+}
+
+@media (max-width: 200px) and (max-height: 140px) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 12px 10px 12px 10px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    padding-block: 4px;
+    padding-inline: 10px;
+    border-radius: 10px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
+    font-size: 18px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="portrait"] {
+    position: absolute;
+    display: none;
+    width: 160px;
+    height: 200px;
+    bottom: 0px;
+    left: -80px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("minimal_print") artwork;
+  }
+}
+
+nana-dialogue[part="body"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #ffffff;
+  font-size: 34px;
+  line-height: 1.5;
+  letter-spacing: 0px;
+  opacity: 1;
+  text-shadow: 0px 1px 3px #00000099;
+}
+
+nana-dialogue[part="reply-text"] {
+  color: #b8bcc6;
+  font-size: 18px;
+}
+
+nana-dialogue[part="nameplate-surface"] {
+  padding-block: 1px;
+  padding-inline: 4px;
+}
+
+nana-dialogue[part="nameplate-text"] {
+  font-family: var(--font-name);
+  font-weight: 900;
+  color: #ffffff;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 0px;
+  opacity: 1;
+  text-shadow: 0px 1px 5px #000000bf;
+}
+
+nana-dialogue[part="continue"] {
+  color: #ffffff;
+  font-size: 18px;
+  align-self: flex-end;
+  justify-self: flex-end;
+  transform: translate(-90px, -26px);
+  -nt-motion: bob 830ms;
+}
+
+nana-dialogue[data-layer="above"][part="decor"] {
+  -nt-decor: decor(anchor(top-left), offset(96px 53px), size(40px 2px), color(#ffffff), radius(0px), shadow(0px, 1px, 5px, 0px, #000000bf, outset), opacity(1), text-color(var(--text)), text-size(16px), when(speaker));
+}
+
+nana-history[part="panel"] {
+  background-color: #0d0d12d9;
+  background-image: linear-gradient(180deg, #0d0d12b8 0%, #050507f0 100%);
+  border-color: var(--border);
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  margin: 0px 0px 0px 0px;
+}
+
+nana-history[part="list"] {
+  padding: 14px 24px 20px 24px;
+  row-gap: 18px;
+}
+
+nana-history[part="bubble"] {
+  padding: 2px 0px 2px 0px;
+}
+
+nana-history[part="body"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1.45;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-history[part="name-text"] {
+  color: #ffffff;
+  font-size: 15px;
+}
+
+nana-history[part="time"] {
+  color: #b8bcc6;
+}
+
+nana-history[part="avatar"] {
+  display: none;
+}
+
+nana-history[part="title"] {
+  background-color: #00000000;
+  height: 36px;
+  padding: 24px;
+}
+
+nana-history[part="title-text"] {
+  color: #ffffffa6;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+nana-history[part="separator"] {
+  height: 1px;
+  background-color: #ffffff30;
+  background-image: linear-gradient(90deg, transparent 0%, #ffffff30 18%, #ffffff30 82%, transparent 100%);
+}
+
+nana-history[part="reply-text"] {
+  color: #b8bcc6;
+}
+
+nana-history[data-source="event"][part="bubble"] {
+  background-color: #14141cf0;
+  border-color: #ffffff59;
+  border-width: 1px;
+  border-radius: 2px;
+  padding: 10px 14px;
+}
+
+nana-history[part="event-badge"] {
+  background-color: #ffffff;
+  border-radius: 1px;
+  color: #0d0d12;
+}
+
+nana-history[part="event-icon"] {
+  color: #ffffff;
+}
+
+nana-history[data-event="gift"][part="bubble"] {
+  background-color: #0d0d12b3;
+  border-color: #ffffff40;
+  border-width: 1px 0px 1px 0px;
+  border-radius: 0px;
+}
+
+nana-history[data-event="member"][part="bubble"] {
+  background-color: #2a2415;
+  background-image: linear-gradient(90deg, #3a3320 0%, #0d0d12 100%);
+  border-color: #e6c98a;
+}
+
+nana-history[data-event="member"][part="event-badge"] {
+  background-color: #e6c98a;
+}
+
+nana-history[data-event="member"][part="name-text"],
+nana-history[data-event="member"][part="event-icon"] {
+  color: #e6c98a;
+}

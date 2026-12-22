@@ -365,10 +365,13 @@ pub(crate) fn finish(prepared: &PreparedSkin, app_version: &str, out: &mut Vec<S
     }
     let bound: Vec<&str> = prepared.bound_params().collect();
     for id in prepared.params.keys() {
-        if !bound.contains(&id.as_str()) && !prepared.param_sites.iter().any(|s| &s.param == id) {
+        if !bound.contains(&id.as_str())
+            && !prepared.param_sites.iter().any(|s| &s.param == id)
+            && !prepared.styles_with_param(id)
+        {
             out.push(SkinDiagnostic::warning(
                 format!("params.{id}"),
-                "is not used by any field or shader binding",
+                "is not used by the stylesheet, any field or shader binding",
             ));
         }
     }
@@ -448,9 +451,6 @@ pub(crate) fn finish(prepared: &PreparedSkin, app_version: &str, out: &mut Vec<S
             raw_table,
             &prepared.param_sites,
             &values,
-            prepared.skin_kit.clone(),
-            &prepared.inherited_kit_imports,
-            &prepared.external_kit_imports,
             &opts,
             &mut case_diags,
         ) {
@@ -460,13 +460,18 @@ pub(crate) fn finish(prepared: &PreparedSkin, app_version: &str, out: &mut Vec<S
                 continue;
             }
         };
-        let variant = PreparedSkin {
+        let mut variant = PreparedSkin {
             skin: lowered.skin,
-            has_explicit_design_system: lowered.has_explicit_design_system,
-            provided_components: Arc::new(lowered.provided_components),
+            param_values: Arc::new(values.clone()),
+            authored_design_system: lowered.design_system.map(Arc::new),
+            raw_table: prepared.raw_table.clone(),
+            style: prepared.style.clone(),
+            part_registry: prepared.part_registry.clone(),
+            shader_plan: prepared.shader_plan.clone(),
             templates: prepared.templates.clone(),
             ..PreparedSkin::default()
         };
+        case_diags.extend(variant.rebuild_style());
         validate_values(&variant, app_version, &mut case_diags);
         for d in case_diags
             .into_iter()

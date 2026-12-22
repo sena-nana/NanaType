@@ -7,12 +7,14 @@ mod renderer;
 use super::effects::{CustomGpuHandle, custom_gpu_view};
 use super::{Stage, dialogue::Source, surface::Surface};
 use crate::windows::OverlayId;
-use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, signal, widget};
 use nanatype_core::DisplayView;
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::{PreparedSkin, check_skin_template_compat};
-use nanatype_template::{DesignSystem, TemplateNode, TemplateSpec, resolve_component_style};
-use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderSpec};
+use nanatype_style::{PartTree, StyleResolveEnv};
+use nanatype_template::{TemplateNode, TemplateSpec};
+use nanatype_wgsl::{ShaderActive, ShaderProgram, ShaderProgramId, ShaderSpec};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, LazyLock, Mutex, Weak,
@@ -42,6 +44,226 @@ pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
     LazyLock::new(Default::default);
 static WARMING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
+/// Runtime shader admission snapshot. `Unmanaged` keeps the legacy behavior
+/// for skins without a compiled CSS shader plan; `Programs` is the subset
+/// admitted after evaluating real part instances and passes; `Denied` fails
+/// closed when that evaluation rejects the scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RuntimeShaderDecision {
+    Unmanaged,
+    Programs(Arc<[ShaderProgramId]>),
+    Denied,
+}
+
+impl RuntimeShaderDecision {
+    pub(crate) fn from_part_tree(
+        skin: &PreparedSkin,
+        tree: &PartTree,
+        env: &StyleResolveEnv,
+    ) -> Result<Self, Vec<nanatype_style::ShaderBudgetError>> {
+        match skin.evaluate_runtime_shader_plan(tree, env)? {
+            Some(plan) => {
+                if plan.runtime_part_instances().unwrap_or(0) == 0 {
+                    return Ok(Self::Programs(Arc::<[ShaderProgramId]>::from([])));
+                }
+                Ok(Self::Programs(
+                    plan.programs().keys().copied().collect::<Vec<_>>().into(),
+                ))
+            }
+            None => Ok(Self::Unmanaged),
+        }
+    }
+
+    pub(crate) fn admits(&self, skin: &PreparedSkin, shader: &str) -> bool {
+        let Some(program) = skin.shader_programs.get(shader) else {
+            return false;
+        };
+        match self {
+            Self::Unmanaged => skin
+                .shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program.id())),
+            Self::Programs(programs) => programs.binary_search(&program.id()).is_ok(),
+            Self::Denied => false,
+        }
+    }
+
+    pub(super) fn admits_program_id(&self, program: ShaderProgramId) -> bool {
+        match self {
+            Self::Unmanaged => true,
+            Self::Programs(programs) => programs.binary_search(&program).is_ok(),
+            Self::Denied => false,
+        }
+    }
+
+    pub(crate) fn report_denied(skin: &PreparedSkin, errors: &[nanatype_style::ShaderBudgetError]) {
+        nanatype_diag::report!(
+            crate::diag::SKIN_STYLE_SHADER_BUDGET;
+            "skin={} scene shader budget: {}",
+            skin.meta.id,
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+}
+
+/// Runtime shader admission for one concrete scene build. `Dynamic` lets a
+/// scene re-admit the same retained view tree when concrete instance counts,
+/// conditions, or viewport constraints change. Every shader/material layer
+/// watches that decision independently, so changing admission never rebuilds
+/// component slots or unrelated content.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum RuntimeShaderAdmission {
+    Unmanaged,
+    Programs(Arc<[ShaderProgramId]>),
+    Denied,
+    Dynamic(Signal<RuntimeShaderDecision>),
+}
+
+impl RuntimeShaderAdmission {
+    pub(crate) fn unmanaged() -> Self {
+        Self::Unmanaged
+    }
+
+    pub(crate) fn dynamic() -> (Self, Signal<RuntimeShaderDecision>) {
+        let decision = signal(RuntimeShaderDecision::Denied);
+        (Self::Dynamic(decision), decision)
+    }
+
+    pub(crate) fn from_part_tree(
+        skin: &PreparedSkin,
+        tree: &PartTree,
+        env: &StyleResolveEnv,
+    ) -> Self {
+        match RuntimeShaderDecision::from_part_tree(skin, tree, env) {
+            Ok(decision) => decision.into(),
+            Err(errors) => {
+                RuntimeShaderDecision::report_denied(skin, &errors);
+                Self::Denied
+            }
+        }
+    }
+
+    pub(crate) fn admits(&self, skin: &PreparedSkin, shader: &str) -> bool {
+        match self {
+            Self::Unmanaged => RuntimeShaderDecision::Unmanaged.admits(skin, shader),
+            Self::Programs(programs) => {
+                RuntimeShaderDecision::Programs(Arc::clone(programs)).admits(skin, shader)
+            }
+            Self::Denied => false,
+            Self::Dynamic(decision) => decision.get_untracked().admits(skin, shader),
+        }
+    }
+
+    fn admits_program(&self, skin: &PreparedSkin, program: ShaderProgramId) -> bool {
+        match self {
+            Self::Unmanaged => skin
+                .shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program)),
+            Self::Programs(programs) => programs.binary_search(&program).is_ok(),
+            Self::Denied => false,
+            Self::Dynamic(decision) => decision.get().admits_program_id(program),
+        }
+    }
+
+    fn may_be_admitted(&self, skin: &PreparedSkin, shader: &str) -> bool {
+        let Some(program) = skin.shader_programs.get(shader) else {
+            return false;
+        };
+        match self {
+            Self::Unmanaged => skin
+                .shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program.id())),
+            Self::Programs(programs) => programs.binary_search(&program.id()).is_ok(),
+            Self::Denied => false,
+            // The concrete decision may currently be `Denied`; keeping the
+            // reactive wrapper alive is what lets a later below-budget state
+            // mount the GPU view without rebuilding the host component.
+            Self::Dynamic(_) => skin
+                .shader_plan
+                .as_ref()
+                .is_some_and(|plan| plan.admits_program(program.id())),
+        }
+    }
+}
+
+impl From<RuntimeShaderDecision> for RuntimeShaderAdmission {
+    fn from(decision: RuntimeShaderDecision) -> Self {
+        match decision {
+            RuntimeShaderDecision::Unmanaged => Self::Unmanaged,
+            RuntimeShaderDecision::Programs(programs) => Self::Programs(programs),
+            RuntimeShaderDecision::Denied => Self::Denied,
+        }
+    }
+}
+
+thread_local! {
+    static ACTIVE_SCENE_ADMISSION: RefCell<Vec<RuntimeShaderAdmission>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) struct SceneShaderAdmissionGuard {
+    active: bool,
+}
+
+impl Drop for SceneShaderAdmissionGuard {
+    fn drop(&mut self) {
+        if self.active {
+            ACTIVE_SCENE_ADMISSION.with(|stack| {
+                stack.borrow_mut().pop();
+            });
+        }
+    }
+}
+
+pub(crate) fn enter_scene_shader_admission(
+    admission: RuntimeShaderAdmission,
+) -> SceneShaderAdmissionGuard {
+    ACTIVE_SCENE_ADMISSION.with(|stack| stack.borrow_mut().push(admission));
+    SceneShaderAdmissionGuard { active: true }
+}
+
+fn active_scene_admission() -> Option<RuntimeShaderAdmission> {
+    ACTIVE_SCENE_ADMISSION.with(|stack| stack.borrow().last().cloned())
+}
+
+pub(crate) fn admission_allows_material(skin: &PreparedSkin, name: &str) -> bool {
+    let Some(program) = skin.material_programs.get(name) else {
+        return false;
+    };
+    match active_scene_admission() {
+        Some(admission) => admission.admits_program(skin, program.id()),
+        None => skin
+            .shader_plan
+            .as_ref()
+            .is_none_or(|plan| plan.admits_program(program.id())),
+    }
+}
+
+pub(crate) fn admits_shader(
+    skin: &PreparedSkin,
+    shader: &str,
+    admission: Option<&RuntimeShaderAdmission>,
+) -> bool {
+    let active = admission.cloned().or_else(active_scene_admission);
+    match active {
+        Some(admission) => admission.may_be_admitted(skin, shader),
+        None => {
+            let Some(program) = skin.shader_programs.get(shader) else {
+                return false;
+            };
+            skin.shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program.id()))
+        }
+    }
+}
+
 fn runnable(skin: &PreparedSkin, id: &str) -> bool {
     skin.shaders
         .get(id)
@@ -49,7 +271,7 @@ fn runnable(skin: &PreparedSkin, id: &str) -> bool {
         && skin
             .shader_programs
             .get(id)
-            .is_some_and(|p| !stopped(&p.hash))
+            .is_some_and(|p| !stopped(p.hash()))
 }
 
 /// Skin backgrounds may move: skin motion is on and reduced motion is off.
@@ -322,8 +544,7 @@ fn eval_ids(
 fn collect_node_kit_shaders(
     node: &TemplateNode,
     skin: &PreparedSkin,
-    ds: &DesignSystem,
-    force_universal: bool,
+    size: [f32; 2],
     uses_dialogue: &mut bool,
     kit_ids: &mut Vec<String>,
 ) {
@@ -333,11 +554,11 @@ fn collect_node_kit_shaders(
         | nanatype_template::TemplateNodeKind::Column { children, .. }
         | nanatype_template::TemplateNodeKind::Marquee { children, .. } => {
             for child in children {
-                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
+                collect_node_kit_shaders(child, skin, size, uses_dialogue, kit_ids);
             }
         }
         nanatype_template::TemplateNodeKind::List { item, .. } => {
-            collect_node_kit_shaders(item, skin, ds, force_universal, uses_dialogue, kit_ids);
+            collect_node_kit_shaders(item, skin, size, uses_dialogue, kit_ids);
         }
         nanatype_template::TemplateNodeKind::KitComponent {
             component,
@@ -346,41 +567,51 @@ fn collect_node_kit_shaders(
             slots,
             ..
         } => {
-            let resolved = resolve_component_style(
-                ds,
-                &skin.provided_components,
-                *component,
-                variant.as_deref(),
-                density.unwrap_or_default(),
-                force_universal,
+            let states = super::scene::style_runtime::host_part_states(
+                size,
+                false,
+                [
+                    ("variant", variant.as_deref().unwrap_or("default")),
+                    ("density", density.unwrap_or_default().as_str()),
+                ],
             );
-            for fx in &resolved.surface.shader_effects {
-                if !matches!(fx.target, ShaderTarget::Artwork) && !kit_ids.contains(&fx.shader) {
-                    kit_ids.push(fx.shader.clone());
+            for part in ["surface", "root"] {
+                let patch = super::scene::style_runtime::resolve_host_part_style(
+                    skin,
+                    component.css_tag_name(),
+                    part,
+                    states.clone(),
+                    size,
+                    false,
+                );
+                for op in patch.nana_ops {
+                    if let nanatype_style::NanaStyleOp::Shader(shader) = op
+                        && !matches!(shader.target, nanatype_style::ShaderTarget::Artwork)
+                    {
+                        let name = skin.shader_id(&shader.source);
+                        if let Some(name) = name
+                            && !kit_ids.contains(&name)
+                        {
+                            kit_ids.push(name);
+                        }
+                    }
                 }
             }
             for slot_children in slots.values() {
                 for child in slot_children {
-                    collect_node_kit_shaders(
-                        child,
-                        skin,
-                        ds,
-                        force_universal,
-                        uses_dialogue,
-                        kit_ids,
-                    );
+                    collect_node_kit_shaders(child, skin, size, uses_dialogue, kit_ids);
                 }
             }
         }
         nanatype_template::TemplateNodeKind::DisplayTrack { children, .. } => {
             *uses_dialogue = true;
             for child in children {
-                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
+                collect_node_kit_shaders(child, skin, size, uses_dialogue, kit_ids);
             }
         }
         nanatype_template::TemplateNodeKind::LogFeed { children, .. } => {
             for child in children {
-                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
+                collect_node_kit_shaders(child, skin, size, uses_dialogue, kit_ids);
             }
         }
         nanatype_template::TemplateNodeKind::Text { .. }
@@ -403,30 +634,35 @@ fn resolve_template_shaders(
     if !can_render_kit && !is_builtin_dialogue {
         return (Vec::new(), Vec::new());
     }
-    let ds = skin.effective_design_system();
     let mut uses_dialogue = is_builtin_dialogue;
     let mut kit_ids = Vec::new();
     if can_render_kit {
-        collect_node_kit_shaders(
-            &tmpl.root,
-            skin,
-            ds,
-            force_universal,
-            &mut uses_dialogue,
-            &mut kit_ids,
-        );
+        collect_node_kit_shaders(&tmpl.root, skin, size, &mut uses_dialogue, &mut kit_ids);
     }
     let dialogue_ids = if uses_dialogue {
-        let d = skin.resolve_dialogue((size[0], size[1])).dialogue;
-        d.shader_effects
-            .into_iter()
-            .map(|e| e.shader)
-            .chain(d.decor.into_iter().filter_map(|d| d.shader))
-            .collect()
+        dialogue_shader_ids(skin)
     } else {
         Vec::new()
     };
     (dialogue_ids, kit_ids)
+}
+
+/// Every program the stylesheet binds to a part of the dialogue, whatever the
+/// line's states: a wake that comes too often costs a frame, a missed one
+/// freezes the artwork.
+pub(crate) fn dialogue_shader_ids(skin: &PreparedSkin) -> Vec<String> {
+    let mut ids: Vec<String> = skin
+        .dialogue_declarations()
+        .filter_map(|op| match op {
+            nanatype_style::NanaStyleOp::Shader(shader) => Some(&shader.source),
+            nanatype_style::NanaStyleOp::DecorSpec(decor) => decor.shader.as_ref(),
+            _ => None,
+        })
+        .filter_map(|source| skin.shader_id(source))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 struct CachedOverlayShaders {
@@ -535,7 +771,7 @@ pub fn preview_animating(ui: Stage) -> bool {
             m.source == Source::Preview
                 && m.spec.animated
                 && m.spec.intensity > 0.
-                && !stopped(&m.program.hash)
+                && !stopped(m.program.hash())
         })
 }
 
@@ -631,29 +867,14 @@ fn pack_slots(
 /// Failure detail when a `ShaderTarget::Artwork` effect cannot render
 /// (disabled by GPU policy / compilation failure, or missing program).
 /// Returns `None` when the artwork shader is healthy (playing or frozen).
-pub fn artwork_error(
-    ui: Stage,
-    skin: &PreparedSkin,
-    resolved: &nanatype_skin::ResolvedDialogue,
-) -> Option<String> {
+pub fn artwork_error(ui: Stage, source: Source, skin: &PreparedSkin) -> Option<String> {
     let _ = ui.chrome.shader_epoch.get();
-    for e in resolved
-        .dialogue
-        .shader_effects
-        .iter()
-        .filter(|e| e.target == ShaderTarget::Artwork)
-    {
-        let Some(program) = skin.shader_programs.get(&e.shader) else {
-            return Some(format!("missing shader program `{}`", e.shader));
-        };
-        if let Some(detail) = policy::disable_reason(&program.hash) {
-            return Some(detail);
-        }
-        if policy::disabled(&program.hash) {
-            return Some("shader disabled".into());
-        }
-    }
-    None
+    let id = super::dialogue::artwork_shader(ui, skin, source)?;
+    let Some(program) = skin.shader_programs.get(&id) else {
+        return Some(format!("missing shader program `{id}`"));
+    };
+    policy::disable_reason(program.hash())
+        .or_else(|| policy::disabled(program.hash()).then(|| "shader disabled".into()))
 }
 
 /// The artwork draws its own continue indicator right now: it declares
@@ -666,10 +887,8 @@ pub fn owns_continue(ui: Stage, source: Source, skin: &PreparedSkin) -> bool {
             .with(|s| s.skin.advanced_effects && s.skin.motion)
         && (source != Source::Preview || ui.chrome.shader_preview.get());
     playing
-        && skin.dialogue.shader_effects.iter().any(|e| {
-            e.target == ShaderTarget::Artwork
-                && skin.shaders.get(&e.shader).is_some_and(|s| s.owns_continue)
-                && runnable(skin, &e.shader)
+        && super::dialogue::artwork_shader(ui, skin, source).is_some_and(|id| {
+            skin.shaders.get(&id).is_some_and(|s| s.owns_continue) && runnable(skin, &id)
         })
 }
 
@@ -694,7 +913,7 @@ fn warming(ui: Stage, source: Source) -> bool {
 
 pub(super) fn playing(m: &Material) -> bool {
     m.spec.animated
-        && !throttled(&m.program.hash)
+        && !throttled(m.program.hash())
         && enabled(m.ui)
         && (m.source != Source::Preview || m.ui.chrome.shader_preview.get_untracked())
 }
@@ -723,21 +942,55 @@ fn build_shader_view(
     source: Source,
     skin: &PreparedSkin,
     id: &str,
-    mut surface: Surface,
+    surface: Surface,
     target: ShaderTarget,
     palette: [[f32; 4]; 4],
     dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
 ) -> Option<AnyView> {
+    let (program, spec, slots) = prepare_shader_view(skin, id, active_override)?;
+    build_prepared_shader_view(
+        ui,
+        source,
+        program,
+        spec,
+        slots,
+        surface,
+        target,
+        palette,
+        dynamic_textures,
+    )
+}
+
+fn prepare_shader_view(
+    skin: &PreparedSkin,
+    id: &str,
+    active_override: &[ShaderActive],
+) -> Option<(Arc<ShaderProgram>, ShaderSpec, Box<[f32; SLOT_FLOATS]>)> {
     let program = skin.shader_programs.get(id)?.clone();
     let mut spec = skin.shaders.get(id)?.clone();
     if !active_override.is_empty() {
         spec.active = active_override.to_vec();
     }
-    let slots = pack_slots(&spec.bindings, &skin.param_values);
     if spec.intensity == 0. {
         return None;
     }
+    let slots = pack_slots(&spec.bindings, &skin.param_values);
+    Some((program, spec, slots))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_prepared_shader_view(
+    ui: Stage,
+    source: Source,
+    program: Arc<ShaderProgram>,
+    spec: ShaderSpec,
+    slots: Box<[f32; SLOT_FLOATS]>,
+    mut surface: Surface,
+    target: ShaderTarget,
+    palette: [[f32; 4]; 4],
+    dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
+) -> Option<AnyView> {
     if target == ShaderTarget::Border {
         // Outline-only coverage uses the exact same path as the static frame.
         surface.fill = Some([0.; 4]);
@@ -785,23 +1038,130 @@ pub fn view(
     surface: Surface,
     target: ShaderTarget,
 ) -> Option<AnyView> {
+    view_with_admission(ui, source, skin, id, surface, target, None)
+}
+
+pub(crate) fn view_with_admission(
+    ui: Stage,
+    source: Source,
+    skin: &PreparedSkin,
+    id: &str,
+    surface: Surface,
+    target: ShaderTarget,
+    admission: Option<&RuntimeShaderAdmission>,
+) -> Option<AnyView> {
+    let active = admission.cloned().or_else(active_scene_admission);
     let palette = [
         color(skin.dialogue.box_.color),
         color(skin.palette().accent),
         color(skin.dialogue.box_.border_color),
         color(skin.dialogue.text.color),
     ];
-    build_shader_view(
-        ui,
-        source,
-        skin,
-        id,
-        surface,
-        target,
-        palette,
-        [None, None],
-        &[],
-    )
+    match active {
+        Some(RuntimeShaderAdmission::Dynamic(decision)) => {
+            let (program, spec, slots) = prepare_shader_view(skin, id, &[])?;
+            if !skin
+                .shader_plan
+                .as_ref()
+                .is_some_and(|plan| plan.admits_program(program.id()))
+            {
+                return None;
+            }
+            let program_id = program.id();
+            Some(
+                dynamic(decision, move |decision| {
+                    if !decision.admits_program_id(program_id) {
+                        return None;
+                    }
+                    build_prepared_shader_view(
+                        ui,
+                        source,
+                        program.clone(),
+                        spec.clone(),
+                        slots.clone(),
+                        surface.clone(),
+                        target,
+                        palette,
+                        [None, None],
+                    )
+                })
+                .into_any(),
+            )
+        }
+        Some(active) => {
+            if !active.admits(skin, id) {
+                return None;
+            }
+            build_shader_view(
+                ui,
+                source,
+                skin,
+                id,
+                surface,
+                target,
+                palette,
+                [None, None],
+                &[],
+            )
+        }
+        None => {
+            let program = skin.shader_programs.get(id)?;
+            if !skin
+                .shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program.id()))
+            {
+                return None;
+            }
+            build_shader_view(
+                ui,
+                source,
+                skin,
+                id,
+                surface,
+                target,
+                palette,
+                [None, None],
+                &[],
+            )
+        }
+    }
+}
+
+/// Build the part-local shader layers collected on a rendered [`Surface`].
+/// The list is already cascade-resolved by `nanatype-style`; this only
+/// projects each typed effect into the renderer's custom view.
+pub fn surface_layers(
+    ui: Stage,
+    source: Source,
+    skin: &PreparedSkin,
+    surface: &Surface,
+) -> Vec<AnyView> {
+    surface_layers_with_admission(ui, source, skin, surface, None)
+}
+
+pub(crate) fn surface_layers_with_admission(
+    ui: Stage,
+    source: Source,
+    skin: &PreparedSkin,
+    surface: &Surface,
+    admission: Option<&RuntimeShaderAdmission>,
+) -> Vec<AnyView> {
+    surface
+        .shader_effects
+        .iter()
+        .filter_map(|effect| {
+            view_with_admission(
+                ui,
+                source,
+                skin,
+                &effect.shader,
+                surface.clone(),
+                effect.target,
+                admission,
+            )
+        })
+        .collect()
 }
 
 /// Build a scene-level shader view with optional dynamic runtime textures (e.g. album art)
@@ -817,6 +1177,32 @@ pub fn scene_shader_view(
     dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
 ) -> Option<AnyView> {
+    scene_shader_view_with_admission(
+        ui,
+        source,
+        skin,
+        id,
+        surface,
+        target,
+        dynamic_textures,
+        active_override,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scene_shader_view_with_admission(
+    ui: Stage,
+    source: Source,
+    skin: &PreparedSkin,
+    id: &str,
+    surface: Surface,
+    target: ShaderTarget,
+    dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
+    active_override: &[ShaderActive],
+    admission: Option<&RuntimeShaderAdmission>,
+) -> Option<AnyView> {
+    let active = admission.cloned().or_else(active_scene_admission);
     let ds = skin.effective_design_system();
     let palette = [
         color(ds.palette.surface),
@@ -824,17 +1210,75 @@ pub fn scene_shader_view(
         color(ds.palette.border),
         color(ds.palette.text),
     ];
-    build_shader_view(
-        ui,
-        source,
-        skin,
-        id,
-        surface,
-        target,
-        palette,
-        dynamic_textures,
-        active_override,
-    )
+    match active {
+        Some(RuntimeShaderAdmission::Dynamic(decision)) => {
+            let (program, spec, slots) = prepare_shader_view(skin, id, active_override)?;
+            if !skin
+                .shader_plan
+                .as_ref()
+                .is_some_and(|plan| plan.admits_program(program.id()))
+            {
+                return None;
+            }
+            let program_id = program.id();
+            Some(
+                dynamic(decision, move |decision| {
+                    if !decision.admits_program_id(program_id) {
+                        return None;
+                    }
+                    build_prepared_shader_view(
+                        ui,
+                        source,
+                        program.clone(),
+                        spec.clone(),
+                        slots.clone(),
+                        surface.clone(),
+                        target,
+                        palette,
+                        dynamic_textures.clone(),
+                    )
+                })
+                .into_any(),
+            )
+        }
+        Some(active) => {
+            if !active.admits(skin, id) {
+                return None;
+            }
+            build_shader_view(
+                ui,
+                source,
+                skin,
+                id,
+                surface,
+                target,
+                palette,
+                dynamic_textures,
+                active_override,
+            )
+        }
+        None => {
+            let program = skin.shader_programs.get(id)?;
+            if !skin
+                .shader_plan
+                .as_ref()
+                .is_none_or(|plan| plan.admits_program(program.id()))
+            {
+                return None;
+            }
+            build_shader_view(
+                ui,
+                source,
+                skin,
+                id,
+                surface,
+                target,
+                palette,
+                dynamic_textures,
+                active_override,
+            )
+        }
+    }
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1178,12 +1622,7 @@ mod tests {
     fn an_artwork_owns_the_continue_mark_only_while_it_plays() {
         let ui = ui();
         let mut skin = (*ui.display.skin.get_untracked()).clone();
-        let artwork = skin
-            .dialogue
-            .shader_effects
-            .iter()
-            .find(|e| e.target == ShaderTarget::Artwork)
-            .map(|e| e.shader.clone())
+        let artwork = super::super::dialogue::artwork_shader(ui, &skin, Source::Display)
             .expect("tidal has an artwork");
         assert!(!owns_continue(ui, Source::Display, &skin));
         skin.shaders.get_mut(&artwork).unwrap().owns_continue = true;
@@ -1315,7 +1754,6 @@ mod tests {
         ] {
             let skin = registry.load(&format!("nanatype.{name}")).unwrap().skin;
             assert!(skin.shaders.values().all(|s| !s.animated));
-            assert!(skin.dialogue.shader_effects.is_empty());
             ui.display.skin.set(skin);
             for size in [[952., 252.], [300., 1200.], [300., 240.], [160., 96.]] {
                 ui.display.size.set(size);
@@ -1406,33 +1844,16 @@ mod tests {
     #[test]
     fn skinkit_card_and_custom_overlay_wake_when_display_empty_without_thrashing_display_and_lyrics()
      {
-        use nanatype_pkg::ShaderEffect;
         use nanatype_settings::SceneOverlayConfig;
         use nanatype_template::TemplateSpec;
 
         let ui = ui();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut skin = (*registry.load("nanatype.tidal").unwrap().skin).clone();
-        // Pick an existing animated non-Artwork shader program from tidal, or synthesize one.
-        let shader_id = skin
-            .shaders
-            .iter()
-            .find(|(_, spec)| spec.animated && spec.intensity > 0.0)
-            .map(|(id, _)| id.clone())
-            .expect("tidal ships an animated shader");
+        let mut skin = (*registry.load("nanatype.machine_learning").unwrap().skin).clone();
+        let shader_id = "network".to_owned();
         skin.shaders.get_mut(&shader_id).unwrap().active.clear();
         skin.shaders.get_mut(&shader_id).unwrap().cadence = 0.0;
-        let card_fx = ShaderEffect {
-            shader: shader_id,
-            target: ShaderTarget::Border,
-        };
         use nanatype_template::KitComponent;
-        let mut card_style = nanatype_template::resolve_base_kit_component(
-            skin.effective_design_system(),
-            KitComponent::NanaCard,
-        );
-        card_style.surface.shader_effects = vec![card_fx];
-        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaCard, card_style);
 
         let custom_tmpl_id = "test.animated_card".to_owned();
         let custom_tmpl = TemplateSpec {
@@ -1442,7 +1863,7 @@ mod tests {
                 when: None,
                 layout: Default::default(),
                 kind: nanatype_template::TemplateNodeKind::KitComponent {
-                    component: KitComponent::NanaCard,
+                    component: KitComponent::NanaFrame,
                     variant: None,
                     density: None,
                     props: Default::default(),
@@ -1450,7 +1871,7 @@ mod tests {
                     actions: Default::default(),
                 },
             },
-            used_components: vec![KitComponent::NanaCard],
+            used_components: vec![KitComponent::NanaFrame],
             ..TemplateSpec::default()
         };
         skin.templates.insert(custom_tmpl_id.clone(), custom_tmpl);
@@ -1512,27 +1933,16 @@ mod tests {
         });
         assert_eq!(wake(ui), Wake::Continuous);
 
-        // Unfinalized Skin::default() (empty provided_components) on TEMPLATE_DIALOGUE still wakes
-        // its dialogue shaders when display is non-empty (matches `shader_protection` test harness).
-        let mut raw_skin = PreparedSkin::default();
-        let program = nanatype_wgsl::validate_shader(
-            "fn effect(i: EffectInput) -> vec4<f32> { return vec4(1., 0., 0., 1.); }",
-        )
-        .unwrap();
-        raw_skin
-            .shader_programs
-            .insert("p".into(), Arc::new(program));
-        raw_skin.shaders.insert(
-            "p".into(),
-            ShaderSpec {
-                intensity: 1.,
-                ..Default::default()
-            },
+        // Without any kit component styled, the built-in dialogue still wakes
+        // its own programs while a line shows.
+        let raw_skin = crate::ui::test_skin::skin(
+            "[shaders.p]\nsource = 'p.wgsl'\n",
+            r#"nana-dialogue[part="box"] { -nt-shader: effect("p") fill; }"#,
+            &[(
+                "p.wgsl",
+                b"fn effect(i: EffectInput) -> vec4<f32> { return vec4(i.phase, 0., 0., 1.); }",
+            )],
         );
-        raw_skin.dialogue.shader_effects.push(ShaderEffect {
-            shader: "p".into(),
-            target: ShaderTarget::Background,
-        });
         let raw_ui = Stage::new(
             Arc::new(nanatype_settings::Settings::default()),
             Arc::new(raw_skin),

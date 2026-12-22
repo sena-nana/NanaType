@@ -6,6 +6,13 @@
 
 use std::collections::BTreeMap;
 
+use nana_ui_core::{AlignSpec, JustifySpec, LayoutStyle, LengthSpec, OverflowSpec, PositionSpec};
+use nana_ui_css::syntax::{
+    AtRule, BlockKind, ComponentValue, CssDiag, DiagCode, QualifiedRule, Rule,
+    parse_declarations_from_values, parse_selector_list, parse_stylesheet,
+    serialize_component_values,
+};
+use nana_ui_css::{CompileContext, CompiledDecls, VarScope};
 use nanatype_model::Rgba8;
 
 use crate::design_system::ThemeColor;
@@ -225,350 +232,324 @@ pub fn parse_scoped_style(
     let Some(block) = block else {
         return Ok(StyleSheet::default());
     };
+
     let mut sheet = StyleSheet::default();
-    let mut diags = Vec::new();
     let css = block.content.as_str();
-    let bytes = css.as_bytes();
-    let mut pos = 0usize;
+    let parsed = parse_stylesheet(css);
+    let mut diagnostics: Vec<(usize, SkinDiagnostic)> = Vec::new();
+    let mut stop_before: Option<usize> = None;
 
-    while pos < bytes.len() {
-        pos = skip_ws_and_comments(css, pos, &mut diags, map, source, block.content_offset);
-        if pos >= bytes.len() {
-            break;
+    for parsed_rule in &parsed.rules {
+        match parsed_rule {
+            Rule::Qualified(qualified) => {
+                let selector_offset = qualified.prelude_span.start;
+                if rule_has_nested_or_unclosed_block(qualified, css) {
+                    diagnostics.push((
+                        selector_offset,
+                        map.error(
+                            source,
+                            block.content_offset + selector_offset,
+                            "style",
+                            "unclosed `{` in CSS rule",
+                        ),
+                    ));
+                    stop_before = Some(selector_offset);
+                    break;
+                }
+
+                let Some(class_name) = constrained_class_selector(qualified, css) else {
+                    let selector_raw = qualified.prelude_span.slice(css).trim();
+                    diagnostics.push((
+                        selector_offset,
+                        map.error(
+                            source,
+                            block.content_offset + selector_offset,
+                            "style.selector",
+                            format!(
+                                "unsupported CSS selector `{selector_raw}`; only single-class selectors (`.foo`) are allowed"
+                            ),
+                        ),
+                    ));
+                    continue;
+                };
+
+                let mut style_rule = ScopedStyleRule::default();
+                let mut declaration_diagnostics = Vec::new();
+                let declarations =
+                    parse_declarations_from_values(&qualified.block, &mut declaration_diagnostics);
+                let mut ordered_declaration_diagnostics = Vec::new();
+
+                for diagnostic in declaration_diagnostics {
+                    ordered_declaration_diagnostics.push((
+                        diagnostic.span.start,
+                        map.error(
+                            source,
+                            block.content_offset + diagnostic.span.start,
+                            "style",
+                            format!(
+                                "malformed CSS declaration `{}`",
+                                diagnostic.span.slice(css).trim()
+                            ),
+                        ),
+                    ));
+                }
+                for declaration in &declarations {
+                    let mut errors = Vec::new();
+                    apply_scoped_declaration(
+                        declaration,
+                        block.content_offset,
+                        source,
+                        map,
+                        &mut style_rule,
+                        &mut errors,
+                    );
+                    for error in errors {
+                        ordered_declaration_diagnostics.push((declaration.span.start, error));
+                    }
+                }
+                ordered_declaration_diagnostics.sort_by_key(|(offset, _)| *offset);
+                diagnostics.extend(ordered_declaration_diagnostics);
+                sheet
+                    .classes
+                    .entry(class_name)
+                    .and_modify(|existing| existing.merge_from(&style_rule))
+                    .or_insert(style_rule);
+            }
+            Rule::At(rule) => {
+                if at_rule_has_nested_or_unclosed_block(rule, css) {
+                    diagnostics.push((
+                        rule.span.start,
+                        map.error(
+                            source,
+                            block.content_offset + rule.span.start,
+                            "style",
+                            "unclosed `{` in CSS rule",
+                        ),
+                    ));
+                    stop_before = Some(rule.span.start);
+                    break;
+                }
+                let selector_end = rule.block_span.map_or(rule.span.end, |span| span.start);
+                let selector_raw = &css[rule.span.start..selector_end];
+                diagnostics.push((
+                    rule.span.start,
+                    map.error(
+                        source,
+                        block.content_offset + rule.span.start,
+                        "style.selector",
+                        format!(
+                            "unsupported CSS selector `{}`; only single-class selectors (`.foo`) are allowed",
+                            selector_raw.trim()
+                        ),
+                    ),
+                ));
+            }
         }
-        let sel_start = pos;
-        let Some(brace_rel) = css[pos..].find('{') else {
-            diags.push(map.error(
-                source,
-                block.content_offset + sel_start,
-                "style",
-                "expected `{` after CSS selector",
-            ));
-            break;
-        };
-        let sel_end = pos + brace_rel;
-        let selector_raw = css[sel_start..sel_end].trim();
-        let selector_offset = block.content_offset
-            + sel_start
-            + css[sel_start..sel_end]
-                .find(|c: char| !c.is_whitespace())
-                .unwrap_or(0);
+    }
 
-        let body_start = sel_end + 1;
-        let Some(close_rel) = find_rule_close(css, body_start) else {
-            diags.push(map.error(
-                source,
-                block.content_offset + sel_start,
-                "style",
-                "unclosed `{` in CSS rule",
-            ));
-            break;
-        };
-        let body_end = body_start + close_rel;
-        pos = body_end + 1;
-
-        let Some(class_name) = validate_single_class_selector(selector_raw) else {
-            diags.push(map.error(
-                source,
-                selector_offset,
-                "style.selector",
-                format!(
-                    "unsupported CSS selector `{selector_raw}`; only single-class selectors (`.foo`) are allowed"
-                ),
-            ));
+    let has_missing_rule = parsed
+        .diags
+        .iter()
+        .any(is_missing_qualified_rule_diagnostic);
+    for diagnostic in &parsed.diags {
+        if stop_before.is_some_and(|stop| diagnostic.span.start >= stop) {
             continue;
-        };
-
-        let mut rule = ScopedStyleRule::default();
-        parse_declarations(
-            &css[body_start..body_end],
-            block.content_offset + body_start,
-            source,
-            map,
-            &mut rule,
-            &mut diags,
-        );
-        sheet
-            .classes
-            .entry(class_name.to_owned())
-            .and_modify(|existing| existing.merge_from(&rule))
-            .or_insert(rule);
-    }
-
-    if diags.is_empty() {
-        Ok(sheet)
-    } else {
-        Err(diags)
-    }
-}
-
-fn skip_ws_and_comments(
-    css: &str,
-    mut pos: usize,
-    diags: &mut Vec<SkinDiagnostic>,
-    map: &SourceMap,
-    full_source: &str,
-    base_offset: usize,
-) -> usize {
-    let bytes = css.as_bytes();
-    loop {
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
         }
-        if css[pos..].starts_with("/*") {
-            match css[pos + 2..].find("*/") {
-                Some(rel) => pos = pos + 2 + rel + 2,
-                None => {
-                    diags.push(map.error(
-                        full_source,
-                        base_offset + pos,
+        match diagnostic.code {
+            DiagCode::UnterminatedComment if !has_missing_rule => {
+                diagnostics.push((
+                    diagnostic.span.start,
+                    map.error(
+                        source,
+                        block.content_offset + diagnostic.span.start,
                         "style",
                         "unclosed CSS comment",
-                    ));
-                    return bytes.len();
-                }
+                    ),
+                ));
             }
-        } else {
-            break;
+            _ if is_missing_qualified_rule_diagnostic(diagnostic) => {
+                diagnostics.push((
+                    diagnostic.span.start,
+                    map.error(
+                        source,
+                        block.content_offset + diagnostic.span.start,
+                        "style",
+                        "expected `{` after CSS selector",
+                    ),
+                ));
+            }
+            _ => {}
         }
     }
-    pos
-}
+    diagnostics.sort_by_key(|(offset, _)| *offset);
 
-fn find_rule_close(css: &str, start: usize) -> Option<usize> {
-    let bytes = css.as_bytes();
-    let mut i = start;
-    while i < bytes.len() {
-        if css[i..].starts_with("/*") {
-            let rel = css[i + 2..].find("*/")?;
-            i = i + 2 + rel + 2;
-            continue;
-        }
-        if bytes[i] == b'}' {
-            return Some(i - start);
-        }
-        if bytes[i] == b'{' {
-            return None;
-        }
-        i += 1;
+    if diagnostics.is_empty() {
+        Ok(sheet)
+    } else {
+        Err(diagnostics
+            .into_iter()
+            .map(|(_, diagnostic)| diagnostic)
+            .collect())
     }
-    None
 }
 
-fn validate_single_class_selector(raw: &str) -> Option<&str> {
-    let name = raw.strip_prefix('.')?;
-    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+fn is_missing_qualified_rule_diagnostic(diagnostic: &CssDiag) -> bool {
+    diagnostic.code == DiagCode::SyntaxError
+        && diagnostic
+            .message
+            .starts_with("qualified rule missing `{ ... }` block")
+}
+
+fn rule_has_nested_or_unclosed_block(rule: &QualifiedRule, css: &str) -> bool {
+    block_is_unclosed(css, rule.block_span) || contains_curly_block(&rule.block)
+}
+
+fn at_rule_has_nested_or_unclosed_block(rule: &AtRule, css: &str) -> bool {
+    match (&rule.block, rule.block_span) {
+        (Some(block), Some(span)) => block_is_unclosed(css, span) || contains_curly_block(block),
+        _ => false,
+    }
+}
+
+fn block_is_unclosed(css: &str, span: nana_ui_css::Span) -> bool {
+    span.end <= span.start || css.as_bytes().get(span.end - 1) != Some(&b'}')
+}
+
+fn contains_curly_block(values: &[ComponentValue]) -> bool {
+    values.iter().any(|value| match value {
+        ComponentValue::SimpleBlock {
+            kind: BlockKind::Curly,
+            ..
+        } => true,
+        ComponentValue::SimpleBlock { values, .. } => contains_curly_block(values),
+        ComponentValue::Function { args, .. } => contains_curly_block(args),
+        ComponentValue::Token(_) => false,
+    })
+}
+
+fn constrained_class_selector(rule: &QualifiedRule, css: &str) -> Option<String> {
+    let mut selector_diagnostics = Vec::new();
+    let selectors = parse_selector_list(&rule.prelude, &mut selector_diagnostics)?;
+    if !selector_diagnostics.is_empty() || selectors.0.len() != 1 {
         return None;
     }
-    if name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        Some(name)
-    } else {
-        None
+    let selector = &selectors.0[0];
+    if !selector.rest.is_empty() {
+        return None;
     }
+    let compound = &selector.head;
+    if compound.nesting
+        || compound.type_sel.is_some()
+        || compound.id.is_some()
+        || !compound.extra_ids.is_empty()
+        || !compound.attrs.is_empty()
+        || !compound.pseudos.is_empty()
+        || compound.pseudo_element.is_some()
+        || compound.classes.len() != 1
+    {
+        return None;
+    }
+    let name = &compound.classes[0];
+    if name.is_empty()
+        || name.starts_with(|c: char| c.is_ascii_digit())
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    let raw = rule.prelude_span.slice(css).trim();
+    (raw.strip_prefix('.') == Some(name.as_str())).then(|| name.clone())
 }
 
-fn parse_declarations(
-    body: &str,
-    body_offset: usize,
+fn apply_scoped_declaration(
+    declaration: &nana_ui_css::Declaration,
+    content_offset: usize,
     full_source: &str,
     map: &SourceMap,
     rule: &mut ScopedStyleRule,
     diags: &mut Vec<SkinDiagnostic>,
 ) {
-    let mut pos = 0usize;
-    let bytes = body.as_bytes();
+    let prop = declaration.name.to_ascii_lowercase();
+    let mut serialized = serialize_component_values(&declaration.value);
+    if declaration.important {
+        serialized.push_str(" !important");
+    }
+    let val = serialized.trim();
+    let decl_offset = content_offset + declaration.span.start;
+    let err_at = |msg: String| map.error(full_source, decl_offset, format!("style.{prop}"), msg);
 
-    while pos < bytes.len() {
-        pos = skip_ws_and_comments(body, pos, diags, map, full_source, body_offset);
-        if pos >= bytes.len() {
-            break;
+    if declaration.important {
+        diags.push(err_at(format!(
+            "invalid `{prop}` value `{val}`: `!important` is not allowed"
+        )));
+        return;
+    }
+    if prop == "color" {
+        match CssColorToken::parse(val) {
+            Some(token) => rule.color = Some(token),
+            None => diags.push(err_at(format!(
+                "hardcoded or unknown color `{val}`; use a DesignSystem token `var(--accent | --text | --text-muted | --text-on-accent | --sc-tier-1..6)`"
+            ))),
         }
-        let decl_start = pos;
-        let semi_rel = find_next_semicolon(body, pos);
-        let decl_end = match semi_rel {
-            Some(rel) => {
-                pos = pos + rel + 1;
-                decl_start + rel
-            }
-            None => {
-                pos = bytes.len();
-                bytes.len()
-            }
-        };
-        let decl = strip_inline_comments(&body[decl_start..decl_end]);
-        let trimmed = decl.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Some((prop_raw, val_raw)) = trimmed.split_once(':') else {
-            diags.push(map.error(
-                full_source,
-                body_offset + decl_start,
-                "style",
-                format!("malformed CSS declaration `{trimmed}`"),
-            ));
-            continue;
-        };
-        let prop = prop_raw.trim().to_ascii_lowercase();
-        let val = val_raw.trim();
-        let err_at = |msg: String| {
-            map.error(
-                full_source,
-                body_offset + decl_start,
-                format!("style.{prop}"),
-                msg,
-            )
-        };
+        return;
+    }
+    if forbidden_visual_property(&prop) {
+        diags.push(err_at(format!(
+            "property `{prop}` is forbidden in `<style scoped>`; surfaces and borders are owned by the active skin's DesignSystem / Skin Kit"
+        )));
+        return;
+    }
+    if !allowed_layout_property(&prop) {
+        diags.push(err_at(format!(
+            "unsupported CSS property `{prop}` in constrained `<style scoped>`"
+        )));
+        return;
+    }
 
-        match prop.as_str() {
-            "width" => match parse_size_spec(val) {
-                Some(s) => rule.width = Some(s),
-                None => diags.push(err_at(format!("invalid `width` value `{val}`"))),
-            },
-            "height" => match parse_size_spec(val) {
-                Some(s) => rule.height = Some(s),
-                None => diags.push(err_at(format!("invalid `height` value `{val}`"))),
-            },
-            "min-width" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.min_width = Some(v),
-                _ => diags.push(err_at(format!("invalid `min-width` value `{val}`"))),
-            },
-            "max-width" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.max_width = Some(v),
-                _ => diags.push(err_at(format!("invalid `max-width` value `{val}`"))),
-            },
-            "min-height" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.min_height = Some(v),
-                _ => diags.push(err_at(format!("invalid `min-height` value `{val}`"))),
-            },
-            "max-height" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.max_height = Some(v),
-                _ => diags.push(err_at(format!("invalid `max-height` value `{val}`"))),
-            },
-            "padding" => match parse_css_trbl(val, false) {
-                Some([top, right, bottom, left]) => {
-                    rule.padding = Some(Edges::trbl(top, right, bottom, left))
-                }
-                None => diags.push(err_at(format!("invalid `padding` value `{val}`"))),
-            },
-            "padding-left" | "padding-top" | "padding-right" | "padding-bottom" => {
-                match parse_px(val) {
-                    Some(v) if v >= 0.0 => {
-                        let p = rule.padding.get_or_insert(Edges::ZERO);
-                        match prop.as_str() {
-                            "padding-left" => p.left = v,
-                            "padding-top" => p.top = v,
-                            "padding-right" => p.right = v,
-                            "padding-bottom" => p.bottom = v,
-                            _ => unreachable!(),
-                        }
-                    }
-                    _ => diags.push(err_at(format!("invalid `{prop}` value `{val}`"))),
-                }
-            }
-            "margin" => match parse_css_trbl(val, true) {
-                Some([top, right, bottom, left]) => {
-                    rule.margin = Some(Edges::trbl(top, right, bottom, left))
-                }
-                None => diags.push(err_at(format!("invalid `margin` value `{val}`"))),
-            },
-            "margin-left" | "margin-top" | "margin-right" | "margin-bottom" => {
-                match parse_px(val) {
-                    Some(v) => {
-                        let m = rule.margin.get_or_insert(Edges::ZERO);
-                        match prop.as_str() {
-                            "margin-left" => m.left = v,
-                            "margin-top" => m.top = v,
-                            "margin-right" => m.right = v,
-                            "margin-bottom" => m.bottom = v,
-                            _ => unreachable!(),
-                        }
-                    }
-                    _ => diags.push(err_at(format!("invalid `{prop}` value `{val}`"))),
-                }
-            }
-            "gap" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.gap = Some(v),
-                _ => diags.push(err_at(format!("invalid `gap` value `{val}`"))),
-            },
-            "flex-grow" => match parse_num(val) {
-                Some(v) if v >= 0.0 => rule.flex_grow = Some(v),
-                _ => diags.push(err_at(format!("invalid `flex-grow` value `{val}`"))),
-            },
-            "flex-shrink" => match parse_num(val) {
-                Some(v) if v >= 0.0 => rule.flex_shrink = Some(v),
-                _ => diags.push(err_at(format!("invalid `flex-shrink` value `{val}`"))),
-            },
-            "align-items" => match val {
-                "flex-start" | "start" => rule.align_items = Some(AxisAlign::Start),
-                "center" => rule.align_items = Some(AxisAlign::Center),
-                "flex-end" | "end" => rule.align_items = Some(AxisAlign::End),
-                "stretch" => rule.align_items = Some(AxisAlign::Stretch),
-                _ => diags.push(err_at(format!("invalid `align-items` value `{val}`"))),
-            },
-            "justify-content" => match val {
-                "flex-start" | "start" => rule.justify_content = Some(JustifyContent::Start),
-                "center" => rule.justify_content = Some(JustifyContent::Center),
-                "flex-end" | "end" => rule.justify_content = Some(JustifyContent::End),
-                "space-between" => rule.justify_content = Some(JustifyContent::SpaceBetween),
-                "space-around" => rule.justify_content = Some(JustifyContent::SpaceAround),
-                _ => diags.push(err_at(format!("invalid `justify-content` value `{val}`"))),
-            },
-            "overflow" => match val {
-                "hidden" => rule.clip = Some(true),
-                "visible" => rule.clip = Some(false),
-                _ => diags.push(err_at(format!(
-                    "unsupported `overflow` value `{val}`; expected `hidden` or `visible`"
-                ))),
-            },
-            "position" => match val {
-                "static" | "relative" => rule.position = Some(PositionMode::Flow),
-                "absolute" => rule.position = Some(PositionMode::Absolute),
-                _ => diags.push(err_at(format!(
-                    "unsupported `position` value `{val}`; expected `relative`, `static`, or `absolute`"
-                ))),
-            },
-            "inset" => match parse_css_trbl(val, true) {
-                Some([top, right, bottom, left]) => {
-                    rule.inset = Some(Edges::trbl(top, right, bottom, left))
-                }
-                None => diags.push(err_at(format!("invalid `inset` value `{val}`"))),
-            },
-            "top" | "right" | "bottom" | "left" => match parse_px(val) {
-                Some(v) => {
-                    let ins = rule.inset.get_or_insert(Edges::ZERO);
-                    match prop.as_str() {
-                        "top" => ins.top = v,
-                        "right" => ins.right = v,
-                        "bottom" => ins.bottom = v,
-                        "left" => ins.left = v,
-                        _ => unreachable!(),
-                    }
-                }
-                None => diags.push(err_at(format!("invalid `{prop}` value `{val}`"))),
-            },
-            "z-index" => match val.parse::<i16>() {
-                Ok(z) => rule.z_index = Some(z),
-                Err(_) => diags.push(err_at(format!("invalid `z-index` value `{val}`"))),
-            },
-            "opacity" => match parse_num(val) {
-                Some(v) if (0.0..=1.0).contains(&v) => rule.opacity = Some(v),
-                _ => diags.push(err_at(format!("invalid `opacity` value `{val}` (must be 0..=1)"))),
-            },
-            "border-radius" => match parse_px(val) {
-                Some(v) if v >= 0.0 => rule.border_radius = Some(v),
-                _ => diags.push(err_at(format!("invalid `border-radius` value `{val}`"))),
-            },
-            "color" => match CssColorToken::parse(val) {
-                Some(tok) => rule.color = Some(tok),
-                None => diags.push(err_at(format!(
-                    "hardcoded or unknown color `{val}`; use a DesignSystem token `var(--accent | --text | --text-muted | --text-on-accent | --sc-tier-1..6)`"
-                ))),
-            },
-            "background"
+    let mut css_diagnostics = Vec::new();
+    let CompiledDecls {
+        ops,
+        transitions,
+        animations,
+        custom_props,
+    } = nana_ui_css::compile_declarations(
+        std::slice::from_ref(declaration),
+        &VarScope::new(),
+        None,
+        &CompileContext::default(),
+        &mut css_diagnostics,
+    );
+    let reasons = css_diagnostics
+        .into_iter()
+        .filter(|diagnostic| diagnostic.severity == nana_ui_css::DiagSeverity::Error)
+        .map(|diagnostic| diagnostic.message)
+        .collect::<Vec<_>>();
+    if !reasons.is_empty()
+        || !transitions.is_empty()
+        || !animations.is_empty()
+        || !custom_props.is_empty()
+    {
+        let detail = if reasons.is_empty() {
+            "unsupported CSS lowering".to_owned()
+        } else {
+            reasons.join("; ")
+        };
+        diags.push(err_at(format!("invalid `{prop}` value `{val}`: {detail}")));
+        return;
+    }
+
+    let mut layout = LayoutStyle::default();
+    nana_ui_css::apply_style_ops(&mut layout, &ops);
+    if let Err(message) = apply_lowered_property(&prop, val, &layout, rule) {
+        diags.push(err_at(message));
+    }
+}
+
+fn forbidden_visual_property(property: &str) -> bool {
+    matches!(
+        property,
+        "background"
             | "background-color"
             | "background-image"
             | "border"
@@ -578,100 +559,349 @@ fn parse_declarations(
             | "border-bottom-color"
             | "border-left-color"
             | "outline-color"
-            | "box-shadow" => {
-                diags.push(err_at(format!(
-                    "property `{prop}` is forbidden in `<style scoped>`; surfaces and borders are owned by the active skin's DesignSystem / Skin Kit"
-                )));
+            | "box-shadow"
+    )
+}
+
+fn allowed_layout_property(property: &str) -> bool {
+    matches!(
+        property,
+        "width"
+            | "height"
+            | "min-width"
+            | "max-width"
+            | "min-height"
+            | "max-height"
+            | "padding"
+            | "padding-left"
+            | "padding-top"
+            | "padding-right"
+            | "padding-bottom"
+            | "margin"
+            | "margin-left"
+            | "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "gap"
+            | "flex-grow"
+            | "flex-shrink"
+            | "align-items"
+            | "justify-content"
+            | "overflow"
+            | "position"
+            | "inset"
+            | "top"
+            | "right"
+            | "bottom"
+            | "left"
+            | "z-index"
+            | "opacity"
+            | "border-radius"
+    )
+}
+
+fn apply_lowered_property(
+    property: &str,
+    raw: &str,
+    layout: &LayoutStyle,
+    rule: &mut ScopedStyleRule,
+) -> Result<(), String> {
+    let invalid = |detail: &str| format!("invalid `{property}` value `{raw}`: {detail}");
+    match property {
+        "width" => {
+            rule.width = Some(size_spec(layout.width).ok_or_else(|| invalid("unsupported size"))?);
+        }
+        "height" => {
+            rule.height =
+                Some(size_spec(layout.height).ok_or_else(|| invalid("unsupported size"))?);
+        }
+        "min-width" => rule.min_width = Some(non_negative_px(layout.min_width, invalid)?),
+        "max-width" => rule.max_width = Some(non_negative_px(layout.max_width, invalid)?),
+        "min-height" => rule.min_height = Some(non_negative_px(layout.min_height, invalid)?),
+        "max-height" => rule.max_height = Some(non_negative_px(layout.max_height, invalid)?),
+        "padding" | "padding-left" | "padding-top" | "padding-right" | "padding-bottom" => {
+            rule.padding = Some(px_edges(
+                layout.padding,
+                [
+                    layout.padding_top,
+                    layout.padding_right,
+                    layout.padding_bottom,
+                    layout.padding_left,
+                ],
+                false,
+                invalid,
+            )?);
+        }
+        "margin" | "margin-left" | "margin-top" | "margin-right" | "margin-bottom" => {
+            rule.margin = Some(px_edges(
+                layout.margin,
+                [
+                    layout.margin_top,
+                    layout.margin_right,
+                    layout.margin_bottom,
+                    layout.margin_left,
+                ],
+                true,
+                invalid,
+            )?);
+        }
+        "gap" => {
+            if layout.row_gap.is_some() || layout.column_gap.is_some() {
+                return Err(invalid("two-axis gap is not supported"));
             }
-            _ => {
-                diags.push(err_at(format!(
-                    "unsupported CSS property `{prop}` in constrained `<style scoped>`"
-                )));
+            rule.gap = Some(non_negative_px(layout.gap, invalid)?);
+        }
+        "flex-grow" => rule.flex_grow = Some(non_negative_number(layout.flex_grow, invalid)?),
+        "flex-shrink" => {
+            rule.flex_shrink = Some(non_negative_number(layout.flex_shrink, invalid)?);
+        }
+        "align-items" => {
+            rule.align_items = Some(match layout.align_items {
+                AlignSpec::Start => AxisAlign::Start,
+                AlignSpec::Center => AxisAlign::Center,
+                AlignSpec::End => AxisAlign::End,
+                AlignSpec::Stretch => AxisAlign::Stretch,
+                _ => return Err(invalid("unsupported alignment")),
+            });
+        }
+        "justify-content" => {
+            rule.justify_content = Some(match layout.justify_content {
+                JustifySpec::Start => JustifyContent::Start,
+                JustifySpec::Center => JustifyContent::Center,
+                JustifySpec::End => JustifyContent::End,
+                JustifySpec::SpaceBetween => JustifyContent::SpaceBetween,
+                JustifySpec::SpaceAround => JustifyContent::SpaceAround,
+                _ => return Err(invalid("unsupported distribution")),
+            });
+        }
+        "overflow" => {
+            if layout.overflow_x != layout.overflow_y {
+                return Err(invalid("mixed overflow axes are not supported"));
             }
+            rule.clip = Some(match layout.overflow_x {
+                OverflowSpec::Hidden => true,
+                OverflowSpec::Visible => false,
+                _ => return Err(invalid("expected `hidden` or `visible`")),
+            });
         }
+        "position" => {
+            rule.position = Some(match layout.position {
+                PositionSpec::Static | PositionSpec::Relative => PositionMode::Flow,
+                PositionSpec::Absolute => PositionMode::Absolute,
+                _ => return Err(invalid("expected `relative`, `static`, or `absolute`")),
+            });
+        }
+        "inset" | "top" | "right" | "bottom" | "left" => {
+            rule.inset = Some(px_edges(
+                None,
+                [
+                    layout.offset_top,
+                    layout.offset_right,
+                    layout.offset_bottom,
+                    layout.offset_left,
+                ],
+                true,
+                invalid,
+            )?);
+        }
+        "z-index" => {
+            let value = layout
+                .z_index
+                .and_then(|value| i16::try_from(value).ok())
+                .ok_or_else(|| invalid("expected an integer in the 16-bit range"))?;
+            rule.z_index = Some(value);
+        }
+        "opacity" => {
+            let value = layout
+                .opacity
+                .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+                .ok_or_else(|| invalid("must be 0..=1"))?;
+            rule.opacity = Some(value);
+        }
+        "border-radius" => {
+            let value = layout
+                .border_radius
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .ok_or_else(|| invalid("expected a non-negative pixel length"))?;
+            rule.border_radius = Some(value);
+        }
+        _ => return Err(invalid("property has no template layout mapping")),
     }
+    Ok(())
 }
 
-fn find_next_semicolon(s: &str, start: usize) -> Option<usize> {
-    let bytes = s.as_bytes();
-    let mut i = start;
-    while i < bytes.len() {
-        if s[i..].starts_with("/*") {
-            if let Some(rel) = s[i + 2..].find("*/") {
-                i = i + 2 + rel + 2;
-                continue;
-            }
-            return None;
+fn size_spec(length: Option<LengthSpec>) -> Option<SizeSpec> {
+    match length {
+        Some(LengthSpec::Px(value)) if value.is_finite() && value >= 0.0 => {
+            Some(SizeSpec::Px(value))
         }
-        if bytes[i] == b';' {
-            return Some(i - start);
+        Some(LengthSpec::Percent(value)) if value.is_finite() && (0.0..=400.0).contains(&value) => {
+            Some(SizeSpec::Percent(value))
         }
-        i += 1;
-    }
-    None
-}
-
-fn strip_inline_comments(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0usize;
-    let bytes = s.as_bytes();
-    while i < bytes.len() {
-        if s[i..].starts_with("/*")
-            && let Some(rel) = s[i + 2..].find("*/")
-        {
-            i = i + 2 + rel + 2;
-            continue;
-        }
-        let ch = s[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
-fn parse_num(raw: &str) -> Option<f32> {
-    let v: f32 = raw.trim().parse().ok()?;
-    v.is_finite().then_some(v)
-}
-
-fn parse_px(raw: &str) -> Option<f32> {
-    let t = raw.trim();
-    if t == "0" {
-        return Some(0.0);
-    }
-    let num = t.strip_suffix("px").unwrap_or(t).trim();
-    parse_num(num)
-}
-
-fn parse_size_spec(raw: &str) -> Option<SizeSpec> {
-    let t = raw.trim();
-    match t {
-        "auto" => Some(SizeSpec::Auto),
-        "fill" => Some(SizeSpec::Fill),
-        _ if t.ends_with('%') => {
-            let v = parse_num(t.strip_suffix('%')?.trim())?;
-            (0.0..=400.0).contains(&v).then_some(SizeSpec::Percent(v))
-        }
-        _ => {
-            let v = parse_px(t)?;
-            (v >= 0.0).then_some(SizeSpec::Px(v))
-        }
-    }
-}
-
-/// Parse 1, 2, or 4 CSS lengths in `[top, right, bottom, left]` order.
-fn parse_css_trbl(raw: &str, allow_negative: bool) -> Option<[f32; 4]> {
-    let parts: Vec<f32> = raw
-        .split_whitespace()
-        .map(parse_px)
-        .collect::<Option<Vec<_>>>()?;
-    if !allow_negative && parts.iter().any(|v| *v < 0.0) {
-        return None;
-    }
-    match parts.as_slice() {
-        [a] => Some([*a, *a, *a, *a]),
-        [v, h] => Some([*v, *h, *v, *h]),
-        [t, r, b, l] => Some([*t, *r, *b, *l]),
+        Some(LengthSpec::Fill) => Some(SizeSpec::Fill),
+        Some(
+            LengthSpec::Auto
+            | LengthSpec::Shrink
+            | LengthSpec::MinContent
+            | LengthSpec::MaxContent
+            | LengthSpec::FitContent,
+        )
+        | None => Some(SizeSpec::Auto),
         _ => None,
+    }
+}
+
+fn non_negative_px(
+    value: Option<LengthSpec>,
+    invalid: impl Fn(&str) -> String,
+) -> Result<f32, String> {
+    match value {
+        Some(LengthSpec::Px(value)) if value.is_finite() && value >= 0.0 => Ok(value),
+        _ => Err(invalid("expected a non-negative pixel length")),
+    }
+}
+
+fn non_negative_number(
+    value: Option<f32>,
+    invalid: impl Fn(&str) -> String,
+) -> Result<f32, String> {
+    value
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .ok_or_else(|| invalid("expected a non-negative number"))
+}
+
+fn px_edges(
+    uniform: Option<LengthSpec>,
+    sides: [Option<LengthSpec>; 4],
+    allow_negative: bool,
+    invalid: impl Fn(&str) -> String,
+) -> Result<Edges, String> {
+    let px = |value: Option<LengthSpec>| -> Result<f32, String> {
+        match value {
+            Some(LengthSpec::Px(value))
+                if value.is_finite() && (allow_negative || value >= 0.0) =>
+            {
+                Ok(value)
+            }
+            _ => Err(invalid("expected pixel lengths")),
+        }
+    };
+    let fallback = match uniform {
+        Some(value) => px(Some(value))?,
+        None => 0.0,
+    };
+    Ok(Edges::trbl(
+        match sides[0] {
+            Some(value) => px(Some(value))?,
+            None => fallback,
+        },
+        match sides[1] {
+            Some(value) => px(Some(value))?,
+            None => fallback,
+        },
+        match sides[2] {
+            Some(value) => px(Some(value))?,
+            None => fallback,
+        },
+        match sides[3] {
+            Some(value) => px(Some(value))?,
+            None => fallback,
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nanatype_pkg::{DiagnosticTarget, Severity};
+
+    fn parse_style(css: &str) -> Result<StyleSheet, Vec<SkinDiagnostic>> {
+        let prefix = "<template><Box /></template>\n<style scoped>\n";
+        let source = format!("{prefix}{css}\n</style>");
+        let map = SourceMap::new("style.vue", &source);
+        let block = SfcBlock {
+            tag: "style".to_owned(),
+            attrs: Vec::new(),
+            content: css.to_owned(),
+            content_offset: prefix.len(),
+            tag_offset: prefix.rfind("<style").unwrap(),
+        };
+        parse_scoped_style(&source, &map, Some(&block))
+    }
+
+    fn line_col(diagnostic: &SkinDiagnostic) -> (usize, usize) {
+        let Some(DiagnosticTarget::Source { line, column, .. }) = &diagnostic.target else {
+            panic!("expected source target, got {diagnostic:?}");
+        };
+        (*line, *column)
+    }
+
+    #[test]
+    fn declarations_use_nana_css_spans_and_preserve_source_order() {
+        let errors =
+            parse_style(".panel {\n  width: nope;\n  broken;\n  color: #ff0000;\n}").unwrap_err();
+
+        assert_eq!(
+            errors
+                .iter()
+                .map(|diagnostic| diagnostic.field.as_str())
+                .collect::<Vec<_>>(),
+            vec!["style.width", "style", "style.color"]
+        );
+        assert_eq!(
+            errors.iter().map(line_col).collect::<Vec<_>>(),
+            vec![(4, 3), (5, 3), (6, 3)]
+        );
+        assert!(
+            errors
+                .iter()
+                .all(|diagnostic| diagnostic.severity == Severity::Error)
+        );
+    }
+
+    #[test]
+    fn nana_css_comments_are_removed_but_important_remains_rejected() {
+        let sheet = parse_style(".panel { width: /* width */ 320px; }").unwrap();
+        assert_eq!(
+            sheet.resolve_classes(Some("panel")).width,
+            Some(SizeSpec::Px(320.0))
+        );
+
+        let errors = parse_style(".panel { width: 320px !important; }").unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].field, "style.width");
+        assert!(errors[0].message.contains("320px !important"));
+        assert_eq!(line_col(&errors[0]), (3, 10));
+    }
+
+    #[test]
+    fn padding_accepts_css_three_value_shorthand_and_width_requires_a_unit() {
+        let sheet = parse_style(".panel { padding: 1px 2px 3px; width: 12px; }").unwrap();
+        let rule = &sheet.classes["panel"];
+        assert_eq!(rule.padding, Some(Edges::trbl(1.0, 2.0, 3.0, 2.0)));
+        assert_eq!(rule.width, Some(SizeSpec::Px(12.0)));
+
+        let errors = parse_style(".panel { width: 10; }").unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains("invalid `width` value `10`"));
+    }
+
+    #[test]
+    fn structural_failures_keep_rule_based_diagnostics() {
+        for (css, expected_message) in [
+            (".panel { width: 4px", "unclosed `{` in CSS rule"),
+            (
+                ".panel { .child { width: 4px; } }",
+                "unclosed `{` in CSS rule",
+            ),
+            (".panel /*", "expected `{` after CSS selector"),
+            ("/*", "unclosed CSS comment"),
+        ] {
+            let errors = parse_style(css).unwrap_err();
+            assert_eq!(errors.len(), 1, "{css}: {errors:?}");
+            assert_eq!(errors[0].field, "style", "{css}");
+            assert_eq!(errors[0].message, expected_message, "{css}");
+            assert_eq!(line_col(&errors[0]), (3, 1), "{css}");
+        }
     }
 }

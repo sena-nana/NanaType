@@ -37,6 +37,7 @@ nanatype-pkg.workspace = true
 nanatype-wgsl.workspace = true
 nanatype-template.workspace = true
 nanatype-skin.workspace = true
+nanatype-style.workspace = true
 nanatype-settings.workspace = true
 nanatype-audio.workspace = true
 nanatype-speech.workspace = true

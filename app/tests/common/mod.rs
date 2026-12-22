@@ -22,6 +22,33 @@ pub fn skin(id: &str) -> Arc<nanatype_skin::PreparedSkin> {
     registry().load(id).unwrap().skin
 }
 
+/// A skin with `manifest` as its `skin.toml` and `css` as its `skin.ntcss`.
+pub fn styled_skin(
+    manifest: &str,
+    css: &str,
+    files: &[(&'static str, &[u8])],
+) -> nanatype_skin::PreparedSkin {
+    fn leak(bytes: &[u8]) -> &'static [u8] {
+        Box::leak(bytes.to_vec().into_boxed_slice())
+    }
+    let package =
+        b"format = 1\nschema = 6\nid = 'test.styled'\nversion = '1.0.0'\ncapabilities = ['skin']\n";
+    let mut all = vec![
+        ("package.toml", leak(package)),
+        ("skin.toml", leak(manifest.as_bytes())),
+        ("skin.ntcss", leak(css.as_bytes())),
+    ];
+    all.extend(files.iter().map(|(path, bytes)| (*path, leak(bytes))));
+    let loaded = nanatype_skin::load(
+        Arc::new(nanatype_pkg::MemoryFiles::new(&all)),
+        nanatype_pkg::SkinOrigin::Builtin,
+        &(),
+        env!("CARGO_PKG_VERSION"),
+    )
+    .unwrap_or_else(|errors| panic!("test skin loads: {errors:?}"));
+    (*loaded.skin).clone()
+}
+
 /// Default settings with initial onboarding already marked done.
 pub fn compact_settings() -> nanatype_settings::Settings {
     let mut settings = nanatype_settings::Settings::default();

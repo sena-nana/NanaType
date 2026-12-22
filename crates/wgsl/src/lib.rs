@@ -10,9 +10,15 @@ use nanatype_pkg::{
 pub use nanatype_pkg::{ShaderEffect, ShaderTarget};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, LazyLock, Mutex, OnceLock, Weak, mpsc},
+};
+
+pub mod cost;
+pub use cost::{
+    ShaderCompileCost, ShaderCostError, ShaderDrawCost, ShaderPassId, ShaderProgramId,
+    ShaderResourceId, checked_add_u64, checked_mul_u64,
 };
 
 /// 2: `param(i)` reads skin-param slots bound at `@binding(5)`.
@@ -213,8 +219,10 @@ pub enum SlotComponent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShaderTexture {
-    pub size: [u32; 2],
-    pub bytes: Arc<[u8]>,
+    size: [u32; 2],
+    bytes: Arc<[u8]>,
+    resource_id: ShaderResourceId,
+    digest: blake3::Hash,
 }
 
 /// Built only by this crate's validators, so every program a renderer sees
@@ -222,14 +230,71 @@ pub struct ShaderTexture {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ShaderProgram {
-    pub hash: String,
-    pub source: Arc<str>,
-    pub textures: Vec<ShaderTexture>,
-    /// Expanded per-pixel cost of the entry point, for runtime budgets.
-    pub cost: u32,
+    // One canonical digest is the sole source for program, pass and hex identities.
+    id: ShaderProgramId,
+    fragment_pass_id: ShaderPassId,
+    hash: String,
+    source: Arc<str>,
+    textures: Vec<ShaderTexture>,
+    compile_cost: ShaderCompileCost,
     /// Bit `n` is set when the program may read field `n` of its input
     /// struct (all bits when it cannot tell).
-    pub inputs: u32,
+    inputs: u32,
+}
+
+impl ShaderProgram {
+    fn from_validated(
+        input: ProgramInput<'_>,
+        source: Arc<str>,
+        textures: Vec<ShaderTexture>,
+        compile_cost: ShaderCompileCost,
+        inputs: u32,
+    ) -> Self {
+        let digest = program_fingerprint(input, &source, &textures);
+        Self {
+            id: ShaderProgramId::from_digest(&digest),
+            fragment_pass_id: ShaderPassId::from_program_digest(&digest),
+            hash: digest.to_hex().to_string(),
+            source,
+            textures,
+            compile_cost,
+            inputs,
+        }
+    }
+
+    pub const fn id(&self) -> ShaderProgramId {
+        self.id
+    }
+
+    /// Stable identity of the host-wrapped fragment draw pass.
+    pub const fn fragment_pass_id(&self) -> ShaderPassId {
+        self.fragment_pass_id
+    }
+
+    /// Authoritative immutable metrics produced by validation.
+    pub const fn compile_cost(&self) -> ShaderCompileCost {
+        self.compile_cost
+    }
+
+    pub fn hash(&self) -> &str {
+        &self.hash
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn source_arc(&self) -> Arc<str> {
+        Arc::clone(&self.source)
+    }
+
+    pub fn textures(&self) -> &[ShaderTexture] {
+        &self.textures
+    }
+
+    pub const fn inputs(&self) -> u32 {
+        self.inputs
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -724,7 +789,7 @@ fn input_fields(module: &naga::Module, kind: ProgramKind, input: &str) -> u32 {
 fn validate_program_parts(
     source: &str,
     program: ProgramInput<'_>,
-) -> Result<(Arc<str>, usize, u32), String> {
+) -> Result<(Arc<str>, ShaderCompileCost, u32), String> {
     if source.len() > MAX_SHADER_BYTES {
         return Err("shader exceeds 64 KiB".into());
     }
@@ -801,7 +866,8 @@ fn validate_program_parts(
                 "custom entry points, globals, overrides and bindings are not allowed".into(),
             );
         }
-        if module_ir_nodes(&module).saturating_sub(host.wrapper_nodes) > MAX_SHADER_NODES {
+        let ir_nodes = module_ir_nodes(&module).saturating_sub(host.wrapper_nodes);
+        if ir_nodes > MAX_SHADER_NODES {
             return Err("shader exceeds 4096 IR nodes".into());
         }
         for (handle, ty) in module.types.iter() {
@@ -859,6 +925,7 @@ fn validate_program_parts(
         .validate(&module)
         .map_err(|e| e.emit_to_string(&combined))?;
         let mut cost = 0;
+        let mut deepest = 0;
         for (handle, f) in module.functions.iter() {
             if is_wrapper_fn(kind, f.name.as_deref()) {
                 continue;
@@ -868,10 +935,14 @@ fn validate_program_parts(
                 cost = n;
             }
             let helper = helpers.iter().any(|(n, _)| f.name.as_deref() == Some(*n));
-            if !helper && expression_depth(f) > MAX_EXPRESSION_DEPTH {
-                return Err(format!(
-                    "an expression nests deeper than {MAX_EXPRESSION_DEPTH} operations; split it with `let`"
-                ));
+            if !helper {
+                let depth = expression_depth(f);
+                deepest = deepest.max(depth);
+                if depth > MAX_EXPRESSION_DEPTH {
+                    return Err(format!(
+                        "an expression nests deeper than {MAX_EXPRESSION_DEPTH} operations; split it with `let`"
+                    ));
+                }
             }
             if f.local_variables
                 .iter()
@@ -884,30 +955,57 @@ fn validate_program_parts(
         }
         let inputs = input_fields(&module, kind, input);
         let stored_source: Arc<str> = Arc::from(&combined[..stored_len]);
-        Ok((stored_source, cost, inputs))
+        let compile_cost = ShaderCompileCost::try_from_ir_metrics(ir_nodes, cost, deepest)
+            .map_err(|error| error.to_string())?;
+        Ok((stored_source, compile_cost, inputs))
     })
 }
 
 fn validate_program(source: &str, input: ProgramInput<'_>) -> Result<ShaderProgram, String> {
-    let (stored_source, cost, inputs) = validate_program_parts(source, input)?;
+    let (stored_source, compile_cost, inputs) = validate_program_parts(source, input)?;
+    Ok(ShaderProgram::from_validated(
+        input,
+        stored_source,
+        vec![],
+        compile_cost,
+        inputs,
+    ))
+}
+
+fn program_fingerprint(
+    input: ProgramInput<'_>,
+    stored_source: &str,
+    textures: &[ShaderTexture],
+) -> blake3::Hash {
     let mut hasher = blake3::Hasher::new();
+    hasher.update(b"nanatype.wgsl.program-fingerprint.v1\0");
     match input {
         ProgramInput::Effect => {
-            hasher.update(stored_source.as_bytes());
+            hasher.update(b"effect\0");
+            hasher.update(&SHADER_ABI.to_le_bytes());
         }
-        ProgramInput::Material(material_abi) => {
-            hasher.update(stored_source.as_bytes());
-            hasher.update(b"\n");
-            hasher.update(material_abi.as_bytes());
+        ProgramInput::Material(abi) => {
+            hasher.update(b"material\0");
+            let len = u64::try_from(abi.len()).expect("validated material ABI fits u64");
+            hasher.update(&len.to_le_bytes());
+            hasher.update(abi.as_bytes());
         }
     }
-    Ok(ShaderProgram {
-        hash: hasher.finalize().to_hex().to_string(),
-        source: stored_source,
-        textures: vec![],
-        cost: cost as u32,
-        inputs,
-    })
+    let source_len = u64::try_from(stored_source.len()).expect("validated shader source fits u64");
+    hasher.update(&source_len.to_le_bytes());
+    hasher.update(stored_source.as_bytes());
+    let texture_count = u64::try_from(textures.len()).expect("validated texture count fits u64");
+    hasher.update(&texture_count.to_le_bytes());
+    for texture in textures {
+        let size = texture.size();
+        hasher.update(&size[0].to_le_bytes());
+        hasher.update(&size[1].to_le_bytes());
+        let bytes_len =
+            u64::try_from(texture.bytes().len()).expect("validated texture bytes fit u64");
+        hasher.update(&bytes_len.to_le_bytes());
+        hasher.update(texture.digest.as_bytes());
+    }
+    hasher.finalize()
 }
 
 pub fn validate_shader(source: &str) -> Result<ShaderProgram, String> {
@@ -1067,10 +1165,7 @@ fn decode_textures(
     let mut textures = Vec::with_capacity(encoded.len());
     for slot in encoded {
         let Some((path, bytes)) = slot else {
-            textures.push(ShaderTexture {
-                size: [1, 1],
-                bytes: Arc::from([0u8; 4]),
-            });
+            textures.push(ShaderTexture::new([1, 1], Arc::from([0u8; 4])));
             continue;
         };
         let size = imagesize::blob_size(&bytes).map_err(|e| e.to_string())?;
@@ -1100,10 +1195,10 @@ fn decode_textures(
         if decoded.width() != size.width as u32 || decoded.height() != size.height as u32 {
             return Err("texture dimensions changed during decoding".into());
         }
-        textures.push(ShaderTexture {
-            size: [decoded.width(), decoded.height()],
-            bytes: decoded.into_raw().into(),
-        });
+        textures.push(ShaderTexture::new(
+            [decoded.width(), decoded.height()],
+            decoded.into_raw().into(),
+        ));
     }
     Ok(textures)
 }
@@ -1150,9 +1245,9 @@ fn load_program_cached(
         let mut cache = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(program) = cache.get(&key) {
             *texture_bytes += program
-                .textures
+                .textures()
                 .iter()
-                .map(|t| t.bytes.len())
+                .map(|t| t.bytes().len())
                 .sum::<usize>();
             if *texture_bytes > MAX_DECODED_TEXTURE_BYTES {
                 return Err((
@@ -1167,36 +1262,16 @@ fn load_program_cached(
             return Ok(program);
         }
     }
-    let (stored_source, cost, inputs) = validate_program_parts(source, input)
+    let (stored_source, compile_cost, inputs) = validate_program_parts(source, input)
         .map_err(|e| (Some(path.clone()), format!("{path}: {e}")))?;
     let textures = decode_textures(kind, encoded_textures, texture_bytes).map_err(|e| (None, e))?;
-    let hash = {
-        let mut h = blake3::Hasher::new();
-        match input {
-            ProgramInput::Effect => {
-                h.update(stored_source.as_bytes());
-                h.update(&SHADER_ABI.to_le_bytes());
-            }
-            ProgramInput::Material(material_abi) => {
-                h.update(b"material\0");
-                h.update(material_abi.as_bytes());
-                h.update(stored_source.as_bytes());
-            }
-        }
-        for texture in &textures {
-            h.update(&texture.size[0].to_le_bytes());
-            h.update(&texture.size[1].to_le_bytes());
-            h.update(&texture.bytes);
-        }
-        h.finalize().to_hex().to_string()
-    };
-    let program = Arc::new(ShaderProgram {
-        hash,
-        source: stored_source,
+    let program = Arc::new(ShaderProgram::from_validated(
+        input,
+        stored_source,
         textures,
-        cost: cost as u32,
+        compile_cost,
         inputs,
-    });
+    ));
     let mut cache = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
     cache.insert(key, &program);
     Ok(program)
@@ -1208,19 +1283,12 @@ fn read_texture_file(files: &dyn SkinFiles, path: &str) -> Result<(String, Vec<u
     Ok((path, bytes))
 }
 
-/// Narrow input describing a skin's responsive layout shader usages.
-pub struct ShaderLayoutUsage<'a> {
-    pub effects: Option<&'a [ShaderEffect]>,
-    pub decor_shaders: Option<Vec<&'a str>>,
-}
-
 /// Narrow input for validating and compiling a skin's effect shaders.
 pub struct LoadShadersInput<'a> {
     pub schema: u32,
     pub shaders: &'a BTreeMap<String, ShaderSpec>,
-    pub dialogue_effects: &'a [ShaderEffect],
-    pub dialogue_decor_shaders: Vec<&'a str>,
-    pub responsive_layouts: Vec<ShaderLayoutUsage<'a>>,
+    /// The shaders the skin draws as dialogue artwork.
+    pub artwork: BTreeSet<String>,
     pub param_kinds: &'a BTreeMap<String, ShaderParamKind>,
 }
 
@@ -1237,35 +1305,11 @@ pub fn load_shaders(
     out: &mut Vec<SkinDiagnostic>,
 ) -> BTreeMap<String, Arc<ShaderProgram>> {
     let mut errors = vec![];
-    if (!input.shaders.is_empty()
-        || !input.dialogue_effects.is_empty()
-        || !input.dialogue_decor_shaders.is_empty())
-        && input.schema != SKIN_SCHEMA
-    {
+    if !input.shaders.is_empty() && input.schema != SKIN_SCHEMA {
         errors.push((
             "meta.schema".to_owned(),
             "WGSL effects require the current schema".to_owned(),
         ));
-    }
-    let instances = input.dialogue_effects.len() + input.dialogue_decor_shaders.len();
-    if instances > 4 {
-        errors.push((
-            "dialogue.shader_effects".into(),
-            "at most four shader instances per box".into(),
-        ));
-    }
-    for layout in &input.responsive_layouts {
-        let effects_len = layout.effects.unwrap_or(input.dialogue_effects).len();
-        let decor_len = layout
-            .decor_shaders
-            .as_ref()
-            .map_or(input.dialogue_decor_shaders.len(), Vec::len);
-        if effects_len + decor_len > 4 {
-            errors.push((
-                "dialogue.responsive".into(),
-                "at most four shader instances per layout".into(),
-            ));
-        }
     }
     if input.shaders.len() > 16 {
         errors.push((
@@ -1330,39 +1374,15 @@ pub fn load_shaders(
             Err((src, e)) => error_diags.push(wgsl_diagnostic(format!("shaders.{id}"), src, e)),
         }
     }
-    for id in input
-        .dialogue_effects
-        .iter()
-        .map(|e| e.shader.as_str())
-        .chain(input.dialogue_decor_shaders.iter().copied())
-        .chain(input.responsive_layouts.iter().flat_map(|l| {
-            l.effects
-                .into_iter()
-                .flatten()
-                .map(|e| e.shader.as_str())
-                .chain(l.decor_shaders.iter().flatten().copied())
-        }))
-    {
-        if !input.shaders.contains_key(id) {
-            errors.push((
-                "dialogue.shader_effects".into(),
-                format!("unknown shader `{id}`"),
-            ));
-        }
-    }
     for (id, spec) in input.shaders {
-        let artwork = input
-            .dialogue_effects
-            .iter()
-            .any(|e| &e.shader == id && e.target == ShaderTarget::Artwork);
-        if spec.owns_continue && !artwork {
+        if spec.owns_continue && !input.artwork.contains(id) {
             out.push(SkinDiagnostic::warning(
                 format!("shaders.{id}.owns_continue"),
                 "only an artwork shader can own the continue indicator",
             ));
         }
         let always = spec.active.is_empty() || spec.active.contains(&ShaderActive::Always);
-        let inputs = programs.get(id).map_or(u32::MAX, |p| p.inputs);
+        let inputs = programs.get(id).map_or(u32::MAX, |p| p.inputs());
         if spec.animated && inputs & (INPUT_PHASE | INPUT_EVENTS) == 0 {
             out.push(SkinDiagnostic::warning(
                 format!("shaders.{id}.animated"),
@@ -1378,11 +1398,6 @@ pub fn load_shaders(
         }
     }
     out.extend(error_diags);
-    out.extend(
-        errors
-            .into_iter()
-            .map(|(field, message)| SkinDiagnostic::error(field, message)),
-    );
     programs
 }
 
@@ -1479,8 +1494,10 @@ fn material_sample1(uv: vec2<f32>) -> vec4<f32> { return vec4(0.); }
         let b = validate_shader(OK).unwrap();
         assert_eq!(a, b);
         assert_ne!(
-            a.hash,
-            validate_shader(&OK.replace("i.seed", "0.5")).unwrap().hash
+            a.hash(),
+            validate_shader(&OK.replace("i.seed", "0.5"))
+                .unwrap()
+                .hash()
         );
         assert!(
             validate_shader("fn effect(i: EffectInput) -> vec4<f32> { return sample0(i.uv); }")
@@ -1557,7 +1574,11 @@ fn material_sample1(uv: vec2<f32>) -> vec4<f32> { return vec4(0.); }
             "fn effect(i:EffectInput)->vec4<f32>{{return vec4({short});}}"
         ))
         .unwrap();
-        assert!(program.cost > 40, "{}", program.cost);
+        assert!(
+            program.compile_cost().expanded_cost() > 40,
+            "{}",
+            program.compile_cost().expanded_cost()
+        );
         let mut nested = "return vec4(1.);".to_owned();
         for _ in 0..MAX_BLOCK_DEPTH + 2 {
             nested = format!("if i.uv.x > 0. {{ {nested} }}");

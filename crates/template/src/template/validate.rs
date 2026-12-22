@@ -13,6 +13,7 @@ use nanatype_pkg::{SkinDiagnostic, clean_resource_path, valid_id};
 use super::ir::{
     ImageSource, KitPropValue, NodeLayout, SizeSpec, TemplateNode, TemplateNodeKind, TemplateSpec,
 };
+use super::parts::build_template_part_contract;
 use super::{MAX_CONDITION_DEPTH, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES};
 
 /// Validate a template identifier, accepting either unslashed IDs (e.g.
@@ -106,6 +107,22 @@ fn validate_template_inner(
         skin_params,
     };
     validate_tree(&format!("{prefix}.root"), &spec.root, &ctx, out);
+    validate_template_parts(id, &spec.root, &spec.parts, &prefix, out);
+}
+
+fn validate_template_parts(
+    effective_id: &str,
+    root: &TemplateNode,
+    parts: &[crate::template::TemplatePartExport],
+    prefix: &str,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    if let Err(error) = build_template_part_contract(effective_id, root, parts) {
+        out.push(SkinDiagnostic::error(
+            format!("{prefix}.parts"),
+            error.to_string(),
+        ));
+    }
 }
 
 struct ValidationCtx<'a> {

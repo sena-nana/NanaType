@@ -288,6 +288,24 @@ pub static SKIN_TEMPLATE_INCOMPATIBLE: EventDescriptor = EventDescriptor::new(
     Severity::Warn,
     &[],
 );
+/// A skin stylesheet could not bind to a late-installed external template
+/// contract, for example because that template references a missing part.
+pub static SKIN_STYLE_REBIND_FAILED: EventDescriptor = EventDescriptor::new(
+    APP,
+    109,
+    "app.skin_style_rebind_failed",
+    Severity::Warn,
+    &[],
+);
+/// A concrete scene exceeded the compiled stylesheet's shader/material
+/// instance, layer, or pass budget and therefore skipped GPU effects.
+pub static SKIN_STYLE_SHADER_BUDGET: EventDescriptor = EventDescriptor::new(
+    APP,
+    110,
+    "app.skin_style_shader_budget",
+    Severity::Warn,
+    &[],
+);
 pub static BACKGROUND_UNAVAILABLE: EventDescriptor =
     EventDescriptor::new(APP, 108, "app.background_unavailable", Severity::Error, &[]);
 
@@ -363,6 +381,8 @@ pub static EVENTS: &[&EventDescriptor] = &[
     &SHADER_GUARD_FAILED,
     &SHADER_DISABLED,
     &SKIN_TEMPLATE_INCOMPATIBLE,
+    &SKIN_STYLE_REBIND_FAILED,
+    &SKIN_STYLE_SHADER_BUDGET,
     &BACKGROUND_UNAVAILABLE,
     &SETTINGS_LOADED,
     &SETTINGS_QUARANTINED,

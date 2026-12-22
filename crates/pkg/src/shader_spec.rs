@@ -6,8 +6,15 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum ShaderTarget {
     #[default]
+    Fill,
+    /// Deprecated TOML spelling retained until the built-in manifests are
+    /// migrated to `skin.ntcss`; new styles use `fill`.
     Background,
     Border,
+    /// Foreground effect clipped to the part, without hit-testing.
+    Overlay,
+    /// Coverage/reveal mask for the part.
+    Mask,
     /// Complete, skin-owned artwork inside the dialogue canvas. Unlike an
     /// overlay, its silhouette is defined by the shader rather than the frame.
     Artwork,

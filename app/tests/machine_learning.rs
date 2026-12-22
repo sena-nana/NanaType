@@ -365,7 +365,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
                 }
                 assert!(
                     !purple(x, y),
-                    "{w}x{h}: a network node overlaps the name rail"
+                    "{w}x{h}: a network node overlaps the name rail at {x},{y}: {b:?}"
                 );
             }
         }

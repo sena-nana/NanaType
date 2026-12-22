@@ -98,10 +98,81 @@ pub fn register_with_nana_ui(
     Ok((scope, family))
 }
 
+/// Register every `@font-face` URL from `skin.ntcss` with NanaUI's process
+/// font system. Package bytes become self-contained `data:` URLs so NanaUI's
+/// normal 8 MiB per-face and 16 MiB total guards remain authoritative.
+pub fn ingest_stylesheet_fonts(loaded: &nanatype_skin::LoadedSkin) -> usize {
+    let specs = stylesheet_font_face_specs(loaded);
+    if specs.is_empty() {
+        0
+    } else {
+        nana_ui::ingest_host_font_faces(&specs)
+    }
+}
+
+pub fn stylesheet_font_face_specs(
+    loaded: &nanatype_skin::LoadedSkin,
+) -> Vec<nana_ui::HostFontFaceSpec> {
+    let style = &loaded.skin.style;
+    let refs = style.compiled.resource_refs();
+    let mut specs = Vec::new();
+    for face in style.compiled.font_faces() {
+        let mut urls = Vec::new();
+        for source in &face.sources {
+            let Some(href) = source.as_url() else {
+                continue;
+            };
+            let Some(index) = refs.iter().position(|resource| {
+                resource.kind == nanatype_style::StyleResourceKind::Font
+                    && resource.path.as_ref() == href
+            }) else {
+                continue;
+            };
+            let Some(path) = style.resource_paths.get(index) else {
+                continue;
+            };
+            let Ok(bytes) = loaded.files.read(path) else {
+                continue;
+            };
+            let mime = match path
+                .rsplit('.')
+                .next()
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
+                Some("woff2") => "font/woff2",
+                Some("woff") => "font/woff",
+                Some("otf") => "font/otf",
+                _ => "font/ttf",
+            };
+            urls.push(format!(
+                "data:{mime};base64,{}",
+                crate::assets::base64(&bytes)
+            ));
+        }
+        if urls.is_empty() {
+            continue;
+        }
+        specs.push(nana_ui::HostFontFaceSpec {
+            family: Some(face.family.clone()),
+            urls,
+            weight: face.weight,
+            weight_end: face.weight_end,
+            style: face.style.map(|style| match style {
+                nana_ui_core::FontStyleSpec::Normal => nana_ui::HostFontStyle::Normal,
+                nana_ui_core::FontStyleSpec::Italic => nana_ui::HostFontStyle::Italic,
+                nana_ui_core::FontStyleSpec::Oblique => nana_ui::HostFontStyle::Oblique,
+            }),
+        });
+    }
+    specs
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use super::*;
 
@@ -186,5 +257,45 @@ mod tests {
         // Selecting it again does not register a second copy.
         let errors = set.sync([NOTO], lookup, |_| panic!("registered twice"));
         assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn stylesheet_font_faces_become_package_bytes_data_urls() {
+        fn leak(value: String) -> &'static [u8] {
+            Box::leak(value.into_bytes().into_boxed_slice())
+        }
+        let package = leak(
+            "format = 1\nschema = 6\nid = \"test.fonts\"\nversion = \"1.0.0\"\nmin_app = \"1.0.0\"\ncapabilities = [\"skin\"]\n".into(),
+        );
+        let css = leak(
+            r#"
+@font-face {
+  font-family: "Packaged Face";
+  src: url("fonts/face.ttf");
+  font-weight: 400 700;
+}
+"#
+            .into(),
+        );
+        let files: Arc<dyn nanatype_pkg::SkinFiles> = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            ("package.toml", package),
+            ("skin.ntcss", css),
+            ("fonts/face.ttf", nana_ui::UI_FONT_REGULAR),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .unwrap();
+        let specs = stylesheet_font_face_specs(&loaded);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].family.as_deref(), Some("Packaged Face"));
+        assert_eq!(
+            (specs[0].weight, specs[0].weight_end),
+            (Some(400), Some(700))
+        );
+        assert!(specs[0].urls[0].starts_with("data:font/ttf;base64,"));
     }
 }

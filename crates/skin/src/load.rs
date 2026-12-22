@@ -8,7 +8,7 @@
 //! - **Stage 3 (`PreparedSkin`)**: Compiles Vue templates, validates values/files/pipelines,
 //!   and prepares GPU shader/material payloads into [`PreparedSkin`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use toml::{Table, Value};
@@ -18,12 +18,13 @@ use crate::lower::{SkinLoweringOptions, lower_table};
 use crate::manifest::{FileKind, SKIN_SCHEMA, Skin};
 use crate::prepared::PreparedSkin;
 use crate::raw::parse_raw_manifest;
+use crate::style::{LoadedStyle, SKIN_STYLE_FILE};
 pub use nanatype_pkg::{
     DiagnosticTarget, LayeredFiles, MANIFEST, Severity, SkinDiagnostic, SkinOrigin, deep_merge,
 };
-use nanatype_pkg::{FileError, SkinFiles, read_package_meta, read_skin_table};
-use nanatype_template::{check_borders, check_decor, check_shape, in_range};
-use nanatype_wgsl::{LoadMaterialsInput, LoadShadersInput, ShaderLayoutUsage, ShaderParamKind};
+use nanatype_pkg::{FileError, PackageCapability, SkinFiles, read_package_meta, read_skin_table};
+use nanatype_template::in_range;
+use nanatype_wgsl::{LoadMaterialsInput, LoadShadersInput, ShaderParamKind};
 
 pub const MAX_IMAGE_SIDE: usize = 8192;
 const MAX_BASE_DEPTH: usize = 8;
@@ -48,7 +49,7 @@ impl BaseResolver for () {
 }
 
 /// The specs a responsive layout overrides field by field.
-const LAYOUT_SPECS: [&str; 4] = ["box", "nameplate", "portrait", "continue"];
+const LAYOUT_SPECS: [&str; 3] = ["nameplate", "portrait", "continue"];
 
 /// Every layout table under `dialogue.responsive`.
 fn responsive_layouts(dialogue: &mut Table) -> Vec<&mut Table> {
@@ -164,26 +165,20 @@ fn standalone_manifest_inner(
     include_meta: bool,
 ) -> Result<Table, toml::ser::Error> {
     fn prune(table: &mut Table, defaults: &Table, path_depth: usize, preserve_empty_arrays: bool) {
-        let has_surface_override = table.contains_key("surface");
         let has_inherits = table.contains_key("inherits");
         table.retain(|key, value| {
             if path_depth == 0
                 && matches!(
                     key,
-                    "components"
-                        | "params"
+                    "params"
                         | "param_groups"
                         | "presets"
                         | "param_checks"
                         | "shaders"
                         | "materials"
                         | "pipelines"
-                        | "skin"
                 )
             {
-                return true;
-            }
-            if has_surface_override && key != "margin" && key != "width_fraction" {
                 return true;
             }
             if (has_inherits || preserve_empty_arrays)
@@ -215,7 +210,7 @@ fn standalone_manifest_inner(
     let Value::Table(mut table) = Value::try_from(&resolved)? else {
         unreachable!()
     };
-    if !prepared.has_explicit_design_system {
+    if !prepared.has_explicit_design_system() {
         table.remove("design_system");
     } else if let Some(raw) = &prepared.raw_table {
         // Preserve `surfaces.*.inherits` declarations instead of expanding inherited fields.
@@ -242,43 +237,6 @@ fn standalone_manifest_inner(
             }
         }
     }
-    if let Some(raw) = &prepared.raw_table
-        && let Some(components) = raw.get("components")
-    {
-        table.insert("components".into(), components.clone());
-    }
-    if let Some(kit) = table.remove("skin_kit") {
-        let mut skin_tbl = Table::new();
-        skin_tbl.insert("kit".into(), kit);
-        table.insert("skin".into(), Value::Table(skin_tbl));
-    }
-    // Preserve inherited `[skin.kit]` imports when detaching from `meta.base`.
-    if !prepared.inherited_kit_imports.is_empty() {
-        let mut merged_imports: Vec<crate::KitComponent> =
-            prepared.inherited_kit_imports.iter().copied().collect();
-        let mut version = crate::SKIN_KIT_VERSION;
-        let mut import_from = None;
-        if let Some(cfg) = &prepared.skin_kit {
-            version = cfg.version;
-            import_from = cfg.import_from.clone();
-            for &comp in &cfg.import {
-                if !merged_imports.contains(&comp) {
-                    merged_imports.push(comp);
-                }
-            }
-        }
-        let combined = crate::SkinKitConfig {
-            version,
-            import_from,
-            import: merged_imports,
-        };
-        if let Ok(kit_val) = Value::try_from(&combined) {
-            let mut skin_tbl = Table::new();
-            skin_tbl.insert("kit".into(), kit_val);
-            table.insert("skin".into(), Value::Table(skin_tbl));
-        }
-    }
-
     crate::params::restore_placeholders(&mut table, &prepared.param_sites);
     if !include_meta {
         table.remove("meta");
@@ -310,15 +268,7 @@ pub fn load(
     resolver: &dyn BaseResolver,
     app_version: &str,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
-    load_impl(
-        files,
-        origin,
-        resolver,
-        app_version,
-        true,
-        true,
-        &mut BTreeSet::new(),
-    )
+    load_impl(files, origin, resolver, app_version, true, true)
 }
 
 /// Defer GPU program compilation/texture decoding until selection.
@@ -330,34 +280,7 @@ pub(crate) fn load_preview(
     app_version: &str,
     validate_assets: bool,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
-    load_impl(
-        files,
-        origin,
-        resolver,
-        app_version,
-        false,
-        validate_assets,
-        &mut BTreeSet::new(),
-    )
-}
-
-/// Single-pipeline recursive entry used by `[skin.kit].import_from = "<skin_id>"`.
-pub(crate) fn load_for_kit_import(
-    files: Arc<dyn SkinFiles>,
-    resolver: &dyn BaseResolver,
-    app_version: &str,
-    visited: &mut BTreeSet<String>,
-) -> Result<Arc<PreparedSkin>, Vec<SkinDiagnostic>> {
-    load_impl(
-        files,
-        SkinOrigin::Builtin,
-        resolver,
-        app_version,
-        false,
-        false,
-        visited,
-    )
-    .map(|loaded| loaded.skin)
+    load_impl(files, origin, resolver, app_version, false, validate_assets)
 }
 
 fn load_impl(
@@ -367,9 +290,12 @@ fn load_impl(
     app_version: &str,
     prepare_shaders: bool,
     validate_assets: bool,
-    kit_visited: &mut BTreeSet<String>,
 ) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
-    let raw = read_skin_table(&*files).map_err(|d| vec![d])?;
+    let raw = if files.exists(MANIFEST) {
+        read_skin_table(&*files).map_err(|d| vec![d])?
+    } else {
+        Table::new()
+    };
     let own_meta = read_package_meta(&*files).map_err(|d| vec![d])?;
     let mut diagnostics = Vec::new();
 
@@ -451,10 +377,7 @@ fn load_impl(
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         return Err(diagnostics);
     }
-
-    // Validate `[skin.kit]` and `[components.*]` keys early for clean field-targeted diagnostics.
-    let parsed_skin_kit = crate::skin_kit::extract_skin_kit_table(&substituted, &mut diagnostics);
-    crate::skin_kit::validate_components_keys(&substituted, &mut diagnostics);
+    let style_sources = crate::style::load_style_sources(&chain, &layers, &mut diagnostics);
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         return Err(diagnostics);
     }
@@ -473,25 +396,11 @@ fn load_impl(
         return Err(vec![diag]);
     }
 
-    // Resolve external/inherited `[skin.kit]` dependencies via the single loader path.
-    let (inherited_kit_imports, external_kit_imports) = crate::skin_kit::resolve_kit_dependencies(
-        &own_meta.id,
-        parsed_skin_kit.as_ref(),
-        &chain,
-        resolver,
-        app_version,
-        kit_visited,
-        &mut diagnostics,
-    );
-
-    // --- Stage 2: Pure lowering into Skin + DesignSystem + provided_components ---
+    // --- Stage 2: Pure lowering into Skin + DesignSystem ---
     let lowered = match lower_table(
         &merged,
         &param_sites,
         &default_params,
-        parsed_skin_kit,
-        &inherited_kit_imports,
-        &external_kit_imports,
         &SkinLoweringOptions::default(),
         &mut diagnostics,
     ) {
@@ -511,23 +420,28 @@ fn load_impl(
     };
 
     // --- Stage 3: Assemble PreparedSkin, load templates, validate, prepare GPU ---
+    let has_template_capability = nanatype_pkg::PackageManifest::read(&*files)
+        .is_ok_and(|package| package.capabilities.contains(&PackageCapability::Template));
     let mut prepared = PreparedSkin {
         skin: lowered.skin,
         raw_table: Some(Arc::new(merged)),
         param_sites,
         param_values: Arc::new(default_params),
-        has_explicit_design_system: lowered.has_explicit_design_system,
+        authored_design_system: lowered.design_system.map(Arc::new),
         shader_programs: BTreeMap::new(),
         material_programs: BTreeMap::new(),
         material_bindings: BTreeMap::new(),
         templates: BTreeMap::new(),
-        provided_components: Arc::new(lowered.provided_components),
-        external_kit_imports: Arc::new(external_kit_imports),
-        inherited_kit_imports: Arc::from(inherited_kit_imports),
-        decor_indices: Vec::new(),
-        decor_scale: lowered.decor_scale,
-        name_scale: lowered.name_scale,
-        speaker_decor_hidden: lowered.speaker_decor_hidden,
+        style: LoadedStyle {
+            sources: style_sources.into(),
+            ..LoadedStyle::default()
+        },
+        part_registry: Arc::new(nanatype_style::PartRegistry::builtin()),
+        shader_plan: None,
+        decor_scale: None,
+        name_scale: None,
+        speaker_decor_hidden: false,
+        personalization: Arc::default(),
     };
 
     let files: Arc<dyn SkinFiles> = if layers.len() == 1 {
@@ -535,7 +449,86 @@ fn load_impl(
     } else {
         Arc::new(LayeredFiles::new(layers))
     };
-    crate::template::load_vue_templates_into(&*files, &mut prepared.templates, &mut diagnostics);
+    if has_template_capability {
+        crate::template::load_vue_templates_into_for(
+            &*files,
+            Some(&own_meta.id),
+            &mut prepared.templates,
+            &mut diagnostics,
+        );
+    } else {
+        crate::template::load_vue_templates_into(
+            &*files,
+            &mut prepared.templates,
+            &mut diagnostics,
+        );
+    }
+    {
+        let registry = Arc::make_mut(&mut prepared.part_registry);
+        for (id, template) in &prepared.templates {
+            let canonical_id = template
+                .overrides
+                .as_deref()
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    if template.id.is_empty() {
+                        id.clone()
+                    } else {
+                        template.id.clone()
+                    }
+                });
+            if let Some(target) = template.overrides.as_deref()
+                && let Some(base) = nanatype_template::builtin_templates().get(target)
+            {
+                let base_contract = base.template_part_contract_for_id(target);
+                let override_contract = template.template_part_contract_for_id(target);
+                if let (Ok(base_contract), Ok(override_contract)) =
+                    (base_contract, override_contract)
+                {
+                    for base_part in &base_contract.parts {
+                        let preserved = override_contract
+                            .parts
+                            .iter()
+                            .find(|part| part.id.name == base_part.id.name)
+                            .is_some_and(|part| base_part.is_compatible_with(part));
+                        if !preserved {
+                            diagnostics.push(SkinDiagnostic::error(
+                                format!("templates.{id}.overrides.parts"),
+                                format!(
+                                    "override must preserve public part `{}` and its semantics",
+                                    base_part.id.name
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Err(error) = template.register_template_parts_for_id(&canonical_id, registry) {
+                diagnostics.push(SkinDiagnostic::error(
+                    format!("templates.{id}.parts"),
+                    error.to_string(),
+                ));
+            }
+        }
+        for (id, template) in nanatype_template::builtin_templates() {
+            if registry.template_contract(id).is_some() {
+                continue;
+            }
+            if let Err(error) = template.register_template_parts_for_id(id, registry) {
+                diagnostics.push(SkinDiagnostic::error(
+                    format!("templates.{id}.parts"),
+                    error.to_string(),
+                ));
+            }
+        }
+    }
+    if prepared.style.sources.is_empty() {
+        diagnostics.push(SkinDiagnostic::error(
+            SKIN_STYLE_FILE,
+            format!("a skin draws from `{SKIN_STYLE_FILE}`, and this package has none"),
+        ));
+    }
+    diagnostics.extend(prepared.rebuild_style());
     validate_values(&prepared, app_version, &mut diagnostics);
     if validate_assets {
         validate_files(&prepared, &*files, &mut diagnostics);
@@ -544,6 +537,7 @@ fn load_impl(
     diagnostics.extend(crate::pipeline::validate(&prepared, crate::PROCESSORS));
     if prepare_shaders {
         prepare_gpu(&mut prepared, &*files, true, &mut diagnostics);
+        diagnostics.extend(prepared.rebuild_style_shader_plan());
     }
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         diagnostics.sort_by_key(|d| std::cmp::Reverse(d.severity));
@@ -612,32 +606,17 @@ pub(crate) fn validate_values(
             }
         }
         for layout in spec.layouts() {
-            if layout.padding.is_some_and(|p| !p.all_in_range(0.0, 4096.0)) {
-                out.push(SkinDiagnostic::error(
-                    "dialogue.responsive.padding",
-                    "must be finite and within 0–4096",
-                ));
-            }
             let mut v = d.clone();
             v.responsive = None;
             layout.apply_to(&mut v);
-            if !in_range(v.nameplate.size, 4.0, 400.0)
-                || !in_range(v.continue_.size, 4.0, 400.0)
-                || !in_range(v.box_.width_fraction, 0.1, 1.0)
-                || v.nameplate
-                    .offset
-                    .iter()
-                    .chain(v.portrait.offset.iter())
-                    .any(|v| !in_range(*v, -4096.0, 4096.0))
-                || v.nameplate
-                    .padding
-                    .iter()
-                    .any(|v| !in_range(*v, 0.0, 1024.0))
-                || v.portrait.size.iter().any(|v| !in_range(*v, 0.0, 4096.0))
+            if v.nameplate
+                .offset
+                .iter()
+                .any(|v| !in_range(*v, -4096.0, 4096.0))
             {
                 out.push(SkinDiagnostic::error(
                     "dialogue.responsive",
-                    "invalid label, portrait or box dimensions",
+                    "invalid name plate offset",
                 ));
             }
             validate_dialogue_shapes(&v, out);
@@ -651,28 +630,6 @@ pub(crate) fn validate_values(
     }
     if !in_range(d.overscan, 0.0, 256.0) {
         out.push(SkinDiagnostic::error("dialogue.overscan", "must be 0–256"));
-    }
-    for (field, size) in [
-        ("dialogue.text.size", d.text.size),
-        ("dialogue.nameplate.size", d.nameplate.size),
-        ("history.text.size", skin.history.text.size),
-        ("history.name_size", skin.history.name_size),
-    ] {
-        if !in_range(size, 4.0, 400.0) {
-            out.push(SkinDiagnostic::error(field, "font size must be 4–400"));
-        }
-    }
-    if !in_range(d.text.line_height, 0.8, 4.0) {
-        out.push(SkinDiagnostic::error(
-            "dialogue.text.line_height",
-            "must be 0.8–4",
-        ));
-    }
-    if !in_range(d.box_.width_fraction, 0.1, 1.0) {
-        out.push(SkinDiagnostic::error(
-            "dialogue.box.width_fraction",
-            "must be 0.1–1",
-        ));
     }
     if d.reveal.base_ms == 0 || d.reveal.base_ms > 2000 {
         out.push(SkinDiagnostic::error(
@@ -749,14 +706,6 @@ pub(crate) fn validate_values(
     validate_shapes(skin, out);
 
     skin.design_system.validate(out);
-    for (comp, style) in prepared.provided_components.iter() {
-        nanatype_template::skin_kit::validate_component_style(*comp, style, out);
-    }
-    for (comp, style) in &skin.components {
-        if !prepared.provided_components.contains_key(comp) {
-            nanatype_template::skin_kit::validate_component_style(*comp, style, out);
-        }
-    }
     if prepared.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
         out.push(SkinDiagnostic::error(
             "templates",
@@ -922,33 +871,10 @@ pub(crate) fn prepare_gpu(
             (id.clone(), kind)
         })
         .collect();
-    let dialogue_decor_shaders: Vec<&str> = skin
-        .dialogue
-        .decor
-        .iter()
-        .filter_map(|d| d.shader.as_deref())
-        .collect();
-    let responsive_layouts: Vec<ShaderLayoutUsage<'_>> = skin
-        .dialogue
-        .responsive
-        .as_ref()
-        .into_iter()
-        .flat_map(|r| &r.rules)
-        .map(|rule| ShaderLayoutUsage {
-            effects: rule.layout.shader_effects.as_deref(),
-            decor_shaders: rule
-                .layout
-                .decor
-                .as_ref()
-                .map(|decor| decor.iter().filter_map(|d| d.shader.as_deref()).collect()),
-        })
-        .collect();
     let shader_input = LoadShadersInput {
         schema: skin.meta.schema,
         shaders: &skin.shaders,
-        dialogue_effects: &skin.dialogue.shader_effects,
-        dialogue_decor_shaders,
-        responsive_layouts,
+        artwork: prepared.dialogue_artwork_shaders(),
         param_kinds: &param_kinds,
     };
     let references: Vec<(String, &str)> = prepared
@@ -973,34 +899,7 @@ pub(crate) fn prepare_gpu(
 }
 
 fn validate_dialogue_shapes(d: &crate::manifest::Dialogue, out: &mut Vec<SkinDiagnostic>) {
-    let b = &d.box_;
-    check_shape(
-        "dialogue.box",
-        &b.shape,
-        b.radius,
-        b.border_width,
-        &b.shape.shadows,
-        out,
-    );
-    if !b.margin.all_in_range(0.0, 1024.0)
-        || b.margin.horizontal() >= d.region[0]
-        || b.margin.vertical() >= d.region[1]
-    {
-        out.push(SkinDiagnostic::error(
-            "dialogue.box.margin",
-            "margins must be 0–1024 and leave room for the box",
-        ));
-    }
-
     let p = &d.nameplate;
-    check_shape(
-        "dialogue.nameplate",
-        &p.shape,
-        p.radius,
-        p.border_width,
-        &p.shape.shadows,
-        out,
-    );
     if !in_range(p.rotate, -360.0, 360.0) {
         out.push(SkinDiagnostic::error(
             "dialogue.nameplate.rotate",
@@ -1046,8 +945,6 @@ fn validate_dialogue_shapes(d: &crate::manifest::Dialogue, out: &mut Vec<SkinDia
         ));
     }
 
-    check_decor("dialogue.decor", &d.decor, out);
-
     let c = &d.continue_;
     if !(1..=64).contains(&c.frames) {
         out.push(SkinDiagnostic::error(
@@ -1081,94 +978,27 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
     validate_dialogue_shapes(&skin.dialogue, out);
 
     let h = &skin.history;
-    if !h.padding.all_in_range(0.0, 1024.0)
-        || !h.margin.all_in_range(0.0, 1024.0)
-        || !in_range(h.row_padding, 0.0, 1024.0)
-        || !in_range(h.column_inset, 0.0, 1024.0)
-    {
+    if !in_range(h.column_inset, 0.0, 1024.0) {
         out.push(SkinDiagnostic::error(
-            "history.padding",
-            "window spacing must be finite and within 0–1024",
-        ));
-    }
-    check_shape(
-        "history.bubble",
-        &h.bubble.shape,
-        h.bubble.radius,
-        h.bubble.border_width,
-        &h.bubble.shape.shadows,
-        out,
-    );
-    if !h.bubble.padding.all_in_range(0.0, 1024.0) {
-        out.push(SkinDiagnostic::error(
-            "history.bubble.padding",
+            "history.column_inset",
             "must be 0–1024",
         ));
     }
-    if let Some(np) = &h.name_plate {
-        check_shape(
-            "history.name_plate",
-            &np.shape,
-            np.radius,
-            np.border_width,
-            &np.shape.shadows,
-            out,
-        );
-        if !np.padding.iter().all(|v| in_range(*v, 0.0, 1024.0)) {
-            out.push(SkinDiagnostic::error(
-                "history.name_plate.padding",
-                "must be 0–1024",
-            ));
-        }
-    }
-    check_borders("history.avatar.ring_width", [h.avatar.ring_width; 4], out);
     if !in_range(h.name_width, 0.0, 2048.0) {
         out.push(SkinDiagnostic::error(
             "history.name_width",
             "must be 0–2048",
         ));
     }
-    if !(100..=1000).contains(&h.name_weight) {
-        out.push(SkinDiagnostic::error(
-            "history.name_weight",
-            "must be 100–1000",
-        ));
-    }
-    if h.time_size.is_some_and(|s| !in_range(s, 4.0, 400.0)) {
-        out.push(SkinDiagnostic::error(
-            "history.time_size",
-            "font size must be 4–400",
-        ));
-    }
-    if let Some(p) = &h.panel {
-        check_shape(
-            "history.panel",
-            &p.shape,
-            p.radius,
-            p.border_width,
-            &p.shape.shadows,
-            out,
-        );
-        if !p.padding.all_in_range(0.0, 1024.0) || !p.margin.all_in_range(0.0, 1024.0) {
-            out.push(SkinDiagnostic::error(
-                "history.panel.padding",
-                "padding and margin must be 0–1024",
-            ));
-        }
-    }
-    if let Some(t) = &h.title
-        && (!in_range(t.size, 4.0, 400.0)
-            || !in_range(t.height, 0.0, 1024.0)
-            || !in_range(t.padding, 0.0, 1024.0)
-            || !(100..=1000).contains(&t.weight)
-            || t.text.chars().count() > 64)
+    if h.title
+        .as_ref()
+        .is_some_and(|t| t.text.chars().count() > 64)
     {
         out.push(SkinDiagnostic::error(
-            "history.title",
-            "size must be 4–400, height and padding 0–1024, weight 100–1000 and text at most 64 characters",
+            "history.title.text",
+            "at most 64 characters",
         ));
     }
-    check_decor("history.decor", &h.decor, out);
     if h.entrance_ms > 2000 {
         out.push(SkinDiagnostic::error(
             "history.entrance_ms",
@@ -1184,15 +1014,6 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
             "must contain {name} and be at most 32 characters",
         ));
     }
-    if h.separator
-        .as_ref()
-        .is_some_and(|s| !in_range(s.width, 0.0, 16.0) || !in_range(s.inset, 0.0, 1024.0))
-    {
-        out.push(SkinDiagnostic::error(
-            "history.separator",
-            "width must be 0–16 and inset 0–1024",
-        ));
-    }
     if h.recede
         .is_some_and(|r| !in_range(r.step, 0.0, 1.0) || !in_range(r.floor, 0.0, 1.0))
     {
@@ -1203,19 +1024,6 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
     }
     for (field, e) in h.event.iter().flat_map(crate::HistoryEvents::styles) {
         let f = |k: &str| format!("{field}.{k}");
-        check_shape(
-            field,
-            &e.shape,
-            e.radius.unwrap_or(0.0),
-            e.border_width.unwrap_or(0.0),
-            &e.shape.shadows,
-            out,
-        );
-        if e.padding
-            .is_some_and(|p| !p.iter().all(|v| in_range(*v, 0.0, 1024.0)))
-        {
-            out.push(SkinDiagnostic::error(f("padding"), "must be 0–1024"));
-        }
         if e.icon.as_ref().is_some_and(|i| i.chars().count() > 8) {
             out.push(SkinDiagnostic::error(f("icon"), "at most 8 characters"));
         }
@@ -1224,10 +1032,6 @@ fn validate_shapes(skin: &Skin, out: &mut Vec<SkinDiagnostic>) {
         }
         if e.text_scale.is_some_and(|v| !in_range(v, 0.3, 3.0)) {
             out.push(SkinDiagnostic::error(f("text_scale"), "must be 0.3–3"));
-        }
-        if let Some(b) = &e.badge {
-            nanatype_template::check_corners(&f("badge.radius"), [b.radius; 4], out);
-            check_borders(&f("badge.border_width"), [b.border_width; 4], out);
         }
     }
 

@@ -131,6 +131,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
             "user.forest",
             &Localized::new(),
             &TomlTable::new(),
+            &Default::default(),
         )
         .unwrap();
     std::fs::write(
@@ -252,9 +253,14 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
                 .clone()
                 .unwrap()
         });
-        let portrait = preview.resolve_dialogue((300., 1200.));
-        let effect = &portrait.dialogue.shader_effects[0];
-        assert!(preview.shader_programs.contains_key(&effect.shader));
+        let artwork = preview.dialogue_artwork_shaders();
+        assert!(!artwork.is_empty(), "{id}");
+        assert!(
+            artwork
+                .iter()
+                .all(|shader| preview.shader_programs.contains_key(shader)),
+            "{id}: {artwork:?}"
+        );
         assert!(Arc::ptr_eq(&ui.display.skin.get_untracked(), &active));
     }
     ui::prepare_skin_preview(ui, &registry, "nanatype.sakura", true).unwrap();

@@ -573,10 +573,10 @@ impl App {
                         .and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
                     self.session.lyrics.cached_cover_accent = art.accent;
                     self.session.lyrics.cached_cover_texture = art.texture.as_ref().map(|t| {
-                        Arc::new(nanatype_wgsl::ShaderTexture {
-                            size: t.size,
-                            bytes: Arc::clone(&t.bytes),
-                        })
+                        Arc::new(nanatype_wgsl::ShaderTexture::new(
+                            t.size,
+                            Arc::clone(&t.bytes),
+                        ))
                     });
                 }
             }

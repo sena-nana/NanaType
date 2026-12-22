@@ -15,7 +15,7 @@
 | `["template"]` | 純粋な宣言型シーンテンプレート | `templates/*.vue`。静的マクロだけなら Wasm は起動しない |
 | `["template", "script"]` | 実行時ロジック付きテンプレート | `templates/*.vue`。少なくとも 1 つの実行時 `<script setup>` を含む |
 | `["resources"]` | 画像・フォント・データなど | マニフェスト以外のリソースが 1 つ以上。データには `[data.<id>]` も必要 |
-| `["skin"]`（テンプレート同梱時は `template` または `script` も追加） | スキンパッケージ。独自テンプレートを同梱可能 | `skin.toml` と素材 |
+| `["skin"]`（テンプレート同梱時は `template` または `script` も追加） | スキンパッケージ。独自テンプレートを同梱可能 | `skin.ntcss`、任意の機能設定 `skin.toml`、素材 |
 | `["sounds"]` | サウンドパック | `sounds.toml` と音声ファイル |
 
 現在の形式は `format = 1`、`schema = 4` です。旧 `.ntskin`、旧 TOML テンプレート、Lua の `main.lua` は非対応です。

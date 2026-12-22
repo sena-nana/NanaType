@@ -10,6 +10,7 @@ members = [
     "crates/wgsl",
     "crates/template",
     "crates/skin",
+    "crates/style",
     "crates/settings",
     "crates/audio",
     "crates/speech",
@@ -42,6 +43,7 @@ nanatype-pkg = { path = "crates/pkg" }
 nanatype-wgsl = { path = "crates/wgsl" }
 nanatype-template = { path = "crates/template" }
 nanatype-skin = { path = "crates/skin", default-features = false }
+nanatype-style = { path = "crates/style" }
 nanatype-settings = { path = "crates/settings" }
 nanatype-audio = { path = "crates/audio" }
 nanatype-speech = { path = "crates/speech" }
@@ -56,6 +58,7 @@ nanatype-stickers = { path = "crates/stickers" }
 nanatype-lyrics = { path = "crates/lyrics" }
 nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false }
 nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8", default-features = false }
+nana-ui-css = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }
 nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }
 # The same source as nana-ui's, so both see one diagnostics runtime.
 nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "04c9cc879762eda82bcb3d54b3b84bed79e95fe8" }

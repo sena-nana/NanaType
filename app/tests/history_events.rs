@@ -156,8 +156,8 @@ fn every_builtin_skin_dresses_its_events() {
     }
 }
 
-/// The platform's colour appears only where a skin asks for it, and a skin
-/// without `[history.event]` draws an event exactly as it draws chat.
+/// A skin with neither compiled CSS nor `[history.event]` draws an event
+/// exactly as it draws chat.
 #[test]
 fn a_skin_without_event_styles_falls_back_to_the_message_row() {
     let base = common::skin("nanatype.livechat");
@@ -176,6 +176,7 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
 
     let mut plain = (*base).clone();
     plain.history.event = None;
+    plain.style = Default::default();
     let plain = Arc::new(plain);
     let fallback = render(plain.clone(), None, "livechat-fallback");
     assert_eq!(price_pixels(&fallback), 0);
@@ -201,4 +202,32 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
     session.flush().unwrap();
     let (_, chat) = session.screenshot_rgba().unwrap();
     assert!(chat == fallback, "an undressed event must look like chat");
+}
+
+/// Loose text is outlined against whatever the stream shows behind it; text on
+/// a plate of its own is not.
+#[test]
+fn only_text_without_a_plate_is_outlined() {
+    let count = |rgba: &[u8], of: fn(&[u8]) -> bool| {
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] > 200 && of(&p[..3]))
+            .count()
+    };
+    let halo = render(common::skin("nanatype.halo"), None, "halo-outline");
+    assert_eq!(
+        count(&halo, |rgb| rgb.iter().all(|v| *v < 16)),
+        0,
+        "white text on the member card has a black outline"
+    );
+    let void = render(
+        common::skin("nanatype.echo_void"),
+        None,
+        "echo-void-outline",
+    );
+    assert!(
+        count(&void, |rgb| rgb.iter().all(|v| *v > 240)) > 200,
+        "black text over the stream lost its white outline"
+    );
 }

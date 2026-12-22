@@ -135,12 +135,6 @@ pub struct Skin {
     /// Universal visual design system (`[design_system]`).
     #[serde(default, skip_serializing_if = "is_default_design_system")]
     pub design_system: Arc<crate::DesignSystem>,
-    /// Skin Kit v1 configuration (`[skin.kit]`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub skin_kit: Option<crate::SkinKitConfig>,
-    /// Explicit Skin Kit component overrides (`[components.<snake_case_name>]`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
 }
 
 impl Skin {
@@ -161,9 +155,6 @@ impl Skin {
         if include_design_system {
             refs.extend(self.design_system.material_references());
         }
-        for style in self.components.values() {
-            refs.extend(style.material_references());
-        }
         if let Some(name) = &self.dialogue.reveal.entrance.material {
             refs.push(("dialogue.reveal.entrance.material", name.as_str()));
         }
@@ -176,102 +167,7 @@ impl Skin {
         {
             refs.push(("dialogue.reveal.exit.material", name.as_str()));
         }
-        for (field, value) in [
-            ("dialogue.text.material", &self.dialogue.text.material),
-            ("history.text.material", &self.history.text.material),
-        ] {
-            if let Some(value) = value {
-                refs.push((field, value.as_str()));
-            }
-        }
-        let shapes = std::iter::once((
-            "dialogue.box.material",
-            "dialogue.box.border_material",
-            &self.dialogue.box_.shape,
-        ))
-        .chain(std::iter::once((
-            "dialogue.nameplate.material",
-            "dialogue.nameplate.border_material",
-            &self.dialogue.nameplate.shape,
-        )))
-        .chain(std::iter::once((
-            "history.bubble.material",
-            "history.bubble.border_material",
-            &self.history.bubble.shape,
-        )))
-        .chain(self.dialogue.decor.iter().map(|d| {
-            (
-                "dialogue.decor.material",
-                "dialogue.decor.border_material",
-                &d.shape,
-            )
-        }))
-        .chain(self.history.decor.iter().map(|d| {
-            (
-                "history.decor.material",
-                "history.decor.border_material",
-                &d.shape,
-            )
-        }))
-        .chain(self.history.name_plate.iter().map(|p| {
-            (
-                "history.name_plate.material",
-                "history.name_plate.border_material",
-                &p.shape,
-            )
-        }))
-        .chain(self.history.panel.iter().map(|p| {
-            (
-                "history.panel.material",
-                "history.panel.border_material",
-                &p.shape,
-            )
-        }))
-        .chain(
-            self.history
-                .event
-                .iter()
-                .flat_map(HistoryEvents::styles)
-                .map(|(_, style)| {
-                    (
-                        "history.event.material",
-                        "history.event.border_material",
-                        &style.shape,
-                    )
-                }),
-        );
-        for (fill, border, shape) in shapes {
-            if let Some(value) = &shape.material {
-                refs.push((fill, value.as_str()));
-            }
-            if let Some(value) = &shape.border_material {
-                refs.push((border, value.as_str()));
-            }
-        }
-        if let Some(responsive) = &self.dialogue.responsive {
-            for layout in responsive.layouts() {
-                let shapes = layout
-                    .box_
-                    .iter()
-                    .map(|v| &v.shape)
-                    .chain(layout.nameplate.iter().map(|v| &v.shape))
-                    .chain(layout.decor.iter().flatten().map(|v| &v.shape));
-                for shape in shapes {
-                    if let Some(v) = &shape.material {
-                        refs.push(("dialogue.responsive.material", v.as_str()));
-                    }
-                    if let Some(v) = &shape.border_material {
-                        refs.push(("dialogue.responsive.border_material", v.as_str()));
-                    }
-                }
-            }
-        }
         refs
-    }
-
-    /// Full authored dialogue artwork, either a static plate or a live effect.
-    pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue.has_artwork()
     }
 
     pub fn display_name(&self, locale: &str) -> String {
@@ -355,25 +251,6 @@ impl Skin {
                 out.push((field, p.as_str(), FileKind::Image));
             }
         }
-        for (field, slice) in [
-            ("dialogue.box.frame", &self.dialogue.box_.frame),
-            ("dialogue.nameplate.frame", &self.dialogue.nameplate.frame),
-            ("history.bubble.frame", &self.history.bubble.frame),
-        ] {
-            if let Some(s) = slice {
-                out.push((field, s.image.as_str(), FileKind::NineSlice(s.slice)));
-            }
-        }
-        for (field, decor) in [
-            ("dialogue.decor.image", &self.dialogue.decor),
-            ("history.decor.image", &self.history.decor),
-        ] {
-            for d in decor {
-                if let Some(image) = &d.image {
-                    out.push((field, image.as_str(), FileKind::Image));
-                }
-            }
-        }
         for path in self.dialogue.portrait.variants.values() {
             out.push(("dialogue.portrait.variants", path.as_str(), FileKind::Image));
         }
@@ -381,24 +258,6 @@ impl Skin {
             for layout in responsive.layouts() {
                 for p in layout.portrait.iter().flat_map(|p| p.variants.values()) {
                     out.push(("dialogue.responsive.portrait.variants", p, FileKind::Image));
-                }
-                for decor in layout.decor.iter().flatten() {
-                    if let Some(image) = &decor.image {
-                        out.push(("dialogue.responsive.decor.image", image, FileKind::Image));
-                    }
-                }
-                for frame in [
-                    layout.box_.as_ref().and_then(|v| v.frame.as_ref()),
-                    layout.nameplate.as_ref().and_then(|v| v.frame.as_ref()),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    out.push((
-                        "dialogue.responsive.frame",
-                        &frame.image,
-                        FileKind::NineSlice(frame.slice),
-                    ));
                 }
                 for image in [
                     layout.portrait.as_ref().and_then(|v| v.image.as_ref()),
@@ -444,9 +303,6 @@ impl Skin {
         }
         if include_design_system {
             out.extend(self.design_system.referenced_files());
-        }
-        for style in self.components.values() {
-            out.extend(style.referenced_files());
         }
         out
     }

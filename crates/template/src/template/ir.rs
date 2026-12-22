@@ -423,6 +423,10 @@ pub struct TemplateSpec {
     pub param_groups: BTreeMap<String, ParamGroup>,
     pub presets: BTreeMap<String, PresetSpec>,
     pub root: TemplateNode,
+    /// Explicit public part exports declared by static `part="name"`
+    /// attributes. The template `root` part is implicit and built into the
+    /// contract rather than stored here.
+    pub parts: Vec<crate::template::TemplatePartExport>,
     /// Skin Kit v1 components statically referenced by this template.
     pub used_components: Vec<KitComponent>,
     /// Binding namespaces statically referenced by this template.
@@ -521,6 +525,7 @@ impl Default for TemplateSpec {
                     children: Vec::new(),
                 },
             },
+            parts: Vec::new(),
             used_components: Vec::new(),
             used_namespaces: Vec::new(),
             used_state_keys: Vec::new(),

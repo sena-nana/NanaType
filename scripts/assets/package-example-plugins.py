@@ -1,9 +1,9 @@
-"""Build reproducible functional-plugin examples with the standard library."""
+"""Build reproducible example packages with the standard library."""
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 examples = Path(__file__).resolve().parents[2] / "docs/examples"
-for directory in sorted(examples.glob("*-plugin")):
+for directory in sorted(path.parent for path in examples.glob("*/package.toml")):
     target = directory.with_suffix(".ntpkg")
     with ZipFile(target, "w") as archive:
         for source in sorted(directory.rglob("*")):

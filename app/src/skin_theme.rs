@@ -97,65 +97,6 @@ pub fn with_overrides(skin: &PreparedSkin, o: &SkinOverrides) -> PreparedSkin {
     nanatype_skin::lower_skin(skin, &opts, env!("CARGO_PKG_VERSION")).0
 }
 
-/// Resolve dialogue layout for `size` via [`PreparedSkin::resolve_dialogue`] and apply
-/// user overrides once after layout selection, without cloning the full [`PreparedSkin`]
-/// or looping over `responsive.layouts_mut()`. The name plate's visibility and
-/// scale come from `skin`, which [`personalized`] gave its own skin's values.
-pub fn resolve_dialogue(
-    skin: &PreparedSkin,
-    size: (f32, f32),
-    o: &SkinOverrides,
-) -> nanatype_skin::ResolvedDialogue {
-    let mut resolved = skin.resolve_dialogue(size);
-    let single_line = skin.dialogue.overflow.unwrapped();
-    let nameplate_from_responsive = skin.dialogue.responsive.as_ref().is_some_and(|spec| {
-        if single_line {
-            return spec.single_line.nameplate.is_some();
-        }
-        let portrait = nanatype_skin::dialogue_is_portrait(skin, [size.0, size.1]);
-        let variant = if portrait {
-            &spec.portrait
-        } else {
-            &spec.landscape
-        };
-        variant.nameplate.is_some()
-            || spec.rules.iter().any(|rule| {
-                size.0 <= rule.max_width
-                    && size.1 <= rule.max_height
-                    && rule.portrait.is_none_or(|v| v == portrait)
-                    && rule.layout.nameplate.is_some()
-            })
-    });
-    let d = &mut resolved.dialogue;
-    if let Some(c) = o.palette.surface {
-        d.box_.color = c;
-        d.box_.shape.gradient = None;
-        d.box_.shape.material = None;
-        d.box_.frame = None;
-        d.shader_effects
-            .retain(|e| e.target != nanatype_pkg::ShaderTarget::Artwork);
-    }
-    if let Some(c) = o.palette.secondary {
-        d.nameplate.color = c;
-        d.nameplate.shape.gradient = None;
-    }
-    if let Some(c) = o.palette.accent {
-        d.continue_.color = c;
-    }
-    if skin.speaker_decor_hidden {
-        d.nameplate.visible = false;
-    }
-    if nameplate_from_responsive && let Some(k) = skin.name_scale {
-        nanatype_skin::scale_nameplate(&mut d.nameplate, k);
-    }
-    if single_line {
-        d.nameplate.visible = false;
-        d.portrait.visible = false;
-        d.reply.visible = false;
-    }
-    resolved
-}
-
 /// Resolve one skin's saved body settings without changing its source manifest.
 pub fn personalized(
     base: &PreparedSkin,
@@ -405,20 +346,8 @@ pub fn chroma(c: Rgba8) -> f32 {
 mod tests {
     #[test]
     fn name_plate_and_ornaments_scale_and_the_plate_hides() {
-        use nanatype_template::{DecorSpec, Edges, Len};
         let mut skin = nanatype_skin::PreparedSkin::default();
         skin.dialogue.nameplate.offset = [8.0, -12.0];
-        skin.dialogue.decor = vec![
-            DecorSpec {
-                size: [Len::Px(16.0), Len::Percent(10.0)],
-                offset: [4.0, 2.0],
-                ..Default::default()
-            },
-            DecorSpec {
-                inset: Some(Edges::all(1.0)),
-                ..Default::default()
-            },
-        ];
         let size = skin.dialogue.nameplate.size;
         let mut settings = nanatype_settings::Settings::default();
         settings.skin.personalizations.insert(
@@ -431,16 +360,13 @@ mod tests {
             },
         );
         let out = super::personalized(&skin, &settings, "test");
-        let plate = &out.dialogue.nameplate;
+        let plate = &out.resolve_dialogue((920.0, 220.0)).dialogue.nameplate;
         assert!(!plate.visible);
         assert!(out.speaker_decor_hidden);
         assert_eq!(plate.size, size * 2.0);
         assert_eq!(plate.offset, [16.0, -24.0]);
-        let decor = &out.dialogue.decor;
-        assert_eq!(decor[0].size, [Len::Px(8.0), Len::Percent(5.0)]);
-        assert_eq!(decor[0].offset, [2.0, 1.0]);
-        // One stretched along the box's edges keeps following the box.
-        assert_eq!(decor[1], skin.dialogue.decor[1]);
+        // `resolve_decor_list` applies it to what the stylesheet declares.
+        assert_eq!(out.decor_scale, Some(0.5));
         assert_eq!(super::with_overrides(&skin, &Default::default()), skin);
     }
 
@@ -479,8 +405,10 @@ mod tests {
         let skin = nanatype_skin::PreparedSkin::default();
         let mut settings = nanatype_settings::Settings::default();
         let plain = super::personalized(&skin, &settings, "test");
-        let mut p = nanatype_settings::SkinPersonalization::default();
-        p.font_family = Some("Consolas".into());
+        let mut p = nanatype_settings::SkinPersonalization {
+            font_family: Some("Consolas".into()),
+            ..Default::default()
+        };
         p.surface_mut(nanatype_settings::SURFACE_DISPLAY).text_size = Some(72.0);
         p.surface_mut(nanatype_settings::SURFACE_DISPLAY)
             .line_height = Some(2.0);
@@ -515,7 +443,6 @@ mod tests {
         );
         let hidden = super::personalized(&skin, &settings, "hidden");
         assert!(!hidden.dialogue.nameplate.visible);
-        assert_eq!(hidden.dialogue.nameplate.size, size * 2.0);
         settings.skin.personalizations.insert(
             "mine".into(),
             nanatype_settings::SkinPersonalization {
@@ -527,18 +454,15 @@ mod tests {
         let mine = super::personalized(&skin, &settings, "mine");
         assert!(mine.dialogue.nameplate.visible);
         assert!(!mine.speaker_decor_hidden);
-        assert_eq!(mine.dialogue.nameplate.size, size * 0.5);
         assert_eq!(mine.name_scale, Some(0.5));
         assert_eq!(mine.decor_scale, Some(1.5));
         // Layout resolution reads the skin each profile prepared.
-        let resolved = super::resolve_dialogue(
-            &mine,
-            (920.0, 220.0),
-            &super::overrides_for(&settings, "mine"),
-        );
+        let resolved = mine.resolve_dialogue((920.0, 220.0));
         assert!(resolved.dialogue.nameplate.visible);
-        let resolved = super::resolve_dialogue(&hidden, (920.0, 220.0), &Default::default());
+        assert_eq!(resolved.dialogue.nameplate.size, size * 0.5);
+        let resolved = hidden.resolve_dialogue((920.0, 220.0));
         assert!(!resolved.dialogue.nameplate.visible);
+        assert_eq!(resolved.dialogue.nameplate.size, size * 2.0);
     }
 
     use super::*;
@@ -754,13 +678,9 @@ mod tests {
     }
 
     #[test]
-    fn override_and_profile_design_system_refresh_provided_components() {
+    fn overrides_and_profiles_reach_the_design_system() {
         let reg = SkinRegistry::new(None, "test");
         let base = reg.load("nanatype.halo").unwrap().skin;
-        let base_pill_pad = base.provided_components[&nanatype_template::KitComponent::NanaBadge]
-            .surface
-            .padding;
-
         let mut settings = nanatype_settings::Settings::default();
         let override_accent = nanatype_model::Rgba8::rgb(255, 64, 128);
         settings.skin.personalizations.insert(
@@ -779,10 +699,6 @@ mod tests {
             over.effective_design_system().palette.accent,
             override_accent
         );
-        assert_eq!(
-            over.provided_components[&nanatype_template::KitComponent::NanaCard].surface,
-            over.effective_design_system().surfaces.card
-        );
 
         let mut prof = nanatype_settings::SkinPersonalization::default();
         prof.surface_mut(nanatype_settings::SURFACE_DISPLAY)
@@ -796,12 +712,6 @@ mod tests {
         assert_eq!(
             prof_skin.effective_design_system().typography.body.size,
             21.0
-        );
-        assert_eq!(
-            prof_skin.provided_components[&nanatype_template::KitComponent::NanaBadge]
-                .surface
-                .padding,
-            base_pill_pad
         );
     }
 }

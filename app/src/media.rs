@@ -445,10 +445,9 @@ pub fn decode_cover_shader_texture(
     max_side: u32,
 ) -> Option<std::sync::Arc<nanatype_wgsl::ShaderTexture>> {
     let tex = nanatype_platform::media::decode_cover_rgba(bytes, max_side)?;
-    Some(std::sync::Arc::new(nanatype_wgsl::ShaderTexture {
-        size: tex.size,
-        bytes: tex.bytes,
-    }))
+    Some(std::sync::Arc::new(nanatype_wgsl::ShaderTexture::new(
+        tex.size, tex.bytes,
+    )))
 }
 
 #[cfg(test)]

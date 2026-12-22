@@ -799,8 +799,10 @@ fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
     for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
         let mut settings = (*f.ui.chrome.settings.get_untracked()).clone();
         settings.overlays.display.size = Some([width, height]);
-        let mut profile = nanatype_settings::SkinPersonalization::default();
-        profile.font_family = Some("Consolas".into());
+        let mut profile = nanatype_settings::SkinPersonalization {
+            font_family: Some("Consolas".into()),
+            ..Default::default()
+        };
         profile
             .surface_mut(nanatype_settings::SURFACE_DISPLAY)
             .text_size = Some(font_size);

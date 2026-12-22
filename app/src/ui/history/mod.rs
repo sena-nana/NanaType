@@ -173,23 +173,33 @@ mod tests {
     fn translucent_bubble_artwork_keeps_its_content_opaque() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        use nanatype_template::{ContourPreset, Edges, GradientSpec, ThemeColor};
+        use nanatype_template::{ContourPreset, Edges};
 
         for contour in [None, Some(ContourPreset::Rounded)] {
             for opacity in [0.0, 0.35, 0.7, 1.0] {
-                let mut skin = nanatype_skin::PreparedSkin::default();
-                skin.history.bubble.color = Rgba8::rgb(160, 40, 60);
-                skin.history.bubble.border = Some(Rgba8::WHITE);
-                skin.history.bubble.border_width = 2.0;
-                skin.history.bubble.shape.contour = contour;
-                skin.history.bubble.shape.gradient = Some(GradientSpec {
-                    stops: vec![
-                        (0.0, ThemeColor::from(Rgba8::rgb(200, 80, 100))),
-                        (1.0, ThemeColor::from(Rgba8::rgb(100, 20, 40))),
-                    ],
-                    ..Default::default()
-                });
-                let surface = Surface::bubble(&skin, None);
+                let stop = |position, color| nana_ui_core::GradientStop {
+                    position,
+                    color: nana_ui_core::PaintColor::srgb(c(color)),
+                };
+                let surface = Surface {
+                    fill: Some(c(Rgba8::rgb(160, 40, 60))),
+                    gradient: Some(nana_ui_core::BackgroundImage::Gradient(
+                        nana_ui_core::CssGradient::Linear(nana_ui_core::LinearGradient {
+                            angle_deg: 180.0,
+                            stops: vec![
+                                stop(0.0, Rgba8::rgb(200, 80, 100)),
+                                stop(1.0, Rgba8::rgb(100, 20, 40)),
+                            ],
+                        }),
+                    )),
+                    border: Some(crate::ui::surface::Border {
+                        widths: [2.0; 4],
+                        color: c(Rgba8::WHITE),
+                        style: Default::default(),
+                    }),
+                    contour,
+                    ..Surface::default()
+                };
                 let id = DocumentId::new(1).unwrap();
                 let mut doc = RuntimeDocument::new(id);
                 doc.context_mut()
@@ -467,13 +477,30 @@ mod tests {
         direction: nanatype_settings::HistoryDirection,
         dress: impl FnOnce(&mut nanatype_skin::History),
     ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
+        let mut skin = plain_skin("");
+        dress(&mut skin.history);
+        motion_log_skin(w, h, rows, visible, direction, skin)
+    }
+
+    /// Red bubbles that slide up, with `css` after their rule.
+    fn plain_skin(css: &str) -> nanatype_skin::PreparedSkin {
+        let bubble = r#"nana-history[part="bubble"] { background: #dc1e1e; }"#;
+        let mut skin = crate::ui::test_skin::skin("", &format!("{bubble}\n{css}"), &[]);
+        skin.history.entrance = HistoryEntrance::SlideUp;
+        skin.history.group_speakers = false;
+        skin
+    }
+
+    fn motion_log_skin(
+        w: u32,
+        h: u32,
+        rows: u64,
+        visible: u32,
+        direction: nanatype_settings::HistoryDirection,
+        skin: nanatype_skin::PreparedSkin,
+    ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-        let mut skin = nanatype_skin::PreparedSkin::default();
-        skin.history.entrance = HistoryEntrance::SlideUp;
-        skin.history.bubble.color = Rgba8::rgb(220, 30, 30);
-        skin.history.group_speakers = false;
-        dress(&mut skin.history);
         let mut settings = nanatype_settings::Settings::default();
         settings.history.direction = direction;
         settings.history.show_avatar = false;
@@ -703,14 +730,16 @@ mod tests {
 
     #[test]
     fn a_separator_is_ruled_between_rows_only() {
-        let (_, mut session) = motion_log_with(300, 480, 3, 30, |h| {
-            h.separator = Some(nanatype_skin::HistorySeparator {
-                color: nanatype_template::ThemeColor::Rgba(Rgba8::rgb(0, 0, 200)),
-                width: 2.0,
-                inset: 0.0,
-                fade: false,
-            });
-        });
+        let skin =
+            plain_skin(r#"nana-history[part="separator"] { height: 2px; background: #0000c8; }"#);
+        let (_, mut session) = motion_log_skin(
+            300,
+            480,
+            3,
+            30,
+            nanatype_settings::HistoryDirection::TopToBottom,
+            skin,
+        );
         let runs = bubbles(&mut session, 5_000);
         // Three bubbles and the two rules between them.
         assert_eq!(runs.len(), 5, "{runs:?}");

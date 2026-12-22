@@ -26,13 +26,8 @@ pub use params::{
     PresetSpec, Resolved, Schema, coerce_values_for_schema, read_schema, text_len, validate_schema,
 };
 pub use skin_kit::{
-    BASE_KIT_SOURCE, KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints,
-    KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION,
-    STANDARD_VARIANTS, SkinKitConfig, SkinTemplateCompat, all_base_kit_components,
-    check_kit_compatibility, density_padding_scale, density_spacing_scale,
-    kit_component_base_style, resolve_base_kit_component, resolve_component_style,
-    resolve_kit_style, standard_density_patch, standard_variant_patch, validate_component_style,
-    validate_override_params,
+    KitComponent, KitDensity, KitVariant, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
+    SkinTemplateCompat, density_padding_scale, density_spacing_scale, validate_override_params,
 };
 pub use style::{
     Anchor, Appearance, BorderStyleSpec, ContourPreset, DecorLayer, DecorMotionKind,
@@ -44,18 +39,20 @@ pub use style::{
 pub use template::{
     AxisAlign, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent, KitPropValue,
     ListDirection, LogFeedKind, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH,
-    MAX_TEMPLATE_NODES, MAX_TEMPLATE_SFC_BYTES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout,
-    PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
+    MAX_TEMPLATE_NODES, MAX_TEMPLATE_PARTS, MAX_TEMPLATE_SFC_BYTES, MAX_TEMPLATES_PER_PACKAGE,
+    NodeLayout, PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
     TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU,
     TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
-    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUBTITLE_LINE, TEMPLATE_SUPERCHAT_BOARD,
-    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle,
-    TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec, builtin_templates,
+    TEMPLATE_NOW_PLAYING, TEMPLATE_PART_CONTRACT_VERSION, TEMPLATE_PART_NAME_MAX_LEN,
+    TEMPLATE_SONG_QUEUE, TEMPLATE_SUBTITLE_LINE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
+    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode,
+    TemplateNodeKind, TemplatePartBinding, TemplatePartContract, TemplatePartContractError,
+    TemplatePartExport, TemplatePartKind, TemplatePartPresence, TemplateSpec, builtin_templates,
     load_templates_bundle, load_templates_bundle_for, load_vue_templates_into,
-    resolve_template_parts, template_package_id, valid_template_id, validate_template,
-    validate_template_without_skin_params,
+    load_vue_templates_into_for, resolve_template_parts, template_package_id, valid_template_id,
+    valid_template_part_name, validate_template, validate_template_without_skin_params,
 };
-pub use template_params::TypedParamBinding;
+pub use template_params::{NodeStep, TypedParamBinding};
 pub use ts_strip::{
     PackageProjectTsExt, export_project, is_typescript_lang, sfc_has_typescript,
     strip_sfc_typescript, strip_typescript_script,

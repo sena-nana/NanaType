@@ -357,7 +357,7 @@ fn every_material_attack_is_rejected() {
             nana_ui_core::MATERIAL_ABI,
         )
     });
-    assert!(ok.unwrap().cost > 0);
+    assert!(ok.unwrap().compile_cost().expanded_cost() > 0);
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn shaders_at_the_limits_still_validate() {
     ] {
         let program = on_small_stack(|| validate_shader(&source))
             .unwrap_or_else(|e| panic!("rejected {source:?}: {e}"));
-        assert!(program.cost as usize <= MAX_SHADER_NODES);
+        assert!(program.compile_cost().expanded_cost() as usize <= MAX_SHADER_NODES);
     }
 }
 
@@ -432,11 +432,10 @@ name = { "en-US" = "Hostile" }
     let mut manifest = String::new();
     for (id, source) in shaders {
         std::fs::write(dir.path().join(format!("{id}.wgsl")), source).unwrap();
-        manifest += &format!(
-            "[shaders.{id}]\nsource = \"{id}.wgsl\"\n\n[[dialogue.shader_effects]]\nshader = \"{id}\"\n\n"
-        );
+        manifest += &format!("[shaders.{id}]\nsource = \"{id}.wgsl\"\n\n");
     }
     std::fs::write(dir.path().join("skin.toml"), manifest).unwrap();
+    std::fs::write(dir.path().join("skin.ntcss"), "").unwrap();
     dir
 }
 
@@ -458,7 +457,12 @@ fn load_package(
 fn a_hostile_package_is_refused_with_a_diagnostic_on_the_offending_shader() {
     let good = package(&[("calm", OK)]);
     let loaded = load_package(&good).unwrap_or_else(|d| panic!("{d:?}"));
-    assert!(loaded.skin.shader_programs["calm"].cost > 0);
+    assert!(
+        loaded.skin.shader_programs["calm"]
+            .compile_cost()
+            .expanded_cost()
+            > 0
+    );
 
     let deep = effect(&format!(
         "return vec4({});",
@@ -633,9 +637,9 @@ proptest! {
     fn mutated_shaders_are_rejected_or_stay_inside_the_sandbox(source in mutated()) {
         let result = on_small_stack(|| validate_shader(&source));
         if let Ok(program) = result {
-            prop_assert!(program.cost as usize <= MAX_SHADER_NODES);
+            prop_assert!(program.compile_cost().expanded_cost() as usize <= MAX_SHADER_NODES);
             for banned in ["@compute", "var<storage", "var<workgroup", "atomic<", "fx_slots", "nm_"] {
-                prop_assert!(!program.source.split(SHADER_PRELUDE).next().unwrap().contains(banned), "{banned} in {source:?}");
+                prop_assert!(!program.source().split(SHADER_PRELUDE).next().unwrap().contains(banned), "{banned} in {source:?}");
             }
         }
     }

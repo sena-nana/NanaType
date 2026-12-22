@@ -15,7 +15,7 @@
 | `["template"]` | 纯声明式场景模板 | `templates/*.vue`；只含静态宏时为零 Wasm |
 | `["template", "script"]` | 带交互逻辑的模板插件 | `templates/*.vue`，其中至少一副 `<script setup>` 含运行时语句 |
 | `["resources"]` | 附加图片、字体或数据文件 | 至少一个非清单资源；数据还需 `[data.<id>]` |
-| `["skin"]`（附模板时再加 `template` 或 `script`） | 皮肤包，也可附带自有模板 | `skin.toml` 与样式素材 |
+| `["skin"]`（附模板时再加 `template` 或 `script`） | 皮肤包，也可附带自有模板 | `skin.ntcss`、可选的功能配置 `skin.toml` 与样式素材 |
 | `["sounds"]` | 音效包 | `sounds.toml` 与音频文件 |
 
 当前格式固定为 `format = 1`、`schema = 4`。旧 `.ntskin`、旧 TOML 模板和 Lua `main.lua` 都不再支持。

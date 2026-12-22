@@ -1,18 +1,20 @@
 //! Unified shader & material policy state machine (budget, device-loss strikes,
 //! and debounced crash-guard persistence).
 use nana_ui::{DeviceGeneration, GpuContext};
+use nanatype_wgsl::{ShaderCompileCost, ShaderCostError, ShaderDrawCost, checked_add_u64};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::super::effects::DeviceGenerations;
 use super::super::shader_guard::{self, Guard};
 
 /// What all skin programs together may cost in one second: per-pixel cost
-/// (`ShaderProgram::cost`) times covered pixels, summed over every draw.
-/// About 1.6× the heaviest built-in (3608) over a 3840×2160 canvas at 60 fps.
+/// (`ShaderProgram::compile_cost`) times covered pixels, summed over every draw.
+/// This is a deterministic work-unit ceiling, not a measured GPU-time
+/// guarantee: instruction latency, backend and device caps differ.
 pub(super) const DEFAULT_COST_BUDGET: u64 = 3_000_000_000_000;
 static COST_BUDGET: AtomicU64 = AtomicU64::new(DEFAULT_COST_BUDGET);
 const BUDGET_WINDOW: Duration = Duration::from_secs(1);
@@ -59,8 +61,10 @@ pub(super) fn budget_verdict(
     spent: &HashMap<String, Spend>,
     budget: u64,
 ) -> Option<(&str, Verdict)> {
-    let total = spent.values().fold(0u64, |t, s| t.saturating_add(s.cost));
-    if total <= budget {
+    let total = spent
+        .values()
+        .try_fold(0u64, |total, s| checked_add_u64(total, s.cost));
+    if matches!(total, Ok(total) if total <= budget) {
         return None;
     }
     let (hash, s) = spent.iter().max_by_key(|(hash, s)| (s.cost, *hash))?;
@@ -86,14 +90,24 @@ pub(super) struct PolicyStore {
     generations: DeviceGenerations,
     /// Aligned with `generations` (max 4): `None` when only materials drew on it.
     devices: Vec<(DeviceGeneration, Option<GpuContext>)>,
-    last_drawn: HashMap<(DeviceGeneration, String), Instant>,
+    /// Interned program hashes. Repeated 60 fps draws clone a pointer rather
+    /// than allocating a new key for `last_drawn`.
+    shader_names: HashMap<String, Arc<str>>,
+    last_drawn: HashMap<(DeviceGeneration, Arc<str>), Instant>,
     window: Option<Instant>,
+    window_total: u64,
     spent: HashMap<String, Spend>,
     notices: Vec<String>,
-    material_programs: HashMap<u64, (String, u32)>,
+    announces: bool,
+    material_programs: HashMap<u64, (Arc<str>, ShaderCompileCost)>,
 }
 
-static POLICY: LazyLock<Mutex<PolicyStore>> = LazyLock::new(Default::default);
+static POLICY: LazyLock<Mutex<PolicyStore>> = LazyLock::new(|| {
+    Mutex::new(PolicyStore {
+        announces: true,
+        ..Default::default()
+    })
+});
 
 pub(super) fn store() -> MutexGuard<'static, PolicyStore> {
     POLICY.lock().unwrap_or_else(|e| e.into_inner())
@@ -121,7 +135,9 @@ impl PolicyStore {
 
     fn push_notice(&mut self, notice: String) {
         self.notices.push(notice);
-        HAS_NOTICES.store(true, Ordering::Release);
+        if self.announces {
+            HAS_NOTICES.store(true, Ordering::Release);
+        }
     }
 
     pub fn disable_reason(&self, hash: &str) -> Option<&str> {
@@ -149,7 +165,9 @@ impl PolicyStore {
     }
 
     pub fn take_notices(&mut self) -> Vec<String> {
-        HAS_NOTICES.store(false, Ordering::Release);
+        if self.announces {
+            HAS_NOTICES.store(false, Ordering::Release);
+        }
         std::mem::take(&mut self.notices)
     }
 
@@ -255,7 +273,7 @@ impl PolicyStore {
     }
 
     fn attribute_loss(&mut self, generation: DeviceGeneration) {
-        let drawn: Vec<(String, Instant)> = self
+        let drawn: Vec<(Arc<str>, Instant)> = self
             .last_drawn
             .iter()
             .filter(|((g, _), _)| *g == generation)
@@ -265,7 +283,12 @@ impl PolicyStore {
         self.strike(drawn);
     }
 
-    pub(super) fn strike(&mut self, drawn: Vec<(String, Instant)>) {
+    pub(super) fn strike<I, S>(&mut self, drawn: I)
+    where
+        I: IntoIterator<Item = (S, Instant)>,
+        S: AsRef<str>,
+    {
+        let drawn: Vec<_> = drawn.into_iter().collect();
         let Some(latest) = drawn.iter().map(|(_, at)| *at).max() else {
             return;
         };
@@ -273,11 +296,12 @@ impl PolicyStore {
             if latest.duration_since(at) > LOSS_WINDOW {
                 continue;
             }
-            let failed = self.device_losses.entry(hash.clone()).or_default();
+            let hash = hash.as_ref();
+            let failed = self.device_losses.entry(hash.to_owned()).or_default();
             *failed += 1;
             if *failed >= 2 {
                 self.disable(
-                    &hash,
+                    hash,
                     DisableReason::DeviceLostTwice,
                     Some("the GPU device was lost twice while it ran"),
                 );
@@ -285,73 +309,264 @@ impl PolicyStore {
         }
     }
 
-    pub fn spend(&mut self, hash: &str, cost: u64, animated: bool, now: Instant) {
-        if self
-            .window
-            .is_none_or(|start| now.duration_since(start) >= BUDGET_WINDOW)
-        {
-            let verdict = budget_verdict(&self.spent, COST_BUDGET.load(Ordering::Relaxed))
-                .map(|(h, v)| (h.to_owned(), v));
-            match verdict {
-                Some((hash, Verdict::Freeze)) if !self.is_throttled(&hash) => {
-                    if self
-                        .states
-                        .insert(hash.clone(), ShaderPolicyState::Throttled)
-                        != Some(ShaderPolicyState::Throttled)
-                    {
-                        bump_policy_epoch();
-                    }
-                    let why = "over the GPU budget, now frozen";
-                    nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(&hash));
-                    self.push_notice(format!("Skin shader {} {why}", short(&hash)));
+    fn apply_budget_verdict(&mut self, hash: &str, verdict: Verdict) {
+        let throttled = self.is_throttled(hash);
+        match verdict {
+            Verdict::Freeze if !throttled => {
+                if self
+                    .states
+                    .insert(hash.to_owned(), ShaderPolicyState::Throttled)
+                    != Some(ShaderPolicyState::Throttled)
+                {
+                    bump_policy_epoch();
                 }
-                Some((hash, _)) => {
-                    let throttled = self.is_throttled(&hash);
-                    let (reason, why) = if throttled {
-                        (
-                            DisableReason::OverBudgetWhenFrozen,
-                            "over the GPU budget even when frozen",
-                        )
-                    } else {
-                        (DisableReason::OverBudget, "over the GPU budget")
-                    };
-                    self.disable(&hash, reason, Some(why));
-                }
-                None => {}
+                let why = "over the GPU budget, now frozen";
+                nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(hash));
+                self.push_notice(format!("Skin shader {} {why}", short(hash)));
             }
-            self.spent.clear();
-            self.window = Some(now);
+            _ => {
+                let (reason, why) = if throttled {
+                    (
+                        DisableReason::OverBudgetWhenFrozen,
+                        "over the GPU budget even when frozen",
+                    )
+                } else {
+                    (DisableReason::OverBudget, "over the GPU budget")
+                };
+                self.disable(hash, reason, Some(why));
+            }
         }
-        let s = self.spent.entry(hash.to_owned()).or_default();
-        s.cost = s.cost.saturating_add(cost);
-        s.animated |= animated;
+    }
+
+    fn roll_window(&mut self, now: Instant) {
+        let Some(start) = self.window else {
+            self.window = Some(now);
+            return;
+        };
+        if now.duration_since(start) < BUDGET_WINDOW {
+            return;
+        }
+        let verdict = budget_verdict(&self.spent, COST_BUDGET.load(Ordering::Relaxed))
+            .map(|(hash, verdict)| (hash.to_owned(), verdict));
+        if let Some((hash, verdict)) = verdict {
+            self.apply_budget_verdict(&hash, verdict);
+        }
+        self.spent.clear();
+        self.window_total = 0;
+        self.window = Some(now);
+    }
+
+    fn accept_cost(
+        &mut self,
+        hash: &str,
+        cost: Result<ShaderDrawCost, ShaderCostError>,
+        animated: bool,
+        now: Instant,
+        budget: u64,
+    ) -> Option<(u64, u64)> {
+        self.roll_window(now);
+        if self.is_disabled(hash) {
+            return None;
+        }
+        let cost = match cost {
+            Ok(cost) => cost.get(),
+            Err(error) => {
+                let detail = error.to_string();
+                self.disable(hash, DisableReason::OverBudget, Some(&detail));
+                return None;
+            }
+        };
+        match checked_add_u64(self.window_total, cost) {
+            Ok(total) if total <= budget => Some((cost, total)),
+            Ok(_) => {
+                self.apply_over_budget(hash, cost, animated);
+                None
+            }
+            Err(_) => {
+                self.disable(
+                    hash,
+                    DisableReason::OverBudget,
+                    Some("shader cost overflowed"),
+                );
+                None
+            }
+        }
+    }
+
+    /// Apply the over-budget verdict to whichever program would own the
+    /// largest share after the candidate draw, not merely to the requester.
+    /// The candidate is hypothetical until the caller commits it.
+    fn apply_over_budget(&mut self, hash: &str, cost: u64, animated: bool) {
+        let victim = self
+            .spent
+            .iter()
+            .map(|(existing, spend)| {
+                (
+                    existing.as_str(),
+                    if existing == hash {
+                        spend.cost.saturating_add(cost)
+                    } else {
+                        spend.cost
+                    },
+                    spend.animated || (existing == hash && animated),
+                )
+            })
+            .chain((!self.spent.contains_key(hash)).then_some((hash, cost, animated)))
+            .max_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(right.0)))
+            .map(|(hash, _, animated)| (hash.to_owned(), animated));
+        if let Some((victim, animated)) = victim {
+            self.apply_budget_verdict(
+                &victim,
+                if animated {
+                    Verdict::Freeze
+                } else {
+                    Verdict::Disable
+                },
+            );
+        }
+    }
+
+    fn commit_cost(&mut self, hash: &str, cost: u64, total: u64, animated: bool) -> bool {
+        let s = if let Some(s) = self.spent.get_mut(hash) {
+            s
+        } else {
+            self.spent.entry(hash.to_owned()).or_default()
+        };
+        match checked_add_u64(s.cost, cost) {
+            Ok(next) => {
+                s.cost = next;
+                s.animated |= animated;
+                self.window_total = total;
+                true
+            }
+            Err(_) => {
+                self.disable(
+                    hash,
+                    DisableReason::OverBudget,
+                    Some("shader cost overflowed"),
+                );
+                false
+            }
+        }
     }
 
     pub fn watch_guard(&mut self, hash: &str) -> bool {
         shader_guard::watch(hash)
     }
 
+    fn intern_hash(&mut self, hash: &str) -> Arc<str> {
+        if let Some(interned) = self.shader_names.get(hash) {
+            return Arc::clone(interned);
+        }
+        let interned = Arc::<str>::from(hash);
+        self.shader_names
+            .insert(hash.to_owned(), Arc::clone(&interned));
+        interned
+    }
+
     pub fn draw_guard(&mut self, hash: &str, now: Instant) -> bool {
         shader_guard::draw(hash, now)
     }
 
-    pub fn note_draw(
+    /// Admit and pre-charge one draw before its GPU command is recorded.
+    pub fn admit_draw(
         &mut self,
         generation: DeviceGeneration,
-        hash: String,
-        cost: u64,
+        hash: &str,
+        cost: Result<ShaderDrawCost, ShaderCostError>,
+        animated: bool,
+        now: Instant,
+    ) -> bool {
+        let Some((cost, total)) = self.accept_cost(
+            hash,
+            cost,
+            animated,
+            now,
+            COST_BUDGET.load(Ordering::Relaxed),
+        ) else {
+            return false;
+        };
+        if !self.draw_guard(hash, now) || !self.commit_cost(hash, cost, total, animated) {
+            return false;
+        }
+        let interned = self.intern_hash(hash);
+        self.last_drawn.insert((generation, interned), now);
+        true
+    }
+
+    /// Charge a draw whose API already committed it (the NanaUI material path).
+    pub fn charge_draw(
+        &mut self,
+        generation: Option<DeviceGeneration>,
+        hash: &str,
+        cost: Result<ShaderDrawCost, ShaderCostError>,
         animated: bool,
         now: Instant,
     ) {
-        self.last_drawn.insert((generation, hash.clone()), now);
-        self.spend(&hash, cost, animated, now);
+        self.charge_draw_with_budget(
+            generation,
+            hash,
+            cost,
+            animated,
+            now,
+            COST_BUDGET.load(Ordering::Relaxed),
+        );
     }
 
-    pub fn register_material(&mut self, key: u64, hash: String, cost: u32) {
-        self.material_programs.insert(key, (hash, cost));
+    fn charge_draw_with_budget(
+        &mut self,
+        generation: Option<DeviceGeneration>,
+        hash: &str,
+        cost: Result<ShaderDrawCost, ShaderCostError>,
+        animated: bool,
+        now: Instant,
+        budget: u64,
+    ) {
+        if let Some(generation) = generation {
+            let interned = self.intern_hash(hash);
+            self.last_drawn.insert((generation, interned), now);
+        }
+        self.draw_guard(hash, now);
+        self.roll_window(now);
+        let cost = match cost {
+            Ok(cost) => cost.get(),
+            Err(error) => {
+                let detail = error.to_string();
+                self.disable(hash, DisableReason::OverBudget, Some(&detail));
+                return;
+            }
+        };
+        // This draw already reached the GPU, so its work can never be erased
+        // from the window. Saturating accounting keeps the ledger honest even
+        // after an overflow and lets the verdict pick the real top spender.
+        self.window_total = self.window_total.saturating_add(cost);
+        let spend = if let Some(spend) = self.spent.get_mut(hash) {
+            spend
+        } else {
+            self.spent.entry(hash.to_owned()).or_default()
+        };
+        spend.cost = spend.cost.saturating_add(cost);
+        spend.animated |= animated;
+        if self.window_total > budget
+            && let Some((victim, verdict)) = budget_verdict(&self.spent, budget)
+        {
+            let victim = victim.to_owned();
+            self.apply_budget_verdict(&victim, verdict);
+        }
     }
 
-    pub fn material_program(&self, key: u64) -> Option<(String, u32)> {
+    pub fn register_material(&mut self, key: u64, hash: String, cost: ShaderCompileCost) {
+        let interned = if let Some(existing) = self.shader_names.get(&hash) {
+            Arc::clone(existing)
+        } else {
+            let interned = Arc::<str>::from(hash.as_str());
+            self.shader_names.insert(hash, Arc::clone(&interned));
+            interned
+        };
+        self.material_programs.insert(key, (interned, cost));
+    }
+
+    pub fn material_program(&self, key: u64) -> Option<(Arc<str>, ShaderCompileCost)> {
         self.material_programs.get(&key).cloned()
     }
 }
@@ -424,7 +639,7 @@ pub(in crate::ui) fn disable_for_test(hash: &str, detail: &str) {
 
 /// Put the material program keyed `key` under the effects' protection.
 pub fn guard_material(key: u64, program: &nanatype_wgsl::ShaderProgram) {
-    store().register_material(key, program.hash.clone(), program.cost);
+    store().register_material(key, program.hash().to_owned(), program.compile_cost());
 }
 
 /// NanaUI asks before it compiles or draws a skin material and reports what
@@ -433,16 +648,32 @@ pub fn guard_material(key: u64, program: &nanatype_wgsl::ShaderProgram) {
 /// whose loss NanaType can see). One over budget is disabled at once, since a static
 /// material has nothing to freeze. Programs NanaType did not register (the
 /// framework's own) always run.
+///
+/// `admit` rejects when even one covered pixel would exceed the window.
+/// NanaUI reports the actual covered area through `charge`, whose trait
+/// signature cannot veto the draw, so a first crossing above that lower bound
+/// disables the material immediately for the next frame.
 pub(super) struct MaterialGate;
 
 impl nana_ui::MaterialPolicy for MaterialGate {
     fn admit(&self, generation: Option<DeviceGeneration>, program: u64) -> bool {
         let mut s = store();
-        let Some((hash, _)) = s.material_program(program) else {
+        let Some((hash, cost)) = s.material_program(program) else {
             return true;
         };
         if let Some(generation) = generation {
             s.observe(generation, None);
+        }
+        if s.accept_cost(
+            &hash,
+            cost.runtime_draw_cost(1, 1),
+            false,
+            Instant::now(),
+            COST_BUDGET.load(Ordering::Relaxed),
+        )
+        .is_none()
+        {
+            return false;
         }
         // watch, not draw: NanaUI also asks here before it compiles, and a
         // compile can outlast HEALTHY_AFTER. The healthy clock starts in charge.
@@ -455,15 +686,127 @@ impl nana_ui::MaterialPolicy for MaterialGate {
             return;
         };
         let now = Instant::now();
-        if let Some(generation) = generation {
-            s.last_drawn.insert((generation, hash.clone()), now);
-        }
-        s.draw_guard(&hash, now);
-        s.spend(
+        s.charge_draw(
+            generation,
             &hash,
-            u64::from(cost.max(1)).saturating_mul(pixels),
+            cost.runtime_draw_cost(pixels, 1),
             false,
             now,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overflow_error_disables_the_program() {
+        let mut policy = PolicyStore::default();
+        assert!(
+            policy
+                .accept_cost(
+                    "overflow",
+                    Err(ShaderCostError::ArithmeticOverflow),
+                    true,
+                    Instant::now(),
+                    u64::MAX,
+                )
+                .is_none()
+        );
+        assert!(policy.is_disabled("overflow"));
+    }
+
+    #[test]
+    fn over_budget_cost_is_denied_before_it_is_charged() {
+        let program = nanatype_wgsl::validate_shader(
+            "fn effect(i: EffectInput) -> vec4<f32> { return vec4(i.base.rgb, 1.); }",
+        )
+        .unwrap();
+        let cost = program
+            .compile_cost()
+            .runtime_draw_cost(120 * 80, 1)
+            .unwrap();
+        let now = Instant::now();
+        let mut policy = PolicyStore::default();
+
+        assert!(
+            policy
+                .accept_cost("first", Ok(cost), true, now, 1)
+                .is_none()
+        );
+        assert!(policy.spent.is_empty());
+        assert_eq!(policy.window_total, 0);
+        assert_eq!(policy.state("first"), ShaderPolicyState::Throttled);
+
+        let (charged, total) = policy
+            .accept_cost("second", Ok(cost), true, now, cost.get())
+            .unwrap();
+        assert!(policy.commit_cost("second", charged, total, true));
+        assert_eq!(policy.window_total, cost.get());
+        assert_eq!(policy.state("second"), ShaderPolicyState::Active);
+        assert!(
+            policy
+                .accept_cost("third", Ok(cost), true, now, cost.get())
+                .is_none()
+        );
+        assert_eq!(policy.window_total, cost.get());
+        assert_eq!(policy.state("third"), ShaderPolicyState::Throttled);
+        assert_eq!(
+            budget_verdict(&policy.spent, cost.get()),
+            None,
+            "the denied draw was not charged"
+        );
+    }
+
+    #[test]
+    fn committed_material_work_is_never_erased_and_penalizes_the_top_spender() {
+        let program = nanatype_wgsl::validate_shader(
+            "fn effect(i: EffectInput) -> vec4<f32> { return vec4(i.base.rgb, 1.); }",
+        )
+        .unwrap();
+        let cost = program
+            .compile_cost()
+            .runtime_draw_cost(120 * 80, 1)
+            .unwrap();
+        let budget = cost.get().saturating_mul(2) + cost.get() / 2;
+        let now = Instant::now();
+        let mut policy = PolicyStore::default();
+
+        policy.charge_draw_with_budget(None, "A", Ok(cost), false, now, budget);
+        policy.charge_draw_with_budget(None, "A", Ok(cost), false, now, budget);
+        assert_eq!(policy.state("A"), ShaderPolicyState::Active);
+        assert_eq!(policy.state("B"), ShaderPolicyState::Active);
+
+        policy.charge_draw_with_budget(None, "B", Ok(cost), false, now, budget);
+        assert_eq!(policy.window_total, cost.get().saturating_mul(3));
+        assert_eq!(policy.spent["A"].cost, cost.get().saturating_mul(2));
+        assert_eq!(policy.spent["B"].cost, cost.get());
+        assert!(
+            policy.is_disabled("A"),
+            "the program that already spent most must be disabled"
+        );
+        assert_eq!(
+            policy.state("B"),
+            ShaderPolicyState::Active,
+            "the smaller requester must not take the blame"
+        );
+    }
+
+    #[test]
+    fn an_already_committed_draw_over_budget_is_still_recorded() {
+        let program = nanatype_wgsl::validate_shader(
+            "fn effect(i: EffectInput) -> vec4<f32> { return vec4(i.base.rgb, 1.); }",
+        )
+        .unwrap();
+        let cost = program
+            .compile_cost()
+            .runtime_draw_cost(120 * 80, 1)
+            .unwrap();
+        let mut policy = PolicyStore::default();
+        policy.charge_draw_with_budget(None, "material", Ok(cost), false, Instant::now(), 1);
+        assert_eq!(policy.window_total, cost.get());
+        assert_eq!(policy.spent["material"].cost, cost.get());
+        assert!(policy.is_disabled("material"));
     }
 }

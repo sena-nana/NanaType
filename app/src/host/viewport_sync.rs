@@ -19,6 +19,8 @@ pub(super) struct ViewportSync {
     pub follow: overflow::Follow,
     pub pager: overflow::Pager,
     pub lyrics_follow: overflow::Follow,
+    overflowing: overflow::Overflowing,
+    lyrics_overflowing: overflow::Overflowing,
 }
 
 impl ViewportSync {
@@ -38,6 +40,7 @@ impl ViewportSync {
             AppWindow::DISPLAY_ID,
             &mut self.follow,
             Some(&mut self.pager),
+            &mut self.overflowing,
         );
     }
 
@@ -57,6 +60,7 @@ impl ViewportSync {
             AppWindow::LYRICS_ID,
             &mut self.lyrics_follow,
             None,
+            &mut self.lyrics_overflowing,
         );
     }
 }
@@ -71,6 +75,7 @@ fn apply_follow(
     window_id: WindowId,
     follower: &mut overflow::Follow,
     pager: Option<&mut overflow::Pager>,
+    overflowing: &mut overflow::Overflowing,
 ) {
     let skin = app.effective_skin_for(overlay);
     let display = ui.display;
@@ -84,7 +89,7 @@ fn apply_follow(
     if mode == Overflow::Page && (mirror || view.line.is_none() || *overlay == OverlayId::Lyrics) {
         mode = Overflow::Scroll;
     }
-    let key = (!view.empty && mode != Overflow::Clip).then(|| PageKey::of(&view));
+    let key = (!view.empty).then(|| PageKey::of(&view));
     let page = display.published_page().filter(|p| Some(p.key) == key);
     let measure = page.as_ref().and_then(|page| {
         let world = docs.get(&window_id)?.context().world();
@@ -116,6 +121,7 @@ fn apply_follow(
     let reduced = ui.chrome.reduced_motion.get_untracked();
     let (page_key, break_key) = match mode {
         Overflow::Page => (None, key),
+        Overflow::Clip => (None, None),
         _ => (key, None),
     };
     let y = follower.frame(page_key, measure.as_ref(), now, reduced);
@@ -125,6 +131,11 @@ fn apply_follow(
     {
         app.post(Msg::Core(Cmd::PageBreaks { line, breaks }));
     }
+    display.text_overflowing.set_if_changed(overflowing.frame(
+        key,
+        display.size.get_untracked(),
+        measure.as_ref(),
+    ));
     if display.text_scroll.get_untracked() != y {
         display.text_scroll.set(y);
     }

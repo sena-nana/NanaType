@@ -260,13 +260,13 @@ impl PipelineCache {
             c.gpu.generation(),
             c.target_format,
             c.presentation,
-            material.program.hash.clone(),
+            material.program.hash().to_owned(),
         );
         let texture_bytes = material
             .program
-            .textures
+            .textures()
             .iter()
-            .map(|t| t.size[0] as usize * t.size[1] as usize * 4)
+            .map(|t| t.size()[0] as usize * t.size()[1] as usize * 4)
             .sum::<usize>()
             .max(8);
 
@@ -279,7 +279,7 @@ impl PipelineCache {
                 let live: HashSet<String> = MATERIALS
                     .snapshot()
                     .into_iter()
-                    .map(|m| m.program.hash.clone())
+                    .map(|m| m.program.hash().to_owned())
                     .collect();
                 inner
                     .pipelines
@@ -316,7 +316,7 @@ impl PipelineCache {
                 let err = err.clone();
                 if inner.reported.insert(pk) {
                     PipelineLookup::Failed {
-                        hash: material.program.hash.clone(),
+                        hash: material.program.hash().to_owned(),
                         error: err,
                     }
                 } else {
@@ -533,8 +533,8 @@ fn prepare_mask_entry<'a>(
     let first = !pipeline.uploaded.swap(true, Ordering::Relaxed);
     if first {
         for (i, t) in pipeline.textures.iter().enumerate() {
-            if let Some(source) = material.program.textures.get(i) {
-                upload(t, source.size, 4, &source.bytes);
+            if let Some(source) = material.program.textures().get(i) {
+                upload(t, source.size(), 4, source.bytes());
             } else {
                 upload(t, [1, 1], 4, &[0; 4]);
             }
@@ -547,18 +547,18 @@ fn prepare_mask_entry<'a>(
     ];
     for (slot, maybe_dyn) in material.dynamic_textures.iter().enumerate() {
         if let Some(tex) = maybe_dyn
-            && !tex.size.contains(&0)
-            && tex.bytes.len() == tex.size[0] as usize * tex.size[1] as usize * 4
+            && !tex.size().contains(&0)
+            && tex.bytes().len() == tex.size()[0] as usize * tex.size()[1] as usize * 4
             && let Some(dyn_view) = upload_gpu_texture(
                 c.gpu,
                 "scene dynamic shader texture",
-                tex.size,
+                tex.size(),
                 GpuTextureFormat::RGBA8_UNORM_SRGB,
-                &tex.bytes,
-                tex.size[0] * 4,
+                tex.bytes(),
+                tex.size()[0] * 4,
             )
         {
-            dynamic_bytes += tex.bytes.len();
+            dynamic_bytes += tex.bytes().len();
             slot_views[slot] = dyn_view;
         }
     }
@@ -843,7 +843,7 @@ impl Renderer {
         let (disabled, retired) = {
             let mut policy = store();
             let retired = policy.observe(c.gpu.generation(), Some(c.gpu));
-            (policy.is_disabled(&m.program.hash), retired)
+            (policy.is_disabled(m.program.hash()), retired)
         };
         if let Some(retired) = retired {
             self.retire_generation(retired);
@@ -873,7 +873,7 @@ impl Renderer {
         };
         let total_pipeline_bytes = self.pipelines.texture_bytes();
         let instant = Instant::now();
-        let cost = {
+        {
             let mut masks = self.masks.masks.lock().unwrap_or_else(|e| e.into_inner());
             let held = total_pipeline_bytes + masks.values().map(Prepared::held).sum::<usize>();
             let prepared = if masks.contains_key(&key) {
@@ -915,7 +915,17 @@ impl Renderer {
                 // Playing again (or rest frames are off): they are stale memory.
                 prepared.frozen.clear();
             }
-            if !store().draw_guard(&m.program.hash, instant) {
+            let cost = m
+                .program
+                .compile_cost()
+                .runtime_draw_cost(u64::from(c.bounds.width) * u64::from(c.bounds.height), 1);
+            if !store().admit_draw(
+                c.gpu.generation(),
+                m.program.hash(),
+                cost,
+                animated,
+                instant,
+            ) {
                 return true;
             }
             let now = if animated {
@@ -957,17 +967,7 @@ impl Renderer {
                 Some(&prepared.slots),
             );
             draw_quad(pass, &c, &pipeline.pipeline, binding, &bytes, None);
-            u64::from(m.program.cost.max(1))
-                * u64::from(c.bounds.width)
-                * u64::from(c.bounds.height)
-        };
-        store().note_draw(
-            c.gpu.generation(),
-            m.program.hash.clone(),
-            cost,
-            animated,
-            instant,
-        );
+        }
         true
     }
 
@@ -988,7 +988,7 @@ impl Renderer {
         let (disabled, retired) = {
             let mut policy = store();
             let retired = policy.observe(c.gpu.generation(), Some(c.gpu));
-            (policy.is_disabled(&m.program.hash), retired)
+            (policy.is_disabled(m.program.hash()), retired)
         };
         if let Some(retired) = retired {
             self.retire_generation(retired);
@@ -1013,7 +1013,7 @@ impl Renderer {
         let total_pipeline_bytes = self.pipelines.texture_bytes();
         let shot = shot(&m, c, scale);
         let instant = Instant::now();
-        let baked_cost = {
+        {
             let mut masks = self.masks.masks.lock().unwrap_or_else(|e| e.into_inner());
             let held = total_pipeline_bytes + masks.values().map(Prepared::held).sum::<usize>();
             let prepared = if masks.contains_key(&key) {
@@ -1048,7 +1048,11 @@ impl Renderer {
                 // Older sizes of this material make room for the one in use.
                 prepared.frozen.clear();
             }
-            if !store().draw_guard(&m.program.hash, instant) {
+            let cost = m
+                .program
+                .compile_cost()
+                .runtime_draw_cost(u64::from(shot.size[0]) * u64::from(shot.size[1]), 1);
+            if !store().admit_draw(c.gpu.generation(), m.program.hash(), cost, false, instant) {
                 return;
             }
             let gpu = c.gpu.wgpu();
@@ -1134,15 +1138,7 @@ impl Renderer {
                 bytes,
                 blits: Default::default(),
             });
-            u64::from(m.program.cost.max(1)) * u64::from(shot.size[0]) * u64::from(shot.size[1])
-        };
-        store().note_draw(
-            c.gpu.generation(),
-            m.program.hash.clone(),
-            baked_cost,
-            false,
-            instant,
-        );
+        }
     }
 }
 
@@ -1209,7 +1205,7 @@ mod tests {
                 .any(|n| n.contains("loss-culpri") && n.contains("lost twice")),
         );
         // No draws on the lost device: nobody is charged.
-        policy.strike(vec![]);
+        policy.strike(Vec::<(String, std::time::Instant)>::new());
         let _ = stopped;
     }
 
@@ -1243,12 +1239,15 @@ mod tests {
                 .values()
                 .chain(skin.material_programs.values())
             {
-                let frame = u64::from(program.cost) * 3840 * 2160 * 60;
+                let frame = program
+                    .compile_cost()
+                    .runtime_draw_cost(3840 * 2160, 60)
+                    .unwrap();
                 assert!(
-                    frame < super::super::policy::DEFAULT_COST_BUDGET,
+                    frame.get() < super::super::policy::DEFAULT_COST_BUDGET,
                     "{}: {}",
                     entry.id,
-                    program.cost
+                    program.compile_cost().expanded_cost()
                 );
             }
         }

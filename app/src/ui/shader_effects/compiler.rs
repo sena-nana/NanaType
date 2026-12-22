@@ -88,7 +88,7 @@ fn compile(
             ],
         });
         // `fx_mask` is uploaded as R8Unorm (1 byte/texel); `SHADER_WRAPPER` samples `.r`.
-        let source = format!("{}\n{}", program.source, nanatype_wgsl::SHADER_WRAPPER);
+        let source = format!("{}\n{}", program.source(), nanatype_wgsl::SHADER_WRAPPER);
         let pipeline = create_premultiplied_pipeline(
             device,
             "validated skin shader",
@@ -102,7 +102,7 @@ fn compile(
         let sampler = linear_sampler(device, "skin clamp sampler");
         let mut textures = vec![];
         for i in 0..2 {
-            let size = program.textures.get(i).map_or([1, 1], |t| t.size);
+            let size = program.textures().get(i).map_or([1, 1], |t| t.size());
             textures.push(device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("skin texture"),
                 size: wgpu::Extent3d {

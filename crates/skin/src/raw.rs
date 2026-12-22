@@ -1,19 +1,17 @@
 //! Stage 1 manifest parsing: [`RawSkinManifest`] with `Option` fields and a
 //! zero-dependency `serde::Deserializer` unknown-key tracker covering every
-//! section (including `[design_system.*]`, `[skin.kit]`, `[components.*]`,
-//! `[[dialogue.decor]]`, and `[dialogue.responsive.*]`).
+//! section (including `[design_system.*]`,
+//! and `[dialogue.responsive.*]`).
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use nanatype_model::{Overflow, Rgba8};
+use nanatype_model::Overflow;
 use nanatype_pkg::{EffectDefaults, Meta, PipelineSpec, ShaderEffect, SkinDiagnostic, Sounds};
 use nanatype_template::{
     Anchor, BorderStyleSpec, ContourPreset, DecorLayer, DecorMotionSpec, Edges, FontRole,
-    GradientSpec, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot, KitVariantPatch, Len,
-    MotifPreset, MotionTokens, NineSlice, PaletteSpec, ParamCheck, ParamGroup, ParamSpec,
-    PresetSpec, ShadowSpec, SkinKitConfig, SpacingTokens, SurfaceRole, TextShadowSpec,
-    TextStrokeSpec, ThemeColor, TypographyRoles,
+    GradientSpec, Len, MotifPreset, MotionTokens, NineSlice, PaletteSpec, ParamCheck, ParamGroup,
+    ParamSpec, PresetSpec, ShadowSpec, SpacingTokens, SurfaceRole, ThemeColor, TypographyRoles,
 };
 use nanatype_wgsl::{MaterialSpec, ShaderSpec};
 use serde::Deserialize;
@@ -25,9 +23,8 @@ use toml::{Table, Value};
 
 use crate::manifest::{
     ContinueSpec, DecorWhen, EventPriceColor, Fonts, HistoryAlign, HistoryAvatar, HistoryChatSpec,
-    HistoryEase, HistoryEntrance, HistoryEventBadge, HistoryEventLayout, HistoryLayout,
-    HistoryRecede, HistorySeparator, HistoryTitle, MentionSpec, NameplateTypographySpec,
-    PortraitSpec, ReplySpec, RevealSpec, SweepSpec, TailSpec, TextSpec,
+    HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout, HistoryRecede, HistoryTitle,
+    MentionSpec, NameplateTypographySpec, PortraitSpec, ReplySpec, RevealSpec, SweepSpec, TailSpec,
 };
 
 // ---------------------------------------------------------------------------
@@ -330,15 +327,123 @@ pub(crate) fn deserialize_tracking_unknown<T: DeserializeOwned>(
     Ok((parsed, ignored))
 }
 
-/// Validate a merged raw `skin.toml` table against [`RawSkinManifest`] and emit
-/// warnings for every unknown key path automatically.
+/// Tables and fields that said how a skin looks before it had a stylesheet.
+const STYLESHEET_KEYS: &[&str] = &[
+    "skin",
+    "components",
+    "dialogue.box",
+    "dialogue.decor",
+    "dialogue.padding",
+    "dialogue.shader_effects",
+    "dialogue.text",
+    "history.bubble",
+    "history.decor",
+    "history.gap",
+    "history.margin",
+    "history.name_color",
+    "history.name_plate",
+    "history.name_size",
+    "history.name_stroke",
+    "history.name_weight",
+    "history.padding",
+    "history.panel",
+    "history.row_padding",
+    "history.separator",
+    "history.text",
+    "history.time_color",
+    "history.time_size",
+];
+
+/// Tables that stayed, with the fields that left them.
+const STYLESHEET_FIELDS: &[(&str, &[&str])] = &[
+    ("dialogue.continue", &["color", "size"]),
+    (
+        "dialogue.nameplate",
+        &["padding", "size", "stroke", "text_color", "text_shadow"],
+    ),
+    ("dialogue.portrait", &["offset", "radius", "size"]),
+    ("dialogue.reply", &["color", "opacity", "size"]),
+    (
+        "history.avatar",
+        &["color", "radius", "ring_color", "ring_width", "size"],
+    ),
+    (
+        "history.event",
+        &["icon_color", "name_color", "padding", "text_color"],
+    ),
+    ("history.reply", &["color", "opacity", "size"]),
+    (
+        "history.title",
+        &["background", "color", "height", "padding", "size", "weight"],
+    ),
+];
+
+/// The paint of a surface, which these of the tables above had as well.
+const SURFACE_TABLES: &[&str] = &["dialogue.nameplate", "history.event"];
+const SURFACE_FIELDS: &[&str] = &[
+    "border_color",
+    "border_material",
+    "border_style",
+    "border_width",
+    "border_widths",
+    "color",
+    "contour",
+    "frame",
+    "gradient",
+    "material",
+    "radii",
+    "radius",
+    "shadows",
+    "surface",
+];
+
+fn is_stylesheet_key(path: &str) -> bool {
+    // A responsive layout and a kind of event had the fields of the table they
+    // change.
+    let parts: Vec<&str> = match path.split('.').collect::<Vec<_>>().as_slice() {
+        ["dialogue", "responsive", "rules", _, "layout", rest @ ..]
+        | ["dialogue", "responsive", _, rest @ ..] => [&["dialogue"], rest].concat(),
+        [
+            "history",
+            "event",
+            "gift" | "super_chat" | "member",
+            rest @ ..,
+        ] => [&["history", "event"], rest].concat(),
+        parts => parts.to_vec(),
+    };
+    if STYLESHEET_KEYS.iter().any(|key| {
+        key.split('.')
+            .eq(parts.iter().copied().take(key.split('.').count()))
+    }) {
+        return true;
+    }
+    let [section, table, field, ..] = parts.as_slice() else {
+        return false;
+    };
+    let table = format!("{section}.{table}");
+    STYLESHEET_FIELDS
+        .iter()
+        .any(|(name, fields)| *name == table && fields.contains(field))
+        || SURFACE_TABLES.contains(&table.as_str()) && SURFACE_FIELDS.contains(field)
+}
+
+/// Validate a merged raw `skin.toml` table against [`RawSkinManifest`]. A key
+/// nothing reads is a warning; one whose look moved to the stylesheet is an
+/// error, since ignoring it would draw another skin than the author's.
 pub(crate) fn parse_raw_manifest(
     table: &Table,
     diagnostics: &mut Vec<SkinDiagnostic>,
 ) -> Result<RawSkinManifest, String> {
     let (raw, unknown) = deserialize_tracking_unknown::<RawSkinManifest>(table)?;
     for path in unknown {
-        diagnostics.push(SkinDiagnostic::warning(path, "unknown field is ignored"));
+        diagnostics.push(if is_stylesheet_key(&path) {
+            SkinDiagnostic::error(
+                path,
+                format!("this look is written in `{}` now", crate::SKIN_STYLE_FILE),
+            )
+        } else {
+            SkinDiagnostic::warning(path, "unknown field is ignored")
+        });
     }
     Ok(raw)
 }
@@ -373,57 +478,16 @@ mod schema {
         pub presets: Option<BTreeMap<String, PresetSpec>>,
         pub param_checks: Option<Vec<ParamCheck>>,
         pub design_system: Option<RawDesignSystem>,
-        pub skin: Option<RawSkinSection>,
-        pub components: Option<BTreeMap<String, RawKitComponent>>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
-    pub struct RawBoxSpec {
-        pub surface: Option<SurfaceRole>,
-        pub color: Option<Rgba8>,
-        pub border_color: Option<Rgba8>,
-        pub border_width: Option<f32>,
-        pub radius: Option<f32>,
-        pub frame: Option<NineSlice>,
-        pub width_fraction: Option<f32>,
-        pub margin: Option<Edges>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
     }
 
     #[derive(Debug, Default, Deserialize)]
     #[serde(default)]
     pub struct RawNameplateSpec {
         pub visible: Option<bool>,
-        pub color: Option<Rgba8>,
-        pub text_color: Option<Rgba8>,
-        pub size: Option<f32>,
-        pub radius: Option<f32>,
-        pub padding: Option<[f32; 2]>,
         pub offset: Option<[f32; 2]>,
-        pub frame: Option<NineSlice>,
-        pub stroke: Option<TextStrokeSpec>,
-        pub border_color: Option<ThemeColor>,
-        pub border_width: Option<f32>,
-        pub text_shadow: Option<TextShadowSpec>,
         pub typography: Option<NameplateTypographySpec>,
         pub anchor: Option<Anchor>,
         pub rotate: Option<f32>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
     }
 
     #[derive(Debug, Default, Deserialize)]
@@ -466,15 +530,10 @@ mod schema {
     #[derive(Debug, Default, Deserialize)]
     #[serde(default)]
     pub struct RawDialogueLayout {
-        pub padding: Option<Edges>,
-        #[serde(rename = "box")]
-        pub box_: Option<RawBoxSpec>,
         pub nameplate: Option<RawNameplateSpec>,
         pub portrait: Option<PortraitSpec>,
         #[serde(rename = "continue")]
         pub continue_: Option<ContinueSpec>,
-        pub decor: Option<Vec<RawDecorSpec>>,
-        pub shader_effects: Option<Vec<ShaderEffect>>,
         pub unset: Option<Vec<String>>,
     }
 
@@ -500,13 +559,8 @@ mod schema {
     #[serde(default)]
     pub struct RawDialogue {
         pub responsive: Option<RawResponsiveDialogue>,
-        pub shader_effects: Option<Vec<ShaderEffect>>,
         pub region: Option<[f32; 2]>,
         pub overscan: Option<f32>,
-        pub padding: Option<Edges>,
-        #[serde(rename = "box")]
-        pub box_: Option<RawBoxSpec>,
-        pub text: Option<TextSpec>,
         pub nameplate: Option<RawNameplateSpec>,
         pub portrait: Option<PortraitSpec>,
         #[serde(rename = "continue")]
@@ -516,95 +570,19 @@ mod schema {
         pub overflow_auto_ms: Option<u32>,
         pub background: Option<String>,
         pub tail: Option<TailSpec>,
-        pub decor: Option<Vec<RawDecorSpec>>,
         pub reply: Option<ReplySpec>,
         pub sweep: Option<SweepSpec>,
     }
 
     #[derive(Debug, Default, Deserialize)]
     #[serde(default)]
-    pub struct RawHistoryBubble {
-        pub surface: Option<SurfaceRole>,
-        pub color: Option<Rgba8>,
-        pub border: Option<Rgba8>,
-        pub border_width: Option<f32>,
-        pub radius: Option<f32>,
-        pub padding: Option<Edges>,
-        pub frame: Option<NineSlice>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
-    pub struct RawHistoryPanel {
-        pub surface: Option<SurfaceRole>,
-        pub color: Option<Rgba8>,
-        pub border_color: Option<ThemeColor>,
-        pub border_width: Option<f32>,
-        pub radius: Option<f32>,
-        pub padding: Option<Edges>,
-        pub margin: Option<Edges>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
-    pub struct RawHistoryNamePlate {
-        pub color: Option<ThemeColor>,
-        pub text_color: Option<ThemeColor>,
-        pub radius: Option<f32>,
-        pub padding: Option<[f32; 2]>,
-        pub border_color: Option<ThemeColor>,
-        pub border_width: Option<f32>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
     pub struct RawHistoryEventStyle {
         pub layout: Option<HistoryEventLayout>,
-        pub color: Option<ThemeColor>,
-        pub border_color: Option<ThemeColor>,
-        pub border_width: Option<f32>,
-        pub radius: Option<f32>,
-        pub padding: Option<[f32; 2]>,
-        pub text_color: Option<ThemeColor>,
-        pub name_color: Option<ThemeColor>,
         pub icon: Option<String>,
-        pub icon_color: Option<ThemeColor>,
         pub price_color: Option<EventPriceColor>,
         pub opacity: Option<f32>,
         pub text_scale: Option<f32>,
-        pub badge: Option<HistoryEventBadge>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
+        pub badge: Option<bool>,
     }
 
     #[derive(Debug, Default, Deserialize)]
@@ -614,66 +592,34 @@ mod schema {
         pub super_chat: Option<Box<RawHistoryEventStyle>>,
         pub member: Option<Box<RawHistoryEventStyle>>,
         pub layout: Option<HistoryEventLayout>,
-        pub color: Option<ThemeColor>,
-        pub border_color: Option<ThemeColor>,
-        pub border_width: Option<f32>,
-        pub radius: Option<f32>,
-        pub padding: Option<[f32; 2]>,
-        pub text_color: Option<ThemeColor>,
-        pub name_color: Option<ThemeColor>,
         pub icon: Option<String>,
-        pub icon_color: Option<ThemeColor>,
         pub price_color: Option<EventPriceColor>,
         pub opacity: Option<f32>,
         pub text_scale: Option<f32>,
-        pub badge: Option<HistoryEventBadge>,
-        pub material: Option<String>,
-        pub border_material: Option<String>,
-        pub contour: Option<ContourPreset>,
-        pub gradient: Option<GradientSpec>,
-        pub radii: Option<[f32; 4]>,
-        pub border_widths: Option<[f32; 4]>,
-        pub border_style: Option<BorderStyleSpec>,
-        pub shadows: Option<Vec<ShadowSpec>>,
+        pub badge: Option<bool>,
     }
 
     #[derive(Debug, Default, Deserialize)]
     #[serde(default)]
     pub struct RawHistory {
         pub group_speakers: Option<bool>,
-        pub padding: Option<Edges>,
-        pub margin: Option<Edges>,
-        pub row_padding: Option<f32>,
         pub column_inset: Option<f32>,
         pub width: Option<f32>,
         pub height: Option<f32>,
         pub avatar: Option<HistoryAvatar>,
-        pub name_color: Option<Rgba8>,
-        pub name_size: Option<f32>,
-        pub name_stroke: Option<TextStrokeSpec>,
-        pub bubble: Option<RawHistoryBubble>,
-        pub text: Option<TextSpec>,
-        pub gap: Option<f32>,
         pub entrance: Option<HistoryEntrance>,
         pub entrance_ms: Option<u16>,
         pub entrance_ease: Option<HistoryEase>,
-        pub time_color: Option<Rgba8>,
-        pub name_plate: Option<RawHistoryNamePlate>,
         pub layout: Option<HistoryLayout>,
         pub name_width: Option<f32>,
-        pub name_weight: Option<u16>,
-        pub time_size: Option<f32>,
         pub time_seconds: Option<bool>,
-        pub panel: Option<RawHistoryPanel>,
         pub title: Option<HistoryTitle>,
-        pub decor: Option<Vec<RawDecorSpec>>,
         pub hide_latest: Option<bool>,
         pub chat: Option<HistoryChatSpec>,
         pub event: Option<RawHistoryEvents>,
         pub reply: Option<ReplySpec>,
         pub name_format: Option<String>,
         pub align: Option<HistoryAlign>,
-        pub separator: Option<HistorySeparator>,
         pub recede: Option<HistoryRecede>,
     }
 
@@ -719,24 +665,6 @@ mod schema {
         pub surfaces: Option<RawSurfaceRoles>,
         pub spacing: Option<SpacingTokens>,
         pub motion: Option<MotionTokens>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
-    pub struct RawSkinSection {
-        pub kit: Option<SkinKitConfig>,
-    }
-
-    #[derive(Debug, Default, Deserialize)]
-    #[serde(default)]
-    pub struct RawKitComponent {
-        pub surface: Option<RawSurfaceSpec>,
-        pub heading: Option<KitTextSlot>,
-        pub body: Option<KitTextSlot>,
-        pub meta: Option<KitTextSlot>,
-        pub layout: Option<KitLayoutHints>,
-        pub variants: Option<BTreeMap<String, KitVariantPatch>>,
-        pub density: Option<BTreeMap<KitDensity, KitDensityPatch>>,
     }
 }
 

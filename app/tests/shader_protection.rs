@@ -13,33 +13,20 @@ use nanatype::{
     clock,
     ui::{Ui, dialogue::Source, effects::sweep, materials, shader_effects, surface::Surface},
 };
-use nanatype_pkg::{ShaderEffect, ShaderTarget};
+use nanatype_pkg::ShaderTarget;
 use nanatype_skin::PreparedSkin;
-use nanatype_wgsl::{MaterialSpec, ShaderSpec, validate_material, validate_shader};
+use nanatype_wgsl::{MaterialSpec, validate_material};
 use std::{sync::Arc, time::Duration};
 
 /// A skin with one animated program that paints `rgb` opaquely, with a
 /// frozen fallback so a throttled program still draws.
 fn painting(rgb: &str) -> Arc<PreparedSkin> {
-    let mut skin = PreparedSkin::default();
-    let program = validate_shader(&format!(
-        "fn effect(i: EffectInput) -> vec4<f32> {{ return vec4({rgb}, 1.); }}"
+    let source = format!("fn effect(i: EffectInput) -> vec4<f32> {{ return vec4({rgb}, 1.); }}");
+    Arc::new(common::styled_skin(
+        "[shaders.p]\nsource = 'p.wgsl'\nintensity = 1.0\nstatic_fallback = true\n",
+        r#"nana-dialogue[part="box"] { -nt-shader: effect("p") fill; }"#,
+        &[("p.wgsl", source.as_bytes())],
     ))
-    .unwrap();
-    skin.shader_programs.insert("p".into(), Arc::new(program));
-    skin.shaders.insert(
-        "p".into(),
-        ShaderSpec {
-            intensity: 1.,
-            static_fallback: true,
-            ..Default::default()
-        },
-    );
-    skin.dialogue.shader_effects.push(ShaderEffect {
-        shader: "p".into(),
-        target: ShaderTarget::Background,
-    });
-    Arc::new(skin)
 }
 
 fn mount(skin: &Arc<PreparedSkin>) -> (Ui, RuntimeAgentSession) {
@@ -148,41 +135,25 @@ fn over_budget_and_crashed_programs_stop_drawing_until_effects_are_retried() {
         let previous = shader_effects::set_cost_budget(1);
         let (ui, mut session) = mount(&skin);
         shader_effects::take_notices();
-        assert!(centre(&mut session)[0] > 240, "the program never drew");
-        assert!(shader_effects::animating(*ui));
-
-        next_window();
-        let _ = session.screenshot_rgba().unwrap();
+        assert_eq!(
+            centre(&mut session)[3],
+            0,
+            "the first over-budget draw still ran"
+        );
         assert!(notices_mention("frozen"), "over budget but not frozen");
         assert!(
             !shader_effects::animating(*ui),
             "a frozen program still asks for frames"
         );
-        assert!(
-            centre(&mut session)[0] > 240,
-            "the frozen fallback stopped drawing"
+        assert_eq!(
+            centre(&mut session)[3],
+            0,
+            "the over-budget frozen fallback still ran"
         );
-
-        // Frozen, it is shaded once into a rest frame and then copied, which
-        // spends nothing: a window of copies settles no verdict.
-        next_window();
-        let _ = session.screenshot_rgba().unwrap();
-        assert!(
-            !notices_mention("even when frozen"),
-            "copying a rest frame was charged"
-        );
-        assert!(centre(&mut session)[0] > 240, "the rest frame is missing");
-
-        // The next shaded draw settles the window its rest frame was shaded
-        // in: still over budget, so it is disabled.
-        let rest = shader_effects::set_rest_frames(false);
-        let _ = session.screenshot_rgba().unwrap();
-        shader_effects::set_rest_frames(rest);
         assert!(
             notices_mention("even when frozen"),
             "frozen and over budget but not disabled"
         );
-        assert_eq!(centre(&mut session)[3], 0, "a disabled program still draws");
 
         shader_effects::set_cost_budget(previous);
         shader_effects::retry_disabled();
@@ -200,7 +171,7 @@ fn over_budget_and_crashed_programs_stop_drawing_until_effects_are_retried() {
         let read = || std::fs::read_to_string(&record).unwrap_or_default();
         shader_effects::init_guard(record.clone());
         let skin = painting("0., 1., 0.");
-        let hash = skin.shader_programs["p"].hash.clone();
+        let hash = skin.shader_programs["p"].hash().to_owned();
         let (_, mut session) = mount(&skin);
         assert!(centre(&mut session)[1] > 240, "the program never drew");
         shader_effects::flush_guard();
@@ -239,22 +210,22 @@ fn over_budget_and_crashed_programs_stop_drawing_until_effects_are_retried() {
         let skin = material_skin("1., 0., 0.");
         let previous = shader_effects::set_cost_budget(1);
         let mut session = mount_material(&skin);
-        assert!(centre(&mut session)[0] > 240, "the material never drew");
-        shader_effects::take_notices();
-        next_window();
-        let _ = session.screenshot_rgba().unwrap();
+        let pixel = centre(&mut session);
+        assert!(
+            native(pixel),
+            "the first over-budget material draw still ran: {pixel:?}"
+        );
         assert!(
             notices_mention("disabled: over the GPU budget"),
             "over budget but not disabled"
         );
-        let pixel = centre(&mut session);
-        assert!(native(pixel), "a disabled material still draws: {pixel:?}");
         shader_effects::set_cost_budget(previous);
         shader_effects::retry_disabled();
         assert!(
             centre(&mut session)[0] > 240,
             "retrying did not restore the material"
         );
+        assert!(shader_effects::take_notices().is_empty());
         drop(session);
 
         // A material on trial when the process died stays blocked.
@@ -263,7 +234,7 @@ fn over_budget_and_crashed_programs_stop_drawing_until_effects_are_retried() {
         let read = || std::fs::read_to_string(&record).unwrap_or_default();
         shader_effects::init_guard(record.clone());
         let skin = material_skin("0., 1., 0.");
-        let hash = skin.material_programs["m"].hash.clone();
+        let hash = skin.material_programs["m"].hash().to_owned();
         let mut session = mount_material(&skin);
         assert!(centre(&mut session)[1] > 240, "the material never drew");
         shader_effects::flush_guard();

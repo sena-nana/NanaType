@@ -11,11 +11,11 @@ use nana_ui_core::{
     TextStrokeSpec,
 };
 use nanatype_model::Rgba8;
-use nanatype_skin::{Dialogue, NameplateSpec, PreparedSkin, Skin};
+use nanatype_skin::{PreparedSkin, Skin};
 use nanatype_template::{
-    BorderStyleSpec, DecorSpec, DesignSystem, GradientKind, GradientSpec, NineSlice, ShadowSpec,
-    ShapeSpec, SurfaceSpec, TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke,
-    TextStyleSpec, ThemeColor,
+    BorderStyleSpec, DecorLayer, DecorSpec, DesignSystem, GradientKind, GradientSpec, NineSlice,
+    ShadowSpec, ShapeSpec, SurfaceSpec, TextAlign, TextShadowSpec as SkinShadow,
+    TextStrokeSpec as SkinStroke, TextStyleSpec, ThemeColor,
 };
 
 use super::c;
@@ -24,6 +24,7 @@ mod painter;
 pub use painter::SurfacePainter;
 
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Border {
@@ -185,6 +186,8 @@ impl Hash for Border {
 pub struct Surface {
     pub material: Option<nana_ui_core::MaterialRef>,
     pub border_material: Option<nana_ui_core::MaterialRef>,
+    /// Part-local WGSL programs attached by compiled `-nt-shader` operations.
+    pub shader_effects: Vec<nanatype_pkg::ShaderEffect>,
     pub contour: Option<nanatype_template::ContourPreset>,
     pub motif: Option<nanatype_template::MotifPreset>,
     pub tail: Option<nanatype_skin::TailSpec>,
@@ -200,12 +203,49 @@ pub struct Surface {
     pub polygon: Option<Vec<[f32; 2]>>,
     pub rotate_deg: f32,
     pub opacity: Option<f32>,
+    pub motion: Option<SurfaceMotion>,
+    pub css_decor: Vec<CssDecor>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SurfaceMotion {
+    pub style: Arc<nanatype_style::CompiledSkinStyle>,
+    pub animations: Vec<nanatype_style::CompiledAnimation>,
+    pub transitions: Vec<nana_ui::runtime::view::Implicit>,
+}
+
+impl PartialEq for SurfaceMotion {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.style, &other.style)
+            && self.animations == other.animations
+            && self.transitions == other.transitions
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CssDecor {
+    pub skin: Arc<PreparedSkin>,
+    pub spec: DecorSpec,
+    pub image_url: Option<String>,
+}
+
+impl PartialEq for CssDecor {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.skin, &other.skin)
+            && self.spec == other.spec
+            && self.image_url == other.image_url
+    }
 }
 
 impl Hash for Surface {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.material.as_ref().map(|m| m.key()).hash(state);
         self.border_material.as_ref().map(|m| m.key()).hash(state);
+        self.shader_effects.len().hash(state);
+        for effect in &self.shader_effects {
+            effect.shader.hash(state);
+            (effect.target as u8).hash(state);
+        }
         self.contour.map(|c| c as u8).hash(state);
         self.motif.map(|m| m as u8).hash(state);
         self.tail.is_some().hash(state);
@@ -261,6 +301,8 @@ impl Hash for Surface {
         if let Some(opacity) = self.opacity {
             hash_f32(opacity, state);
         }
+        self.motion.is_some().hash(state);
+        self.css_decor.len().hash(state);
     }
 }
 
@@ -393,14 +435,6 @@ impl Surface {
         }
     }
 
-    /// A frame image, when the skin names one and it resolved to a URL.
-    fn framed(frame: Option<&NineSlice>, url: Option<String>) -> Option<Self> {
-        Some(Self {
-            frame: Some(nine_slice(frame?, url?)),
-            ..Self::default()
-        })
-    }
-
     /// A fill with the shape fields every part shares.
     fn shaped(
         skin: &PreparedSkin,
@@ -449,21 +483,8 @@ struct SurfaceSpecInput<'a> {
     materials_enabled: bool,
 }
 
-enum SurfaceBuildMode {
-    Dialogue {
-        tail: Option<nanatype_skin::TailSpec>,
-        has_artwork: bool,
-    },
-    Bubble,
-    DesignSurface,
-}
-
 impl Surface {
-    fn build_from_spec(
-        skin: &PreparedSkin,
-        input: SurfaceSpecInput<'_>,
-        mode: SurfaceBuildMode,
-    ) -> Self {
+    fn build_from_spec(skin: &PreparedSkin, input: SurfaceSpecInput<'_>) -> Self {
         let SurfaceSpecInput {
             fill_rgba,
             border_rgba,
@@ -504,9 +525,7 @@ impl Surface {
                 shadows,
                 ..Self::default()
             };
-            if matches!(mode, SurfaceBuildMode::Dialogue { .. }) && frame.is_some_and(|f| !f.fill) {
-                surface.frame = frame.zip(frame_url).map(|(f, url)| nine_slice(f, url));
-            } else if let Some(url) = frame_url {
+            if let Some(url) = frame_url {
                 surface.gradient = Some(BackgroundImage::url_with_fit(
                     url,
                     BackgroundImageFit::Stretch,
@@ -519,43 +538,18 @@ impl Surface {
             && let Some(url) = frame_url.clone()
         {
             let (border_image, mut frame_widths) = nine_slice(f, url);
-            let mut framed_shadows = Vec::new();
-            let mut radii = [0.0; 4];
-            match mode {
-                SurfaceBuildMode::DesignSurface => {
-                    if !f.layout_inset {
-                        frame_widths = [0.0; 4];
-                    }
-                    radii = shape.radii(radius);
-                    framed_shadows = shadows.into_iter().filter(|s| f.fill || !s.inset).collect();
-                }
-                SurfaceBuildMode::Dialogue {
-                    has_artwork: true, ..
-                } => {
-                    frame_widths = [0.0; 4];
-                    framed_shadows = shadows.into_iter().filter(|s| !s.inset).collect();
-                    if !framed_shadows.is_empty() {
-                        radii = shape.radii(radius);
-                    }
-                }
-                SurfaceBuildMode::Dialogue {
-                    has_artwork: false, ..
-                }
-                | SurfaceBuildMode::Bubble => {}
+            if !f.layout_inset {
+                frame_widths = [0.0; 4];
             }
             return Self {
                 fill: (!f.fill).then_some(fill_rgba.map(c)).flatten(),
                 frame: Some((border_image, frame_widths)),
-                radii,
-                shadows: framed_shadows,
+                radii: shape.radii(radius),
+                shadows: shadows.into_iter().filter(|s| f.fill || !s.inset).collect(),
                 ..Self::default()
             };
         }
 
-        let tail = match mode {
-            SurfaceBuildMode::Dialogue { tail, .. } => tail,
-            SurfaceBuildMode::Bubble | SurfaceBuildMode::DesignSurface => None,
-        };
         let mut surface = Self {
             material,
             border_material,
@@ -565,7 +559,6 @@ impl Surface {
             radii: shape.radii(radius),
             border,
             shadows,
-            tail,
             ..Self::default()
         };
         if let Some(url) = frame_url {
@@ -575,151 +568,6 @@ impl Surface {
             ));
         }
         surface
-    }
-
-    /// The dialogue box for a pre-resolved [`Dialogue`], with optional shader materials.
-    pub fn dialogue_box_for(
-        skin: &PreparedSkin,
-        dialogue: &Dialogue,
-        frame_url: Option<String>,
-        materials_enabled: bool,
-    ) -> Self {
-        let b = &dialogue.box_;
-        let fill = skin.color(b.color.into());
-        let border = skin.color(b.border_color.into());
-        let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
-        let layer_shadows = shadows(skin, &b.shape.shadows);
-        let fill = if b.shape.material.is_some() {
-            (fill.a > 0).then_some(fill)
-        } else {
-            Some(fill)
-        };
-        Self::build_from_spec(
-            skin,
-            SurfaceSpecInput {
-                fill_rgba: fill,
-                border_rgba: Some(border),
-                border_width: b.border_width,
-                shape: &b.shape,
-                radius: b.radius,
-                frame: b.frame.as_ref(),
-                frame_url,
-                gradient: grad,
-                shadows: layer_shadows,
-                materials_enabled,
-            },
-            SurfaceBuildMode::Dialogue {
-                tail: dialogue.tail.clone(),
-                has_artwork: dialogue.has_artwork(),
-            },
-        )
-    }
-
-    /// The dialogue box: fill, gradient, border, shadow layers, or a frame image.
-    pub fn dialogue_box(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
-        Self::dialogue_box_for(skin, &skin.dialogue, frame_url, true)
-    }
-
-    pub fn nameplate_for(
-        skin: &PreparedSkin,
-        p: &NameplateSpec,
-        frame_url: Option<String>,
-        materials_enabled: bool,
-    ) -> Self {
-        let s = Self::framed(p.frame.as_ref(), frame_url).unwrap_or_else(|| {
-            Self::shaped(
-                skin,
-                Some(p.color.into()),
-                &p.shape,
-                p.radius,
-                p.border_color,
-                p.border_width,
-                materials_enabled,
-            )
-        });
-        Self {
-            rotate_deg: p.rotate,
-            ..s
-        }
-    }
-
-    pub fn nameplate(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
-        Self::nameplate_for(skin, &skin.dialogue.nameplate, frame_url, true)
-    }
-
-    /// A history bubble.
-    pub fn bubble(skin: &PreparedSkin, frame_url: Option<String>) -> Self {
-        let b = &skin.history.bubble;
-        let fill = Some(skin.color(b.color.into()));
-        let border = b.border.map(|cr| skin.color(ThemeColor::from(cr)));
-        let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
-        let sh = shadows(skin, &b.shape.shadows);
-        Self::build_from_spec(
-            skin,
-            SurfaceSpecInput {
-                fill_rgba: fill,
-                border_rgba: border,
-                border_width: b.border_width,
-                shape: &b.shape,
-                radius: b.radius,
-                frame: b.frame.as_ref(),
-                frame_url,
-                gradient: grad,
-                shadows: sh,
-                materials_enabled: true,
-            },
-            SurfaceBuildMode::Bubble,
-        )
-    }
-
-    /// An event row: its own surface once the skin gives it any, else the
-    /// message bubble.
-    pub fn event(
-        skin: &PreparedSkin,
-        event: &nanatype_skin::HistoryEventStyle,
-        frame_url: Option<String>,
-    ) -> Self {
-        if !event.has_surface() {
-            return Self::bubble(skin, frame_url);
-        }
-        let b = &skin.history.bubble;
-        Self::shaped(
-            skin,
-            Some(event.color.unwrap_or(b.color.into())),
-            &event.shape,
-            event.radius.unwrap_or(b.radius),
-            event.border_color.or(b.border.map(ThemeColor::from)),
-            event.border_width.unwrap_or(b.border_width),
-            true,
-        )
-    }
-
-    /// The pill behind a history row's name, when the skin has one.
-    pub fn history_name_plate(skin: &PreparedSkin) -> Option<Self> {
-        let p = skin.history.name_plate.as_ref()?;
-        Some(Self::shaped(
-            skin,
-            Some(p.color),
-            &p.shape,
-            p.radius,
-            p.border_color,
-            p.border_width,
-            true,
-        ))
-    }
-
-    /// The surface behind the whole history list, when the skin has one.
-    pub fn history_panel(skin: &PreparedSkin) -> Option<Self> {
-        let p = skin.history.panel.as_ref()?;
-        Some(Self::shaped(
-            skin,
-            Some(p.color.into()),
-            &p.shape,
-            p.radius,
-            p.border_color,
-            p.border_width,
-            true,
-        ))
     }
 
     /// Build a [`Surface`] from a universal [`DesignSystem`] [`SurfaceSpec`].
@@ -763,7 +611,6 @@ impl Surface {
                 shadows: all_shadows,
                 materials_enabled,
             },
-            SurfaceBuildMode::DesignSurface,
         )
     }
 
@@ -1139,11 +986,62 @@ pub fn render_surface_with_layers_by(
     base_stack: nana_ui::runtime::Stack,
     layout_fn: impl FnOnce(&mut LayoutStyle),
     key: Option<String>,
+    mut layers: SurfaceLayers,
+    customize: impl FnOnce(El<nana_ui::runtime::Stack>) -> El<nana_ui::runtime::Stack>,
+) -> AnyView {
+    if let Some(surface) = surface {
+        for decor in &surface.css_decor {
+            let view = super::scene::display_track::decor(
+                &decor.skin,
+                &decor.spec,
+                None::<fn() -> bool>,
+                decor.image_url.clone(),
+                true,
+            );
+            match decor.spec.layer {
+                DecorLayer::Below => layers.below_decor.push(view),
+                DecorLayer::Above => layers.above_decor.push(view),
+            }
+        }
+    }
+    render_surface_with_layers_exact_by(surface, base_stack, layout_fn, key, layers, customize)
+}
+
+/// Build a surface container with an explicitly supplied layer list.
+///
+/// Unlike [`render_surface_with_layers_by`], this does not implicitly project
+/// `Surface::css_decor` into the child list. It is the execution seam for
+/// callers that own dynamic decoration/shader layers and must replace them
+/// without rebuilding the component subtree.
+pub fn render_surface_with_layers_exact_by(
+    surface: Option<&Surface>,
+    base_stack: nana_ui::runtime::Stack,
+    layout_fn: impl FnOnce(&mut LayoutStyle),
+    key: Option<String>,
     layers: SurfaceLayers,
     customize: impl FnOnce(El<nana_ui::runtime::Stack>) -> El<nana_ui::runtime::Stack>,
 ) -> AnyView {
     let stack = surface_stack(surface, base_stack, layout_fn);
-    let mut el = customize(widget(stack));
+    let motion_node = surface
+        .and_then(|surface| surface.motion.as_ref())
+        .and_then(|motion| {
+            crate::ui::scene::style_runtime::css_animation_node(
+                Arc::clone(&motion.style),
+                motion.animations.clone(),
+            )
+        });
+    let transitions = surface
+        .and_then(|surface| surface.motion.as_ref())
+        .map(|motion| motion.transitions.clone())
+        .unwrap_or_default();
+    let mut el = widget(stack);
+    if !transitions.is_empty() {
+        el = el.animate(transitions);
+    }
+    if let Some(node) = motion_node {
+        el = el.node_ref(node);
+    }
+    let mut el = customize(el);
     if let Some(k) = key {
         el = el.key(k);
     }
@@ -1163,46 +1061,71 @@ pub fn render_surface_with_layers(
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_skin::{self, box_surface_at};
     use super::*;
-    use nanatype_template::{GradientSpec, NineSlice, ShadowSpec};
+    use nanatype_template::NineSlice;
+
+    const PLATE: &[u8] = include_bytes!("../../../crates/skin/builtin/vanilla/still.png");
+    const PLATE_FRAME: &str =
+        r#"-nt-frame: nine-slice("frame.png", 8px) fill scale(1) no-repeat no-layout-inset;"#;
+    const GRADIENT_BOX: &str = r#"nana-dialogue[part="box"] {
+        background: linear-gradient(180deg, #ffffff, #000000);
+        border-radius: 4px 18px 18px 18px;
+        box-shadow: inset 0 0 0 1px #000000, 0 0 12px #ffffff, 0 4px 0 #000000;
+    }"#;
+
+    fn recoloured() -> nanatype_settings::SkinOverrides {
+        nanatype_settings::SkinOverrides {
+            palette: nanatype_settings::SkinPalette {
+                surface: Some(Rgba8::rgb(1, 2, 3)),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
 
     #[test]
     fn builtin_vector_frames_contain_their_text_viewports() {
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut checked = 0;
         for entry in registry.entries() {
             let skin = entry.skin.as_ref().unwrap();
-            let d = &skin.dialogue;
-            let surface = Surface::dialogue_box(skin, None);
-            let Some(contour) = surface.contour else {
-                continue;
-            };
-            let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
-            let size = [
-                (d.region[0] - ml - mr) * d.box_.width_fraction,
-                d.region[1] - mt - mb,
-            ];
-            let path = painter::paint_path(&nanatype_skin::contour_path(
-                contour,
-                size,
-                surface.contour_radius(),
-                0.0,
-                surface.tail.as_ref(),
-            ));
-            let [l, t, r, b] = d.padding.to_ltrb();
-            for point in [
-                [l, t],
-                [size[0] - r, t],
-                [l, size[1] - b],
-                [size[0] - r, size[1] - b],
-                [size[0] * 0.5, size[1] * 0.5],
-            ] {
-                assert!(
-                    path.contains(point),
-                    "{}: text corner {point:?} is outside its frame",
-                    entry.id
-                );
+            for region in [skin.dialogue.region, [300.0, 1200.0]] {
+                let surface = box_surface_at(skin, region);
+                let Some(contour) = surface.contour else {
+                    continue;
+                };
+                checked += 1;
+                let d = skin.resolve_dialogue((region[0], region[1])).dialogue;
+                let [mt, mr, mb, ml] = d.box_.margin.to_trbl();
+                let size = [
+                    (region[0] - ml - mr) * d.box_.width_fraction,
+                    region[1] - mt - mb,
+                ];
+                let path = painter::paint_path(&nanatype_skin::contour_path(
+                    contour,
+                    size,
+                    surface.contour_radius(),
+                    0.0,
+                    surface.tail.as_ref(),
+                ));
+                let [l, t, r, b] = d.padding.to_ltrb();
+                for point in [
+                    [l, t],
+                    [size[0] - r, t],
+                    [l, size[1] - b],
+                    [size[0] - r, size[1] - b],
+                    [size[0] * 0.5, size[1] * 0.5],
+                ] {
+                    assert!(
+                        path.contains(point),
+                        "{} {region:?}: text corner {point:?} is outside its frame",
+                        entry.id
+                    );
+                }
             }
         }
+        assert!(checked > 0, "no built-in draws an outline");
     }
 
     #[test]
@@ -1239,30 +1162,23 @@ mod tests {
 
     #[test]
     fn nine_slice_frames_keep_precedence_and_do_not_integrate_a_second_tail() {
-        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut skin = (*registry.load("nanatype.bubble").unwrap().skin).clone();
-        // Bubble now bakes its tail and offset shadow into the plate; give the
-        // vector fallback both back so the precedence rules stay covered.
-        skin.dialogue.tail = Some(nanatype_skin::TailSpec::default());
-        skin.dialogue.box_.shape.contour = Some(nanatype_template::ContourPreset::Rounded);
-        skin.dialogue.box_.color = Rgba8::rgb(255, 255, 255);
-        skin.dialogue.box_.shape.shadows = vec![ShadowSpec {
-            color: Rgba8::BLACK.into(),
-            dx: 4.0,
-            dy: 4.0,
-            blur: 0.0,
-            spread: 0.0,
-            inset: false,
-        }];
-        skin.dialogue.box_.frame = Some(NineSlice {
-            image: "frame.png".into(),
-            slice: [8; 4],
-            scale: 1.0,
-            repeat: false,
-            layout_inset: true,
-            fill: true,
-        });
-        let framed = Surface::dialogue_box(&skin, Some("file:///frame.png".into()));
+        let look = |frame: &str, tail: &str| {
+            Arc::new(test_skin::skin(
+                "[dialogue.tail]\nat = 0.5\n",
+                &format!(
+                    r#"nana-dialogue[part="box"] {{
+                        background-color: #ffffff;
+                        box-shadow: 4px 4px 0 #000000;
+                        -nt-contour: rounded;
+                        {frame}
+                    }}
+                    nana-dialogue[part="tail"] {{ {tail} }}"#
+                ),
+                &[("frame.png", PLATE)],
+            ))
+        };
+        let size = [920.0, 220.0];
+        let framed = box_surface_at(&look(PLATE_FRAME, ""), size);
         assert!(!framed.is_vector() && !framed.integrates_tail());
         assert!(
             !framed.shadows.is_empty(),
@@ -1274,89 +1190,40 @@ mod tests {
         assert_eq!(layout.border_sides.top_width, Some(0.));
         let (image, _) = framed.frame.as_ref().unwrap();
         assert_eq!(image.tiles(24., 24., 100., 80.)[0].dest_w, 8.);
-        let mut ordinary_frame = skin.clone();
-        ordinary_frame.dialogue.shader_effects.clear();
-        assert!(
-            Surface::dialogue_box(&ordinary_frame, Some("file:///frame.png".into()))
-                .shadows
-                .is_empty()
-        );
-        let fallback = Surface::dialogue_box(&skin, None);
-        assert!(fallback.is_vector() && fallback.integrates_tail());
+        // Without a plate the outline takes the tail in, unless it is hidden.
+        let outline = box_surface_at(&look("", ""), size);
+        assert!(outline.is_vector() && outline.integrates_tail());
+        let hidden = box_surface_at(&look("", "display: none;"), size);
+        assert!(hidden.is_vector() && !hidden.integrates_tail());
     }
 
     #[test]
-    fn static_authored_plates_keep_layout_shadows_and_user_colour_without_a_shader() {
-        let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        for name in [
-            "parchment",
-            "adv",
-            "vanilla",
-            "comic",
-            "ink",
-            "echo_vanilla",
-            "echo_bubble",
-        ] {
-            let skin = registry.load(&format!("nanatype.{name}")).unwrap().skin;
-            assert!(skin.dialogue.shader_effects.is_empty());
-            let surface = Surface::dialogue_box(&skin, Some("plate.png".into()));
-            let (image, widths) = surface.frame.as_ref().unwrap();
-            assert_eq!(*widths, [0.; 4], "{name}");
-            assert!(
-                image
-                    .slice
-                    .iter()
-                    .any(|s| matches!(s, BorderImageSlice::Number(v) if *v > 0.))
-            );
-            let overrides = nanatype_settings::SkinOverrides {
-                palette: nanatype_settings::SkinPalette {
-                    surface: Some(Rgba8::rgb(1, 2, 3)),
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let personalised = crate::skin_theme::with_overrides(&skin, &overrides);
-            assert!(personalised.dialogue.box_.frame.is_none());
-            assert_eq!(personalised.dialogue.box_.color, Rgba8::rgb(1, 2, 3));
-        }
+    fn a_plate_keeps_its_slices_and_gives_way_to_the_users_colour() {
+        let skin = Arc::new(test_skin::skin(
+            "",
+            &format!("nana-dialogue[part=\"box\"] {{ background-color: #ffffff; {PLATE_FRAME} }}"),
+            &[("frame.png", PLATE)],
+        ));
+        let size = [920.0, 220.0];
+        let surface = box_surface_at(&skin, size);
+        let (image, widths) = surface.frame.as_ref().unwrap();
+        assert_eq!(*widths, [0.; 4]);
+        assert!(
+            image
+                .slice
+                .iter()
+                .any(|s| matches!(s, BorderImageSlice::Number(v) if *v > 0.))
+        );
+        let personalised = Arc::new(crate::skin_theme::with_overrides(&skin, &recoloured()));
+        let surface = box_surface_at(&personalised, size);
+        assert!(surface.frame.is_none());
+        assert_eq!(surface.fill, Some(c(Rgba8::rgb(1, 2, 3))));
     }
 
     #[test]
     fn box_surface_carries_gradient_radii_and_every_shadow_layer() {
-        let mut skin = PreparedSkin::default();
-        let b = &mut skin.dialogue.box_;
-        b.shape.gradient = Some(GradientSpec {
-            stops: vec![(0.0, Rgba8::WHITE.into()), (1.0, Rgba8::BLACK.into())],
-            ..GradientSpec::default()
-        });
-        b.shape.radii = Some([4.0, 18.0, 18.0, 18.0]);
-        b.shape.shadows = vec![
-            ShadowSpec {
-                color: Rgba8::BLACK.into(),
-                dx: 0.0,
-                dy: 0.0,
-                blur: 0.0,
-                spread: 1.0,
-                inset: true,
-            },
-            ShadowSpec {
-                color: Rgba8::WHITE.into(),
-                dx: 0.0,
-                dy: 0.0,
-                blur: 12.0,
-                spread: 0.0,
-                inset: false,
-            },
-            ShadowSpec {
-                color: Rgba8::BLACK.into(),
-                dx: 0.0,
-                dy: 4.0,
-                blur: 0.0,
-                spread: 0.0,
-                inset: false,
-            },
-        ];
-        let s = Surface::dialogue_box(&skin, None);
+        let skin = Arc::new(test_skin::skin("", GRADIENT_BOX, &[]));
+        let s = box_surface_at(&skin, [920.0, 220.0]);
         assert_eq!(s.shadows.len(), 3);
         assert!(s.shadows[0].inset);
         let mut l = LayoutStyle::default();
@@ -1372,29 +1239,35 @@ mod tests {
     }
 
     #[test]
-    fn a_box_colour_override_turns_off_the_gradient() {
-        let mut skin = PreparedSkin::default();
-        skin.dialogue.box_.shape.gradient = Some(GradientSpec {
-            stops: vec![(0.0, Rgba8::WHITE.into()), (1.0, Rgba8::BLACK.into())],
-            ..GradientSpec::default()
-        });
-        let overrides = nanatype_settings::SkinOverrides {
-            palette: nanatype_settings::SkinPalette {
-                surface: Some(Rgba8::rgb(1, 2, 3)),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let s = crate::skin_theme::with_overrides(&skin, &overrides);
-        assert!(s.dialogue.box_.shape.gradient.is_none());
-        assert_eq!(s.color(ThemeColor::Surface), Rgba8::rgb(1, 2, 3));
+    fn a_box_colour_override_turns_off_the_gradient_and_the_artwork() {
+        let skin = Arc::new(test_skin::skin("", GRADIENT_BOX, &[]));
+        let size = [920.0, 220.0];
+        assert!(box_surface_at(&skin, size).gradient.is_some());
+        let personalised = Arc::new(crate::skin_theme::with_overrides(&skin, &recoloured()));
+        assert_eq!(personalised.color(ThemeColor::Surface), Rgba8::rgb(1, 2, 3));
+        let surface = box_surface_at(&personalised, size);
+        assert!(surface.gradient.is_none());
+        assert_eq!(surface.fill, Some(c(Rgba8::rgb(1, 2, 3))));
+
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let original = registry.load("nanatype.halo").unwrap().skin;
-        let personalised = crate::skin_theme::with_overrides(&original, &overrides);
-        assert!(original.dialogue.box_.frame.is_some());
-        assert!(personalised.dialogue.box_.frame.is_none());
-        assert!(personalised.dialogue.shader_effects.is_empty());
-        assert_eq!(personalised.dialogue.box_.color, Rgba8::rgb(1, 2, 3));
+        let halo = registry.load("nanatype.halo").unwrap().skin;
+        // Its upright boxes are drawn by a program, the wide one by a plate.
+        assert!(box_surface_at(&halo, size).frame.is_some());
+        let artwork = |skin: &Arc<PreparedSkin>| {
+            let ui = crate::ui::Stage::new(
+                Arc::new(Default::default()),
+                skin.clone(),
+                crate::i18n::Locale::ZhCn,
+            );
+            ui.display.size.set([300.0, 900.0]);
+            crate::ui::dialogue::artwork_shader(ui, skin, crate::ui::dialogue::Source::Display)
+        };
+        assert!(artwork(&halo).is_some());
+        let personalised = Arc::new(crate::skin_theme::with_overrides(&halo, &recoloured()));
+        assert_eq!(artwork(&personalised), None);
+        let surface = box_surface_at(&personalised, size);
+        assert!(surface.frame.is_none());
+        assert_eq!(surface.fill, Some(c(Rgba8::rgb(1, 2, 3))));
     }
 
     #[test]
@@ -1417,13 +1290,8 @@ mod tests {
     fn responsive_paper_edges_do_not_stretch_the_illustrated_plate() {
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.crayon").unwrap().skin;
-        let resolved = skin.resolve_dialogue((300., 1200.));
-        let surface = Surface::dialogue_box_for(
-            &skin,
-            &resolved.dialogue,
-            Some("file:///paper.png".into()),
-            true,
-        );
+        let surface = box_surface_at(&skin, [300., 1200.]);
+        let fill = surface.fill.expect("the paper has a colour");
         let mut style = LayoutStyle::default();
         surface.materials(false).apply(&mut style);
         assert!(!style.paint.border_image.as_ref().unwrap().fill);
@@ -1432,7 +1300,7 @@ mod tests {
                 .paint_colors
                 .background
                 .map(nana_ui_core::PaintColor::to_srgb),
-            Some(c(resolved.dialogue.box_.color))
+            Some(fill)
         );
         assert!(style.paint.background_layers.is_empty());
     }

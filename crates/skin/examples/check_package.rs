@@ -39,7 +39,7 @@ fn main() {
                 s.params.len(),
                 s.presets.len(),
                 s.param_sites.len(),
-                s.provided_components.len(),
+                nanatype_skin::provided_components(s).len(),
                 nanatype_template::KitComponent::ALL.len(),
             );
             let _ = resolved_files;

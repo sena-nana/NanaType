@@ -35,12 +35,14 @@ pub const MAX_CONDITION_DEPTH: usize = 8;
 pub const MAX_INTERPOLATION_PARTS: usize = 16;
 
 mod ir;
+mod parts;
 #[cfg(test)]
 mod tests;
 mod validate;
 
 pub use crate::bindings::{BindingPath, TextTemplate, ValueFormatter};
 pub use ir::*;
+pub use parts::*;
 pub use validate::*;
 
 use std::collections::BTreeMap;
@@ -118,8 +120,24 @@ fn load_vue_templates_into_with_prefix(
         match crate::vue_sfc::compile_sfc_with_policy(&path, &text, script_policy) {
             Ok(mut compiled) => {
                 diags.extend(compiled.diagnostics);
-                compiled.spec.id = id.clone();
-                dest.insert(id, compiled.spec);
+                let destination_id = if pkg_id.is_some() {
+                    compiled.spec.id = compiled.spec.overrides.clone().unwrap_or(id);
+                    compiled.spec.id.clone()
+                } else {
+                    compiled.spec.id = id.clone();
+                    id
+                };
+                if dest.contains_key(&destination_id) {
+                    diags.push(SkinDiagnostic::error(
+                        path,
+                        format!(
+                            "duplicate template id `{}` (already defined in manifest)",
+                            destination_id
+                        ),
+                    ));
+                    continue;
+                }
+                dest.insert(destination_id, compiled.spec);
             }
             Err(mut errs) => diags.append(&mut errs),
         }
@@ -133,6 +151,16 @@ pub fn load_vue_templates_into(
     diags: &mut Vec<SkinDiagnostic>,
 ) {
     load_vue_templates_into_with_prefix(files, None, dest, diags);
+}
+
+/// Compile `templates/*.vue` using an explicit owning package prefix.
+pub fn load_vue_templates_into_for(
+    files: &dyn SkinFiles,
+    package_id: Option<&str>,
+    dest: &mut BTreeMap<String, TemplateSpec>,
+    diags: &mut Vec<SkinDiagnostic>,
+) {
+    load_vue_templates_into_with_prefix(files, package_id, dest, diags);
 }
 
 /// Load and validate a template bundle from `templates/*.vue`, automatically

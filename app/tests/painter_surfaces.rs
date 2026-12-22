@@ -6,7 +6,11 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::{signal, widget};
 use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::AgentSession;
-use nanatype::ui::surface::{Surface, gradient};
+use nanatype::ui::{
+    Ui,
+    dialogue::{BoxCtx, Source},
+    surface::gradient,
+};
 use nanatype_model::Rgba8;
 use nanatype_template::{ContourPreset, GradientSpec};
 use std::sync::Arc;
@@ -23,34 +27,30 @@ fn pixel(pixels: &[u8], width: u32, x: f32, y: f32, scale: f32) -> [u8; 4] {
 
 #[test]
 fn vector_alpha_tail_and_same_node_palette_updates_survive_dpi_changes() {
-    let registry = common::registry();
-    // Bubble now bakes its outline, shadow and tail into the plate. Give the
-    // vector path the former white, outlined, hard-shadowed bubble back.
-    let mut skin = (*registry.load("nanatype.bubble").unwrap().skin).clone();
-    let b = &mut skin.dialogue.box_;
-    b.color = Rgba8::rgb(255, 255, 255);
-    b.border_color = Rgba8::rgb(0x2b, 0x2b, 0x3a);
-    b.border_width = 4.0;
-    b.radius = 30.0;
-    b.margin = nanatype_template::Edges::trbl(0.0, 0.0, 26.0, 0.0);
-    b.shape.contour = Some(ContourPreset::Rounded);
-    b.shape.shadows = vec![nanatype_template::ShadowSpec {
-        color: Rgba8::rgba(0x2b, 0x2b, 0x3a, 0x40).into(),
-        dx: 0.0,
-        dy: 6.0,
-        blur: 0.0,
-        spread: 0.0,
-        inset: false,
-    }];
-    skin.dialogue.tail = Some(nanatype_skin::TailSpec {
-        at: 0.14,
-        lean: -10.0,
-        length: 24.0,
-        width: 34.0,
-        ..Default::default()
-    });
+    let skin = Arc::new(common::styled_skin(
+        "[dialogue.tail]\nat = 0.14\nlean = -10.0\nlength = 24.0\nwidth = 34.0\n",
+        r#"nana-dialogue[part="box"] {
+            background-color: #ffffff;
+            border: 4px solid #2b2b3a;
+            border-radius: 30px;
+            box-shadow: 0 6px 0 #2b2b3a40;
+            -nt-contour: rounded;
+        }"#,
+        &[],
+    ));
+    let ui = Ui::new(
+        Arc::new(Default::default()),
+        skin.clone(),
+        nanatype::i18n::Locale::ZhCn,
+    );
+    let ctx = BoxCtx {
+        skin: skin.clone(),
+        urls: Default::default(),
+        source: Source::Display,
+        preview_name: String::new(),
+    };
     for scale in [1.0, 1.5, 2.0] {
-        let mut frame = Surface::dialogue_box(&skin, None);
+        let mut frame = ctx.surface(*ui);
         // Exercise a concave outline independently of the built-in art direction.
         frame.contour = Some(ContourPreset::Cloud);
         assert!(frame.integrates_tail());

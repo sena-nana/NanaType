@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use nana_ui::runtime::view::{Signal, signal};
-use nanatype_core::DisplayView;
+use nanatype_core::{DisplayExit, DisplayView};
 use nanatype_model::{EntranceKind, LineId};
 
 use super::super::scene::display_track::Source;
@@ -148,6 +148,19 @@ impl DisplayTrackState {
         self.state.with(|s| s.presence(now, reduced))
     }
 
+    /// `data-presence` at `now`, tracked.
+    pub(crate) fn presence_state(&self, now: u64) -> &'static str {
+        match self.state.with(|s| s.presence) {
+            DisplayPresence::Hidden => "hidden",
+            DisplayPresence::Entering { at_ms } if now < at_ms.saturating_add(ENTER_MS) => {
+                "entering"
+            }
+            DisplayPresence::Entering { .. } | DisplayPresence::Shown => "shown",
+            DisplayPresence::Leaving { at_ms } if now < at_ms.saturating_add(EXIT_MS) => "leaving",
+            DisplayPresence::Leaving { .. } => "hidden",
+        }
+    }
+
     /// Pure untracked read of the box's transition deadline (`moving_until`).
     pub fn moving_until(&self) -> u64 {
         self.state.with_untracked(|s| s.moving_until)
@@ -184,6 +197,51 @@ pub(crate) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView>
         Source::Preview => ui.preview.display.get_untracked(),
         Source::Display => ui.display.track.drawn_untracked(),
     }
+}
+
+/// When the last glyph of `view` has finished entering, if any is still to.
+fn reveal_settles_at(view: &DisplayView, chrome: ChromeStage) -> Option<u64> {
+    let entrance = if chrome.reduced_motion.get() {
+        0
+    } else {
+        let setting = chrome.settings.with(|s| s.playback.entrance);
+        super::resolve_entrance(&view.doc, setting, view.entrance)
+            .0
+            .ms
+    };
+    view.reveal.settles_at(u64::from(entrance))
+}
+
+/// `data-phase` of the drawn line at `now`, tracked.
+pub(crate) fn line_phase(display: DisplayStage, chrome: ChromeStage, now: u64) -> &'static str {
+    let view = drawn(display);
+    let exiting = view.exit.is_some_and(|exit| match exit {
+        DisplayExit::Fade { at_ms, .. } | DisplayExit::Presentation { at_ms, .. } => now >= at_ms,
+    });
+    if exiting || display.track.presence_state(now) == "leaving" {
+        "exiting"
+    } else if reveal_settles_at(&view, chrome).is_some_and(|end| now < end) {
+        "typing"
+    } else {
+        "settled"
+    }
+}
+
+/// Whether a skin that styles `data-phase` still waits for the line to
+/// settle. Glyphs that appear without an intro need no frames of their own.
+fn phase_pending(display: DisplayStage, chrome: ChromeStage, view: &DisplayView, now: u64) -> bool {
+    let pending = nana_ui::runtime::view::untrack(|| reveal_settles_at(view, chrome))
+        .is_some_and(|end| now <= end.saturating_add(50));
+    pending
+        && display.skin.with_untracked(|skin| {
+            skin.part_registry
+                .contract_id_by_tag("nana-dialogue")
+                .is_some_and(|contract| {
+                    skin.compiled_style()
+                        .selected_states(contract)
+                        .contains("phase")
+                })
+        })
 }
 
 /// The display box's opacity and entrance rise at `now`: hidden while empty,
@@ -279,6 +337,9 @@ fn display_animating_stage(display: DisplayStage, chrome: ChromeStage, now: u64)
     if let Some(sh) = view.shake
         && now <= sh.at_ms + u64::from(sh.ms) + 50
     {
+        return true;
+    }
+    if phase_pending(display, chrome, &view, now) {
         return true;
     }
     let moves = display.skin.with_untracked(|s| {

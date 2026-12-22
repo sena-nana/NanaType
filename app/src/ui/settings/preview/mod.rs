@@ -548,12 +548,18 @@ allow_empty = false
 [presets.night]
 name = { zh-CN = "夜晚" }
 values = { fur = "#2b2730", size = 32 }
-[dialogue.box]
-color = { param = "fur" }
-[dialogue.text]
-size = { param = "size" }
-align = { param = "align" }
 "##,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("skin.ntcss"),
+            r#"
+nana-dialogue[part="box"] { background-color: var(--param-fur); }
+nana-dialogue[part="body"] {
+  font-size: calc(var(--param-size) * 1px);
+  text-align: var(--param-align);
+}
+"#,
         )
         .unwrap();
         let files: Arc<dyn nanatype_pkg::SkinFiles> =

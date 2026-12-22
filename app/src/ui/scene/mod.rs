@@ -8,6 +8,8 @@ pub mod kit;
 pub(crate) mod log_feed;
 pub mod meta;
 pub mod renderer;
+pub(crate) mod style_runtime;
+pub(super) mod style_runtime_decor;
 pub mod windows;
 
 pub use compat::{
@@ -24,8 +26,7 @@ pub use context::{
     SceneEvalCtx, eval_binding, eval_condition, eval_text_template, format_value,
 };
 pub use kit::{
-    KitComponent, KitComponentStyle, KitContext, KitDensity, KitDensityPatch, KitLayoutHints,
-    KitProps, KitSlots, KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle,
+    KitComponent, KitContext, KitDensity, KitProps, KitSlots, KitVariant, ResolvedKitStyle,
     SKIN_KIT_VERSION, STANDARD_VARIANTS, apply_kit_layout_safety, render_kit_component,
 };
 pub use meta::{CachedTemplateMeta, OverlayRuntime, OverlayRuntimes, TemplateMetaCache};

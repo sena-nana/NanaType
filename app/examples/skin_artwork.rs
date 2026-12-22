@@ -132,13 +132,7 @@ fn bake(
         .update(|v| Arc::make_mut(v).empty = false);
     // Every artwork layer the skin stacks, in order; built-ins
     // bake their one `artwork` program.
-    let mut ids: Vec<String> = skin
-        .dialogue
-        .shader_effects
-        .iter()
-        .filter(|e| e.target == ShaderTarget::Artwork)
-        .map(|e| e.shader.clone())
-        .collect();
+    let mut ids: Vec<String> = skin.dialogue_artwork_shaders().into_iter().collect();
     if ids.is_empty() {
         ids.push("artwork".into());
     }

@@ -11,18 +11,19 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
-use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
+use nana_ui::runtime::view::{AnyView, Computed, El, IntoView, Signal, computed, dynamic, widget};
 use nana_ui::runtime::{
-    BoxPaint, LayoutBox, NodeStyle, PaintContext, PaintPath, PaintText, Painter, Stack, Text,
-    TextHorizontalAlignment, TextVerticalAlignment,
+    BoxPaint, LayoutBox, NodeStyle, PaintContext, PaintPath, PaintText, Painter, SizeChanged,
+    Stack, Text, TextHorizontalAlignment, TextVerticalAlignment,
 };
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, BackgroundImageFit, JustifySpec, LayoutStyle, LengthSpec,
-    OverflowSpec, PointerEventsSpec, PositionSpec, WhiteSpaceSpec,
+    AlignSpec, BackgroundImage, BackgroundImageFit, ContainerType, JustifySpec, LayoutStyle,
+    LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec, WhiteSpaceSpec,
 };
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_skin::PreparedSkin;
+use nanatype_style::{ContainerContext, PartId, PartNode, PartRegistry, PartTree, StyleResolveEnv};
 use nanatype_template::{
     DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, SurfaceRole,
     SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
@@ -31,19 +32,23 @@ use nanatype_template::{
 use super::super::avatar::{asset_avatar_with_fg, reactive_picture, resolve_asset_url};
 use super::super::dialogue::{self, Source as DialogueSource};
 use super::super::shader_effects;
+use super::super::shader_effects::RuntimeShaderAdmission;
 use super::super::surface::{
-    Surface, SurfaceLayers, apply_text_style, render_surface_with_layers,
-    render_surface_with_layers_by, restyle_surface, surface_stack,
+    CssDecor, Surface, SurfaceLayers, apply_text_style, render_surface_with_layers_by,
+    render_surface_with_layers_exact_by, restyle_surface, surface_stack,
 };
 use super::super::{Stage, c, restyle, tnum};
 use super::context::BindingValue;
 use super::renderer::{RingPainter, apply_node_layout};
+use super::style_runtime::{
+    ContainerSource, HostPartPresentation, StylePatch, apply_node_text_style_with_materials,
+    apply_to_surface, container_declaration, css_motion_node, css_transition_implicits, length_px,
+    qualify_patch_resources, reapply_surface_owned_style_ops, resolve_part_with_scratch,
+    rewrite_layout_asset_urls, rgba8, set_container_sources,
+};
 
 pub use nanatype_template::{
-    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
-    KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
-    density_padding_scale, density_spacing_scale, resolve_component_style, standard_density_patch,
-    standard_variant_patch,
+    KitComponent, KitDensity, KitVariant, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
 };
 
 /// Shared host context passed to Skin Kit renderers.
@@ -53,28 +58,161 @@ pub struct KitContext {
     pub ds: Arc<DesignSystem>,
     pub urls: Arc<HashMap<String, String>>,
     pub materials_enabled: bool,
-    pub dynamic_accent: Option<Rgba8>,
     pub stage: Option<Stage>,
     pub dialogue_source: DialogueSource,
-    pub overrides: Arc<BTreeMap<KitComponent, KitComponentStyle>>,
-    pub force_universal: bool,
+    pub style_parents: Arc<Vec<PartNode>>,
+    pub style_env: StyleResolveEnv,
+    pub(super) shader_admission: Option<Arc<RuntimeShaderAdmission>>,
+    /// Live query sources for component-local `@container` evaluation.
+    pub(super) reactive_style: Option<ReactiveStyleContext>,
+    /// Set when the host needs the real component box for `@container`.
+    pub(super) size_tracker: Option<KitSizeTracker>,
+}
+
+/// Signal-backed viewport, reduced-motion, and container inputs used by
+/// node-local style bindings. The component stays mounted while these values
+/// change; only the nodes reading them restyle.
+#[derive(Clone)]
+pub(super) struct ReactiveStyleContext {
+    containers: Arc<Vec<ContainerSource>>,
+    viewport: Signal<[f32; 2]>,
+    reduced_motion: Signal<bool>,
+}
+
+impl ReactiveStyleContext {
+    pub(super) fn new(
+        containers: Arc<Vec<ContainerSource>>,
+        viewport: Signal<[f32; 2]>,
+        reduced_motion: Signal<bool>,
+    ) -> Self {
+        Self {
+            containers,
+            viewport,
+            reduced_motion,
+        }
+    }
+}
+
+/// The real laid-out box of one Skin Kit component root.
+#[derive(Clone, Copy)]
+pub(super) struct KitSizeTracker {
+    container: ContainerSource,
+}
+
+impl KitSizeTracker {
+    pub(super) fn new(container: ContainerSource) -> Self {
+        Self { container }
+    }
+
+    fn set(&self, size: [f32; 2]) {
+        let mut state = self.container.state();
+        if state.measured != Some(size) {
+            state.measured = Some(size);
+            self.container.set_state(state);
+        }
+    }
 }
 
 impl KitContext {
     pub fn new(skin: Arc<PreparedSkin>) -> Self {
         let ds = Arc::new(skin.effective_design_system().clone());
-        let overrides = Arc::clone(&skin.provided_components);
         Self {
             skin,
             ds,
             urls: Arc::new(HashMap::new()),
             materials_enabled: false,
-            dynamic_accent: None,
             stage: None,
             dialogue_source: DialogueSource::Display,
-            overrides,
-            force_universal: false,
+            style_parents: Arc::new(Vec::new()),
+            style_env: StyleResolveEnv::default(),
+            shader_admission: None,
+            reactive_style: None,
+            size_tracker: None,
         }
+    }
+
+    /// Resolve an environment against the live container/viewport signals.
+    /// Reading this inside a NanaUI `bind` establishes only that node-local
+    /// style dependency.
+    fn current_style_env(&self) -> StyleResolveEnv {
+        let mut env = self.style_env.clone();
+        if let Some(reactive) = &self.reactive_style {
+            let [width, height] = reactive.viewport.get();
+            env.media.width = width.max(0.0);
+            env.media.height = height.max(0.0);
+            env.media.reduced_motion = if reactive.reduced_motion.get() {
+                nana_ui_core::MediaReducedMotion::Reduce
+            } else {
+                nana_ui_core::MediaReducedMotion::NoPreference
+            };
+            set_container_sources(&mut env, &reactive.containers);
+        }
+        env
+    }
+
+    /// Resolve the component root's declared container name/type against the
+    /// surrounding container environment. The component's own box is then
+    /// supplied as the implicit container for its parts.
+    pub(super) fn root_container_declaration(
+        &self,
+        component: KitComponent,
+        props: &KitProps,
+    ) -> (ContainerType, Vec<Arc<str>>) {
+        let extra = static_component_states(component, props);
+        let patch = self.css_patch(
+            component,
+            "root",
+            props.density,
+            props.variant.as_deref(),
+            &extra,
+        );
+        container_declaration(&patch)
+    }
+
+    /// Return only the container signals that can change this component's
+    /// resolved contract styles. Unrelated queries elsewhere in the sheet are
+    /// excluded before any `bind` is created.
+    pub(super) fn relevant_container_sources(
+        &self,
+        component: KitComponent,
+        props: &KitProps,
+        sources: &[ContainerSource],
+    ) -> Vec<(usize, ContainerSource)> {
+        let style = self.skin.compiled_style();
+        if !style.has_container_queries() {
+            return Vec::new();
+        }
+        let Some(tree) = component_tree(
+            component,
+            &self.skin.part_registry,
+            component_style_states(component, props),
+            |_| true,
+        ) else {
+            return Vec::new();
+        };
+        let paths: Vec<_> = self
+            .skin
+            .part_registry
+            .parts(&tree.root.part.contract)
+            .flat_map(|part| tree.paths_to_part(&part.id))
+            .collect();
+        sources
+            .iter()
+            .enumerate()
+            .filter_map(|(index, source)| {
+                let state = source.state();
+                if state.container_type == ContainerType::Normal {
+                    return None;
+                }
+                container_extent_matters(style, self.style_env.media, sources, index, |env| {
+                    paths
+                        .iter()
+                        .map(|path| resolve_part_with_scratch(style, &tree, path, env))
+                        .collect::<Vec<_>>()
+                })
+                .then_some((index, *source))
+            })
+            .collect()
     }
 
     pub fn resolve_component(
@@ -83,23 +221,162 @@ impl KitContext {
         density: KitDensity,
         variant: Option<&str>,
     ) -> ResolvedKitStyle {
-        resolve_component_style(
-            &self.ds,
-            &self.overrides,
-            component,
-            variant,
-            density,
-            self.force_universal,
-        )
+        self.resolve_component_with_states(component, density, variant, &[])
+    }
+
+    pub fn resolve_component_with_states(
+        &self,
+        component: KitComponent,
+        density: KitDensity,
+        variant: Option<&str>,
+        extra: &[(&'static str, &'static str)],
+    ) -> ResolvedKitStyle {
+        let mut resolved = ResolvedKitStyle::unstyled(&self.ds);
+        let root = self.css_patch(component, "root", density, variant, extra);
+        let surface = self.css_patch(component, "surface", density, variant, extra);
+        apply_patch_to_resolved(&self.skin, &mut resolved, &root);
+        apply_patch_to_resolved(&self.skin, &mut resolved, &surface);
+        resolved
+    }
+
+    pub fn css_patch(
+        &self,
+        component: KitComponent,
+        part: &str,
+        density: KitDensity,
+        variant: Option<&str>,
+        extra: &[(&'static str, &'static str)],
+    ) -> StylePatch {
+        let style = self.skin.compiled_style();
+        let env = self.current_style_env();
+        self.css_patch_in_env(style, &env, component, part, density, variant, extra)
+    }
+
+    pub(super) fn host_presentation(&self, patch: &StylePatch) -> HostPartPresentation {
+        let _admission_guard = self
+            .shader_admission
+            .as_ref()
+            .map(|admission| shader_effects::enter_scene_shader_admission((**admission).clone()));
+        HostPartPresentation::from_patch(&self.skin, patch, &self.urls, self.materials_enabled)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn css_patch_in_env(
+        &self,
+        style: &nanatype_style::CompiledSkinStyle,
+        env: &StyleResolveEnv,
+        component: KitComponent,
+        part: &str,
+        density: KitDensity,
+        variant: Option<&str>,
+        extra: &[(&'static str, &'static str)],
+    ) -> StylePatch {
+        let mut states = BTreeMap::new();
+        states.insert("variant".into(), variant.unwrap_or("default").to_owned());
+        states.insert("density".into(), density.as_str().to_owned());
+        states.insert(
+            "reduced-motion".into(),
+            if env.media.reduced_motion == nana_ui_core::MediaReducedMotion::Reduce {
+                "true".into()
+            } else {
+                "false".into()
+            },
+        );
+        for (name, value) in extra {
+            states.insert((*name).to_owned(), (*value).to_owned());
+        }
+        let registry = &self.skin.part_registry;
+        let Some(target) = kit_part_id(component, part, registry) else {
+            return StylePatch::default();
+        };
+        let own = registry
+            .lineage(&target.contract, target.name())
+            .into_iter()
+            .map(|part| PartNode::new(part).with_states(states.clone()));
+        let Some((tree, target_path)) =
+            PartTree::chain(self.style_parents.iter().cloned().chain(own))
+        else {
+            return StylePatch::default();
+        };
+        let mut patch = resolve_part_with_scratch(style, &tree, &target_path, env)
+            .map(StylePatch::from_resolved)
+            .unwrap_or_default();
+        qualify_patch_resources(&mut patch, &self.skin.style);
+        patch
+    }
+
+    /// Whether one addressed part's resolved patch can change with any of the
+    /// live container sources. Parts outside a query stay on their original
+    /// structural path with no binding node.
+    #[allow(clippy::too_many_arguments)]
+    fn part_needs_reactive_style(
+        &self,
+        component: KitComponent,
+        part: &str,
+        density: KitDensity,
+        variant: Option<&str>,
+        extra: &[(&'static str, &'static str)],
+    ) -> bool {
+        let style = self.skin.compiled_style();
+        let Some(reactive) = &self.reactive_style else {
+            return false;
+        };
+        let media = self.current_style_env().media;
+        (0..reactive.containers.len()).any(|index| {
+            container_extent_matters(style, media, &reactive.containers, index, |env| {
+                self.css_patch_in_env(style, env, component, part, density, variant, extra)
+            })
+        })
+    }
+
+    /// Whether the component's root/surface presentation depends on any live
+    /// container source. A query that only targets an inner part must not add a
+    /// root-surface binding.
+    pub(super) fn component_root_needs_reactive_style(
+        &self,
+        component: KitComponent,
+        props: &KitProps,
+    ) -> bool {
+        let style = self.skin.compiled_style();
+        let Some(reactive) = &self.reactive_style else {
+            return false;
+        };
+        let media = self.current_style_env().media;
+        let extra = static_component_states(component, props);
+        (0..reactive.containers.len()).any(|index| {
+            container_extent_matters(style, media, &reactive.containers, index, |env| {
+                ["root", "surface"].map(|part| {
+                    self.css_patch_in_env(
+                        style,
+                        env,
+                        component,
+                        part,
+                        props.density,
+                        props.variant.as_deref(),
+                        &extra,
+                    )
+                })
+            })
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn style_text_part(
+        &self,
+        mut spec: TextStyleSpec,
+        component: KitComponent,
+        part: &str,
+        density: KitDensity,
+        variant: Option<&str>,
+        extra: &[(&'static str, &'static str)],
+    ) -> TextStyleSpec {
+        let patch = self.css_patch(component, part, density, variant, extra);
+        patch.apply_to_text(&mut spec);
+        spec
     }
 
     fn resolve_color(&self, color: ThemeColor) -> Rgba8 {
-        nanatype_skin::resolve_color_with_skin(
-            &self.ds,
-            color,
-            self.dynamic_accent,
-            Some(&self.skin),
-        )
+        nanatype_skin::resolve_color_with_skin(&self.ds, color, None, Some(&self.skin))
     }
 
     fn text_style(
@@ -116,7 +393,7 @@ impl KitContext {
             &self.skin,
             &self.ds,
             spec,
-            self.dynamic_accent,
+            None,
             None,
             override_size,
             align,
@@ -124,6 +401,462 @@ impl KitContext {
         );
         st
     }
+}
+
+/// The parts of one component instance, those that are `present`.
+pub(super) fn component_tree(
+    component: KitComponent,
+    registry: &nanatype_style::PartRegistry,
+    states: BTreeMap<String, String>,
+    present: impl Fn(&str) -> bool,
+) -> Option<PartTree> {
+    let root = kit_part_id(component, "root", registry)?;
+    registry
+        .skeleton(&root.contract, &states, present)
+        .map(PartTree::new)
+}
+
+/// Whether what `resolve` yields depends on the size of container `index`,
+/// at any size it could have.
+fn container_extent_matters<T: PartialEq>(
+    style: &nanatype_style::CompiledSkinStyle,
+    media: nana_ui_core::MediaEnv,
+    sources: &[ContainerSource],
+    index: usize,
+    resolve: impl Fn(&StyleResolveEnv) -> T,
+) -> bool {
+    let mut results = style
+        .container_breakpoints()
+        .into_iter()
+        .map(|extent| resolve(&container_sources_env(media, sources, index, extent)));
+    let first = results.next();
+    results.any(|result| Some(&result) != first.as_ref())
+}
+
+fn container_sources_env(
+    media: nana_ui_core::MediaEnv,
+    sources: &[ContainerSource],
+    override_index: usize,
+    override_extent: f32,
+) -> StyleResolveEnv {
+    let mut contexts = Vec::new();
+    for (index, source) in sources.iter().enumerate().rev() {
+        let state = source.state();
+        if state.container_type == ContainerType::Normal {
+            continue;
+        }
+        let measured = if index == override_index {
+            Some([override_extent, override_extent])
+        } else {
+            state.measured
+        };
+        let Some([width, height]) = measured else {
+            continue;
+        };
+        if state.names.is_empty() {
+            contexts.push(ContainerContext {
+                name: None,
+                container_type: state.container_type,
+                width,
+                height,
+            });
+        } else {
+            contexts.extend(state.names.iter().map(|name| ContainerContext {
+                name: Some(Arc::clone(name)),
+                container_type: state.container_type,
+                width,
+                height,
+            }));
+        }
+    }
+    let mut contexts = contexts.into_iter();
+    StyleResolveEnv {
+        media,
+        container: contexts.next(),
+        container_ancestors: contexts.collect(),
+    }
+}
+
+fn component_style_states(component: KitComponent, props: &KitProps) -> BTreeMap<String, String> {
+    let mut states = BTreeMap::new();
+    states.insert(
+        "variant".into(),
+        props.variant.clone().unwrap_or_else(|| "default".into()),
+    );
+    states.insert("density".into(), props.density.as_str().into());
+    for (name, value) in static_component_states(component, props) {
+        states.insert(name.into(), value.into());
+    }
+    states
+}
+
+fn apply_patch_to_resolved(skin: &PreparedSkin, style: &mut ResolvedKitStyle, patch: &StylePatch) {
+    // A later part's list replaces the one before it.
+    if patch.nana_ops.iter().any(|op| {
+        matches!(
+            op,
+            nanatype_style::NanaStyleOp::Decor(_)
+                | nanatype_style::NanaStyleOp::DecorSpec(_)
+                | nanatype_style::NanaStyleOp::ClearDecor
+        )
+    }) {
+        style.surface.decor.clear();
+    }
+    if patch
+        .nana_ops
+        .iter()
+        .any(|op| matches!(op, nanatype_style::NanaStyleOp::Shader(_)))
+    {
+        style.surface.shader_effects.clear();
+    }
+    apply_to_surface(patch, skin, &mut style.surface);
+    patch.apply_to_text(&mut style.heading);
+    patch.apply_to_text(&mut style.body);
+    patch.apply_to_text(&mut style.meta);
+    let layout = &patch.layout;
+    let px = |length: Option<LengthSpec>| length.and_then(length_px);
+    if let Some(padding) = patch.padding() {
+        style.padding = padding;
+        style.surface.padding = padding;
+    }
+    style.gap = px(layout.gap.or(layout.row_gap)).unwrap_or(style.gap);
+    style.item_gap = px(layout.row_gap.or(layout.column_gap)).unwrap_or(style.item_gap);
+    style.min_width = px(layout.min_width).or(style.min_width);
+    style.max_width = px(layout.max_width).or(style.max_width);
+    style.min_height = px(layout.min_height).or(style.min_height);
+    style.max_height = px(layout.max_height).or(style.max_height);
+}
+
+fn progress_states(variant: ProgressVariant, progress: f32) -> [(&'static str, &'static str); 2] {
+    let variant = match variant {
+        ProgressVariant::Bar => "bar",
+        ProgressVariant::Ring => "ring",
+    };
+    let complete = if progress >= 1.0 { "true" } else { "false" };
+    [("progress-variant", variant), ("complete", complete)]
+}
+
+fn static_component_states(
+    component: KitComponent,
+    props: &KitProps,
+) -> Vec<(&'static str, &'static str)> {
+    let mut extra = Vec::new();
+    if component == KitComponent::NanaListItem && props.active {
+        extra.push(("active", "true"));
+        extra.push(("selected", "true"));
+    }
+    if component == KitComponent::NanaProgress {
+        let value = props.progress.unwrap_or(0.0);
+        let fraction = props
+            .max
+            .filter(|max| *max > 0.0)
+            .map(|max| (value / max).clamp(0.0, 1.0))
+            .unwrap_or_else(|| value.clamp(0.0, 1.0));
+        extra.extend(progress_states(props.progress_variant, fraction));
+    }
+    extra
+}
+
+fn apply_layout_patch_to_stack(
+    stack: Stack,
+    patch: &StylePatch,
+    urls: &Arc<HashMap<String, String>>,
+) -> Stack {
+    let mut stack = stack;
+    if let Some(align) = patch.align_items() {
+        stack = stack.align(align);
+    }
+    if let Some(justify) = patch.justify_content() {
+        stack = stack.justify(justify);
+    }
+    let mut nl = NodeLayout::default();
+    patch.apply_to_layout(&mut nl);
+    let style_ops = patch.style_ops.clone();
+    let urls = urls.clone();
+    stack.with_layout(move |l| {
+        if l.position == PositionSpec::Static {
+            l.position = PositionSpec::Relative;
+        }
+        apply_node_layout(l, &nl);
+        for op in &style_ops {
+            op.apply(l);
+        }
+        super::style_runtime::rewrite_layout_asset_urls(l, &urls);
+    })
+}
+
+fn has_surface_extensions(patch: &StylePatch) -> bool {
+    patch
+        .nana_ops
+        .iter()
+        .any(|op| !matches!(op, nanatype_style::NanaStyleOp::Motion(_)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_styled_part(
+    ctx: &KitContext,
+    component: KitComponent,
+    part: &'static str,
+    density: KitDensity,
+    variant: Option<&str>,
+    extra: &[(&'static str, &'static str)],
+    stack: Stack,
+    children: Vec<AnyView>,
+) -> AnyView {
+    let reactive = ctx.part_needs_reactive_style(component, part, density, variant, extra);
+    render_component_part(
+        ctx, component, part, density, variant, extra, stack, children, reactive,
+    )
+}
+
+fn kit_motion_suppressed(ctx: &KitContext) -> bool {
+    ctx.current_style_env().media.reduced_motion == nana_ui_core::MediaReducedMotion::Reduce
+        || ctx
+            .stage
+            .is_some_and(|stage| !stage.chrome.settings.with(|settings| settings.skin.motion))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_component_part(
+    ctx: &KitContext,
+    component: KitComponent,
+    part: &'static str,
+    density: KitDensity,
+    variant: Option<&str>,
+    extra: &[(&'static str, &'static str)],
+    stack: Stack,
+    children: Vec<AnyView>,
+    reactive: bool,
+) -> AnyView {
+    let patch = ctx.css_patch(component, part, density, variant, extra);
+    let admission_reactive = patch
+        .nana_ops
+        .iter()
+        .any(|op| matches!(op, nanatype_style::NanaStyleOp::Material(_)))
+        && matches!(
+            ctx.shader_admission.as_deref(),
+            Some(RuntimeShaderAdmission::Dynamic(_))
+        );
+    if !reactive && !admission_reactive {
+        return render_with_style_patch(ctx, &patch, stack, children);
+    }
+
+    let base_layout = stack.node_style().layout.as_ref().clone();
+    let motion_suppressed = kit_motion_suppressed(ctx);
+    let motion_node = css_motion_node(&ctx.skin, std::iter::once(&patch), motion_suppressed);
+    let transitions = css_transition_implicits(&patch, motion_suppressed);
+    let mut stack = stack;
+    apply_reactive_style_patch(ctx, &patch, &base_layout, &mut stack);
+
+    let style_ctx = ctx.clone();
+    let extra = extra.to_vec();
+    let variant = variant.map(str::to_owned);
+    let base_layout = base_layout.clone();
+    let patch_ctx = style_ctx.clone();
+    let patch_extra = extra.clone();
+    let patch_variant = variant.clone();
+    let patch_signal = computed(move || {
+        patch_ctx.css_patch(
+            component,
+            part,
+            density,
+            patch_variant.as_deref(),
+            &patch_extra,
+        )
+    });
+    let (initial_surface, layers) = reactive_host_layers(ctx, &patch, patch_signal, children);
+    let layout_patch = patch.clone();
+    let layout_urls = Arc::clone(&ctx.urls);
+    render_surface_with_layers_exact_by(
+        Some(&initial_surface),
+        stack,
+        move |layout| {
+            reapply_surface_owned_style_ops(&layout_patch, layout);
+            rewrite_layout_asset_urls(layout, &layout_urls);
+        },
+        None,
+        layers,
+        move |mut el| {
+            if !transitions.is_empty() {
+                el = el.animate(transitions);
+            }
+            if let Some(node) = motion_node {
+                el = el.node_ref(node);
+            }
+            el.bind(move |s: &mut Stack| {
+                let next = patch_signal.get();
+                apply_reactive_style_patch(&style_ctx, &next, &base_layout, s);
+            })
+        },
+    )
+}
+
+pub(super) fn render_with_style_patch(
+    ctx: &KitContext,
+    patch: &StylePatch,
+    stack: Stack,
+    children: Vec<AnyView>,
+) -> AnyView {
+    if patch.hidden() {
+        return widget(Stack::row(0.0)).into_any();
+    }
+    let stack = apply_layout_patch_to_stack(stack, patch, &ctx.urls);
+    let motion_suppressed = kit_motion_suppressed(ctx);
+    let motion_node = css_motion_node(&ctx.skin, std::iter::once(patch), motion_suppressed);
+    let transitions = css_transition_implicits(patch, motion_suppressed);
+    if has_surface_extensions(patch) {
+        let presentation = ctx.host_presentation(patch);
+        let layers = host_part_layers(ctx, &presentation, children);
+        let layout_patch = patch.clone();
+        let layout_urls = Arc::clone(&ctx.urls);
+        render_surface_with_layers_exact_by(
+            Some(&presentation.surface),
+            stack,
+            move |layout| {
+                reapply_surface_owned_style_ops(&layout_patch, layout);
+                rewrite_layout_asset_urls(layout, &layout_urls);
+            },
+            None,
+            layers,
+            move |mut el| {
+                if !transitions.is_empty() {
+                    el = el.animate(transitions);
+                }
+                if let Some(node) = motion_node {
+                    el = el.node_ref(node);
+                }
+                el
+            },
+        )
+    } else {
+        let mut el = widget(stack).children(children);
+        if !transitions.is_empty() {
+            el = el.animate(transitions);
+        }
+        let el = if let Some(node) = motion_node {
+            el.node_ref(node)
+        } else {
+            el
+        };
+        el.into_any()
+    }
+}
+
+/// Reapply a dynamically resolved CSS patch to an existing host stack.
+///
+/// The template-part wrapper keeps its child subtree stable while its own
+/// layout, paint, and vector/frame painter are re-resolved from the current
+/// container and interaction state. Layout and standard operations run first;
+/// a `-nt-*` surface route is then projected through the same host surface
+/// builder used by static parts.
+pub(super) fn apply_reactive_style_patch(
+    ctx: &KitContext,
+    patch: &StylePatch,
+    base_layout: &nana_ui_core::LayoutStyle,
+    stack: &mut Stack,
+) {
+    *stack.layout_mut() = base_layout.clone();
+    if stack.node_style().layout.position == PositionSpec::Static {
+        stack.layout_mut().position = PositionSpec::Relative;
+    }
+    let presentation = ctx.host_presentation(patch);
+    if !has_surface_extensions(patch) {
+        restyle_surface(stack, &Surface::default());
+    }
+    let mut layout = NodeLayout::default();
+    patch.apply_to_layout(&mut layout);
+    apply_node_layout(stack.layout_mut(), &layout);
+    if patch.hidden() {
+        stack.layout_mut().display = Some(nana_ui_core::DisplaySpec::None);
+    }
+    for op in &patch.style_ops {
+        op.apply(stack.layout_mut());
+    }
+    if has_surface_extensions(patch) {
+        restyle_surface(stack, &presentation.surface);
+    }
+    if HostPartPresentation::has_text_material_declaration(patch) {
+        stack.layout_mut().paint.text_material = presentation.text_material.clone();
+    }
+    reapply_surface_owned_style_ops(patch, stack.layout_mut());
+    rewrite_layout_asset_urls(stack.layout_mut(), &ctx.urls);
+}
+
+pub(crate) fn kit_part_id(
+    component: KitComponent,
+    part: &str,
+    registry: &PartRegistry,
+) -> Option<PartId> {
+    let tag = match component {
+        KitComponent::NanaFrame => "nana-frame",
+        KitComponent::NanaPanel => "nana-panel",
+        KitComponent::NanaCard => "nana-card",
+        KitComponent::NanaBadge => "nana-badge",
+        KitComponent::NanaProgress => "nana-progress",
+        KitComponent::NanaDivider => "nana-divider",
+        KitComponent::NanaAvatar => "nana-avatar",
+        KitComponent::NanaHeader => "nana-header",
+        KitComponent::NanaListItem => "nana-list-item",
+        KitComponent::NanaAlert => "nana-alert",
+        KitComponent::NanaStat => "nana-stat",
+        KitComponent::NanaCanvas => "nana-canvas",
+    };
+    let contract = registry.contract_id_by_tag(tag)?;
+    registry
+        .has_part(contract, part)
+        .then(|| PartId::new(contract.clone(), part))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wrap_styled_slot(
+    ctx: &KitContext,
+    component: KitComponent,
+    part: &'static str,
+    density: KitDensity,
+    variant: Option<&str>,
+    extra: &[(&'static str, &'static str)],
+    view: AnyView,
+) -> AnyView {
+    let patch = ctx.css_patch(component, part, density, variant, extra);
+    let reactive = ctx.part_needs_reactive_style(component, part, density, variant, extra);
+    if !reactive && patch.is_empty() {
+        return view;
+    }
+    render_component_part(
+        ctx,
+        component,
+        part,
+        density,
+        variant,
+        extra,
+        Stack::row(0.0),
+        vec![view],
+        reactive,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wrap_styled_children(
+    ctx: &KitContext,
+    component: KitComponent,
+    part: &'static str,
+    density: KitDensity,
+    variant: Option<&str>,
+    extra: &[(&'static str, &'static str)],
+    stack: Stack,
+    children: Vec<AnyView>,
+) -> Vec<AnyView> {
+    if children.is_empty() {
+        return children;
+    }
+    let patch = ctx.css_patch(component, part, density, variant, extra);
+    let reactive = ctx.part_needs_reactive_style(component, part, density, variant, extra);
+    if !reactive && patch.is_empty() {
+        return children;
+    }
+    vec![render_component_part(
+        ctx, component, part, density, variant, extra, stack, children, reactive,
+    )]
 }
 
 /// Standard slots accepted by Skin Kit components (`#default`, `#decor`, `#title`, `#trailing`, etc.).
@@ -179,31 +912,23 @@ type KitPropEvalFn = Arc<dyn Fn(&str) -> Option<BindingValue> + Send + Sync>;
 #[derive(Clone)]
 pub struct KitPropReader {
     eval_prop: KitPropEvalFn,
-    eval_accent: Arc<dyn Fn() -> Option<Rgba8> + Send + Sync>,
     is_dynamic: Arc<dyn Fn(&str) -> bool + Send + Sync>,
-    needs_accent: bool,
 }
 
 impl std::fmt::Debug for KitPropReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KitPropReader")
-            .field("needs_accent", &self.needs_accent)
-            .finish()
+        f.debug_struct("KitPropReader").finish_non_exhaustive()
     }
 }
 
 impl KitPropReader {
     pub fn new(
         eval_prop: impl Fn(&str) -> Option<BindingValue> + Send + Sync + 'static,
-        eval_accent: impl Fn() -> Option<Rgba8> + Send + Sync + 'static,
         is_dynamic: impl Fn(&str) -> bool + Send + Sync + 'static,
-        needs_accent: bool,
     ) -> Self {
         Self {
             eval_prop: Arc::new(eval_prop),
-            eval_accent: Arc::new(eval_accent),
             is_dynamic: Arc::new(is_dynamic),
-            needs_accent,
         }
     }
 
@@ -227,16 +952,8 @@ impl KitPropReader {
         self.get(name).map(|v| v.is_truthy())
     }
 
-    pub fn accent(&self) -> Option<Rgba8> {
-        (self.eval_accent)()
-    }
-
     pub fn has_dynamic(&self, names: &[&str]) -> bool {
         names.iter().any(|n| (self.is_dynamic)(n))
-    }
-
-    pub fn needs_accent(&self) -> bool {
-        self.needs_accent
     }
 }
 
@@ -379,12 +1096,19 @@ pub fn apply_kit_layout_safety(
     apply_node_layout(l, nl);
 }
 
-fn attach_id_and_children(stack: Stack, id: Option<&str>, children: impl IntoView) -> AnyView {
+fn attach_id_and_children(
+    stack: Stack,
+    id: Option<&str>,
+    children: impl IntoView,
+    size_tracker: Option<KitSizeTracker>,
+) -> AnyView {
     let mut el = widget(stack);
     if let Some(k) = id {
         el = el.key(k.to_owned());
     }
-    el.children(children).into_any()
+    track_root_size(el, size_tracker)
+        .children(children)
+        .into_any()
 }
 
 fn surface_from_spec(ctx: &KitContext, spec: &SurfaceSpec) -> Surface {
@@ -396,14 +1120,38 @@ fn surface_from_spec(ctx: &KitContext, spec: &SurfaceSpec) -> Surface {
         &ctx.skin,
         &ctx.ds,
         spec,
-        ctx.dynamic_accent,
+        None,
         frame_url,
         ctx.materials_enabled,
     )
 }
 
 fn decor_overlay_views(ctx: &KitContext, spec: &SurfaceSpec, layer: DecorLayer) -> Vec<AnyView> {
-    spec.decor
+    decor_views(ctx, &spec.decor, layer)
+}
+
+fn css_decor_views(ctx: &KitContext, decor: &[CssDecor], layer: DecorLayer) -> Vec<AnyView> {
+    decor
+        .iter()
+        .filter(|decor| decor.spec.layer == layer && decor.spec.when != DecorWhen::Speaker)
+        .map(|decor| {
+            dialogue::decor(
+                &ctx.skin,
+                &decor.spec,
+                None::<fn() -> bool>,
+                decor.image_url.clone(),
+                ctx.materials_enabled,
+            )
+        })
+        .collect()
+}
+
+fn decor_views(
+    ctx: &KitContext,
+    decor: &[nanatype_template::DecorSpec],
+    layer: DecorLayer,
+) -> Vec<AnyView> {
+    decor
         .iter()
         // Speaker decor hangs off the dialogue name plate, which a Skin Kit
         // component never has.
@@ -424,16 +1172,173 @@ fn decor_overlay_views(ctx: &KitContext, spec: &SurfaceSpec, layer: DecorLayer) 
         .collect()
 }
 
+pub(super) fn host_part_layers(
+    ctx: &KitContext,
+    presentation: &HostPartPresentation,
+    content: Vec<AnyView>,
+) -> SurfaceLayers {
+    let surface = &presentation.surface;
+    SurfaceLayers {
+        below_decor: css_decor_views(ctx, &surface.css_decor, DecorLayer::Below),
+        below_shaders: shader_overlay_views(ctx, &surface.shader_effects, surface, false),
+        content,
+        above_shaders: shader_overlay_views(ctx, &surface.shader_effects, surface, true),
+        above_decor: css_decor_views(ctx, &surface.css_decor, DecorLayer::Above),
+        extra_overlays: Vec::new(),
+    }
+}
+
+/// Build the complete layered presentation for a part whose resolved style is
+/// reactive. Decor and shader layers are keyed from the same resolved surface
+/// as the root, so state, size, or container changes update them in place.
+pub(super) fn reactive_host_layers(
+    ctx: &KitContext,
+    initial_patch: &StylePatch,
+    patch_signal: Computed<StylePatch>,
+    content: Vec<AnyView>,
+) -> (Surface, SurfaceLayers) {
+    let host_ctx = ctx.clone();
+    let host_surface = computed(move || HostSurfaceKey {
+        surface: host_ctx.host_presentation(&patch_signal.get()).surface,
+    });
+    let initial_surface = ctx.host_presentation(initial_patch).surface;
+    let layers = SurfaceLayers {
+        below_decor: vec![reactive_host_decor_layer(
+            ctx,
+            host_surface,
+            DecorLayer::Below,
+        )],
+        below_shaders: vec![reactive_host_shader_layer(ctx, host_surface, false)],
+        content,
+        above_shaders: vec![reactive_host_shader_layer(ctx, host_surface, true)],
+        above_decor: vec![reactive_host_decor_layer(
+            ctx,
+            host_surface,
+            DecorLayer::Above,
+        )],
+        extra_overlays: Vec::new(),
+    };
+    (initial_surface, layers)
+}
+
+#[derive(Clone, PartialEq)]
+struct DecorLayerKey {
+    decor: Vec<nanatype_template::DecorSpec>,
+}
+
+#[derive(Clone, PartialEq)]
+struct ShaderLayerKey {
+    surface: Option<SurfaceSpec>,
+}
+
+#[derive(Clone, PartialEq)]
+struct HostSurfaceKey {
+    surface: Surface,
+}
+
+#[derive(Clone, PartialEq)]
+struct AvatarSurfaceKey {
+    surface: SurfaceSpec,
+}
+
+fn reactive_decor_layer(
+    ctx: &KitContext,
+    style: Computed<ComponentPresentation>,
+    layer: DecorLayer,
+) -> AnyView {
+    let key = computed(move || DecorLayerKey {
+        decor: style.get().resolved.surface.decor,
+    });
+    let ctx = ctx.clone();
+    dynamic(key, move |key: &DecorLayerKey| {
+        decor_views(&ctx, &key.decor, layer)
+    })
+    .into_any()
+}
+
+fn reactive_shader_layer(
+    ctx: &KitContext,
+    style: Computed<ComponentPresentation>,
+    border_layer: bool,
+) -> AnyView {
+    let key = computed(move || {
+        let surface = style.get().resolved.surface;
+        ShaderLayerKey {
+            surface: (!surface.shader_effects.is_empty()).then_some(surface),
+        }
+    });
+    let ctx = ctx.clone();
+    dynamic(key, move |key: &ShaderLayerKey| {
+        let Some(spec) = key.surface.as_ref() else {
+            return Vec::new();
+        };
+        let surf = surface_from_spec(&ctx, spec);
+        shader_overlay_views(&ctx, &spec.shader_effects, &surf, border_layer)
+    })
+    .into_any()
+}
+
+fn reactive_host_decor_layer(
+    ctx: &KitContext,
+    style: Computed<HostSurfaceKey>,
+    layer: DecorLayer,
+) -> AnyView {
+    let key = computed(move || DecorLayerKey {
+        decor: style
+            .get()
+            .surface
+            .css_decor
+            .iter()
+            .map(|decor| decor.spec.clone())
+            .collect(),
+    });
+    let ctx = ctx.clone();
+    dynamic(key, move |key: &DecorLayerKey| {
+        decor_views(&ctx, &key.decor, layer)
+    })
+    .into_any()
+}
+
+fn reactive_host_shader_layer(
+    ctx: &KitContext,
+    style: Computed<HostSurfaceKey>,
+    border_layer: bool,
+) -> AnyView {
+    let ctx = ctx.clone();
+    dynamic(style, move |key: &HostSurfaceKey| {
+        shader_overlay_views(
+            &ctx,
+            &key.surface.shader_effects,
+            &key.surface,
+            border_layer,
+        )
+    })
+    .into_any()
+}
+
+fn reactive_avatar_ring(ctx: &KitContext, style: Computed<ComponentPresentation>) -> AnyView {
+    let key = computed(move || AvatarSurfaceKey {
+        surface: style.get().resolved.surface,
+    });
+    let ctx = ctx.clone();
+    dynamic(key, move |key: &AvatarSurfaceKey| {
+        avatar_ring(&ctx, &key.surface)
+            .into_iter()
+            .collect::<Vec<_>>()
+    })
+    .into_any()
+}
+
 fn shader_overlay_views(
     ctx: &KitContext,
-    spec: &SurfaceSpec,
+    effects: &[nanatype_pkg::ShaderEffect],
     surf: &Surface,
     border_layer: bool,
 ) -> Vec<AnyView> {
     let Some(stage) = ctx.stage else {
         return Vec::new();
     };
-    spec.shader_effects
+    effects
         .iter()
         .filter(|fx| {
             // Artwork is laid out for the dialogue canvas (its padding, name
@@ -441,19 +1346,47 @@ fn shader_overlay_views(
             if matches!(fx.target, nanatype_pkg::ShaderTarget::Artwork) {
                 return false;
             }
-            let is_border = matches!(fx.target, nanatype_pkg::ShaderTarget::Border);
-            is_border == border_layer
+            let is_above = matches!(
+                fx.target,
+                nanatype_pkg::ShaderTarget::Border
+                    | nanatype_pkg::ShaderTarget::Overlay
+                    | nanatype_pkg::ShaderTarget::Mask
+            );
+            is_above == border_layer
         })
         .filter_map(|fx| {
-            shader_effects::scene_shader_view(
+            let shader = fx.shader.clone();
+            if !shader_effects::admits_shader(&ctx.skin, &shader, ctx.shader_admission.as_deref()) {
+                return None;
+            }
+            let shader_surface = match fx.target {
+                // Overlay/mask programs are composited over the whole public
+                // part. A transparent part fill is not a coverage mask: it
+                // would make the shader an invisible no-op. Feed an opaque
+                // analytical coverage shape while preserving the part's
+                // contour/radius/polygon silhouette.
+                nanatype_pkg::ShaderTarget::Overlay | nanatype_pkg::ShaderTarget::Mask => {
+                    let mut coverage = surf.clone();
+                    coverage.fill = Some([1.0; 4]);
+                    coverage.gradient = None;
+                    coverage.material = None;
+                    coverage.border_material = None;
+                    coverage.shader_effects.clear();
+                    coverage.css_decor.clear();
+                    coverage
+                }
+                _ => surf.clone(),
+            };
+            shader_effects::scene_shader_view_with_admission(
                 stage,
                 ctx.dialogue_source,
                 &ctx.skin,
-                &fx.shader,
-                surf.clone(),
+                &shader,
+                shader_surface,
                 fx.target,
                 [None, None],
                 &[],
+                ctx.shader_admission.as_deref(),
             )
         })
         .collect()
@@ -472,6 +1405,114 @@ fn wrap_decor_slot(views: Vec<AnyView>) -> Option<AnyView> {
     )
 }
 
+fn track_root_size<T>(el: El<Stack, T>, tracker: Option<KitSizeTracker>) -> El<Stack, T> {
+    let Some(size) = tracker else {
+        return el;
+    };
+    el.on(move |event: &SizeChanged| {
+        if event.width.is_finite() && event.height.is_finite() {
+            size.set([event.width.max(0.0), event.height.max(0.0)]);
+        }
+    })
+}
+
+#[derive(Clone, PartialEq)]
+struct ComponentPresentation {
+    resolved: ResolvedKitStyle,
+    root_patch: StylePatch,
+    surface_patch: StylePatch,
+    display_none: bool,
+}
+
+fn current_component_style(
+    ctx: &KitContext,
+    component: KitComponent,
+    density: KitDensity,
+    static_variant: Option<&str>,
+    static_active: bool,
+    reader: Option<&KitPropReader>,
+) -> ComponentPresentation {
+    let variant = reader
+        .filter(|reader| reader.has_dynamic(&["variant"]))
+        .and_then(|reader| reader.text("variant"))
+        .or_else(|| static_variant.map(str::to_owned));
+    let active = component == KitComponent::NanaListItem
+        && reader
+            .filter(|reader| reader.has_dynamic(&["active"]))
+            .and_then(|reader| reader.bool("active"))
+            .unwrap_or(static_active);
+    let extra = if active {
+        &[("active", "true"), ("selected", "true")][..]
+    } else {
+        &[][..]
+    };
+    let mut resolved = ResolvedKitStyle::unstyled(&ctx.ds);
+    let root_patch = ctx.css_patch(component, "root", density, variant.as_deref(), extra);
+    let surface_patch = ctx.css_patch(component, "surface", density, variant.as_deref(), extra);
+    apply_patch_to_resolved(&ctx.skin, &mut resolved, &root_patch);
+    apply_patch_to_resolved(&ctx.skin, &mut resolved, &surface_patch);
+    ComponentPresentation {
+        resolved,
+        display_none: root_patch.hidden() || surface_patch.hidden(),
+        root_patch,
+        surface_patch,
+    }
+}
+
+fn apply_component_root_layout(
+    layout: &mut LayoutStyle,
+    nl: &NodeLayout,
+    resolved: &ResolvedKitStyle,
+) {
+    layout.position = PositionSpec::Relative;
+    let clearance = decor_clearance(&resolved.surface.decor);
+    let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
+    let pad = [
+        base_pad[0].max(clearance[0]),
+        base_pad[1].max(clearance[1]),
+        base_pad[2].max(clearance[2]),
+        base_pad[3].max(clearance[3]),
+    ];
+    apply_kit_layout_safety(
+        layout,
+        nl,
+        pad,
+        resolved.min_width,
+        resolved.max_width,
+        resolved.min_height,
+        resolved.max_height,
+    );
+    // Re-apply merged padding when `nl.padding` was None/Some, preserving the
+    // box-size clamp above so fixed-size boxes never overflow.
+    if nl.padding.is_some() {
+        clear_decor(layout, clearance);
+        if let Some(SizeSpec::Px(w)) = nl.width {
+            let w = w.max(0.0);
+            if let (Some(LengthSpec::Px(pl)), Some(LengthSpec::Px(pr))) =
+                (layout.padding_left, layout.padding_right)
+                && pl + pr > w
+                && (pl + pr) > 0.0
+            {
+                let scale = w / (pl + pr);
+                layout.padding_left = Some(LengthSpec::Px(pl * scale));
+                layout.padding_right = Some(LengthSpec::Px(pr * scale));
+            }
+        }
+        if let Some(SizeSpec::Px(h)) = nl.height {
+            let h = h.max(0.0);
+            if let (Some(LengthSpec::Px(pt)), Some(LengthSpec::Px(pb))) =
+                (layout.padding_top, layout.padding_bottom)
+                && pt + pb > h
+                && (pt + pb) > 0.0
+            {
+                let scale = h / (pt + pb);
+                layout.padding_top = Some(LengthSpec::Px(pt * scale));
+                layout.padding_bottom = Some(LengthSpec::Px(pb * scale));
+            }
+        }
+    }
+}
+
 /// Shared surface container builder for Skin Kit components: builds the
 /// [`Surface`]-styled stack, applies layout safety bounds, and attaches
 /// `ShaderEffect` / `DecorSpec` / `#decor` overlay layers.
@@ -484,27 +1525,76 @@ fn build_surface_container(
     decor_slot: Vec<AnyView>,
     content: Vec<AnyView>,
 ) -> AnyView {
+    let state_extra = static_component_states(component, props);
+    let decor_slot = wrap_styled_children(
+        ctx,
+        component,
+        "decor",
+        props.density,
+        props.variant.as_deref(),
+        &state_extra,
+        Stack::row(0.0),
+        decor_slot,
+    );
+    let dynamic_style = ctx.component_root_needs_reactive_style(component, props)
+        || props.reactive.as_ref().is_some_and(|reader| {
+            reader.has_dynamic(&["variant"])
+                || (component == KitComponent::NanaListItem && reader.has_dynamic(&["active"]))
+        });
+    let style_computed = dynamic_style.then(|| {
+        let ctx = ctx.clone();
+        let reader = props.reactive.clone();
+        let static_variant = props.variant.clone();
+        let density = props.density;
+        let static_active = props.active;
+        computed(move || {
+            current_component_style(
+                &ctx,
+                component,
+                density,
+                static_variant.as_deref(),
+                static_active,
+                reader.as_ref(),
+            )
+        })
+    });
     let surf = surface_from_spec(ctx, &resolved.surface);
-    let below_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, false);
-    let above_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, true);
-    let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
-    let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+    let (below_shaders, above_shaders, below_decor, above_decor) =
+        if let Some(style) = style_computed {
+            (
+                vec![reactive_shader_layer(ctx, style, false)],
+                vec![reactive_shader_layer(ctx, style, true)],
+                vec![reactive_decor_layer(ctx, style, DecorLayer::Below)],
+                vec![reactive_decor_layer(ctx, style, DecorLayer::Above)],
+            )
+        } else {
+            (
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, false),
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, true),
+                decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
+                decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+            )
+        };
 
     let nl = props.layout.clone();
-    let clearance = decor_clearance(&resolved.surface.decor);
-    let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
-    let pad = [
-        base_pad[0].max(clearance[0]),
-        base_pad[1].max(clearance[1]),
-        base_pad[2].max(clearance[2]),
-        base_pad[3].max(clearance[3]),
-    ];
-    let (min_w, max_w, min_h, max_h) = (
-        resolved.min_width,
-        resolved.max_width,
-        resolved.min_height,
-        resolved.max_height,
+    let initial_root_patch = ctx.css_patch(
+        component,
+        "root",
+        props.density,
+        props.variant.as_deref(),
+        &state_extra,
     );
+    let initial_surface_patch = ctx.css_patch(
+        component,
+        "surface",
+        props.density,
+        props.variant.as_deref(),
+        &state_extra,
+    );
+    let mut initial_layout_nl = nl.clone();
+    initial_root_patch.apply_to_layout(&mut initial_layout_nl);
+    initial_surface_patch.apply_to_layout(&mut initial_layout_nl);
+    let initial_display_none = initial_root_patch.hidden() || initial_surface_patch.hidden();
     let layers = SurfaceLayers {
         below_decor,
         below_shaders,
@@ -513,80 +1603,57 @@ fn build_surface_container(
         above_decor,
         extra_overlays: wrap_decor_slot(decor_slot).into_iter().collect(),
     };
-    let reactive = props.reactive.as_ref().and_then(|reader| {
-        let dynamic_variant = reader.has_dynamic(&["variant"]);
-        let dynamic_active =
-            component == KitComponent::NanaListItem && reader.has_dynamic(&["active"]);
-        (reader.needs_accent() || dynamic_variant || dynamic_active).then(|| {
-            (
-                reader.clone(),
-                ctx.clone(),
-                props.density,
-                props.variant.clone(),
-                props.active,
-            )
-        })
-    });
+    let base_layout = base_stack.node_style().layout.as_ref().clone();
+    let layout_nl = nl.clone();
+    let size_tracker = ctx.size_tracker;
+    let initial_urls = Arc::clone(&ctx.urls);
+    let initial_root_ops = initial_root_patch.clone();
+    let initial_surface_ops = initial_surface_patch.clone();
 
     render_surface_with_layers_by(
         Some(&surf),
         base_stack,
         move |l| {
-            l.position = PositionSpec::Relative;
-            apply_kit_layout_safety(l, &nl, pad, min_w, max_w, min_h, max_h);
-            // Re-apply merged padding when `nl.padding` was None/Some, preserving
-            // the box-size clamp above so fixed-size boxes never overflow.
-            if nl.padding.is_some() {
-                clear_decor(l, clearance);
-                if let Some(SizeSpec::Px(w)) = nl.width {
-                    let w = w.max(0.0);
-                    if let (Some(LengthSpec::Px(pl)), Some(LengthSpec::Px(pr))) =
-                        (l.padding_left, l.padding_right)
-                        && pl + pr > w
-                        && (pl + pr) > 0.0
-                    {
-                        let scale = w / (pl + pr);
-                        l.padding_left = Some(LengthSpec::Px(pl * scale));
-                        l.padding_right = Some(LengthSpec::Px(pr * scale));
-                    }
-                }
-                if let Some(SizeSpec::Px(h)) = nl.height {
-                    let h = h.max(0.0);
-                    if let (Some(LengthSpec::Px(pt)), Some(LengthSpec::Px(pb))) =
-                        (l.padding_top, l.padding_bottom)
-                        && pt + pb > h
-                        && (pt + pb) > 0.0
-                    {
-                        let scale = h / (pt + pb);
-                        l.padding_top = Some(LengthSpec::Px(pt * scale));
-                        l.padding_bottom = Some(LengthSpec::Px(pb * scale));
-                    }
-                }
+            apply_component_root_layout(l, &initial_layout_nl, resolved);
+            if initial_display_none {
+                l.display = Some(nana_ui_core::DisplaySpec::None);
             }
+            reapply_surface_owned_style_ops(&initial_root_ops, l);
+            reapply_surface_owned_style_ops(&initial_surface_ops, l);
+            rewrite_layout_asset_urls(l, &initial_urls);
         },
         props.id.clone(),
         layers,
         move |mut el| {
-            if let Some((reader, ctx, density, static_variant, static_active)) = reactive {
+            if let Some(style) = style_computed {
+                let ctx = ctx.clone();
+                let base_layout = base_layout.clone();
+                let nl = layout_nl.clone();
                 el = el.bind(move |s: &mut Stack| {
-                    let variant = reader.text("variant").or_else(|| static_variant.clone());
-                    let mut resolved =
-                        ctx.resolve_component(component, density, variant.as_deref());
-                    if component == KitComponent::NanaListItem
-                        && reader.bool("active").unwrap_or(static_active)
-                    {
-                        resolved.surface.border_color = ThemeColor::Accent;
-                        resolved.surface.border_width = resolved.surface.border_width.max(1.0);
+                    let presentation = style.get();
+                    let resolved = &presentation.resolved;
+                    let mut layout = base_layout.clone();
+                    layout.gap = Some(LengthSpec::Px(if component == KitComponent::NanaBadge {
+                        resolved.item_gap
+                    } else {
+                        resolved.gap
+                    }));
+                    let mut next_nl = nl.clone();
+                    presentation.root_patch.apply_to_layout(&mut next_nl);
+                    presentation.surface_patch.apply_to_layout(&mut next_nl);
+                    apply_component_root_layout(&mut layout, &next_nl, resolved);
+                    if presentation.display_none {
+                        layout.display = Some(nana_ui_core::DisplaySpec::None);
                     }
-                    let mut ctx_eval = ctx.clone();
-                    if reader.needs_accent() {
-                        ctx_eval.dynamic_accent = reader.accent();
-                    }
-                    let surf = surface_from_spec(&ctx_eval, &resolved.surface);
+                    *s.layout_mut() = layout;
+                    let surf = surface_from_spec(&ctx, &resolved.surface);
                     restyle_surface(s, &surf);
+                    reapply_surface_owned_style_ops(&presentation.root_patch, s.layout_mut());
+                    reapply_surface_owned_style_ops(&presentation.surface_patch, s.layout_mut());
+                    rewrite_layout_asset_urls(s.layout_mut(), &ctx.urls);
                 });
             }
-            el
+            track_root_size(el, size_tracker)
         },
     )
 }
@@ -707,9 +1774,46 @@ enum KitTextRole {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn resolve_text_leaf_style(
+    ctx: &KitContext,
+    component: KitComponent,
+    part_name: &str,
+    role: KitTextRole,
+    density: KitDensity,
+    active: bool,
+    variant: Option<&str>,
+    truncating: bool,
+    tabular: bool,
+) -> NodeStyle {
+    let resolved = ctx.resolve_component(component, density, variant);
+    let mut spec = match role {
+        KitTextRole::Heading => resolved.heading,
+        KitTextRole::Body => resolved.body,
+        KitTextRole::Meta => resolved.meta,
+    };
+    let extra = if component == KitComponent::NanaListItem && active {
+        &[("active", "true"), ("selected", "true")][..]
+    } else {
+        &[][..]
+    };
+    let patch = ctx.css_patch(component, part_name, density, variant, extra);
+    patch.apply_to_text(&mut spec);
+    let mut style = ctx.text_style(&spec, None, None);
+    apply_node_text_style_with_materials(&ctx.skin, &patch, &mut style, ctx.materials_enabled);
+    if truncating {
+        Arc::make_mut(&mut style.layout).white_space = WhiteSpaceSpec::Nowrap;
+    }
+    if tabular {
+        tnum(Arc::make_mut(&mut style.layout));
+    }
+    style
+}
+
+#[allow(clippy::too_many_arguments)]
 fn reactive_text_leaf(
     ctx: &KitContext,
     component: KitComponent,
+    part_name: &'static str,
     role: KitTextRole,
     initial: String,
     truncating: bool,
@@ -717,30 +1821,64 @@ fn reactive_text_leaf(
     props: &KitProps,
     prop_keys: &'static [&'static str],
 ) -> AnyView {
-    let resolved_style = |c: &KitContext, var: Option<&str>| {
-        let r = c.resolve_component(component, props.density, var);
-        let spec = match role {
-            KitTextRole::Heading => &r.heading,
-            KitTextRole::Body => &r.body,
-            KitTextRole::Meta => &r.meta,
-        };
-        let mut st = c.text_style(spec, None, None);
-        if truncating {
-            Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
-        }
-        if tabular {
-            tnum(Arc::make_mut(&mut st.layout));
-        }
-        st
+    let active = component == KitComponent::NanaListItem && props.active;
+    let style_extra = if active {
+        &[("active", "true"), ("selected", "true")][..]
+    } else {
+        &[][..]
     };
-    let st = resolved_style(ctx, props.variant.as_deref());
+    let reactive_part = ctx.part_needs_reactive_style(
+        component,
+        part_name,
+        props.density,
+        props.variant.as_deref(),
+        style_extra,
+    );
+    let st = resolve_text_leaf_style(
+        ctx,
+        component,
+        part_name,
+        role,
+        props.density,
+        props.active,
+        props.variant.as_deref(),
+        truncating,
+        tabular,
+    );
     let Some(reader) = props.reactive.as_ref() else {
-        return single_line_text(initial, st, truncating);
+        if !reactive_part {
+            return single_line_text(initial, st, truncating);
+        }
+        let mut t = Text::new(initial).style(st);
+        if truncating {
+            t = t.truncating();
+        }
+        let ctx_bind = ctx.clone();
+        let density = props.density;
+        let active = props.active;
+        let static_variant = props.variant.clone();
+        return widget(t)
+            .bind(move |t: &mut Text| {
+                let next = resolve_text_leaf_style(
+                    &ctx_bind,
+                    component,
+                    part_name,
+                    role,
+                    density,
+                    active,
+                    static_variant.as_deref(),
+                    truncating,
+                    tabular,
+                );
+                if t.style != next {
+                    t.style = next;
+                }
+            })
+            .into_any();
     };
     let dynamic_text = reader.has_dynamic(prop_keys);
     let dynamic_variant = reader.has_dynamic(&["variant"]);
-    let needs_accent = reader.needs_accent();
-    if !dynamic_text && !dynamic_variant && !needs_accent {
+    if !reactive_part && !dynamic_text && !dynamic_variant {
         return single_line_text(initial, st, truncating);
     }
     let mut t = Text::new(initial).style(st);
@@ -751,6 +1889,7 @@ fn reactive_text_leaf(
     let ctx = ctx.clone();
     let density = props.density;
     let static_variant = props.variant.clone();
+    let static_active = props.active;
     widget(t)
         .bind(move |t: &mut Text| {
             if dynamic_text
@@ -759,25 +1898,29 @@ fn reactive_text_leaf(
             {
                 t.value = next;
             }
-            if dynamic_variant || needs_accent {
-                let variant = reader.text("variant").or_else(|| static_variant.clone());
-                let r = ctx.resolve_component(component, density, variant.as_deref());
-                let spec = match role {
-                    KitTextRole::Heading => &r.heading,
-                    KitTextRole::Body => &r.body,
-                    KitTextRole::Meta => &r.meta,
-                };
-                let mut ctx_eval = ctx.clone();
-                if needs_accent {
-                    ctx_eval.dynamic_accent = reader.accent();
-                }
-                let mut next_st = ctx_eval.text_style(spec, None, None);
-                if truncating {
-                    Arc::make_mut(&mut next_st.layout).white_space = WhiteSpaceSpec::Nowrap;
-                }
-                if tabular {
-                    tnum(Arc::make_mut(&mut next_st.layout));
-                }
+            if reactive_part || dynamic_variant {
+                let variant = reader
+                    .has_dynamic(&["variant"])
+                    .then(|| reader.text("variant"))
+                    .flatten()
+                    .or_else(|| static_variant.clone());
+                let active = component == KitComponent::NanaListItem
+                    && reader
+                        .has_dynamic(&["active"])
+                        .then(|| reader.bool("active"))
+                        .flatten()
+                        .unwrap_or(static_active);
+                let next_st = resolve_text_leaf_style(
+                    &ctx,
+                    component,
+                    part_name,
+                    role,
+                    density,
+                    active,
+                    variant.as_deref(),
+                    truncating,
+                    tabular,
+                );
                 if t.style != next_st {
                     t.style = next_st;
                 }
@@ -803,19 +1946,59 @@ pub fn render_kit_component(
     props: &KitProps,
     slots: KitSlots,
 ) -> AnyView {
-    match component {
-        KitComponent::NanaFrame => render_nana_frame(ctx, props, slots),
-        KitComponent::NanaPanel => render_nana_panel(ctx, props, slots),
-        KitComponent::NanaCard => render_nana_card(ctx, props, slots),
-        KitComponent::NanaBadge => render_nana_badge(ctx, props, slots),
-        KitComponent::NanaProgress => render_nana_progress(ctx, props, slots),
-        KitComponent::NanaDivider => render_nana_divider(ctx, props, slots),
-        KitComponent::NanaAvatar => render_nana_avatar(ctx, props, slots),
-        KitComponent::NanaHeader => render_nana_header(ctx, props, slots),
-        KitComponent::NanaListItem => render_nana_list_item(ctx, props, slots),
-        KitComponent::NanaAlert => render_nana_alert(ctx, props, slots),
-        KitComponent::NanaStat => render_nana_stat(ctx, props, slots),
-        KitComponent::NanaCanvas => render_nana_canvas(ctx, props, slots),
+    let extra = static_component_states(component, props);
+    let root_patch = ctx.css_patch(
+        component,
+        "root",
+        props.density,
+        props.variant.as_deref(),
+        &extra,
+    );
+    if root_patch.hidden() {
+        return widget(Stack::row(0.0)).into_any();
+    }
+    let motion_node = ctx
+        .skin
+        .compiled_style()
+        .has_runtime_animations()
+        .then(|| {
+            let surface_patch = ctx.css_patch(
+                component,
+                "surface",
+                props.density,
+                props.variant.as_deref(),
+                &extra,
+            );
+            css_motion_node(
+                &ctx.skin,
+                [&root_patch, &surface_patch],
+                kit_motion_suppressed(ctx),
+            )
+        })
+        .flatten();
+    let mut effective = props.clone();
+    root_patch.apply_to_layout(&mut effective.layout);
+    let rendered = match component {
+        KitComponent::NanaFrame => render_nana_frame(ctx, &effective, slots),
+        KitComponent::NanaPanel => render_nana_panel(ctx, &effective, slots),
+        KitComponent::NanaCard => render_nana_card(ctx, &effective, slots),
+        KitComponent::NanaBadge => render_nana_badge(ctx, &effective, slots),
+        KitComponent::NanaProgress => render_nana_progress(ctx, &effective, slots),
+        KitComponent::NanaDivider => render_nana_divider(ctx, &effective, slots),
+        KitComponent::NanaAvatar => render_nana_avatar(ctx, &effective, slots),
+        KitComponent::NanaHeader => render_nana_header(ctx, &effective, slots),
+        KitComponent::NanaListItem => render_nana_list_item(ctx, &effective, slots),
+        KitComponent::NanaAlert => render_nana_alert(ctx, &effective, slots),
+        KitComponent::NanaStat => render_nana_stat(ctx, &effective, slots),
+        KitComponent::NanaCanvas => render_nana_canvas(ctx, &effective, slots),
+    };
+    if let Some(node) = motion_node {
+        widget(Stack::column(0.0))
+            .node_ref(node)
+            .children(rendered)
+            .into_any()
+    } else {
+        rendered
     }
 }
 
@@ -827,6 +2010,16 @@ pub fn render_nana_frame(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         props.variant.as_deref(),
     );
     let stack = Stack::column(resolved.gap);
+    let content = wrap_styled_children(
+        ctx,
+        KitComponent::NanaFrame,
+        "content",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(0.0),
+        slots.default,
+    );
     build_surface_container(
         ctx,
         KitComponent::NanaFrame,
@@ -834,7 +2027,7 @@ pub fn render_nana_frame(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         stack,
         props,
         slots.decor,
-        slots.default,
+        content,
     )
 }
 
@@ -846,23 +2039,52 @@ pub fn render_nana_panel(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         props.variant.as_deref(),
     );
     let mut children = Vec::new();
-    if let Some(title_view) = slots.title {
-        children.push(title_view);
-    } else if let Some(title) = &props.title {
-        children.push(reactive_text_leaf(
+    let title_view = slots.title.or_else(|| {
+        props.title.as_ref().map(|title| {
+            reactive_text_leaf(
+                ctx,
+                KitComponent::NanaPanel,
+                "title",
+                KitTextRole::Heading,
+                title.clone(),
+                true,
+                false,
+                props,
+                &["title"],
+            )
+        })
+    });
+    if let Some(title_view) = title_view {
+        children.push(wrap_styled_slot(
             ctx,
             KitComponent::NanaPanel,
-            KitTextRole::Heading,
-            title.clone(),
-            true,
-            false,
-            props,
-            &["title"],
+            "header",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            title_view,
         ));
     }
-    children.extend(slots.default);
+    children.extend(wrap_styled_children(
+        ctx,
+        KitComponent::NanaPanel,
+        "body",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(0.0),
+        slots.default,
+    ));
     if let Some(footer) = slots.footer {
-        children.push(footer);
+        children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaPanel,
+            "footer",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            footer,
+        ));
     }
     let stack = Stack::column(resolved.gap);
     build_surface_container(
@@ -891,13 +2113,22 @@ pub fn render_nana_card(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
     if has_header {
         let mut hdr = Vec::new();
         if let Some(leading) = slots.leading {
-            hdr.push(leading);
+            hdr.push(wrap_styled_slot(
+                ctx,
+                KitComponent::NanaCard,
+                "leading",
+                props.density,
+                props.variant.as_deref(),
+                &[],
+                leading,
+            ));
         }
         let title_el = slots.title.or_else(|| {
             props.title.as_ref().map(|t| {
                 reactive_text_leaf(
                     ctx,
                     KitComponent::NanaCard,
+                    "title",
                     KitTextRole::Heading,
                     t.clone(),
                     true,
@@ -919,24 +2150,52 @@ pub fn render_nana_card(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
             );
         }
         if let Some(trailing) = slots.trailing {
-            hdr.push(trailing);
+            hdr.push(wrap_styled_slot(
+                ctx,
+                KitComponent::NanaCard,
+                "trailing",
+                props.density,
+                props.variant.as_deref(),
+                &[],
+                trailing,
+            ));
         }
-        children.push(
-            widget(
-                Stack::row(resolved.item_gap)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| {
-                        l.width = Some(LengthSpec::Fill);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                    }),
-            )
-            .children(hdr)
-            .into_any(),
-        );
+        children.push(render_styled_part(
+            ctx,
+            KitComponent::NanaCard,
+            "header",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            Stack::row(resolved.item_gap)
+                .align(AlignSpec::Center)
+                .with_layout(|l| {
+                    l.width = Some(LengthSpec::Fill);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                }),
+            hdr,
+        ));
     }
-    children.extend(slots.default);
+    children.extend(wrap_styled_children(
+        ctx,
+        KitComponent::NanaCard,
+        "body",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(0.0),
+        slots.default,
+    ));
     if let Some(footer) = slots.footer {
-        children.push(footer);
+        children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaCard,
+            "footer",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            footer,
+        ));
     }
     let stack = Stack::column(resolved.gap);
     build_surface_container(
@@ -972,6 +2231,7 @@ pub fn render_nana_badge(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         children.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaBadge,
+            "label",
             KitTextRole::Body,
             label.clone(),
             true,
@@ -992,18 +2252,83 @@ pub fn render_nana_badge(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     )
 }
 
+fn progress_fill_spec(
+    ctx: &KitContext,
+    variant: Option<&str>,
+    fill_patch: &StylePatch,
+) -> SurfaceSpec {
+    let mut fill_spec = ctx
+        .ds
+        .resolve_surface(&SurfaceRole::Fill)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(v) = variant.and_then(KitVariant::parse) {
+        match v {
+            KitVariant::Warning => {
+                fill_spec.color = ThemeColor::Warning;
+                fill_spec.shape.gradient = None;
+            }
+            KitVariant::Danger => {
+                fill_spec.color = ThemeColor::Danger;
+                fill_spec.shape.gradient = None;
+            }
+            KitVariant::Muted => {
+                fill_spec.color = ThemeColor::TextMuted;
+                fill_spec.shape.gradient = None;
+            }
+            _ => {}
+        }
+    }
+    apply_to_surface(fill_patch, &ctx.skin, &mut fill_spec);
+    fill_spec
+}
+
+fn progress_fill_color(ctx: &KitContext, variant: Option<&str>, fill_patch: &StylePatch) -> Rgba8 {
+    if let Some(color) = fill_patch.flat_fill() {
+        return rgba8(color);
+    }
+    match variant.and_then(KitVariant::parse) {
+        Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
+            variant_accent_color(ctx, variant)
+        }
+        _ => ctx
+            .ds
+            .resolve_surface(&SurfaceRole::Fill)
+            .map(|surface| ctx.resolve_color(surface.color))
+            .unwrap_or_else(|| variant_accent_color(ctx, variant)),
+    }
+}
+
 /// 5. `NanaProgress`: linear bar or circular ring progress meter, clamped to caller bounds.
 pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
-    let resolved = ctx.resolve_component(
-        KitComponent::NanaProgress,
-        props.density,
-        props.variant.as_deref(),
-    );
     let raw_val = props.progress.unwrap_or(0.0);
     let frac = match props.max {
         Some(m) if m > 0.0 => (raw_val / m).clamp(0.0, 1.0),
         _ => raw_val.clamp(0.0, 1.0),
     };
+    let extra = progress_states(props.progress_variant, frac);
+    let mut resolved = ctx.resolve_component_with_states(
+        KitComponent::NanaProgress,
+        props.density,
+        props.variant.as_deref(),
+        &extra,
+    );
+    let track_patch = ctx.css_patch(
+        KitComponent::NanaProgress,
+        "track",
+        props.density,
+        props.variant.as_deref(),
+        &extra,
+    );
+    apply_patch_to_resolved(&ctx.skin, &mut resolved, &track_patch);
+    let fill_patch = ctx.css_patch(
+        KitComponent::NanaProgress,
+        "fill",
+        props.density,
+        props.variant.as_deref(),
+        &extra,
+    );
+    let root_reactive = ctx.component_root_needs_reactive_style(KitComponent::NanaProgress, props);
     let thickness = props
         .thickness
         .or(resolved.min_height)
@@ -1035,64 +2360,51 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
     match props.progress_variant {
         ProgressVariant::Bar => {
             let track_surf = surface_from_spec(ctx, &resolved.surface);
-            let build_fill_spec = |c: &KitContext, var: Option<&str>| {
-                let mut fill_spec =
-                    c.ds.resolve_surface(&SurfaceRole::Fill)
-                        .cloned()
-                        .unwrap_or_default();
-                if let Some(v) = var.and_then(KitVariant::parse) {
-                    match v {
-                        KitVariant::Warning => {
-                            fill_spec.color = ThemeColor::Warning;
-                            fill_spec.shape.gradient = None;
-                        }
-                        KitVariant::Danger => {
-                            fill_spec.color = ThemeColor::Danger;
-                            fill_spec.shape.gradient = None;
-                        }
-                        KitVariant::Muted => {
-                            fill_spec.color = ThemeColor::TextMuted;
-                            fill_spec.shape.gradient = None;
-                        }
-                        _ => {}
-                    }
-                }
-                fill_spec
-            };
-            let fill_spec = build_fill_spec(ctx, props.variant.as_deref());
+            let fill_spec = progress_fill_spec(ctx, props.variant.as_deref(), &fill_patch);
             let fill_surf = surface_from_spec(ctx, &fill_spec);
+            let density = props.density;
             let mut fill_el = widget(fill_surf.stack(Stack::column(0.0)).with_layout(move |l| {
                 l.height = Some(LengthSpec::Fill);
                 l.width = Some(LengthSpec::Percent(frac * 100.0));
             }));
-            if let Some(reader) = props.reactive.as_ref()
-                && (reader.has_dynamic(&[
+            let fill_dynamic = ctx.part_needs_reactive_style(
+                KitComponent::NanaProgress,
+                "fill",
+                props.density,
+                props.variant.as_deref(),
+                &extra,
+            ) || props.reactive.as_ref().is_some_and(|reader| {
+                reader.has_dynamic(&[
                     "progress", "value", "max", "max_bind", "max-bind", "variant",
-                ]) || reader.needs_accent())
-            {
-                let reader = reader.clone();
+                ])
+            });
+            if fill_dynamic {
+                let reader = props.reactive.clone();
                 let ctx_fill = ctx.clone();
                 let static_val = raw_val;
                 let static_max = props.max;
                 let static_var = props.variant.clone();
-                let dynamic_variant = reader.has_dynamic(&["variant"]);
                 fill_el = fill_el.bind(move |s: &mut Stack| {
-                    let next_frac = compute_frac(&reader, static_val, static_max);
+                    let next_frac = reader
+                        .as_ref()
+                        .map(|reader| compute_frac(reader, static_val, static_max))
+                        .unwrap_or(frac);
                     let next_width = LengthSpec::Percent(next_frac * 100.0);
-                    let variant = reader.text("variant").or_else(|| static_var.clone());
-                    let next_surf = if dynamic_variant || reader.needs_accent() {
-                        let mut ctx_eval = ctx_fill.clone();
-                        if reader.needs_accent() {
-                            ctx_eval.dynamic_accent = reader.accent();
-                        }
-                        let spec = build_fill_spec(&ctx_eval, variant.as_deref());
-                        Some(surface_from_spec(&ctx_eval, &spec))
-                    } else {
-                        None
-                    };
-                    if let Some(ref surf) = next_surf {
-                        restyle_surface(s, surf);
-                    }
+                    let variant = reader
+                        .as_ref()
+                        .filter(|reader| reader.has_dynamic(&["variant"]))
+                        .and_then(|reader| reader.text("variant"))
+                        .or_else(|| static_var.clone());
+                    let ctx_eval = &ctx_fill;
+                    let patch = ctx_eval.css_patch(
+                        KitComponent::NanaProgress,
+                        "fill",
+                        density,
+                        variant.as_deref(),
+                        &extra,
+                    );
+                    let spec = progress_fill_spec(ctx_eval, variant.as_deref(), &patch);
+                    restyle_surface(s, &surface_from_spec(ctx_eval, &spec));
                     restyle(s, |l| {
                         l.width = Some(next_width);
                     });
@@ -1101,8 +2413,10 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             let track_radius = resolved.surface.radius;
             let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
             let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
-            let below_shaders = shader_overlay_views(ctx, &resolved.surface, &track_surf, false);
-            let above_shaders = shader_overlay_views(ctx, &resolved.surface, &track_surf, true);
+            let below_shaders =
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &track_surf, false);
+            let above_shaders =
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &track_surf, true);
             let has_overlay = !below_decor.is_empty()
                 || !above_decor.is_empty()
                 || !below_shaders.is_empty()
@@ -1123,30 +2437,53 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             if let Some(k) = props.id.as_deref() {
                 track_el = track_el.key(k.to_owned());
             }
-            if let Some(reader) = props.reactive.as_ref()
-                && (reader.has_dynamic(&["variant"]) || reader.needs_accent())
-            {
-                let reader = reader.clone();
+            let track_dynamic = root_reactive
+                || ctx.part_needs_reactive_style(
+                    KitComponent::NanaProgress,
+                    "track",
+                    props.density,
+                    props.variant.as_deref(),
+                    &extra,
+                )
+                || props
+                    .reactive
+                    .as_ref()
+                    .is_some_and(|reader| reader.has_dynamic(&["variant"]));
+            if track_dynamic {
+                let reader = props.reactive.clone();
                 let ctx_track = ctx.clone();
                 let density = props.density;
                 let static_var = props.variant.clone();
                 track_el = track_el.bind(move |s: &mut Stack| {
-                    let variant = reader.text("variant").or_else(|| static_var.clone());
-                    let resolved = ctx_track.resolve_component(
+                    let variant = reader
+                        .as_ref()
+                        .filter(|reader| reader.has_dynamic(&["variant"]))
+                        .and_then(|reader| reader.text("variant"))
+                        .or_else(|| static_var.clone());
+                    let mut resolved = current_component_style(
+                        &ctx_track,
                         KitComponent::NanaProgress,
                         density,
                         variant.as_deref(),
+                        false,
+                        reader.as_ref(),
+                    )
+                    .resolved;
+                    let patch = ctx_track.css_patch(
+                        KitComponent::NanaProgress,
+                        "track",
+                        density,
+                        variant.as_deref(),
+                        &extra,
                     );
-                    let mut ctx_eval = ctx_track.clone();
-                    if reader.needs_accent() {
-                        ctx_eval.dynamic_accent = reader.accent();
-                    }
-                    let surf = surface_from_spec(&ctx_eval, &resolved.surface);
-                    restyle_surface(s, &surf);
+                    apply_patch_to_resolved(&ctx_track.skin, &mut resolved, &patch);
+                    restyle_surface(s, &surface_from_spec(&ctx_track, &resolved.surface));
                 });
             }
             if !has_overlay {
-                return track_el.children(fill_el).into_any();
+                return track_root_size(track_el, ctx.size_tracker)
+                    .children(fill_el)
+                    .into_any();
             }
             let clipped_fill = widget(Stack::row(0.0).with_layout(move |l| {
                 l.width = Some(LengthSpec::Fill);
@@ -1166,23 +2503,29 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             if let Some(extra) = wrap_decor_slot(slots.decor) {
                 children.push(extra);
             }
-            track_el.children(children).into_any()
+            track_root_size(track_el, ctx.size_tracker)
+                .children(children)
+                .into_any()
         }
         ProgressVariant::Ring => {
             let ring_surf = surface_from_spec(ctx, &resolved.surface);
             let resolve_ring_colors = |c_ctx: &KitContext, var: Option<&str>| {
-                let res = c_ctx.resolve_component(KitComponent::NanaProgress, props.density, var);
+                let mut res = c_ctx.resolve_component_with_states(
+                    KitComponent::NanaProgress,
+                    props.density,
+                    var,
+                    &extra,
+                );
+                let patch = c_ctx.css_patch(
+                    KitComponent::NanaProgress,
+                    "track",
+                    props.density,
+                    var,
+                    &extra,
+                );
+                apply_patch_to_resolved(&c_ctx.skin, &mut res, &patch);
                 let track_rgba = c_ctx.resolve_color(res.surface.color);
-                let fill_rgba = match var.and_then(KitVariant::parse) {
-                    Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
-                        variant_accent_color(c_ctx, var)
-                    }
-                    _ => c_ctx
-                        .ds
-                        .resolve_surface(&SurfaceRole::Fill)
-                        .map(|f| c_ctx.resolve_color(f.color))
-                        .unwrap_or_else(|| variant_accent_color(c_ctx, var)),
-                };
+                let fill_rgba = progress_fill_color(c_ctx, var, &fill_patch);
                 (c(track_rgba), c(fill_rgba))
             };
             let (track_col, fill_col) = resolve_ring_colors(ctx, props.variant.as_deref());
@@ -1201,40 +2544,70 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                     fill: fill_col,
                 });
             let mut ring = widget(ring_stack);
-            if let Some(reader) = props.reactive.as_ref()
-                && (reader.has_dynamic(&[
-                    "progress", "value", "max", "max_bind", "max-bind", "variant",
-                ]) || reader.needs_accent())
-            {
-                let reader = reader.clone();
+            let ring_dynamic = root_reactive
+                || ctx.part_needs_reactive_style(
+                    KitComponent::NanaProgress,
+                    "track",
+                    props.density,
+                    props.variant.as_deref(),
+                    &extra,
+                )
+                || ctx.part_needs_reactive_style(
+                    KitComponent::NanaProgress,
+                    "fill",
+                    props.density,
+                    props.variant.as_deref(),
+                    &extra,
+                )
+                || props.reactive.as_ref().is_some_and(|reader| {
+                    reader.has_dynamic(&[
+                        "progress", "value", "max", "max_bind", "max-bind", "variant",
+                    ])
+                });
+            if ring_dynamic {
+                let reader = props.reactive.clone();
                 let ctx_ring = ctx.clone();
                 let static_val = raw_val;
                 let static_max = props.max;
                 let static_var = props.variant.clone();
                 let density = props.density;
                 ring = ring.bind(move |s: &mut Stack| {
-                    let next_frac = compute_frac(&reader, static_val, static_max);
-                    let variant = reader.text("variant").or_else(|| static_var.clone());
-                    let mut ctx_eval = ctx_ring.clone();
-                    if reader.needs_accent() {
-                        ctx_eval.dynamic_accent = reader.accent();
-                    }
-                    let res = ctx_eval.resolve_component(
+                    let next_frac = reader
+                        .as_ref()
+                        .map(|reader| compute_frac(reader, static_val, static_max))
+                        .unwrap_or(frac);
+                    let variant = reader
+                        .as_ref()
+                        .filter(|reader| reader.has_dynamic(&["variant"]))
+                        .and_then(|reader| reader.text("variant"))
+                        .or_else(|| static_var.clone());
+                    let mut res = current_component_style(
+                        &ctx_ring,
                         KitComponent::NanaProgress,
                         density,
                         variant.as_deref(),
+                        false,
+                        reader.as_ref(),
+                    )
+                    .resolved;
+                    let track_patch = ctx_ring.css_patch(
+                        KitComponent::NanaProgress,
+                        "track",
+                        density,
+                        variant.as_deref(),
+                        &extra,
                     );
-                    let track_rgba = ctx_eval.resolve_color(res.surface.color);
-                    let fill_rgba = match variant.as_deref().and_then(KitVariant::parse) {
-                        Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
-                            variant_accent_color(&ctx_eval, variant.as_deref())
-                        }
-                        _ => ctx_eval
-                            .ds
-                            .resolve_surface(&SurfaceRole::Fill)
-                            .map(|f| ctx_eval.resolve_color(f.color))
-                            .unwrap_or_else(|| variant_accent_color(&ctx_eval, variant.as_deref())),
-                    };
+                    apply_patch_to_resolved(&ctx_ring.skin, &mut res, &track_patch);
+                    let track_rgba = ctx_ring.resolve_color(res.surface.color);
+                    let fill_patch = ctx_ring.css_patch(
+                        KitComponent::NanaProgress,
+                        "fill",
+                        density,
+                        variant.as_deref(),
+                        &extra,
+                    );
+                    let ctx_eval = &ctx_ring;
+                    let fill_rgba = progress_fill_color(ctx_eval, variant.as_deref(), &fill_patch);
                     *s = s.clone().painter(RingPainter {
                         progress: next_frac,
                         thickness,
@@ -1245,8 +2618,10 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             }
             let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
             let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
-            let below_shaders = shader_overlay_views(ctx, &resolved.surface, &ring_surf, false);
-            let above_shaders = shader_overlay_views(ctx, &resolved.surface, &ring_surf, true);
+            let below_shaders =
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &ring_surf, false);
+            let above_shaders =
+                shader_overlay_views(ctx, &resolved.surface.shader_effects, &ring_surf, true);
             let mut children = Vec::new();
             children.extend(below_decor);
             children.extend(below_shaders);
@@ -1269,7 +2644,7 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             if let Some(k) = props.id.as_deref() {
                 el = el.key(k.to_owned());
             }
-            el.into_any()
+            track_root_size(el, ctx.size_tracker).into_any()
         }
     }
 }
@@ -1277,6 +2652,24 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
 /// 6. `NanaDivider`: horizontal or vertical rule. Paints the component
 ///    surface (colour or gradient, border, shadows) and its decor, so a skin can
 ///    fade the rule out or hang an ornament on it.
+fn orient_divider_surface(vertical: bool, thickness: f32, surface: &mut SurfaceSpec) {
+    if !vertical {
+        return;
+    }
+    if let Some(grad) = &mut surface.shape.gradient
+        && ((grad.angle - 90.0).abs() < 5.0 || (grad.angle - 270.0).abs() < 5.0)
+    {
+        grad.angle = 180.0;
+    }
+    // Horizontal center text strips (like `───`) would poke sideways across
+    // a vertical divider; keep only compact marks that stay near the rule.
+    surface.decor.retain(|d| {
+        let wide_text = !d.text.is_empty()
+            && matches!(d.size[0], nanatype_template::Len::Px(w) if w > thickness * 4.0);
+        !wide_text
+    });
+}
+
 pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let mut resolved = ctx.resolve_component(
         KitComponent::NanaDivider,
@@ -1289,32 +2682,23 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
         .unwrap_or(1.0)
         .max(0.5);
     let vertical = props.vertical;
-    if vertical {
-        if let Some(grad) = &mut resolved.surface.shape.gradient
-            && ((grad.angle - 90.0).abs() < 5.0 || (grad.angle - 270.0).abs() < 5.0)
-        {
-            grad.angle = 180.0;
-        }
-        // Horizontal center text strips (like `───`) would poke sideways across
-        // a vertical divider; keep only compact marks that stay near the rule.
-        resolved.surface.decor.retain(|d| {
-            let wide_text = !d.text.is_empty()
-                && matches!(d.size[0], nanatype_template::Len::Px(w) if w > thickness * 4.0);
-            !wide_text
-        });
-    }
+    orient_divider_surface(vertical, thickness, &mut resolved.surface);
     let surf = surface_from_spec(ctx, &resolved.surface);
     let nl = props.layout.clone();
+    let dynamic_style = ctx.component_root_needs_reactive_style(KitComponent::NanaDivider, props)
+        || props.reactive.as_ref().is_some_and(|reader| {
+            reader.has_dynamic(&["variant"]) || reader.has_dynamic(&["active"])
+        });
 
     let layers = SurfaceLayers {
         below_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
-        below_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, false),
+        below_shaders: shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, false),
         content: Vec::new(),
-        above_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, true),
+        above_shaders: shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, true),
         above_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
         extra_overlays: wrap_decor_slot(slots.decor).into_iter().collect(),
     };
-    render_surface_with_layers(
+    render_surface_with_layers_by(
         Some(&surf),
         Stack::column(0.0),
         move |l| {
@@ -1333,7 +2717,48 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
         },
         props.id.clone(),
         layers,
+        move |mut el| {
+            if dynamic_style {
+                let ctx = ctx.clone();
+                let reader = props.reactive.clone();
+                let static_variant = props.variant.clone();
+                let density = props.density;
+                let static_active = props.active;
+                el = el.bind(move |s: &mut Stack| {
+                    let mut next = current_component_style(
+                        &ctx,
+                        KitComponent::NanaDivider,
+                        density,
+                        static_variant.as_deref(),
+                        static_active,
+                        reader.as_ref(),
+                    )
+                    .resolved;
+                    orient_divider_surface(vertical, thickness, &mut next.surface);
+                    restyle_surface(s, &surface_from_spec(&ctx, &next.surface));
+                });
+            }
+            track_root_size(el, ctx.size_tracker)
+        },
     )
+}
+
+fn avatar_foreground(ctx: &KitContext, accent_rgba: Rgba8) -> [f32; 4] {
+    let on_accent = ctx.resolve_color(ThemeColor::TextOnAccent);
+    let lum_bg = accent_rgba.luminance();
+    let lum_fg = on_accent.luminance();
+    let (hi, lo) = if lum_bg > lum_fg {
+        (lum_bg, lum_fg)
+    } else {
+        (lum_fg, lum_bg)
+    };
+    if (hi + 0.05) / (lo + 0.05) >= 3.0 {
+        c(on_accent)
+    } else if lum_bg > 0.42 {
+        [24.0 / 255.0, 24.0 / 255.0, 28.0 / 255.0, 1.0]
+    } else {
+        [1.0; 4]
+    }
 }
 
 /// 7. `NanaAvatar`: circular/rounded avatar with image & initial fallback,
@@ -1358,31 +2783,43 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         .unwrap_or("");
     let accent_rgba = ctx.resolve_color(resolved.surface.color);
     let accent = c(accent_rgba);
-    let fg_rgba = {
-        let on_accent = ctx.resolve_color(ThemeColor::TextOnAccent);
-        let lum_bg = accent_rgba.luminance();
-        let lum_fg = on_accent.luminance();
-        let (hi, lo) = if lum_bg > lum_fg {
-            (lum_bg, lum_fg)
-        } else {
-            (lum_fg, lum_bg)
-        };
-        if (hi + 0.05) / (lo + 0.05) >= 3.0 {
-            c(on_accent)
-        } else if lum_bg > 0.42 {
-            [24.0 / 255.0, 24.0 / 255.0, 28.0 / 255.0, 1.0]
-        } else {
-            [1.0; 4]
-        }
-    };
+    let fg_rgba = avatar_foreground(ctx, accent_rgba);
     let nl = props.layout.clone();
     let has_custom_bounds = nl.width.is_some()
         || nl.height.is_some()
         || nl.position != nanatype_template::PositionMode::Flow
         || nl.margin.is_some();
 
-    let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
-    let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+    let avatar_reactive = ctx.component_root_needs_reactive_style(KitComponent::NanaAvatar, props);
+    let avatar_style = avatar_reactive.then(|| {
+        let ctx = ctx.clone();
+        let reader = props.reactive.clone();
+        let static_variant = props.variant.clone();
+        let density = props.density;
+        computed(move || {
+            current_component_style(
+                &ctx,
+                KitComponent::NanaAvatar,
+                density,
+                static_variant.as_deref(),
+                false,
+                reader.as_ref(),
+            )
+        })
+    });
+    let (below_decor, above_decor, ring) = if let Some(style) = avatar_style {
+        (
+            vec![reactive_decor_layer(ctx, style, DecorLayer::Below)],
+            vec![reactive_decor_layer(ctx, style, DecorLayer::Above)],
+            Some(reactive_avatar_ring(ctx, style)),
+        )
+    } else {
+        (
+            decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
+            decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+            avatar_ring(ctx, &resolved.surface),
+        )
+    };
     let has_decor = !below_decor.is_empty() || !above_decor.is_empty() || !slots.decor.is_empty();
     let dynamic_avatar = props.reactive.as_ref().is_some_and(|r| {
         r.has_dynamic(&[
@@ -1393,9 +2830,8 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             "name",
             "title",
             "label",
-        ]) || r.needs_accent()
+        ])
     });
-    let ring = avatar_ring(ctx, &resolved.surface);
     let inner: Option<AnyView> = if let Some(stage) = ctx.stage {
         if !dynamic_avatar
             && nl.width.is_none()
@@ -1404,7 +2840,13 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         {
             let av =
                 asset_avatar_with_fg(stage, props.avatar_url.clone(), name, side, accent, fg_rgba);
-            if !has_custom_bounds && props.id.is_none() && ring.is_none() && !has_decor {
+            if !has_custom_bounds
+                && !avatar_reactive
+                && props.id.is_none()
+                && ring.is_none()
+                && !has_decor
+                && ctx.size_tracker.is_none()
+            {
                 return av;
             }
             let stack = Stack::row(0.0).with_layout(move |l| {
@@ -1422,7 +2864,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             if let Some(extra) = wrap_decor_slot(slots.decor) {
                 children.push(extra);
             }
-            return attach_id_and_children(stack, props.id.as_deref(), children);
+            return attach_id_and_children(stack, props.id.as_deref(), children, ctx.size_tracker);
         }
         Some(
             if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
@@ -1461,11 +2903,16 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     };
 
     let initial: String = name.chars().next().map(String::from).unwrap_or_default();
-    let mut initial_style = ctx.text_style(
-        &resolved.heading,
-        Some((side * 0.48).round().max(10.0)),
-        None,
+    let fallback_spec = ctx.style_text_part(
+        resolved.heading.clone(),
+        KitComponent::NanaAvatar,
+        "fallback",
+        props.density,
+        props.variant.as_deref(),
+        &[],
     );
+    let mut initial_style =
+        ctx.text_style(&fallback_spec, Some((side * 0.48).round().max(10.0)), None);
     Arc::make_mut(&mut initial_style.layout).paint_colors.color =
         Some(nana_ui_core::PaintColor::srgb(fg_rgba));
 
@@ -1475,6 +2922,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             .cloned()
             .or_else(|| (raw.contains("://") || raw.starts_with("data:")).then(|| raw.clone()))
     });
+    let initial_url = url.clone();
 
     // Clip picture and initial inside an inner box so outer glow/shadows on
     // `avatar_ring` and surface decor are never clipped on non-circular avatars.
@@ -1490,7 +2938,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             l.overflow_y = OverflowSpec::Hidden;
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(accent));
             if ctx.stage.is_none()
-                && let Some(u) = &url
+                && let Some(u) = &initial_url
             {
                 l.paint.background_layers = vec![BackgroundImage::url_with_fit(
                     u.clone(),
@@ -1499,19 +2947,46 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             }
         });
     let mut initial_el = widget(Text::new(initial).decorative().style(initial_style));
-    if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
-        let reader = reader.clone();
+    if dynamic_avatar || avatar_reactive {
+        let reader = props.reactive.clone();
+        let ctx_bind = ctx.clone();
+        let static_variant = props.variant.clone();
+        let density = props.density;
+        let style = avatar_style;
         initial_el = initial_el.bind(move |t: &mut Text| {
-            let next_name = reader
-                .first_text(&["avatar_name", "name", "title", "label"])
-                .unwrap_or_default();
-            let next_initial: String = next_name
-                .chars()
-                .next()
-                .map(String::from)
-                .unwrap_or_default();
-            if t.value != next_initial {
-                t.value = next_initial;
+            if dynamic_avatar && let Some(reader) = reader.as_ref() {
+                let next_name = reader
+                    .first_text(&["avatar_name", "name", "title", "label"])
+                    .unwrap_or_default();
+                let next_initial: String = next_name
+                    .chars()
+                    .next()
+                    .map(String::from)
+                    .unwrap_or_default();
+                if t.value != next_initial {
+                    t.value = next_initial;
+                }
+            }
+            if let Some(style) = style {
+                let presentation = style.get();
+                let accent_rgba = ctx_bind.resolve_color(presentation.resolved.surface.color);
+                let fg_rgba = avatar_foreground(&ctx_bind, accent_rgba);
+                let mut spec = presentation.resolved.heading;
+                let patch = ctx_bind.css_patch(
+                    KitComponent::NanaAvatar,
+                    "fallback",
+                    density,
+                    static_variant.as_deref(),
+                    &[],
+                );
+                patch.apply_to_text(&mut spec);
+                let mut next_style =
+                    ctx_bind.text_style(&spec, Some((side * 0.48).round().max(10.0)), None);
+                Arc::make_mut(&mut next_style.layout).paint_colors.color =
+                    Some(nana_ui_core::PaintColor::srgb(fg_rgba));
+                if t.style != next_style {
+                    t.style = next_style;
+                }
             }
         });
     }
@@ -1519,7 +2994,30 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     if let Some(inner) = inner {
         pic_children.push(inner);
     }
-    let pic_el = widget(picture_box).children(pic_children).into_any();
+    let mut pic_el = widget(picture_box);
+    if let Some(style) = avatar_style {
+        let ctx_bind = ctx.clone();
+        let has_stage = ctx.stage.is_some();
+        let url = url.clone();
+        pic_el = pic_el.bind(move |s: &mut Stack| {
+            let presentation = style.get();
+            let accent_rgba = ctx_bind.resolve_color(presentation.resolved.surface.color);
+            let accent = c(accent_rgba);
+            let radius = presentation.resolved.surface.radius;
+            restyle(s, |l| {
+                l.border_radius = Some(radius);
+                l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(accent));
+                if !has_stage {
+                    l.paint.background_layers = url
+                        .clone()
+                        .map(|url| BackgroundImage::url_with_fit(url, BackgroundImageFit::Cover))
+                        .into_iter()
+                        .collect();
+                }
+            });
+        });
+    }
+    let pic_el = pic_el.children(pic_children).into_any();
 
     let outer = Stack::row(0.0)
         .width(LengthSpec::Px(side))
@@ -1539,7 +3037,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     if let Some(extra) = wrap_decor_slot(slots.decor) {
         children.push(extra);
     }
-    attach_id_and_children(outer, props.id.as_deref(), children)
+    attach_id_and_children(outer, props.id.as_deref(), children, ctx.size_tracker)
 }
 
 /// The avatar surface's border, glow and shadows as a ring laid over the
@@ -1582,7 +3080,15 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     );
     let mut row_children = Vec::new();
     if let Some(leading) = slots.leading {
-        row_children.push(leading);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaHeader,
+            "leading",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            leading,
+        ));
     }
 
     let mut title_col = Vec::new();
@@ -1592,6 +3098,7 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         title_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaHeader,
+            "title",
             KitTextRole::Heading,
             title.clone(),
             true,
@@ -1606,6 +3113,7 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         title_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaHeader,
+            "subtitle",
             KitTextRole::Meta,
             sub.clone(),
             true,
@@ -1614,21 +3122,43 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             &["subtitle"],
         ));
     }
-    title_col.extend(slots.default);
+    title_col.extend(wrap_styled_children(
+        ctx,
+        KitComponent::NanaHeader,
+        "body",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(0.0),
+        slots.default,
+    ));
 
-    row_children.push(
-        widget(Stack::column(resolved.item_gap).with_layout(|l| {
+    row_children.push(render_styled_part(
+        ctx,
+        KitComponent::NanaHeader,
+        "titles",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(resolved.item_gap).with_layout(|l| {
             l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
             l.min_width = Some(LengthSpec::Px(0.0));
             l.overflow_x = OverflowSpec::Hidden;
-        }))
-        .children(title_col)
-        .into_any(),
-    );
+        }),
+        title_col,
+    ));
 
     if let Some(trailing) = slots.trailing {
-        row_children.push(trailing);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaHeader,
+            "trailing",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            trailing,
+        ));
     }
 
     let stack = Stack::row(resolved.gap)
@@ -1650,18 +3180,28 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
 
 /// 9. `NanaListItem`: composite list row with `#leading`, title/subtitle/`#default`, `#trailing`.
 pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
-    let mut resolved = ctx.resolve_component(
+    let extra: &[(&'static str, &'static str)] = if props.active {
+        &[("active", "true"), ("selected", "true")]
+    } else {
+        &[]
+    };
+    let resolved = ctx.resolve_component_with_states(
         KitComponent::NanaListItem,
         props.density,
         props.variant.as_deref(),
+        extra,
     );
-    if props.active {
-        resolved.surface.border_color = ThemeColor::Accent;
-        resolved.surface.border_width = resolved.surface.border_width.max(1.0);
-    }
     let mut row_children = Vec::new();
     if let Some(leading) = slots.leading {
-        row_children.push(leading);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaListItem,
+            "leading",
+            props.density,
+            props.variant.as_deref(),
+            extra,
+            leading,
+        ));
     }
 
     let mut center_col = Vec::new();
@@ -1671,6 +3211,7 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
         center_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaListItem,
+            "title",
             KitTextRole::Heading,
             title.clone(),
             true,
@@ -1685,6 +3226,7 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
         center_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaListItem,
+            "subtitle",
             KitTextRole::Meta,
             sub.clone(),
             true,
@@ -1693,20 +3235,42 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
             &["subtitle"],
         ));
     }
-    center_col.extend(slots.default);
+    center_col.extend(wrap_styled_children(
+        ctx,
+        KitComponent::NanaListItem,
+        "body",
+        props.density,
+        props.variant.as_deref(),
+        extra,
+        Stack::column(0.0),
+        slots.default,
+    ));
 
-    row_children.push(
-        widget(Stack::column(resolved.item_gap).with_layout(|l| {
+    row_children.push(render_styled_part(
+        ctx,
+        KitComponent::NanaListItem,
+        "content",
+        props.density,
+        props.variant.as_deref(),
+        extra,
+        Stack::column(resolved.item_gap).with_layout(|l| {
             l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
             l.min_width = Some(LengthSpec::Px(0.0));
-        }))
-        .children(center_col)
-        .into_any(),
-    );
+        }),
+        center_col,
+    ));
 
     if let Some(trailing) = slots.trailing {
-        row_children.push(trailing);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaListItem,
+            "trailing",
+            props.density,
+            props.variant.as_deref(),
+            extra,
+            trailing,
+        ));
     }
 
     let stack = Stack::row(resolved.gap)
@@ -1732,29 +3296,40 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         props.density,
         props.variant.as_deref(),
     );
-    let stripe_color = variant_accent_color(ctx, props.variant.as_deref());
-    let stripe_radius = resolved.surface.radius.min(2.0);
+    let stripe_patch = ctx.css_patch(
+        KitComponent::NanaAlert,
+        "stripe",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+    );
+    let stripe_color = stripe_patch.flat_fill().map_or_else(
+        || variant_accent_color(ctx, props.variant.as_deref()),
+        rgba8,
+    );
+    let stripe_width = stripe_patch.layout.width.and_then(length_px).unwrap_or(3.0);
+    let stripe_radius = stripe_patch
+        .radii()
+        .map_or_else(|| resolved.surface.radius.min(2.0), |radii| radii[0]);
     let mut stripe_el = widget(Stack::column(0.0).with_layout(move |l| {
-        l.width = Some(LengthSpec::Px(3.0));
+        l.width = Some(LengthSpec::Px(stripe_width));
         l.align_self = Some(AlignSpec::Stretch);
         l.min_height = Some(LengthSpec::Px(16.0));
         l.flex_shrink = Some(0.0);
         l.border_radius = Some(stripe_radius);
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(stripe_color)));
     }));
-    if let Some(reader) = props.reactive.as_ref()
-        && (reader.has_dynamic(&["variant"]) || reader.needs_accent())
+    if stripe_patch.flat_fill().is_none()
+        && let Some(reader) = props.reactive.as_ref()
+        && (reader.has_dynamic(&["variant"]))
     {
         let reader = reader.clone();
         let ctx_stripe = ctx.clone();
         let static_var = props.variant.clone();
         stripe_el = stripe_el.bind(move |s: &mut Stack| {
             let variant = reader.text("variant").or_else(|| static_var.clone());
-            let mut ctx_eval = ctx_stripe.clone();
-            if reader.needs_accent() {
-                ctx_eval.dynamic_accent = reader.accent();
-            }
-            let col = variant_accent_color(&ctx_eval, variant.as_deref());
+            let ctx_eval = &ctx_stripe;
+            let col = variant_accent_color(ctx_eval, variant.as_deref());
             restyle(s, |l| {
                 l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(col)));
             });
@@ -1764,7 +3339,15 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
 
     let mut row_children = vec![stripe];
     if let Some(leading) = slots.leading {
-        row_children.push(leading);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaAlert,
+            "leading",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            leading,
+        ));
     }
 
     let mut body_col = Vec::new();
@@ -1774,6 +3357,7 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         body_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaAlert,
+            "title",
             KitTextRole::Heading,
             title.clone(),
             true,
@@ -1786,6 +3370,7 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         body_col.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaAlert,
+            "body",
             KitTextRole::Body,
             text.clone(),
             false,
@@ -1796,18 +3381,31 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     }
     body_col.extend(slots.default);
 
-    row_children.push(
-        widget(Stack::column(resolved.item_gap).with_layout(|l| {
+    row_children.push(render_styled_part(
+        ctx,
+        KitComponent::NanaAlert,
+        "content",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(resolved.item_gap).with_layout(|l| {
             l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
             l.min_width = Some(LengthSpec::Px(0.0));
-        }))
-        .children(body_col)
-        .into_any(),
-    );
+        }),
+        body_col,
+    ));
 
     if let Some(trailing) = slots.trailing {
-        row_children.push(trailing);
+        row_children.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaAlert,
+            "trailing",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            trailing,
+        ));
     }
 
     let stack = Stack::row(resolved.gap)
@@ -1840,6 +3438,7 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         children.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaStat,
+            "label",
             KitTextRole::Meta,
             label.clone(),
             true,
@@ -1854,6 +3453,7 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         val_row.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaStat,
+            "value",
             KitTextRole::Heading,
             val.clone(),
             true,
@@ -1866,6 +3466,7 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         val_row.push(reactive_text_leaf(
             ctx,
             KitComponent::NanaStat,
+            "delta",
             KitTextRole::Meta,
             delta.clone(),
             true,
@@ -1875,7 +3476,15 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         ));
     }
     if let Some(trailing) = slots.trailing {
-        val_row.push(trailing);
+        val_row.push(wrap_styled_slot(
+            ctx,
+            KitComponent::NanaStat,
+            "trailing",
+            props.density,
+            props.variant.as_deref(),
+            &[],
+            trailing,
+        ));
     }
     if !val_row.is_empty() {
         children.push(
@@ -1888,7 +3497,16 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
             .into_any(),
         );
     }
-    children.extend(slots.default);
+    children.extend(wrap_styled_children(
+        ctx,
+        KitComponent::NanaStat,
+        "body",
+        props.density,
+        props.variant.as_deref(),
+        &[],
+        Stack::column(0.0),
+        slots.default,
+    ));
 
     let stack = Stack::column(resolved.gap);
     build_surface_container(
@@ -2271,17 +3889,51 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         props.density,
         props.variant.as_deref(),
     );
+    let canvas_reactive = ctx.component_root_needs_reactive_style(KitComponent::NanaCanvas, props);
+    let canvas_style = canvas_reactive.then(|| {
+        let ctx = ctx.clone();
+        let reader = props.reactive.clone();
+        let static_variant = props.variant.clone();
+        let density = props.density;
+        computed(move || {
+            current_component_style(
+                &ctx,
+                KitComponent::NanaCanvas,
+                density,
+                static_variant.as_deref(),
+                false,
+                reader.as_ref(),
+            )
+        })
+    });
     let surf = surface_from_spec(ctx, &resolved.surface);
+    let (below_decor, below_shaders, above_shaders, above_decor) = if let Some(style) = canvas_style
+    {
+        (
+            vec![reactive_decor_layer(ctx, style, DecorLayer::Below)],
+            vec![reactive_shader_layer(ctx, style, false)],
+            vec![reactive_shader_layer(ctx, style, true)],
+            vec![reactive_decor_layer(ctx, style, DecorLayer::Above)],
+        )
+    } else {
+        (
+            decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
+            shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, false),
+            shader_overlay_views(ctx, &resolved.surface.shader_effects, &surf, true),
+            decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+        )
+    };
     let layers = SurfaceLayers {
-        below_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below),
-        below_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, false),
+        below_decor,
+        below_shaders,
         content: slots.default,
-        above_shaders: shader_overlay_views(ctx, &resolved.surface, &surf, true),
-        above_decor: decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above),
+        above_shaders,
+        above_decor,
         extra_overlays: wrap_decor_slot(slots.decor).into_iter().collect(),
     };
     let clearance = decor_clearance(&resolved.surface.decor);
     let nl = props.layout.clone();
+    let layout_nl = nl.clone();
     let base_pad = nl.padding.unwrap_or(resolved.padding).to_ltrb();
     let pad = [
         base_pad[0].max(clearance[0]),
@@ -2336,24 +3988,101 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     if let Some(k) = &props.id {
         el = el.key(k.clone());
     }
+    let style_slot = reactive_canvas
+        .as_ref()
+        .map(|(_, _, slot, _)| Arc::clone(slot));
     if let Some((canvas_sig, initial_ptr, slot, _)) = reactive_canvas {
         let last_ptr = AtomicUsize::new(initial_ptr);
+        let nl = layout_nl.clone();
         el = el.bind(move |s: &mut Stack| {
             let buf = canvas_sig.get();
             let ptr = Arc::as_ptr(&buf) as usize;
             if last_ptr.swap(ptr, Ordering::Relaxed) != ptr {
                 slot.store(buf);
                 let next_rev = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
+                let mut next_pad = pad;
+                let mut next_radius = radius;
+                if let Some(style) = canvas_style {
+                    let presentation = style.get();
+                    let mut next_nl = nl.clone();
+                    presentation.root_patch.apply_to_layout(&mut next_nl);
+                    let resolved = &presentation.resolved;
+                    let clearance = decor_clearance(&resolved.surface.decor);
+                    let base_pad = next_nl.padding.unwrap_or(resolved.padding).to_ltrb();
+                    next_pad = [
+                        base_pad[0].max(clearance[0]),
+                        base_pad[1].max(clearance[1]),
+                        base_pad[2].max(clearance[2]),
+                        base_pad[3].max(clearance[3]),
+                    ];
+                    next_radius = resolved.surface.radius;
+                }
                 *s = s.clone().painter(KitCanvasPainter::from_slot(
                     Arc::clone(&slot),
                     next_rev,
-                    pad,
-                    radius,
+                    next_pad,
+                    next_radius,
                 ));
             }
         });
     }
-    el.children(layers.into_views()).into_any()
+    if let Some(style) = canvas_style {
+        let ctx = ctx.clone();
+        let nl = layout_nl.clone();
+        let draw = props.draw.clone();
+        el = el.bind(move |s: &mut Stack| {
+            let presentation = style.get();
+            let resolved = &presentation.resolved;
+            let mut next_nl = nl.clone();
+            presentation.root_patch.apply_to_layout(&mut next_nl);
+            let clearance = decor_clearance(&resolved.surface.decor);
+            let base_pad = next_nl.padding.unwrap_or(resolved.padding).to_ltrb();
+            let pad = [
+                base_pad[0].max(clearance[0]),
+                base_pad[1].max(clearance[1]),
+                base_pad[2].max(clearance[2]),
+                base_pad[3].max(clearance[3]),
+            ];
+            restyle(s, |l| {
+                l.position = PositionSpec::Relative;
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+                if next_nl.width.is_none() {
+                    l.width = Some(LengthSpec::Px(64.0));
+                }
+                if next_nl.height.is_none() {
+                    l.height = Some(LengthSpec::Px(32.0));
+                }
+                apply_kit_layout_safety(
+                    l,
+                    &next_nl,
+                    pad,
+                    resolved.min_width,
+                    resolved.max_width,
+                    resolved.min_height,
+                    resolved.max_height,
+                );
+            });
+            restyle_surface(s, &surface_from_spec(&ctx, &resolved.surface));
+            let radius = resolved.surface.radius;
+            if let Some(slot) = &style_slot {
+                let rev = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
+                *s = s.clone().painter(KitCanvasPainter::from_slot(
+                    Arc::clone(slot),
+                    rev,
+                    pad,
+                    radius,
+                ));
+            } else if !draw.is_empty() {
+                *s = s
+                    .clone()
+                    .painter(KitCanvasPainter::from_static(draw.clone(), pad, radius));
+            }
+        });
+    }
+    track_root_size(el, ctx.size_tracker)
+        .children(layers.into_views())
+        .into_any()
 }
 
 #[cfg(test)]
@@ -2381,6 +4110,89 @@ mod tests {
         for v in STANDARD_VARIANTS {
             assert!(KitVariant::parse(v).is_some(), "missing variant {v}");
         }
+    }
+
+    #[test]
+    fn css_nt_material_projects_to_the_text_leaf_style() {
+        fn leak(value: &str) -> &'static [u8] {
+            Box::leak(value.as_bytes().to_vec().into_boxed_slice())
+        }
+        let package = leak(
+            r#"
+format = 1
+schema = 6
+id = "test.text-material"
+version = "1.0.0"
+min_app = "1.0.0"
+capabilities = ["skin"]
+"#,
+        );
+        let files = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            ("package.toml", package),
+            (
+                "skin.toml",
+                leak(
+                    r#"
+[materials.green]
+source = "green.wgsl"
+params = []
+textures = []
+"#,
+                ),
+            ),
+            (
+                "green.wgsl",
+                leak(
+                    "fn material(i: MaterialInput) -> vec4<f32> { return vec4<f32>(0., 1., 0., 1.); }",
+                ),
+            ),
+            (
+                "skin.ntcss",
+                leak(
+                    r#"
+nana-badge {
+  background: transparent;
+}
+nana-badge[part="label"] {
+  color: #000000;
+  -nt-material: material("green");
+}
+"#,
+                ),
+            ),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .expect("material test skin loads");
+        let mut ctx = KitContext::new(loaded.skin);
+        ctx.materials_enabled = true;
+        let style = resolve_text_leaf_style(
+            &ctx,
+            KitComponent::NanaBadge,
+            "label",
+            KitTextRole::Body,
+            KitDensity::Normal,
+            false,
+            None,
+            true,
+            false,
+        );
+        let expected = crate::ui::materials::resolve(&ctx.skin, Some("green"))
+            .expect("the CSS material resolves through the skin registry");
+        assert_eq!(
+            style
+                .layout
+                .paint
+                .text_material
+                .as_ref()
+                .map(|material| material.key()),
+            Some(expected.key()),
+            "the public text part must project -nt-material into the Text node"
+        );
     }
 
     #[test]
@@ -2416,6 +4228,329 @@ mod tests {
             panic!("expected px padding");
         };
         assert!((pt + pb - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn container_measurement_is_scoped_to_components_the_query_can_reach() {
+        fn leak(value: &str) -> &'static [u8] {
+            Box::leak(value.as_bytes().to_vec().into_boxed_slice())
+        }
+        let package = leak(
+            r#"
+format = 1
+schema = 6
+id = "test.container-scope"
+version = "1.0.0"
+min_app = "1.0.0"
+capabilities = ["skin"]
+"#,
+        );
+        let css = leak(
+            r#"
+nana-card {
+  container-name: card;
+  container-type: inline-size;
+}
+@container card (min-width: 400px) {
+  nana-card[part="surface"] {
+    background: #00ff00;
+  }
+}
+"#,
+        );
+        let files = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            ("package.toml", package),
+            ("skin.ntcss", css),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .expect("query skin loads");
+        let ctx = KitContext::new(loaded.skin);
+
+        let card_props = KitProps::default();
+        let (card_type, card_names) =
+            ctx.root_container_declaration(KitComponent::NanaCard, &card_props);
+        let card_source =
+            ContainerSource::new(crate::ui::scene::style_runtime::ContainerBoxState {
+                measured: None,
+                container_type: card_type,
+                names: card_names,
+            });
+        assert_eq!(
+            ctx.relevant_container_sources(KitComponent::NanaCard, &card_props, &[card_source],)
+                .len(),
+            1,
+            "the card owns the named container queried by its surface rule"
+        );
+
+        let badge_props = KitProps::default();
+        let (badge_type, badge_names) =
+            ctx.root_container_declaration(KitComponent::NanaBadge, &badge_props);
+        let badge_source =
+            ContainerSource::new(crate::ui::scene::style_runtime::ContainerBoxState {
+                measured: None,
+                container_type: badge_type,
+                names: badge_names.clone(),
+            });
+        assert!(
+            ctx.relevant_container_sources(KitComponent::NanaBadge, &badge_props, &[badge_source],)
+                .is_empty(),
+            "an unrelated component must not subscribe to SizeChanged for another component's query"
+        );
+        assert_eq!(badge_type, ContainerType::Size);
+        assert!(badge_names.is_empty());
+    }
+
+    #[test]
+    fn a_container_band_that_matches_neither_end_is_still_tracked() {
+        let files = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            (
+                "package.toml",
+                br#"
+format = 1
+schema = 6
+id = "test.container-band"
+version = "1.0.0"
+min_app = "1.0.0"
+capabilities = ["skin"]
+"#,
+            ),
+            (
+                "skin.ntcss",
+                br#"
+@container (min-width: 200px) and (max-width: 400px) {
+  nana-card[part="surface"] { background: #00ff00; }
+  nana-badge[part="label"] { color: #00ff00; }
+}
+"#,
+            ),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .expect("band skin loads");
+        let mut ctx = KitContext::new(loaded.skin);
+        let props = KitProps::default();
+        let source = ContainerSource::new(Default::default());
+        assert_eq!(
+            ctx.relevant_container_sources(KitComponent::NanaCard, &props, &[source])
+                .len(),
+            1
+        );
+        ctx.reactive_style = Some(ReactiveStyleContext {
+            viewport: nana_ui::runtime::view::signal([800.0, 600.0]),
+            reduced_motion: nana_ui::runtime::view::signal(false),
+            containers: Arc::from(vec![source]),
+        });
+        assert!(ctx.component_root_needs_reactive_style(KitComponent::NanaCard, &props));
+        // The badge's own surface is in no query, only its label is.
+        assert!(!ctx.component_root_needs_reactive_style(KitComponent::NanaBadge, &props));
+        assert!(ctx.part_needs_reactive_style(
+            KitComponent::NanaBadge,
+            "label",
+            props.density,
+            None,
+            &[],
+        ));
+    }
+
+    #[test]
+    fn v2_stylesheet_overrides_component_surface_and_part_states_at_runtime() {
+        fn leak(value: String) -> &'static [u8] {
+            Box::leak(value.into_bytes().into_boxed_slice())
+        }
+        let package = leak(
+            "format = 1\nschema = 6\nid = \"test.style\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
+                .into(),
+        );
+        let skin = leak("[meta]\nschema = 6\nid = \"test.style\"\nversion = \"1.0.0\"\n".into());
+        let css = leak(
+            r#"
+nana-card {
+  color: var(--text);
+}
+nana-card[part="surface"] {
+  background: #102030;
+  border: 4px solid #0f380f;
+  border-radius: 0;
+}
+nana-card[part="title"] {
+  color: #abcdef;
+  font-family: var(--font-name);
+}
+nana-list-item[data-active="true"][part="surface"] {
+  border-width: 5px;
+}
+nana-badge[part="surface"] {
+  background: #abcdef;
+}
+nana-progress[part="track"] {
+  background: #111111;
+}
+nana-progress[part="fill"] {
+  background: #ff0000;
+}
+nana-alert[part="stripe"] {
+  background: #00ff00;
+}
+nana-stat[part="value"] {
+  color: #123456;
+}
+"#
+            .into(),
+        );
+        let files = Arc::new(nanatype_pkg::MemoryFiles::new(&[
+            ("package.toml", package),
+            ("skin.toml", skin),
+            ("skin.ntcss", css),
+        ]));
+        let loaded = nanatype_skin::load(
+            files,
+            nanatype_pkg::SkinOrigin::Builtin,
+            &(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .expect("v2 skin loads");
+        let ctx = KitContext::new(loaded.skin);
+
+        let card = ctx.resolve_component(KitComponent::NanaCard, KitDensity::Normal, None);
+        assert_eq!(
+            card.surface.color,
+            ThemeColor::Rgba("#102030".parse().unwrap())
+        );
+        assert_eq!(card.surface.border_width, 4.0);
+        assert_eq!(card.surface.radius, 0.0);
+
+        let title = ctx.style_text_part(
+            TextStyleSpec::default(),
+            KitComponent::NanaCard,
+            "title",
+            KitDensity::Normal,
+            None,
+            &[],
+        );
+        assert_eq!(title.color, ThemeColor::Rgba("#abcdef".parse().unwrap()));
+        assert_eq!(title.font, nanatype_template::FontRole::Name);
+
+        let active = ctx.resolve_component_with_states(
+            KitComponent::NanaListItem,
+            KitDensity::Normal,
+            None,
+            &[("active", "true")],
+        );
+        assert_eq!(active.surface.border_width, 5.0);
+
+        let ctx_render = ctx.clone();
+        let id = DocumentId::new(2).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                render_kit_component(
+                    KitComponent::NanaFrame,
+                    &ctx_render,
+                    &KitProps {
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Px(280.0)),
+                            ..NodeLayout::default()
+                        },
+                        ..Default::default()
+                    },
+                    KitSlots {
+                        default: vec![
+                            render_kit_component(
+                                KitComponent::NanaCard,
+                                &ctx_render,
+                                &KitProps {
+                                    title: Some("Styled Card".into()),
+                                    ..Default::default()
+                                },
+                                KitSlots {
+                                    trailing: Some(render_kit_component(
+                                        KitComponent::NanaBadge,
+                                        &ctx_render,
+                                        &KitProps {
+                                            label: Some("LIVE".into()),
+                                            ..Default::default()
+                                        },
+                                        KitSlots::default(),
+                                    )),
+                                    ..Default::default()
+                                },
+                            ),
+                            render_kit_component(
+                                KitComponent::NanaListItem,
+                                &ctx_render,
+                                &KitProps {
+                                    title: Some("Styled Row".into()),
+                                    active: true,
+                                    ..Default::default()
+                                },
+                                KitSlots::default(),
+                            ),
+                            render_kit_component(
+                                KitComponent::NanaProgress,
+                                &ctx_render,
+                                &KitProps {
+                                    progress: Some(0.6),
+                                    ..Default::default()
+                                },
+                                KitSlots::default(),
+                            ),
+                            render_kit_component(
+                                KitComponent::NanaAlert,
+                                &ctx_render,
+                                &KitProps {
+                                    title: Some("Styled Alert".into()),
+                                    text: Some("Body".into()),
+                                    ..Default::default()
+                                },
+                                KitSlots::default(),
+                            ),
+                            render_kit_component(
+                                KitComponent::NanaStat,
+                                &ctx_render,
+                                &KitProps {
+                                    label: Some("TOTAL".into()),
+                                    value: Some("42".into()),
+                                    ..Default::default()
+                                },
+                                KitSlots::default(),
+                            ),
+                        ],
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 320, 180).unwrap();
+        let pixels = session.screenshot_rgba().unwrap();
+        assert!(
+            pixels
+                .1
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] != 0),
+            "styled component rendered an empty surface"
+        );
+        let dump = session.accessibility_dump();
+        let labels: Vec<&str> = dump
+            .iter()
+            .filter_map(|node| node.label.as_deref())
+            .collect();
+        for expected in ["Styled Card", "LIVE", "Styled Row", "Styled Alert", "42"] {
+            assert!(
+                labels.contains(&expected),
+                "missing v2-styled label `{expected}` in {labels:?}"
+            );
+        }
     }
 
     #[test]

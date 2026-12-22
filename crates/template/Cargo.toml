@@ -9,6 +9,9 @@ description = "NanaType scene templates, Vue SFC compiler, TypeScript stripper, 
 [dependencies]
 nanatype-model.workspace = true
 nanatype-pkg.workspace = true
+nanatype-style.workspace = true
+nana-ui-css.workspace = true
+nana-ui-core.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 toml = { workspace = true, features = ["parse", "serde", "display"] }

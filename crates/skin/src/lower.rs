@@ -20,10 +20,7 @@ use crate::load::{Severity, SkinDiagnostic, deep_merge, validate_values};
 use crate::manifest::{Appearance, FontRole, HistoryEntrance, NameplateSpec, Skin, TextAlign};
 use crate::params::{ParamSite, coerce_values, substitute_into_table};
 use crate::prepared::PreparedSkin;
-use nanatype_template::{
-    BASE_KIT_SOURCE, DecorSpec, Edges, KitComponent, KitComponentStyle, Len, Resolved, ShapeSpec,
-    SkinKitConfig, resolve_base_kit_component,
-};
+use nanatype_template::{Edges, Resolved, ShapeSpec};
 
 /// Per-surface text overrides applied during Stage 2 lowering.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -40,6 +37,18 @@ impl SurfaceTextOverrides {
             && self.text_size.is_none()
             && self.line_height.is_none()
             && self.text_color.is_none()
+    }
+
+    fn merged(&self, over: &Self) -> Self {
+        Self {
+            font_family: over
+                .font_family
+                .clone()
+                .or_else(|| self.font_family.clone()),
+            text_size: over.text_size.or(self.text_size),
+            line_height: over.line_height.or(self.line_height),
+            text_color: over.text_color.or(self.text_color),
+        }
     }
 }
 
@@ -73,16 +82,31 @@ impl SkinLoweringOptions {
             || !self.display_text.is_empty()
             || !self.history_text.is_empty()
     }
+
+    /// `self` with everything `over` sets put over it. Params are left out:
+    /// a prepared skin carries them resolved.
+    fn merged(&self, over: &Self) -> Self {
+        Self {
+            params: None,
+            box_color: over.box_color.or(self.box_color),
+            name_color: over.name_color.or(self.name_color),
+            accent: over.accent.or(self.accent),
+            overflow: over.overflow.or(self.overflow),
+            overflow_auto_ms: over.overflow_auto_ms.or(self.overflow_auto_ms),
+            name_visible: over.name_visible.or(self.name_visible),
+            name_scale: over.name_scale.or(self.name_scale),
+            decor_scale: over.decor_scale.or(self.decor_scale),
+            display_text: self.display_text.merged(&over.display_text),
+            history_text: self.history_text.merged(&over.history_text),
+        }
+    }
 }
 
 /// Result of lowering a merged raw TOML table into typed Schema 6 skin data.
 pub(crate) struct LoweredResult {
     pub skin: Skin,
-    pub has_explicit_design_system: bool,
-    pub provided_components: BTreeMap<KitComponent, KitComponentStyle>,
-    pub decor_scale: Option<f32>,
-    pub name_scale: Option<f32>,
-    pub speaker_decor_hidden: bool,
+    /// `[design_system]` as authored, params substituted.
+    pub design_system: Option<Table>,
 }
 
 fn contrasting_text(bg: Rgba8) -> Rgba8 {
@@ -93,13 +117,13 @@ fn contrasting_text(bg: Rgba8) -> Rgba8 {
     }
 }
 
-/// Derive a complete [`DesignSystem`] from a [`Skin`] that does not explicitly
-/// declare one (or as the fallback base underneath a partial `[design_system]`).
+/// Derive a complete [`DesignSystem`] from the look of a [`Skin`]: what stands
+/// underneath its `[design_system]`, if it has one.
 pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     let d = &skin.dialogue;
     let h = &skin.history;
     let b = &d.box_;
-    let base_pal = &skin.design_system.palette;
+    let base_pal = &PaletteSpec::default();
 
     let surface = if b.color.a > 0 {
         b.color
@@ -233,12 +257,7 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
         padding: d.padding,
         frame: None,
         shape: b.shape.clone(),
-        shader_effects: d
-            .shader_effects
-            .iter()
-            .filter(|fx| fx.target != crate::ShaderTarget::Artwork)
-            .cloned()
-            .collect(),
+        shader_effects: Vec::new(),
         decor: Vec::new(),
     };
 
@@ -298,17 +317,14 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
             border_color: hp.border_color.unwrap_or(ThemeColor::Border),
             border_width: hp.border_width,
             radius: hp.radius,
-            padding: hp.padding,
+            padding: h.padding,
             frame: None,
             shape: hp.shape.clone(),
             shader_effects: Vec::new(),
-            decor: h.decor.clone(),
+            decor: Vec::new(),
         }
     } else {
-        SurfaceSpec {
-            decor: h.decor.clone(),
-            ..primary.clone()
-        }
+        primary.clone()
     };
 
     let track_radius = if b.radius > 0.0 { 999.0 } else { 0.0 };
@@ -369,22 +385,14 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     }
 }
 
-/// Apply the two contextual nested defaults that differ from their inner type's
-/// generic `Default`: `fonts.name.weight = 600` and `history.text.{size=18, line_height=1.45}`.
+/// Apply the nested default that differs from its inner type's generic
+/// `Default`: `fonts.name.weight = 600`.
 fn apply_contextual_defaults(table: &mut Table) {
     if let Some(Value::Table(fonts)) = table.get_mut("fonts")
         && let Some(Value::Table(name)) = fonts.get_mut("name")
     {
         name.entry("weight".to_owned())
             .or_insert_with(|| Value::Integer(600));
-    }
-    if let Some(Value::Table(history)) = table.get_mut("history")
-        && let Some(Value::Table(text)) = history.get_mut("text")
-    {
-        text.entry("size".to_owned())
-            .or_insert_with(|| Value::Float(18.0));
-        text.entry("line_height".to_owned())
-            .or_insert_with(|| Value::Float(1.45));
     }
 }
 
@@ -613,211 +621,6 @@ fn resolve_design_system_table(
     }
 }
 
-fn resolve_aligned_surface(
-    ds: &DesignSystem,
-    role: &SurfaceRole,
-    field: &str,
-    diags: &mut Vec<SkinDiagnostic>,
-) -> Option<SurfaceSpec> {
-    if *role == SurfaceRole::Transparent {
-        return Some(SurfaceSpec {
-            color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
-            border_color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
-            border_width: 0.0,
-            radius: 0.0,
-            padding: Edges::ZERO,
-            ..SurfaceSpec::default()
-        });
-    }
-    let resolved = ds.resolve_surface(role).cloned();
-    if resolved.is_none() {
-        diags.push(SkinDiagnostic::error(
-            field.to_owned(),
-            format!("unknown surface role `{}`", role.as_str()),
-        ));
-    }
-    resolved
-}
-
-fn insert_shape_fields(dst: &mut Table, shape: &ShapeSpec) {
-    if let Ok(Value::Table(st)) = Value::try_from(shape) {
-        for (k, v) in st {
-            dst.insert(k, v);
-        }
-    }
-}
-
-fn align_box_table(
-    box_tbl: &mut Table,
-    ds: &DesignSystem,
-    field: &str,
-    diags: &mut Vec<SkinDiagnostic>,
-) -> Option<Edges> {
-    let role_str = box_tbl.get("surface").and_then(Value::as_str)?;
-    let role = match SurfaceRole::parse(role_str) {
-        Ok(r) => r,
-        Err(e) => {
-            diags.push(SkinDiagnostic::error(field, e));
-            return None;
-        }
-    };
-    let surf = resolve_aligned_surface(ds, &role, field, diags)?;
-    let mut base = Table::new();
-    base.insert(
-        "color".into(),
-        Value::String(ds.resolve_color(surf.color).to_hex()),
-    );
-    base.insert(
-        "border_color".into(),
-        Value::String(ds.resolve_color(surf.border_color).to_hex()),
-    );
-    base.insert(
-        "border_width".into(),
-        Value::Float(f64::from(surf.border_width)),
-    );
-    base.insert("radius".into(), Value::Float(f64::from(surf.radius)));
-    if let Some(frame) = &surf.frame
-        && let Ok(v) = Value::try_from(frame)
-    {
-        base.insert("frame".into(), v);
-    }
-    insert_shape_fields(&mut base, &surf.shape);
-    deep_merge(&mut base, box_tbl);
-    *box_tbl = base;
-    Some(surf.padding)
-}
-
-fn align_panel_table(panel_tbl: &mut Table, ds: &DesignSystem, diags: &mut Vec<SkinDiagnostic>) {
-    let Some(role_str) = panel_tbl.get("surface").and_then(Value::as_str) else {
-        return;
-    };
-    let role = match SurfaceRole::parse(role_str) {
-        Ok(r) => r,
-        Err(e) => {
-            diags.push(SkinDiagnostic::error("history.panel.surface", e));
-            return;
-        }
-    };
-    let Some(surf) = resolve_aligned_surface(ds, &role, "history.panel.surface", diags) else {
-        return;
-    };
-    let mut base = Table::new();
-    base.insert(
-        "color".into(),
-        Value::String(ds.resolve_color(surf.color).to_hex()),
-    );
-    let border_c = ds.resolve_color(surf.border_color);
-    if border_c.a > 0 || surf.border_width > 0.0 {
-        base.insert("border_color".into(), Value::String(border_c.to_hex()));
-    }
-    base.insert(
-        "border_width".into(),
-        Value::Float(f64::from(surf.border_width)),
-    );
-    base.insert("radius".into(), Value::Float(f64::from(surf.radius)));
-    if let Ok(v) = Value::try_from(surf.padding) {
-        base.insert("padding".into(), v);
-    }
-    insert_shape_fields(&mut base, &surf.shape);
-    deep_merge(&mut base, panel_tbl);
-    *panel_tbl = base;
-}
-
-fn align_bubble_table(bubble_tbl: &mut Table, ds: &DesignSystem, diags: &mut Vec<SkinDiagnostic>) {
-    let Some(role_str) = bubble_tbl.get("surface").and_then(Value::as_str) else {
-        return;
-    };
-    let role = match SurfaceRole::parse(role_str) {
-        Ok(r) => r,
-        Err(e) => {
-            diags.push(SkinDiagnostic::error("history.bubble.surface", e));
-            return;
-        }
-    };
-    let Some(surf) = resolve_aligned_surface(ds, &role, "history.bubble.surface", diags) else {
-        return;
-    };
-    let mut base = Table::new();
-    base.insert(
-        "color".into(),
-        Value::String(ds.resolve_color(surf.color).to_hex()),
-    );
-    let border_c = ds.resolve_color(surf.border_color);
-    if border_c.a > 0 || surf.border_width > 0.0 {
-        base.insert("border".into(), Value::String(border_c.to_hex()));
-    }
-    base.insert(
-        "border_width".into(),
-        Value::Float(f64::from(surf.border_width)),
-    );
-    base.insert("radius".into(), Value::Float(f64::from(surf.radius)));
-    if let Ok(v) = Value::try_from(surf.padding) {
-        base.insert("padding".into(), v);
-    }
-    if let Some(frame) = &surf.frame
-        && let Ok(v) = Value::try_from(frame)
-    {
-        base.insert("frame".into(), v);
-    }
-    insert_shape_fields(&mut base, &surf.shape);
-    deep_merge(&mut base, bubble_tbl);
-    *bubble_tbl = base;
-}
-
-fn align_all_surface_tables(
-    working: &mut Table,
-    ds: &DesignSystem,
-    diags: &mut Vec<SkinDiagnostic>,
-) {
-    if let Some(Value::Table(dialogue)) = working.get_mut("dialogue") {
-        let padding_authored = dialogue.contains_key("padding");
-        if let Some(Value::Table(box_tbl)) = dialogue.get_mut("box")
-            && let Some(surf_pad) = align_box_table(box_tbl, ds, "dialogue.box.surface", diags)
-            && !padding_authored
-            && let Ok(v) = Value::try_from(surf_pad)
-        {
-            dialogue.insert("padding".into(), v);
-        }
-        if let Some(Value::Table(resp)) = dialogue.get_mut("responsive") {
-            for bp in ["landscape", "portrait", "single_line"] {
-                if let Some(Value::Table(layout)) = resp.get_mut(bp)
-                    && let Some(Value::Table(box_tbl)) = layout.get_mut("box")
-                {
-                    align_box_table(
-                        box_tbl,
-                        ds,
-                        &format!("dialogue.responsive.{bp}.box.surface"),
-                        diags,
-                    );
-                }
-            }
-            if let Some(Value::Array(rules)) = resp.get_mut("rules") {
-                for (i, rule) in rules.iter_mut().enumerate() {
-                    if let Some(Value::Table(layout)) =
-                        rule.as_table_mut().and_then(|r| r.get_mut("layout"))
-                        && let Some(Value::Table(box_tbl)) = layout.get_mut("box")
-                    {
-                        align_box_table(
-                            box_tbl,
-                            ds,
-                            &format!("dialogue.responsive.rules.{i}.layout.box.surface"),
-                            diags,
-                        );
-                    }
-                }
-            }
-        }
-    }
-    if let Some(Value::Table(history)) = working.get_mut("history") {
-        if let Some(Value::Table(panel)) = history.get_mut("panel") {
-            align_panel_table(panel, ds, diags);
-        }
-        if let Some(Value::Table(bubble)) = history.get_mut("bubble") {
-            align_bubble_table(bubble, ds, diags);
-        }
-    }
-}
-
 fn apply_ds_options(ds: &mut DesignSystem, options: &SkinLoweringOptions) {
     if let Some(c) = options.name_color {
         ds.surfaces.pill.color = ThemeColor::Rgba(c);
@@ -847,75 +650,23 @@ fn apply_ds_options(ds: &mut DesignSystem, options: &SkinLoweringOptions) {
     }
 }
 
-fn apply_skin_options(
-    skin: &mut Skin,
-    options: &SkinLoweringOptions,
-) -> (Option<f32>, Option<f32>, bool) {
-    if let Some(c) = options.name_color {
-        skin.dialogue.nameplate.color = c;
-        skin.dialogue.nameplate.shape.gradient = None;
-        skin.history.name_color = c;
-    }
-    if let Some(c) = options.box_color {
-        skin.dialogue.box_.color = c;
-        skin.dialogue.box_.shape.gradient = None;
-        skin.dialogue.box_.shape.material = None;
-        if skin.has_dialogue_artwork() {
-            skin.dialogue.box_.frame = None;
-            skin.dialogue
-                .shader_effects
-                .retain(|e| e.target != nanatype_pkg::ShaderTarget::Artwork);
-        }
-    }
-    if let Some(c) = options.accent {
-        skin.dialogue.continue_.color = c;
-    }
+/// The settings that are no declaration of the stylesheet. Colours and text
+/// reach the skin through [`crate::user_style`].
+fn apply_skin_options(skin: &mut Skin, options: &SkinLoweringOptions) {
     if let Some(overflow) = options.overflow {
         skin.dialogue.overflow = overflow;
     }
     if options.overflow_auto_ms.is_some() {
         skin.dialogue.overflow_auto_ms = options.overflow_auto_ms;
     }
-    for (text, p) in [
-        (&mut skin.dialogue.text, &options.display_text),
-        (&mut skin.history.text, &options.history_text),
-    ] {
-        if let Some(f) = &p.font_family {
-            text.font_family = Some(f.clone());
-        }
-        if let Some(v) = p.text_size {
-            text.size = v;
-        }
-        if let Some(v) = p.line_height {
-            text.line_height = v;
-        }
-        if let Some(v) = p.text_color {
-            text.color = v;
-        }
-    }
-    let name_scale = options.name_scale;
-    if let Some(k) = name_scale {
-        scale_nameplate(&mut skin.dialogue.nameplate, k);
-    }
-    let speaker_decor_hidden = options.name_visible == Some(false);
-    if speaker_decor_hidden {
+    if options.name_visible == Some(false) {
         skin.dialogue.nameplate.visible = false;
     }
-    let decor_scale = options.decor_scale;
-    if let Some(k) = decor_scale
-        && skin.dialogue.responsive.is_none()
-    {
-        skin.dialogue
-            .decor
-            .iter_mut()
-            .for_each(|d| scale_decor(d, k));
-    }
-    (decor_scale, name_scale, speaker_decor_hidden)
 }
 
 /// The name plate `k` times its size: its text, padding, corners, borders,
 /// shadows, and its distance from the corner it hangs on.
-pub fn scale_nameplate(p: &mut NameplateSpec, k: f32) {
+pub(crate) fn scale_nameplate(p: &mut NameplateSpec, k: f32) {
     p.size *= k;
     p.radius *= k;
     p.border_width *= k;
@@ -939,25 +690,6 @@ pub fn scale_nameplate(p: &mut NameplateSpec, k: f32) {
     scale_shape(&mut p.shape, k);
 }
 
-fn scale_decor(d: &mut DecorSpec, k: f32) {
-    if d.inset.is_some() {
-        return;
-    }
-    for len in &mut d.size {
-        *len = match *len {
-            Len::Px(v) => Len::Px(v * k),
-            Len::Percent(v) => Len::Percent(v * k),
-        };
-    }
-    for v in &mut d.offset {
-        *v *= k;
-    }
-    d.radius *= k;
-    d.border_width *= k;
-    d.text_size *= k;
-    scale_shape(&mut d.shape, k);
-}
-
 fn scale_shape(shape: &mut ShapeSpec, k: f32) {
     for v in shape.radii.iter_mut().flatten() {
         *v *= k;
@@ -973,98 +705,13 @@ fn scale_shape(shape: &mut ShapeSpec, k: f32) {
     }
 }
 
-/// Resolve `[skin.kit]` imports and `[components.*]` table overrides directly
-/// against `ds` using TOML deep-merge (zero `*Patch` mirror structs).
-fn resolve_components_from_tables(
-    ds: &DesignSystem,
-    skin_kit: Option<&SkinKitConfig>,
-    inherited_kit_imports: &[KitComponent],
-    external_kit_imports: &BTreeMap<KitComponent, KitComponentStyle>,
-    components_tbl: Option<&Table>,
-    diags: &mut Vec<SkinDiagnostic>,
-) -> (
-    BTreeMap<KitComponent, KitComponentStyle>,
-    BTreeMap<KitComponent, KitComponentStyle>,
-) {
-    let mut provided = BTreeMap::new();
-
-    for &comp in inherited_kit_imports {
-        let style = external_kit_imports
-            .get(&comp)
-            .cloned()
-            .unwrap_or_else(|| resolve_base_kit_component(ds, comp));
-        provided.insert(comp, style);
-    }
-
-    if let Some(cfg) = skin_kit {
-        let is_external = cfg
-            .import_from
-            .as_deref()
-            .is_some_and(|s| s != BASE_KIT_SOURCE);
-        for &comp in &cfg.import {
-            if is_external {
-                if let Some(style) = external_kit_imports.get(&comp) {
-                    provided.insert(comp, style.clone());
-                }
-            } else {
-                provided
-                    .entry(comp)
-                    .or_insert_with(|| resolve_base_kit_component(ds, comp));
-            }
-        }
-    }
-
-    let mut explicit_overrides = BTreeMap::new();
-    if let Some(tbl) = components_tbl {
-        for (key, value) in tbl {
-            let Some(comp) = KitComponent::from_snake_case(key) else {
-                diags.push(SkinDiagnostic::error(
-                    format!("components.{key}"),
-                    format!("unknown or non-snake_case Skin Kit component `{key}`"),
-                ));
-                continue;
-            };
-            let Value::Table(comp_over) = value else {
-                diags.push(SkinDiagnostic::error(
-                    format!("components.{key}"),
-                    format!("`[components.{key}]` must be a table"),
-                ));
-                continue;
-            };
-            let base_style = provided
-                .get(&comp)
-                .cloned()
-                .unwrap_or_else(|| resolve_base_kit_component(ds, comp));
-            let mut merged = to_table(&base_style);
-            deep_merge(&mut merged, comp_over);
-            match Value::Table(merged).try_into::<KitComponentStyle>() {
-                Ok(style) => {
-                    provided.insert(comp, style.clone());
-                    explicit_overrides.insert(comp, style);
-                }
-                Err(e) => {
-                    diags.push(SkinDiagnostic::error(
-                        format!("components.{key}"),
-                        e.to_string().trim().to_owned(),
-                    ));
-                }
-            }
-        }
-    }
-
-    (provided, explicit_overrides)
-}
-
 /// Core Stage 2 pure lowering from a merged raw TOML table into typed [`Skin`] +
-/// resolved Skin Kit components.
+/// its design system.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lower_table(
     raw_table: &Table,
     param_sites: &[ParamSite],
     param_values: &BTreeMap<String, Resolved>,
-    skin_kit: Option<SkinKitConfig>,
-    inherited_kit_imports: &[KitComponent],
-    external_kit_imports: &BTreeMap<KitComponent, KitComponentStyle>,
     options: &SkinLoweringOptions,
     diags: &mut Vec<SkinDiagnostic>,
 ) -> Result<LoweredResult, String> {
@@ -1072,64 +719,42 @@ pub(crate) fn lower_table(
     substitute_into_table(&mut working, param_sites, param_values)?;
     apply_contextual_defaults(&mut working);
 
-    let authored_ds = working.remove("design_system").and_then(|v| match v {
+    let design_system = working.remove("design_system").and_then(|v| match v {
         Value::Table(t) => Some(t),
         _ => None,
     });
-    working.remove("skin");
-    let components_tbl = working.remove("components").and_then(|v| match v {
-        Value::Table(t) => Some(t),
-        _ => None,
-    });
-
-    // Preliminary parse to compute derived fallback DesignSystem when needed.
-    let prelim: Skin = Value::Table(working.clone())
-        .try_into()
-        .map_err(|e: toml::de::Error| e.to_string().trim().to_owned())?;
-    let derived_ds = lower_design_system(&prelim);
-
-    let has_explicit_design_system = authored_ds.is_some();
-    let mut ds = match &authored_ds {
-        Some(ds_tbl) => resolve_design_system_table(&derived_ds, ds_tbl, diags),
-        None => derived_ds,
-    };
-
-    if has_explicit_design_system && options.has_visual_overrides() {
-        apply_ds_options(&mut ds, options);
-    }
-
-    align_all_surface_tables(&mut working, &ds, diags);
-
     let mut skin: Skin = Value::Table(working)
         .try_into()
         .map_err(|e: toml::de::Error| e.to_string().trim().to_owned())?;
-    skin.design_system = Arc::new(ds);
-    skin.skin_kit = skin_kit;
-
-    let (decor_scale, name_scale, speaker_decor_hidden) = apply_skin_options(&mut skin, options);
-
-    if !has_explicit_design_system && options.has_visual_overrides() {
-        rebuild_derived_design_system(&mut skin, options);
-    }
-
-    let (provided_components, explicit_components) = resolve_components_from_tables(
-        &skin.design_system,
-        skin.skin_kit.as_ref(),
-        inherited_kit_imports,
-        external_kit_imports,
-        components_tbl.as_ref(),
+    skin.design_system = Arc::new(design_system_of(
+        &skin,
+        design_system.as_ref(),
+        options,
         diags,
-    );
-    skin.components = explicit_components;
+    ));
+    apply_skin_options(&mut skin, options);
 
     Ok(LoweredResult {
         skin,
-        has_explicit_design_system,
-        provided_components,
-        decor_scale,
-        name_scale,
-        speaker_decor_hidden,
+        design_system,
     })
+}
+
+/// The design system of `skin`: derived from its look, under what the manifest
+/// authors, under the user's choices.
+pub(crate) fn design_system_of(
+    skin: &Skin,
+    authored: Option<&Table>,
+    options: &SkinLoweringOptions,
+    diags: &mut Vec<SkinDiagnostic>,
+) -> DesignSystem {
+    let derived = lower_design_system(skin);
+    let mut ds = match authored {
+        Some(table) => resolve_design_system_table(&derived, table, diags),
+        None => derived,
+    };
+    apply_ds_options(&mut ds, options);
+    ds
 }
 
 /// Pure Stage 2 lowering entry point for runtime param changes, overrides, and
@@ -1151,37 +776,42 @@ pub fn lower_skin(
         return (prepared.clone(), diagnostics);
     }
 
+    let personalization = prepared.personalization.merged(options);
     if let Some(raw_table) = &prepared.raw_table {
+        // The raw table knows nothing of earlier passes, so everything
+        // already personalized is lowered again with it.
         let mut lower_diags = Vec::new();
         match lower_table(
             raw_table,
             &prepared.param_sites,
             &resolved_params,
-            prepared.skin_kit.clone(),
-            &prepared.inherited_kit_imports,
-            &prepared.external_kit_imports,
-            options,
+            &personalization,
             &mut lower_diags,
         ) {
             Ok(lowered) => {
-                let candidate = PreparedSkin {
+                let mut candidate = PreparedSkin {
                     skin: lowered.skin,
                     raw_table: prepared.raw_table.clone(),
                     param_sites: prepared.param_sites.clone(),
                     param_values: Arc::new(resolved_params),
-                    has_explicit_design_system: lowered.has_explicit_design_system,
+                    authored_design_system: lowered.design_system.map(Arc::new),
                     shader_programs: prepared.shader_programs.clone(),
                     material_programs: prepared.material_programs.clone(),
                     material_bindings: prepared.material_bindings.clone(),
                     templates: prepared.templates.clone(),
-                    provided_components: Arc::new(lowered.provided_components),
-                    external_kit_imports: prepared.external_kit_imports.clone(),
-                    inherited_kit_imports: prepared.inherited_kit_imports.clone(),
-                    decor_indices: Vec::new(),
-                    decor_scale: lowered.decor_scale,
-                    name_scale: lowered.name_scale,
-                    speaker_decor_hidden: lowered.speaker_decor_hidden,
+                    style: prepared.style.clone(),
+                    part_registry: prepared.part_registry.clone(),
+                    shader_plan: prepared.shader_plan.clone(),
+                    decor_scale: personalization.decor_scale,
+                    name_scale: personalization.name_scale,
+                    speaker_decor_hidden: personalization.name_visible == Some(false),
+                    personalization: Arc::new(personalization),
                 };
+                let style_errors = candidate.rebuild_style();
+                if !style_errors.is_empty() {
+                    diagnostics.extend(style_errors);
+                    return (prepared.clone(), diagnostics);
+                }
                 if params_changed {
                     let mut errors = lower_diags;
                     validate_values(&candidate, app_version, &mut errors);
@@ -1214,37 +844,13 @@ pub fn lower_skin(
 
     // In-memory PreparedSkin without a raw_table (e.g. constructed from `Skin::default()` in tests).
     let mut out = prepared.clone();
-    let (decor_scale, name_scale, speaker_decor_hidden) =
-        apply_skin_options(&mut out.skin, options);
-    out.decor_scale = decor_scale;
-    out.name_scale = name_scale;
-    out.speaker_decor_hidden = speaker_decor_hidden;
-    apply_design_system_overrides(&mut out.skin, out.has_explicit_design_system, options);
+    apply_skin_options(&mut out.skin, options);
+    out.decor_scale = personalization.decor_scale;
+    out.name_scale = personalization.name_scale;
+    out.speaker_decor_hidden = personalization.name_visible == Some(false);
+    out.personalization = Arc::new(personalization);
+    diagnostics.extend(out.rebuild_style());
     (out, diagnostics)
-}
-
-fn rebuild_derived_design_system(skin: &mut Skin, options: &SkinLoweringOptions) {
-    let mut rebuilt = lower_design_system(skin);
-    if let Some(c) = options.accent {
-        rebuilt.palette.accent = c;
-        rebuilt.palette.text_on_accent = contrasting_text(c);
-    }
-    skin.design_system = Arc::new(rebuilt);
-}
-
-fn apply_design_system_overrides(
-    skin: &mut Skin,
-    has_explicit_design_system: bool,
-    options: &SkinLoweringOptions,
-) {
-    if !options.has_visual_overrides() {
-        return;
-    }
-    if has_explicit_design_system {
-        apply_ds_options(skin.design_system_mut(), options);
-    } else {
-        rebuild_derived_design_system(skin, options);
-    }
 }
 
 #[cfg(test)]
@@ -1311,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn surface_alignment_and_param_cascade_resolve_in_one_pass() {
+    fn a_param_cascades_through_the_palette_into_the_look() {
         let files = crate::MemoryFiles::new(&[
             (
                 "package.toml",
@@ -1356,16 +962,19 @@ radius = 12
 inherits = "primary"
 radius = 10
 padding = [14, 12]
-
-[dialogue.box]
-surface = "primary"
-radius = 6
-
-[history.panel]
-surface = "panel"
-
-[history.bubble]
-surface = "card"
+"##,
+            ),
+            (
+                "skin.ntcss",
+                br##"
+nana-dialogue[part="box"] { background-color: var(--surface); border-radius: 6px; }
+nana-dialogue[part="content"] { padding: 26px 20px; }
+nana-history[part="panel"] { background-color: var(--surface); border-radius: 12px; }
+nana-history[part="bubble"] {
+  background-color: var(--surface);
+  border-radius: 10px;
+  padding: 14px 12px;
+}
 "##,
             ),
         ]);
@@ -1387,7 +996,7 @@ surface = "card"
         assert_eq!(skin.history.bubble.radius, 10.0);
         assert_eq!(skin.history.bubble.padding, crate::Edges::vh(14.0, 12.0));
 
-        // Changing param `bg` cascades through palette -> surfaces.primary -> panel/card -> box/panel/bubble!
+        // Changing param `bg` reaches everything that paints the palette's surface.
         let (updated, diags) = crate::resolve_params(
             skin,
             &std::collections::BTreeMap::from([(

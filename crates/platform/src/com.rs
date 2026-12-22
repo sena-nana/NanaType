@@ -56,6 +56,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(windows), allow(clippy::drop_non_drop))]
     fn nested_mta_guards_balance_cleanly() {
         let g1 = ComGuard::init_mta().expect("first init");
         let g2 = ComGuard::init_mta().expect("nested init");

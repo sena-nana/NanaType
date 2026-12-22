@@ -40,6 +40,7 @@
 以下内容面向贡献者，用于记录设计决策、性能验证和阶段计划，不是日常使用说明：
 
 - [统一包整体设计](package-design.md) · [分阶段计划](package-roadmap.md)
+- [Skin Style v2 契约与受限 CSS](skin-style.md)
 - [皮肤重设计](skin-redesign.md) · [皮肤艺术方向](skin-art-direction.md)
 - [经典皮肤细化记录](classic-skin-refinement.md) · [皮肤素材来源](skin-art-sources.md)
 - [渲染优化验证记录](rendering-performance.md) · [发布配置性能](release-profile-performance.md)

@@ -48,8 +48,8 @@ fn main() {
             .skin
             .shader_programs
             .values()
-            .flat_map(|p| &p.textures)
-            .map(|t| t.bytes.len())
+            .flat_map(|p| p.textures())
+            .map(|t| t.bytes().len())
             .sum::<usize>();
         let timing = measure(
             || {

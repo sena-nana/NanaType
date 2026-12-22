@@ -12,6 +12,7 @@ use toml::Table;
 use crate::load::{
     BaseResolver, LoadedSkin, MANIFEST, Severity, SkinDiagnostic, SkinOrigin, load, load_preview,
 };
+use crate::lower::SkinLoweringOptions;
 use crate::prepared::PreparedSkin;
 use nanatype_pkg::data::{load_data, resolve_data, resolve_manifest};
 use nanatype_pkg::sound_pack::{LoadedSoundPack, SoundPackEntry, read_sounds};
@@ -253,7 +254,11 @@ impl BaseResolver for ScopedResolver {
             files: self.0.clone(),
             id: id.into(),
         });
-        let mut table = read_skin_table(&*files).ok()?;
+        let mut table = if files.exists(MANIFEST) {
+            read_skin_table(&*files).ok()?
+        } else {
+            Table::new()
+        };
         if let Ok(meta) = read_package_meta(&*files)
             && (meta.base.is_some() || meta.preview.is_some())
         {
@@ -958,22 +963,21 @@ impl SkinRegistry {
                 let files = entry.files.clone().expect("valid catalogue has files");
                 let skin = entry.skin.clone().expect("valid catalogue has a skin");
                 let mut warnings = entry.warnings.clone();
-                let skin = if skin.shaders.is_empty()
-                    && skin.materials.is_empty()
-                    && skin.pipelines.is_empty()
+                // The immutable manifest/resources already passed the
+                // catalogue validator; prepare only its GPU payload now.
+                let mut resolved = (*skin).clone();
+                if !resolved.shaders.is_empty()
+                    || !resolved.materials.is_empty()
+                    || !resolved.pipelines.is_empty()
                 {
-                    skin
-                } else {
-                    // The immutable manifest/resources already passed the
-                    // catalogue validator; prepare only its GPU payload now.
-                    let mut resolved = (*skin).clone();
                     crate::load::prepare_gpu(&mut resolved, &*files, false, &mut warnings);
-                    if warnings.iter().any(|d| d.severity == Severity::Error) {
-                        warnings.sort_by_key(|d| std::cmp::Reverse(d.severity));
-                        return Err(warnings);
-                    }
-                    Arc::new(resolved)
-                };
+                }
+                warnings.extend(resolved.rebuild_style_shader_plan());
+                if warnings.iter().any(|d| d.severity == Severity::Error) {
+                    warnings.sort_by_key(|d| std::cmp::Reverse(d.severity));
+                    return Err(warnings);
+                }
+                let skin = Arc::new(resolved);
                 Ok(LoadedSkin {
                     skin,
                     files,
@@ -1126,8 +1130,38 @@ impl SkinRegistry {
             return PackageProject::capture(&*files)?.export(dest);
         }
         let mut package = PackageManifest::read(&*files)?;
+        let mut flattened_style = None;
         let manifest = if package.capabilities.contains(&PackageCapability::Skin) {
             let loaded = self.load(id).map_err(|e| FileError::Io(format!("{e:?}")))?;
+            let style = &loaded.skin.style;
+            if style.sources.len() > 1 || !files.exists("skin.ntcss") {
+                let mut css = String::new();
+                for source in style.sources.iter() {
+                    if !css.is_empty() {
+                        css.push_str("\n\n");
+                    }
+                    let owner = source
+                        .file
+                        .rsplit_once('/')
+                        .map(|(owner, _)| owner)
+                        .unwrap_or(id);
+                    if owner == id {
+                        css.push_str(&source.css);
+                    } else {
+                        let qualified = nanatype_style::qualify_css_urls(&source.css, |url| {
+                            (!url.starts_with("pkg:")
+                                && !url.starts_with("builtin:")
+                                && !url.starts_with("data:")
+                                && !url.starts_with('#')
+                                && !url.contains(':'))
+                            .then(|| format!("pkg:{owner}/{url}"))
+                        })
+                        .map_err(FileError::Io)?;
+                        css.push_str(&qualified);
+                    }
+                }
+                flattened_style = Some(("skin.ntcss".to_string(), css.into_bytes()));
+            }
             package.meta.base = None;
             let compact = crate::load::standalone_skin_manifest(&loaded.skin)
                 .map_err(|e| FileError::Io(e.to_string()))?;
@@ -1138,28 +1172,45 @@ impl SkinRegistry {
         nanatype_pkg::project::write_zip_atomic(dest, "", |zip| {
             let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated);
-            for path in files.list() {
-                let bytes = if path == MANIFEST {
+            let paths = files.list();
+            let mut wrote_flattened = false;
+            for path in &paths {
+                let bytes = if flattened_style
+                    .as_ref()
+                    .is_some_and(|(style_path, _)| style_path == path)
+                {
+                    wrote_flattened = true;
+                    flattened_style
+                        .as_ref()
+                        .map(|(_, bytes)| bytes.clone())
+                        .unwrap_or_default()
+                } else if path == MANIFEST {
                     manifest
                         .as_ref()
                         .map(|s| s.as_bytes().to_vec())
-                        .unwrap_or(files.read(&path)?)
+                        .unwrap_or(files.read(path)?)
                 } else if path == PACKAGE_MANIFEST {
                     toml::to_string_pretty(&package)
                         .map_err(|e| FileError::Io(e.to_string()))?
                         .into_bytes()
                 } else if path.ends_with(".vue") {
-                    let raw = files.read(&path)?;
+                    let raw = files.read(path)?;
                     let text =
                         std::str::from_utf8(&raw).map_err(|e| FileError::Io(e.to_string()))?;
                     if sfc_has_typescript(text) {
-                        strip_sfc_typescript(&path, text)?.into_bytes()
+                        strip_sfc_typescript(path, text)?.into_bytes()
                     } else {
                         raw
                     }
                 } else {
-                    files.read(&path)?
+                    files.read(path)?
                 };
+                zip.start_file(bundled_path(path)?, options)
+                    .map_err(|e| FileError::Io(e.to_string()))?;
+                zip.write_all(&bytes)
+                    .map_err(|e| FileError::Io(e.to_string()))?;
+            }
+            if let Some((path, bytes)) = flattened_style.filter(|_| !wrote_flattened) {
                 zip.start_file(bundled_path(&path)?, options)
                     .map_err(|e| FileError::Io(e.to_string()))?;
                 zip.write_all(&bytes)
@@ -1169,14 +1220,15 @@ impl SkinRegistry {
         })
     }
 
-    /// Create an editable user skin that extends `base` and applies `overrides`
-    /// (a partial `skin.toml` table).
+    /// Create an editable user skin that extends `base`, with `overrides` as its
+    /// `skin.toml` and the look of `options` as its stylesheet.
     pub fn duplicate(
         &mut self,
         base: &str,
         new_id: &str,
         name: &Localized,
         overrides: &Table,
+        options: &SkinLoweringOptions,
     ) -> Result<PathBuf, Vec<SkinDiagnostic>> {
         let err = |message: String| vec![SkinDiagnostic::error("meta.id", message)];
         let Some(user_dir) = self.user_dir.clone() else {
@@ -1226,6 +1278,10 @@ impl SkinRegistry {
             toml::to_string(&table).unwrap_or_default(),
         )
         .map_err(|e| err(e.to_string()))?;
+        if let Some(style) = crate::user_style::user_style(options) {
+            fs::write(dir.join(crate::SKIN_STYLE_FILE), &*style.css)
+                .map_err(|e| err(e.to_string()))?;
+        }
         self.rescan();
         match self.load(new_id) {
             Ok(_) => Ok(dir),

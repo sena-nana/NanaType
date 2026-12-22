@@ -10,7 +10,7 @@
 pub(crate) mod text_node;
 pub(crate) mod track;
 
-pub use super::scene::display_track::{BoxCtx, Source, dialogue_box, preview_box};
+pub use super::scene::display_track::{BoxCtx, Source, artwork_shader, dialogue_box, preview_box};
 pub(crate) use super::scene::display_track::{decor, empty_placeholder, vertical_text};
 pub use text_node::{Base, Timing, document, has_effects, resolve_entrance};
 pub(crate) use track::fresh_preview_line;
@@ -31,41 +31,10 @@ mod decor_tests {
     use nanatype_core::Reveal;
     use nanatype_model::Overflow;
     use nanatype_skin::anchor_frac;
-    use nanatype_template::DecorLayer;
 
     use super::super::Stage;
     use super::super::overflow;
     use super::super::scene::display_track::nameplate;
-
-    #[test]
-    fn below_shader_decor_is_not_duplicated_across_decor_and_shader_art() {
-        let mut skin = nanatype_skin::PreparedSkin::default();
-        skin.dialogue.decor.push(nanatype_template::DecorSpec {
-            layer: DecorLayer::Below,
-            shader: Some("glow".into()),
-            ..Default::default()
-        });
-        skin.dialogue.decor.push(nanatype_template::DecorSpec {
-            layer: DecorLayer::Below,
-            shader: None,
-            ..Default::default()
-        });
-        let resolved = skin.resolve_dialogue((920.0, 220.0));
-        let non_shader_below = resolved
-            .dialogue
-            .decor
-            .iter()
-            .filter(|d| d.layer == DecorLayer::Below && d.shader.is_none())
-            .count();
-        let shader_below = resolved
-            .dialogue
-            .decor
-            .iter()
-            .filter(|d| d.layer == DecorLayer::Below && d.shader.is_some())
-            .count();
-        assert_eq!(non_shader_below, 1);
-        assert_eq!(shader_below, 1);
-    }
 
     #[test]
     fn artwork_nameplates_shrink_the_text_before_the_ornament_strip() {
@@ -935,12 +904,17 @@ mod decor_tests {
             "frozen static_fallback must not raise an error overlay"
         );
 
-        // Policy/compile failure on a unique synthetic hash must NOT fall back
+        // Policy/compile failure on a distinct validated program must NOT fall back
         // to any static image or StyledBox; it must surface the explicit error overlay.
         let mut custom = (*registry.load("nanatype.celestial").unwrap().skin).clone();
-        let test_hash = "test-only-artwork-disable-hash-e2c1";
-        let program = Arc::make_mut(custom.shader_programs.get_mut("artwork").unwrap());
-        program.hash = test_hash.to_owned();
+        let program = Arc::new(
+            nanatype_wgsl::validate_shader(
+                "fn effect(i: EffectInput) -> vec4<f32> { return vec4(i.base.rgb, 0.25); }",
+            )
+            .unwrap(),
+        );
+        let test_hash = program.hash().to_owned();
+        custom.shader_programs.insert("artwork".into(), program);
         let mut settings = nanatype_settings::Settings::default();
         settings.skin.advanced_effects = true;
         settings.skin.motion = true;
@@ -973,7 +947,7 @@ mod decor_tests {
             "healthy artwork shader must not show error overlay"
         );
 
-        super::super::shader_effects::disable_for_test(test_hash, "forced test compile error");
+        super::super::shader_effects::disable_for_test(&test_hash, "forced test compile error");
         ui.chrome
             .shader_epoch
             .set_if_changed(super::super::shader_effects::policy_epoch());

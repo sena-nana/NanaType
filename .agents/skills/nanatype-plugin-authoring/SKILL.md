@@ -26,7 +26,7 @@ Set `capabilities` from actual content, never aspiration:
 - `["template"]`: pure declarative Vue SFC; only static literal macros; no Wasm and no script consent.
 - `["template", "script"]`: runtime `<script setup>` plus the template that displays or controls it.
 - `["resources"]`: required when extra non-manifest assets or data files exist.
-- `["skin"]`: package also supplies `skin.toml`; can bundle templates and resources.
+- `["skin"]`: package also supplies `skin.ntcss`, plus an optional functional `skin.toml`; can bundle templates and resources.
 - `["sounds"]`: package also supplies `sounds.toml`.
 
 Every package uses `format = 1`, `schema = 4`, a valid lowercase package ID, an exact numeric `x.y.z` version, and an exact-version dependency table when needed. Unknown `package.toml` keys fail import.

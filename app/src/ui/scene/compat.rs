@@ -12,6 +12,28 @@ use crate::canvas::resolve_overlay_template;
 use crate::i18n::Locale;
 use crate::ui::I18N;
 
+const ANONYMOUS_TEMPLATE_ID: &str = "nanatype.anonymous";
+
+/// Canonical identity used for part-contract registration and compiled CSS
+/// binding. Loaded package templates already carry a valid canonical ID;
+/// programmatically constructed test/runtime templates without one still get a
+/// stable, valid contract identity instead of disabling CSS validation.
+pub(super) fn template_identity(template: &TemplateSpec) -> &str {
+    for candidate in [
+        Some(template.id.as_str()),
+        template.overrides.as_deref(),
+        template.name.values().next().map(String::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if nanatype_template::valid_template_id(candidate) {
+            return candidate;
+        }
+    }
+    ANONYMOUS_TEMPLATE_ID
+}
+
 /// One incompatible `(template, skin)` compatibility finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateCompatIssue {
@@ -35,7 +57,37 @@ pub struct PackageDiagnostic {
 
 /// Check strict Skin Kit compatibility between `skin` and `template`.
 pub fn check_skin_template(skin: &PreparedSkin, template: &TemplateSpec) -> SkinTemplateCompat {
-    check_skin_template_compat(skin, &template.used_components)
+    let mut compat = check_skin_template_compat(skin, &template.used_components);
+    let compiled = skin.compiled_style();
+    let template_id = template_identity(template);
+    let mut registry = (*skin.part_registry).clone();
+    let registration = if registry.template_contract(template_id).is_some() {
+        Ok(())
+    } else {
+        template
+            .register_template_parts_for_id(template_id, &mut registry)
+            .map(|_| ())
+    };
+    match registration {
+        Ok(_) => {
+            if let Err(errors) = compiled.with_registry(&registry) {
+                compat.compatible = false;
+                compat.reasons.extend(errors.into_iter().map(|error| {
+                    format!(
+                        "skin style contract for template `{template_id}`: {}",
+                        error.message
+                    )
+                }));
+            }
+        }
+        Err(error) => {
+            compat.compatible = false;
+            compat.reasons.push(format!(
+                "template `{template_id}` part contract is invalid: {error}"
+            ));
+        }
+    }
+    compat
 }
 
 /// Format missing `KitComponent` names (e.g. `"NanaCard, NanaBadge"`).
@@ -54,16 +106,6 @@ pub fn format_compat_short(compat: &SkinTemplateCompat, locale: Locale) -> Optio
         return None;
     }
     let mut parts = Vec::new();
-    if let Some((found, expected)) = compat.kit_version_mismatch {
-        parts.push(I18N.tr_in(
-            locale,
-            "compat-kit-version-short",
-            &[
-                ("found", u64::from(found).into()),
-                ("expected", u64::from(expected).into()),
-            ],
-        ));
-    }
     if !compat.missing_components.is_empty() {
         parts.push(I18N.tr_in(
             locale,
@@ -87,17 +129,6 @@ pub fn format_compat_reason(
         return None;
     }
     let mut parts = Vec::new();
-    if let Some((found, expected)) = compat.kit_version_mismatch {
-        parts.push(I18N.tr_in(
-            locale,
-            "compat-kit-version-mismatch",
-            &[
-                ("template", template_id.into()),
-                ("found", u64::from(found).into()),
-                ("expected", u64::from(expected).into()),
-            ],
-        ));
-    }
     if !compat.missing_components.is_empty() {
         parts.push(I18N.tr_in(
             locale,
@@ -489,17 +520,10 @@ defineMeta({
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
-        // `nanatype.subtitle` only imports dialogue/badge kit components and omits card/progress.
-        assert!(
-            !subtitle
-                .provided_components
-                .contains_key(&KitComponent::NanaCard)
-        );
-        assert!(
-            !subtitle
-                .provided_components
-                .contains_key(&KitComponent::NanaProgress)
-        );
+        // `nanatype.subtitle` styles no card and no progress bar.
+        let provided = nanatype_skin::provided_components(&subtitle);
+        assert!(!provided.contains(&KitComponent::NanaCard));
+        assert!(!provided.contains(&KitComponent::NanaProgress));
 
         let compat = check_skin_template(&subtitle, &compiled.spec);
         assert!(!compat.compatible);

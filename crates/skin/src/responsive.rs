@@ -5,28 +5,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DialogueLayout {
-    pub padding: Option<Edges>,
-    #[serde(rename = "box")]
-    pub box_: Option<BoxSpec>,
     pub nameplate: Option<NameplateSpec>,
     pub portrait: Option<PortraitSpec>,
     #[serde(rename = "continue")]
     pub continue_: Option<ContinueSpec>,
-    pub decor: Option<Vec<DecorSpec>>,
-    pub shader_effects: Option<Vec<ShaderEffect>>,
 }
 impl DialogueLayout {
     pub(crate) fn apply_to(&self, d: &mut Dialogue) {
         macro_rules! set { ($($field:ident),*) => { $(if let Some(v) = &self.$field { d.$field = v.clone(); })* }; }
-        set!(
-            padding,
-            box_,
-            nameplate,
-            portrait,
-            continue_,
-            decor,
-            shader_effects
-        );
+        set!(nameplate, portrait, continue_);
     }
 }
 
@@ -77,26 +64,12 @@ impl ResponsiveDialogue {
     }
 }
 
-/// Lightweight resolved dialogue and ornament layout without cloning the full
+/// Lightweight resolved dialogue layout without cloning the full
 /// [`Skin`] or its GPU assets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedDialogue {
     pub dialogue: Dialogue,
-    /// Original declaration indices after responsive visibility filtering.
-    pub decor_indices: Vec<usize>,
     pub portrait: bool,
-}
-
-impl ResolvedDialogue {
-    /// Full authored dialogue artwork, either a static plate or a live effect.
-    pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue.has_artwork()
-    }
-
-    /// Whether a `ShaderTarget::Artwork` layer owns the dialogue box canvas.
-    pub fn has_shader_artwork(&self) -> bool {
-        self.dialogue.has_shader_artwork()
-    }
 }
 
 pub fn dialogue_is_portrait(skin: &Skin, [w, h]: [f32; 2]) -> bool {
@@ -104,19 +77,9 @@ pub fn dialogue_is_portrait(skin: &Skin, [w, h]: [f32; 2]) -> bool {
 }
 
 impl Skin {
-    /// Resolve dialogue layout and responsive ornaments for `size` without
-    /// cloning the full [`Skin`], [`History`], or GPU shader/material payloads.
-    pub fn resolve_dialogue(&self, size: (f32, f32)) -> ResolvedDialogue {
-        self.resolve_dialogue_with_scale(size, None)
-    }
-
-    /// Resolve dialogue layout and responsive ornaments for `size` with an optional
-    /// user `decor_scale`.
-    pub fn resolve_dialogue_with_scale(
-        &self,
-        (w, h): (f32, f32),
-        decor_scale: Option<f32>,
-    ) -> ResolvedDialogue {
+    /// The manifest's layout for a window of `size`; its look is
+    /// [`PreparedSkin::resolve_dialogue`]'s.
+    pub(crate) fn dialogue_layout(&self, (w, h): (f32, f32)) -> ResolvedDialogue {
         let single_line = self.dialogue.overflow.unwrapped();
         let portrait = dialogue_is_portrait(self, [w, h]);
         let mut d = self.dialogue.clone();
@@ -126,24 +89,8 @@ impl Skin {
             d.reply.visible = false;
         }
         let Some(spec) = &self.dialogue.responsive else {
-            let decor_indices = if single_line {
-                let mut indices = Vec::with_capacity(d.decor.len());
-                let mut idx = 0;
-                d.decor.retain(|v| {
-                    let keep = v.when != DecorWhen::Speaker;
-                    if keep {
-                        indices.push(idx);
-                    }
-                    idx += 1;
-                    keep
-                });
-                indices
-            } else {
-                (0..d.decor.len()).collect()
-            };
             return ResolvedDialogue {
                 dialogue: d,
-                decor_indices,
                 portrait: false,
             };
         };
@@ -167,74 +114,67 @@ impl Skin {
                 }
             }
         }
-        let user_scale = decor_scale.unwrap_or(1.0);
-        let retain_decor = |v: &DecorSpec| {
-            (!single_line || v.when != DecorWhen::Speaker)
-                && v.min_window.is_none_or(|[mw, mh]| w >= mw && h >= mh)
-        };
-        let decor_indices = d
-            .decor
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| retain_decor(v))
-            .map(|(i, _)| i)
-            .collect();
-        // Nine-slice corners shrink uniformly only when their opposing cuts cannot fit.
-        if let Some(frame) = &mut d.box_.frame {
-            let [t, r, b, l] = frame.slice.map(|v| v as f32);
-            let scale = (w / (r + l).max(1.0))
-                .min(h / (t + b).max(1.0))
-                .min(frame.scale);
-            frame.scale = scale.max(0.001);
-        }
-        d.decor.retain(retain_decor);
-        for dec in &mut d.decor {
-            let fitted_inset = dec.inset.filter(|_| dec.fitted_inset());
-            // A sized ornament arrives already scaled, so its cap grows with it;
-            // one fitted to the window is scaled after the fit.
-            let (cap_scale, fit_scale) = if fitted_inset.is_some() {
-                (1.0, user_scale)
-            } else {
-                (user_scale, 1.0)
-            };
-            let [mut dw, mut dh] = std::array::from_fn(|i| match dec.size[i] {
-                Len::Px(v) => v,
-                Len::Percent(v) => v * 0.01 * [w, h][i],
-            });
-            if let Some(ins) = fitted_inset {
-                dw = (w - ins.left - ins.right).max(0.0);
-                dh = (h - ins.top - ins.bottom).max(0.0);
-            }
-            if let Some(ratio) = dec.aspect_ratio {
-                if dw / dh.max(0.001) > ratio {
-                    dw = dh * ratio;
-                } else {
-                    dh = dw / ratio;
-                }
-            }
-            if let Some([fw, fh]) = dec.max_fraction {
-                let factor = (w * fw * cap_scale / dw.max(0.001))
-                    .min(h * fh * cap_scale / dh.max(0.001))
-                    .min(1.0);
-                dw *= factor;
-                dh *= factor;
-            }
-            dw *= fit_scale;
-            dh *= fit_scale;
-            dec.size = [Len::Px(dw), Len::Px(dh)];
-            if let Some(ins) = fitted_inset {
-                dec.anchor = Anchor::TopLeft;
-                dec.offset = [
-                    ins.left + ((w - ins.left - ins.right) - dw) * 0.5,
-                    ins.top + ((h - ins.top - ins.bottom) - dh) * 0.5,
-                ];
-                dec.inset = None;
-            }
-        }
         ResolvedDialogue {
             dialogue: d,
-            decor_indices,
             portrait,
+        }
+    }
+}
+
+/// Resolve which ornaments show on one concrete canvas, and their geometry
+/// there: sizes in pixels, fitted insets, and the user's `decor_scale`.
+pub fn resolve_decor_list(
+    decor: &mut Vec<DecorSpec>,
+    (w, h): (f32, f32),
+    decor_scale: Option<f32>,
+    single_line: bool,
+) {
+    let user_scale = decor_scale.unwrap_or(1.0);
+    decor.retain(|v| {
+        (!single_line || v.when != DecorWhen::Speaker)
+            && v.min_window.is_none_or(|[mw, mh]| w >= mw && h >= mh)
+    });
+    for dec in decor {
+        let fitted_inset = dec.inset.filter(|_| dec.fitted_inset());
+        // A sized ornament arrives already scaled, so its cap grows with it;
+        // one fitted to the window is scaled after the fit.
+        let (cap_scale, fit_scale) = if fitted_inset.is_some() {
+            (1.0, user_scale)
+        } else {
+            (user_scale, 1.0)
+        };
+        let [mut dw, mut dh] = std::array::from_fn(|i| match dec.size[i] {
+            Len::Px(v) => v,
+            Len::Percent(v) => v * 0.01 * [w, h][i],
+        });
+        if let Some(ins) = fitted_inset {
+            dw = (w - ins.left - ins.right).max(0.0);
+            dh = (h - ins.top - ins.bottom).max(0.0);
+        }
+        if let Some(ratio) = dec.aspect_ratio {
+            if dw / dh.max(0.001) > ratio {
+                dw = dh * ratio;
+            } else {
+                dh = dw / ratio;
+            }
+        }
+        if let Some([fw, fh]) = dec.max_fraction {
+            let factor = (w * fw * cap_scale / dw.max(0.001))
+                .min(h * fh * cap_scale / dh.max(0.001))
+                .min(1.0);
+            dw *= factor;
+            dh *= factor;
+        }
+        dw *= fit_scale;
+        dh *= fit_scale;
+        dec.size = [Len::Px(dw), Len::Px(dh)];
+        if let Some(ins) = fitted_inset {
+            dec.anchor = Anchor::TopLeft;
+            dec.offset = [
+                ins.left + ((w - ins.left - ins.right) - dw) * 0.5,
+                ins.top + ((h - ins.top - ins.bottom) - dh) * 0.5,
+            ];
+            dec.inset = None;
         }
     }
 }
@@ -288,14 +228,6 @@ mod tests {
                         );
                     }
                 }
-                for d in &resolved.dialogue.decor {
-                    if let Some(ratio) = d.aspect_ratio {
-                        let [Len::Px(w), Len::Px(h)] = d.size else {
-                            panic!("unresolved ornament")
-                        };
-                        assert!((w / h.max(0.001) - ratio).abs() < 0.001, "{}", entry.id);
-                    }
-                }
             }
             assert!(!dialogue_is_portrait(skin, [400., 400.]));
             assert!(dialogue_is_portrait(skin, [400., 401.]));
@@ -323,11 +255,6 @@ mod tests {
                 );
                 assert!(!d.reply.visible, "{} {size:?}: reply visible", entry.id);
                 assert!(
-                    d.decor.iter().all(|dec| dec.when != DecorWhen::Speaker),
-                    "{} {size:?}: speaker decor remained",
-                    entry.id
-                );
-                assert!(
                     d.box_.frame.as_ref().is_none_or(|f| !f.fill),
                     "{} {size:?}: single-line kept filled frame",
                     entry.id
@@ -347,93 +274,6 @@ mod tests {
                     entry.id,
                     d.padding
                 );
-                if skin.has_dialogue_artwork() {
-                    let has_static_artwork = d.shader_effects.iter().any(|e| {
-                        e.target == ShaderTarget::Artwork
-                            && skin
-                                .shaders
-                                .get(&e.shader)
-                                .is_some_and(|s| s.static_fallback)
-                            && skin.shader_programs.contains_key(&e.shader)
-                    });
-                    let has_box_material = d.box_.shape.material.is_some();
-                    assert!(
-                        has_static_artwork || has_box_material,
-                        "{} {size:?}: single-line dropped authored frame without static artwork or box material",
-                        entry.id
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn single_line_enforces_invariants_without_responsive_and_syncs_decor_indices() {
-        let mut skin = Skin::default();
-        skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
-        skin.dialogue.nameplate.visible = true;
-        skin.dialogue.portrait.visible = true;
-        skin.dialogue.reply.visible = true;
-        skin.dialogue.decor = vec![
-            DecorSpec {
-                when: DecorWhen::Speaker,
-                ..Default::default()
-            },
-            DecorSpec {
-                when: DecorWhen::Always,
-                ..Default::default()
-            },
-            DecorSpec {
-                when: DecorWhen::Speaker,
-                ..Default::default()
-            },
-            DecorSpec {
-                when: DecorWhen::Display,
-                ..Default::default()
-            },
-        ];
-        let resolved = skin.resolve_dialogue((920., 230.));
-        assert!(!resolved.dialogue.nameplate.visible);
-        assert!(!resolved.dialogue.portrait.visible);
-        assert!(!resolved.dialogue.reply.visible);
-        assert_eq!(resolved.dialogue.decor.len(), 2);
-        assert_eq!(resolved.decor_indices, vec![1, 3]);
-        assert!(
-            resolved
-                .dialogue
-                .decor
-                .iter()
-                .all(|d| d.when != DecorWhen::Speaker)
-        );
-    }
-
-    #[test]
-    fn portrait_and_narrow_keep_authored_prints_without_inventing_replacement_motifs() {
-        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        for entry in registry.entries() {
-            let skin = registry.load(&entry.id).unwrap().skin;
-            for size in [[300., 1200.], [300., 240.], [160., 96.]] {
-                let resolved = skin.resolve_dialogue((size[0], size[1]));
-                if skin.has_dialogue_artwork() {
-                    assert!(
-                        resolved.dialogue.shader_effects.iter().any(|e| {
-                            e.target == ShaderTarget::Artwork
-                                && skin.shaders[&e.shader].static_fallback
-                                && skin.shader_programs.contains_key(&e.shader)
-                        }),
-                        "{} {size:?}: authored material was replaced by a plain surface",
-                        entry.id
-                    );
-                }
-                for decor in &resolved.dialogue.decor {
-                    if let Some(motif) = decor.motif {
-                        assert!(
-                            skin.dialogue.decor.iter().any(|d| d.motif == Some(motif)),
-                            "{} {size:?}: invented generic replacement motif",
-                            entry.id
-                        );
-                    }
-                }
             }
         }
     }
@@ -515,37 +355,78 @@ mod tests {
     }
 
     #[test]
-    fn legacy_skins_are_unchanged_and_layout_rules_are_ordered() {
+    fn a_skin_without_layouts_is_unchanged_and_layout_rules_are_ordered() {
+        let moved = |offset: [f32; 2]| DialogueLayout {
+            nameplate: Some(NameplateSpec {
+                offset,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
         let mut skin = Skin::default();
-        assert_eq!(skin.resolve_dialogue((160., 1200.)).dialogue, skin.dialogue);
+        assert_eq!(skin.dialogue_layout((160., 1200.)).dialogue, skin.dialogue);
         assert!(!dialogue_is_portrait(&skin, [160., 1200.]));
         skin.dialogue.responsive = Some(ResponsiveDialogue {
-            portrait: DialogueLayout {
-                padding: Some(Edges::all(24.)),
-                ..Default::default()
-            },
+            portrait: moved([24., 0.]),
             rules: vec![DialogueLayoutRule {
                 max_width: 200.,
-                layout: DialogueLayout {
-                    padding: Some(Edges::all(8.)),
-                    ..Default::default()
-                },
+                layout: moved([8., 0.]),
                 ..Default::default()
             }],
             ..Default::default()
         });
-        assert_eq!(
-            skin.resolve_dialogue((300., 1200.)).dialogue.padding,
-            Edges::all(24.)
-        );
-        assert_eq!(
-            skin.resolve_dialogue((160., 1200.)).dialogue.padding,
-            Edges::all(8.)
-        );
+        let offset = |size| skin.dialogue_layout(size).dialogue.nameplate.offset;
+        assert_eq!(offset((300., 1200.)), [24., 0.]);
+        assert_eq!(offset((160., 1200.)), [8., 0.]);
     }
 
     #[test]
-    fn resolve_dialogue_tracks_portrait_and_decor_indices() {
+    fn single_line_hides_the_speaker_without_a_responsive_table() {
+        let mut skin = Skin::default();
+        skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
+        skin.dialogue.nameplate.visible = true;
+        skin.dialogue.portrait.visible = true;
+        skin.dialogue.reply.visible = true;
+        let d = skin.dialogue_layout((920., 230.)).dialogue;
+        assert!(!d.nameplate.visible && !d.portrait.visible && !d.reply.visible);
+    }
+
+    #[test]
+    fn ornaments_are_kept_scaled_and_fitted_for_the_canvas() {
+        let speaker = DecorSpec {
+            when: DecorWhen::Speaker,
+            ..Default::default()
+        };
+        let wide_only = DecorSpec {
+            min_window: Some([600., 100.]),
+            ..Default::default()
+        };
+        let sized = DecorSpec {
+            size: [Len::Percent(50.), Len::Px(400.)],
+            aspect_ratio: Some(2.),
+            max_fraction: Some([0.25, 1.]),
+            ..Default::default()
+        };
+        let all = vec![speaker, wide_only, sized];
+        let mut line = all.clone();
+        resolve_decor_list(&mut line, (400., 200.), None, true);
+        assert_eq!(line.len(), 1, "no speaker, no window wide enough");
+        assert_eq!(line[0].size, [Len::Px(100.), Len::Px(50.)]);
+        let mut wide = all;
+        resolve_decor_list(&mut wide, (800., 200.), None, false);
+        assert_eq!(wide.len(), 3);
+        let mut fitted = vec![DecorSpec {
+            inset: Some(Edges::all(10.)),
+            aspect_ratio: Some(1.),
+            ..Default::default()
+        }];
+        resolve_decor_list(&mut fitted, (400., 120.), Some(0.5), false);
+        assert_eq!(fitted[0].size, [Len::Px(50.), Len::Px(50.)]);
+        assert_eq!(fitted[0].offset, [175., 35.]);
+    }
+
+    #[test]
+    fn resolve_dialogue_tracks_portrait() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let skin = registry.load(&entry.id).unwrap().skin;
@@ -554,12 +435,6 @@ mod tests {
                 assert_eq!(
                     resolved.portrait,
                     size[1] > size[0],
-                    "{} {size:?}",
-                    entry.id
-                );
-                assert_eq!(resolved.decor_indices.len(), resolved.dialogue.decor.len());
-                assert!(
-                    resolved.decor_indices.windows(2).all(|w| w[0] < w[1]),
                     "{} {size:?}",
                     entry.id
                 );

@@ -195,8 +195,17 @@ textures = [{ pipeline = "map", output = "time" }]
     let entrance = format!("{layout}[dialogue.reveal.entrance]\nmaterial='write'\n");
     assert_eq!(errors(&entrance), Vec::<String>::new());
     assert!(skin(&entrance).entrance_needs_text_layout());
-    let elsewhere = format!("{layout}[history.text]\nmaterial='write'\n");
-    assert!(errors(&elsewhere).iter().any(|e| e.contains("text layout")));
+    let mut elsewhere = skin(layout);
+    elsewhere.style.sources = Arc::from([nanatype_style::StyleSourceFile {
+        file: "x/skin.ntcss".into(),
+        css: r#"nana-history[part="body"] { -nt-material: material("write"); }"#.into(),
+    }]);
+    assert!(elsewhere.rebuild_style().is_empty());
+    assert!(
+        validate(&elsewhere, TEST)
+            .iter()
+            .any(|d| d.message.contains("text layout"))
+    );
     let unused = format!(
         "{SOURCE}[pipelines.idle]\nprocessor='test.blur'\nversion=1\ninputs={{image={{pipeline='src',output='image'}}}}\n"
     );
@@ -273,6 +282,7 @@ fn inherited_letters_export_the_data_they_depend_on() {
             "test.inherited-letter",
             &name,
             &TomlTable::new(),
+            &Default::default(),
         )
         .unwrap();
     let child = registry.load("test.inherited-letter").unwrap();

@@ -35,7 +35,7 @@ pub enum SourceKind {
 }
 
 /// What a paid or membership event is, so a skin can dress each its own way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
     Gift,
@@ -45,6 +45,20 @@ pub enum EventKind {
     Member,
     /// Anything else the platform announces, in its own words.
     Notice,
+}
+
+impl EventKind {
+    pub const ALL: [Self; 4] = [Self::Gift, Self::SuperChat, Self::Member, Self::Notice];
+
+    /// The kind as a stylesheet's `data-event` spells it.
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Gift => "gift",
+            Self::SuperChat => "super_chat",
+            Self::Member => "member",
+            Self::Notice => "notice",
+        }
+    }
 }
 
 /// The event behind a [`SourceKind::Event`] row.

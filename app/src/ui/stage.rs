@@ -84,6 +84,8 @@ pub struct DisplayStage {
     pub text_node: NodeRef,
     pub text_port: NodeRef,
     pub text_scroll: Signal<super::overflow::Scroll>,
+    /// The page on screen has outgrown its viewport (`data-overflowing`).
+    pub text_overflowing: Signal<bool>,
     pub asset_urls: Signal<Arc<HashMap<String, String>>>,
     pub portraits: Signal<Arc<HashMap<String, String>>>,
 }
@@ -117,6 +119,8 @@ pub struct LyricsStage {
     pub text_node: NodeRef,
     pub text_port: NodeRef,
     pub text_scroll: Signal<super::overflow::Scroll>,
+    /// The page on screen has outgrown its viewport (`data-overflowing`).
+    pub text_overflowing: Signal<bool>,
 }
 
 /// Logical editor-state slice of [`Stage`].
@@ -362,6 +366,7 @@ impl LyricsStage {
             text_node: self.text_node,
             text_port: self.text_port,
             text_scroll: self.text_scroll,
+            text_overflowing: self.text_overflowing,
             asset_urls: self.urls,
             portraits,
         }
@@ -656,6 +661,7 @@ impl Stage {
                 text_node: node_ref(),
                 text_port: node_ref(),
                 text_scroll: signal(super::overflow::Scroll::default()),
+                text_overflowing: signal(false),
                 asset_urls: signal(Arc::new(HashMap::new())),
                 portraits: signal(Arc::new(HashMap::new())),
             },
@@ -694,6 +700,7 @@ impl Stage {
                 text_node: node_ref(),
                 text_port: node_ref(),
                 text_scroll: signal(super::overflow::Scroll::default()),
+                text_overflowing: signal(false),
             },
             editor: EditorStage {
                 draft: signal(Arc::new(Document::new())),
@@ -763,6 +770,7 @@ impl Stage {
             text_node: node_ref(),
             text_port: node_ref(),
             text_scroll: signal(super::overflow::Scroll::default()),
+            text_overflowing: signal(false),
             size: signal([0.0; 2]),
             text_area_height: signal(0.),
             ..self.display

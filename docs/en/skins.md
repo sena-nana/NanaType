@@ -2,14 +2,14 @@
 
 # Skin format
 
-> **Purpose:** Create skin and sound packages with `package.toml`, `skin.toml`, assets, materials, and restricted WGSL effects.
+> **Purpose:** Create skin and sound packages with `package.toml`, `skin.ntcss`, optional functional TOML, assets, materials, and part-local WGSL effects.
 >
 > **On this page:** [Package identity](#package-identity-and-shared-resources) · [Built-in skins](#built-in-skins) · [Sound packs](#sound-packs) · [Skin schema](#manifest) · [Validation](#validation-rules)
 
 
 A skin is one capability in the unified package system.
 
-Every directory package declares its identity, version, capabilities and dependencies in `package.toml`, describes its styling in `skin.toml`, and carries its images, shaders, fonts, sounds and license files.
+Every directory package declares its identity, version, capabilities and dependencies in `package.toml`. Visuals live exclusively in `skin.ntcss`; the optional `skin.toml` contains package-level functional configuration only. Images, shaders, fonts, sounds and license files remain package-local.
 
 The compressed distribution format is `.ntpkg`; the old `.ntskin` format is no longer supported. **Settings › Plugins & packages** manages every package; the Skins page lists only packages that provide the skin capability.
 
@@ -42,7 +42,7 @@ base = "nanatype.halo"           # optional; inherits configuration only
 "my.shared" = "1.0.0"
 ```
 
-`package.toml` is parsed strictly: unknown keys stop the package from loading. Declared capabilities must match the contents — `skin` needs a `skin.toml`, `script` executes `<script setup>` modules in-process via QuickJS-NG + Wasmtime alongside `[script]` declarations, `template` needs `templates/*.vue`, `sounds` needs `sounds/sounds.toml`, and `resources` must carry resource files. `skin.toml` holds styling only. Files inside a package use relative paths; cross-package references look like `pkg:my.shared/images/paper.png`. Common fonts are still referenced as `builtin:fonts/LXGWWenKai-Regular.ttf`. Only the declared dependency closure is visible; missing dependencies, version mismatches, conflicts, cycles and paths that escape the package all stop it from loading. Inherited relative resources keep the namespace of the parent package they came from, so a child's file with the same name cannot shadow them.
+`package.toml` is parsed strictly: unknown keys stop the package from loading. Declared capabilities must match the contents — `skin` needs `skin.ntcss` (plus optional functional `skin.toml`), `script` executes `<script setup>` modules in-process via QuickJS-NG + Wasmtime alongside `[script]` declarations, `template` needs `templates/*.vue`, `sounds` needs `sounds/sounds.toml`, and `resources` must carry resource files. TOML never contains colours, typography, component styles, dialogue/history geometry, or WGSL layer placement. Files inside a package use relative paths; cross-package references look like `pkg:my.shared/images/paper.png`. Common fonts are still referenced as `builtin:fonts/LXGWWenKai-Regular.ttf`. Only the declared dependency closure is visible; missing dependencies, version mismatches, conflicts, cycles and paths that escape the package all stop it from loading. Inherited relative resources keep the namespace of the parent package they came from.
 
 Exports carry the full set of dependencies and license files, with dependencies stored under `dependencies/<package ID>/`; within one dependency closure each ID is pinned to a single exact version. Referencing another package's resources never runs that package's scripts. See [Plugin interface](plugins.md) for details.
 
@@ -181,11 +181,11 @@ If the selected sound pack is deleted, fails to load or isn't visible in the cur
 
 ## General layout of the history window
 
-`history.group_speakers` controls whether consecutive messages from the same speaker share a name row. `history.padding` is the top, right, bottom, left padding when there is no panel (also accepts a scalar or `[v, h]`); `history.margin` is the top, right, bottom, left margin. `history.row_padding` is each row's horizontal padding, and `history.column_inset` is extra width reserved beside the body column. Avatar size and `history.text.size` are set by the skin and overridden by the user's personalization as usual; nothing is rewritten based on a skin ID.
+`history.group_speakers` controls whether consecutive messages from the same speaker share a name row. The padding of the list is written on `nana-history[part="list"]`, the margin of the panel on `[part="panel"]` and the horizontal padding of each row on `[part="row"]`. `history.column_inset` is extra width reserved beside the body column. Avatar size and `history.text.size` are set by the skin and overridden by the user's personalization as usual; nothing is rewritten based on a skin ID.
 
 New messages enter according to `history.entrance`: `slide_up` rises, `fade` fades in, `slide_left` / `slide_right` come in from the left / right, `drop` falls from above, `pop` grows out of its lower corner, `stamp` lands from slightly larger, `unfold` opens downwards from its top edge, and `tilt` is set down at an angle and straightened; `none` makes them just appear. `history.entrance_ms` is how long that takes (220 by default) and `history.entrance_ease` the curve: `smooth` (quick out, soft landing), `gentle` (slow at both ends), `overshoot` (a little past its place and back) or `linear`. Every built-in skin picks the entrance and pace that suit its theme. With reduced motion only the fade remains.
 
-`history.name_format` changes how a name is written (`"【{name}】"`, `"> {name}"`); names on event cards stay as they are. `history.align = "center"` centres names and lines, for subtitle- or verse-like skins without avatars. `[history.separator]` rules a line between two speakers, for log-style layouts without bubbles. `[history.recede]` lets older messages step back one by one while the newest stays opaque; a search shows them all at full strength.
+`history.name_format` changes how a name is written (`"【{name}】"`, `"> {name}"`); names on event cards stay as they are. `history.align = "center"` centres names and lines, for subtitle- or verse-like skins without avatars. `nana-history[part="separator"]` in the stylesheet rules a line between two speakers, for log-style layouts without bubbles. `[history.recede]` lets older messages step back one by one while the newest stays opaque; a search shows them all at full strength.
 
 Messages already on screen move to their new positions over the same time (on the `smooth` curve when the entrance overshoots): the list moves up as a whole when a new message pushes it, and when the oldest message leaves because of the display limit, the ones below fill the gap.
 
@@ -196,6 +196,26 @@ With reduced motion, messages land in place immediately.
 Gifts, Super Chats and memberships are event rows. A skin dresses them in `[history.event]` (a card, a strip or a bubble; an icon, an amount pill, the platform's price colour), with `gift`, `super_chat` and `member` overriding it field by field. A field nobody wrote falls back to the message row, so a skin without the table shows events as chat. All built-in skins have their own event looks.
 
 ## Manifest
+
+`skin.toml` declares behaviour only: fonts, pacing, sounds, programs and parameters, plus the host layout a stylesheet can't express (the dialogue region, the name plate's anchor, how event rows are arranged and so on). Colors, sizes, spacing, borders, radii, shadows, outlines, materials and nine-slices are written in `skin.ntcss`, their only source: when the host works out text contrast, the colors of event rows and the amount pill, window layout and the starting colors in Settings, it reads the resolved stylesheet too. In the stylesheet, event rows are `[data-source="event"]` and single kinds `[data-event="gift"]` and so on. The platform's `price_color` stands above both, except when only `[history.event]` asks for it and the rule of that kind changes the same color.
+
+These forms are removed. A manifest that contains one is rejected; write them in `skin.ntcss`:
+
+| Former field | Now |
+|---|---|
+| `[skin.kit]`, `[components.*]` | `nana-*[part="..."]` rules; having a rule is what provides the component |
+| `[[dialogue.decor]]` (also `decor` in responsive layouts) | `-nt-decor: decor(...)` on `nana-dialogue[data-layer="above"][part="decor"]` or `"below"`, inside `@media` when it depends on the window size |
+| `[[history.decor]]` | `-nt-decor` on `nana-history[data-layer="above"][part="decor"]` |
+| `dialogue.shader_effects` (also in responsive layouts) | `-nt-shader: effect("...") <target>` |
+| `[history.separator]` | `nana-history[part="separator"]` |
+| `[dialogue.box]`, `dialogue.padding`, `[dialogue.text]` | `box`, `content` and `body` of `nana-dialogue` |
+| Colors, size, padding, borders, outline and so on of `[dialogue.nameplate]` | `nameplate-surface` and `nameplate-text` |
+| `size`, `offset`, `radius` of `[dialogue.portrait]`; `color`, `size` of `[dialogue.continue]` | `width`, `height`, `left`, `bottom` and so on of `portrait`; `continue` |
+| `[history.bubble]`, `history.panel`, `history.name_plate`, `[history.text]` | `bubble`, `panel`, `name-surface` and `body` of `nana-history` |
+| `history.padding`, `margin`, `row_padding`, `gap` | `padding` of `list`, `margin` of `panel`, `padding` of `row`, `row-gap` of `list` |
+| `history.name_*`, `history.time_*`, the look of `avatar` and `title` | `name-text`, `time`, `avatar`, `title`, `title-text` |
+| `size`, `color`, `opacity` of `[dialogue.reply]` and `[history.reply]` | `reply-text` |
+| Colors, borders, radii, padding and `badge = { … }` of `[history.event]` and its kinds | `bubble`, `body`, `name-text`, `event-icon` and `event-badge` under `[data-source="event"]` or `[data-event="…"]`; `badge = true` says whether the pill is shown |
 
 ```toml
 [meta]                           # these identity fields actually live at the root of package.toml; listed here as a field index
@@ -224,32 +244,10 @@ weight = 500
 [dialogue]
 region = [760, 150]               # dialogue region (logical pixels)
 overscan = 18                     # transparent margin all round, so jitter / outlines aren't clipped
-padding = [22, 20, 14, 20]        # text padding: top right bottom left (also accepts scalar or [v, h])
 background = "images/bg.png"      # optional
 overflow = "scroll"               # long text: clip cuts off / scroll follows (default) / page waits when full, then clears
                                   # / ticker never wraps: the line slides along as typing reaches the box's end (down a column in vertical text); explicit breaks still scroll up
 overflow_auto_ms = 1500           # in page mode, wait this long before turning a full page; omit to wait for the continue key
-
-[dialogue.box]
-# surface = "primary"             # optional: align with design_system.surfaces.primary (primary / card / pill / panel / track / fill / transparent / custom:<id>)
-# contour = "rounded"             # optional: draw continuous rounded corners and a curved tail with Painter
-color = "#ffffffee"
-border_color = "#f0cfdc"
-border_width = 2
-radius = 18
-frame = { image = "images/frame.png", slice = [24, 24, 24, 24], scale = 1 }   # nine-slice image, replaces the drawing above
-# repeat = false                 # the nine-slice center stretches by default; true tiles it
-width_fraction = 1.0              # box width as a fraction of the region
-gradient = { angle = 160, stops = [[0, "#ffffff"], [1, "#ffe9f1"]] }   # gradient, drawn over color
-radii = [4, 18, 18, 18]           # per-corner radii: top-left top-right bottom-right bottom-left (replaces radius)
-border_widths = [0, 0, 0, 4]      # per-side widths: top right bottom left (replaces border_width)
-border_style = "solid"            # solid | dashed | dotted
-shadows = [                       # up to 4 shadow/glow/inner-border layers; inset = true for an inner border/shadow
-    { color = "#e86a9260", blur = 12 },
-    { color = "#00000030", dy = 3, blur = 8 },
-    { color = "#ffe4ee", spread = 2, inset = true },
-]
-margin = [0, 0, 26, 0]            # space reserved inside the region for tails and decorations: top right bottom left
 
 [dialogue.tail]                   # optional: speech-bubble tail, reuses the box's fill and border automatically
 side = "bottom"                   # top | right | bottom | left
@@ -260,66 +258,19 @@ lean = -10                        # offset of the tip along the side
 shadow = true                     # copy the box's hard shadow (outer shadow with blur = 0) onto the tail
 # color = "#ffe6ef"               # fill, defaults to the box color
 
-[[dialogue.decor]]                # decorations, any number (up to 16)
-# image = "ink/stroke.png"        # optional: transparent image asset, fitted whole into size at its own aspect ratio
-# motif = "blossom"               # optional: curved shape, replaces polygon and plain rectangle fill
-anchor = "top_right"              # this point of the decoration lines up with the same-named point of the box, then offset applies
-offset = [-18, -14]
-size = [26, 26]                   # pixels, or a percentage of the box size such as "56%"
-# inset = [5, 5, 5, 5]            # use distances from the four sides instead (may be negative), for inner rules or backings
-text = "✦"                        # optional: draw a centered character (up to 8 characters)
-text_color = "accent"
-text_size = 22
-font = "accent"                   # body | name | accent
-rotate = 12                       # clockwise degrees
-layer = "above"                   # above: drawn over the box; below: drawn under it
-when = "always"                   # always | speaker (only shown when there's a nameplate)
-                                  # | display (only drawn in the display box and skin preview, not the input window;
-                                  #   for decorations that look clickable, like a fake menu bar)
-# motion = { kind = "float", period_s = 6, amplitude = 1.5, phase = 0 }
-# also accepts color, gradient, radius, radii, border_color, border_width,
-# border_widths, border_style, shadows, opacity,
-# and polygon = [[0, 0], [100, 0], [50, 100]] (clips to a polygon in percentages of the decoration size, 3–8 points)
-
-[dialogue.text]
-color = "#3a2230"
-size = 28
-line_height = 1.4
-letter_spacing = 0                # letter spacing (pixels); history.text accepts it too
-stroke = { color = "#ffffff", width = 2 }
-shadow = { color = "#00000055", dx = 1, dy = 1, blur = 2 }
-align = "start"                   # start | center | end
-
 [dialogue.nameplate]
-color = "#e86a92"
-text_color = "#ffffff"
-size = 18
-radius = 10
-padding = [10, 4]
 anchor = "top_left"               # this point of the nameplate lines up with the same-named point of the box
 offset = [16, -12]                # then offset; negative values sit on the border
-frame = { image = "images/nameplate.png", slice = [8, 8, 8, 8] }
-# a full frame image can set layout_inset = false to keep the nine-slice without adding layout padding; default true.
-stroke = { color = "#000000", width = 3 }   # name outline
-text_shadow = { color = "#e86a92", blur = 8 }
-gradient = { angle = 90, stops = [[0, "#ff8fb8"], [1, "#ffb3cf"]] }
-radii = [10, 10, 10, 2]
-border_color = "border"
-border_width = 2                  # or border_widths = [0, 0, 2, 0] for just an underline
-shadows = [{ color = "#00000040", dx = 3, dy = 3 }]
 rotate = -3
 
 [dialogue.portrait]               # character art / avatar
 visible = true
 side = "left"
-size = [180, 220]
 image = "images/portrait.png"
 variants = { smile = "images/portrait-smile.png", angry = "images/portrait-angry.png" }
 
 [dialogue.continue]               # indicator shown while waiting to continue
 glyph = "▼"
-color = "#e86a92"
-size = 16
 image = "images/continue.png"     # optional: use an image instead of a character
 frames = 1                        # frame count if the image is a horizontal sprite strip
 fps = 8
@@ -341,14 +292,7 @@ entrance = { kind = "fade", ms = 140 }   # none | fade | pop | slide_up
 [history]                         # history window (live-chat style)
 width = 420
 height = 560
-avatar = { shape = "circle", size = 40, ring_color = "#ffffff", ring_width = 2 }   # circle | square | none
-# avatars also accept color (placeholder avatar fill, default an accent gradient) and radius (corner radius for square, default 18% of the side);
-# the streamer and viewers share the skin's placeholder avatar colors and name style; real avatars still show the original image
-name_color = "#e86a92"
-name_size = 14
-name_stroke = { color = "#000000", width = 2 }
-name_plate = { color = "accent", text_color = "#ffffff", radius = 9, padding = [9, 2], border_color = "border", border_width = 1 }   # name backing (optional); supports contour, gradient, border_widths and shadows
-gap = 10                         # spacing guide: stack keeps 12–20px depending on font size; consecutive messages by the same author 8–12px; inline 8–14px
+avatar = { shape = "circle" }
 entrance = "slide_up"             # none | slide_up | fade | slide_left | slide_right | drop | pop | stamp | unfold | tilt
 entrance_ms = 220                 # how long the entrance takes (ms, 0–2000); rows on screen make room over the same time
 entrance_ease = "smooth"          # smooth | gentle | overshoot | linear
@@ -357,42 +301,9 @@ align = "start"                   # start | center (name and line centred; not f
 layout = "stack"                  # stack: name and time above the bubble | inline: name, line and time on one row (chat-log style)
                                   # in stack, consecutive messages from the same person within 2 minutes merge: only the first shows avatar, name and time
 name_width = 96                   # name column width for inline; shrinks in narrow windows to keep room for text and @ tags
-name_weight = 700
-time_size = 11                    # defaults to 3 smaller than the name (also used for the "streamer/viewer" role tag)
-time_color = "#8aa0b4"            # color of the time and role tag
 time_seconds = false              # true shows HH:MM:SS
 hide_latest = false               # true: the line still showing in the display box stays out of history for now (Settings › History can override)
-# panel behind the whole list (optional); supports surface = "panel" alignment and gradient / radii / border_widths / border_style / shadows
-panel = { color = "#edeef0", border_color = "#888888", border_width = 0, radius = 0, padding = [18, 18, 18, 18], margin = [0, 0, 0, 0] }   # padding and margin use CSS order: top right bottom left
-title = { text = "HISTORY", color = "#606266", size = 21, weight = 600, background = "#ffffff", height = 42, padding = 18 }   # title bar at the top of the panel (optional)
-
-[history.bubble]                  # optional: message bubble; supports surface = "card" to inherit from DesignSystem and override only differing fields
-color = "#ffffffee"
-border = "#f0cfdc"
-border_width = 1
-radius = 14
-radii = [4, 14, 14, 14]
-gradient = { angle = 135, stops = [[0, "#fff0f5"], [1, "#ffe1ec"]] }
-shadows = [{ color = "#00000020", dy = 2, blur = 8, spread = 0 }]  # spread: how far the shadow expands; inner shadows can make a double embossed line
-padding = [8, 12]                 # bubble padding: vertical horizontal (or scalar / [top, right, bottom, left])
-frame = { image = "images/bubble.png", slice = [12, 12, 12, 12] }
-
-[[history.decor]]                 # decorations on the panel, same fields as [[dialogue.decor]] (when and motion don't apply; history decorations stay static)
-anchor = "top_right"
-size = [11, 11]
-polygon = [[0, 0], [100, 0], [100, 100]]
-color = "#00000026"
-# paper themes can use motif = "paper" for fixed, sparse paper fibers; no image is loaded and no per-frame noise is generated.
-
-[history.text]
-color = "#3a2230"
-size = 18
-
-[history.separator]               # a rule between two speakers (optional); not drawn inside one speaker's run
-color = "#1e1e1e2e"               # may be a color role; defaults to border
-width = 1
-inset = 0                         # space kept clear at both ends
-fade = true                       # fade out towards both ends
+title = { text = "HISTORY" }
 
 [history.recede]                  # older messages step back one by one (optional)
 step = 0.12                       # opacity lost per row above the newest
@@ -404,37 +315,21 @@ bubble_opacity = 0.7              # opacity of the whole chat bubble backing (in
 
 [history.event]                   # gift, Super Chat and membership rows; without this table an event row looks exactly like a chat row
 layout = "card"                   # bubble: laid out like a message (default) | card: one card across the row with the avatar, name and amount inside | notice: a strip across the row without an avatar, name and text on one line
-color = "#fff0f5"                 # once any of these surface fields is written the row paints its own surface instead of the message bubble;
-border_color = "#f2c4d5"          # those left out use [history.bubble]'s color, border, border_width and radius
-border_width = 1.5
-radius = 16
-# also gradient, radii, border_widths, border_style, shadows, contour, material and border_material
-padding = [14, 10]                # horizontal vertical; defaults to history.bubble.padding
-text_color = "#6b2141"            # defaults to history.text; below 4.5:1 against the fill it becomes black or white
-name_color = "#c2416f"            # the name on a card or a notice; in the bubble layout without a name_plate, the name above the bubble too
 icon = "✿"                        # a mark before the text, at most 8 characters, set in fonts.accent
-icon_color = "accent"             # defaults to the name colour
 price_color = "none"              # where the platform's colour for the amount (a Super Chat's price band) goes: none | fill (the whole surface; text turns black or white) | border | badge (the amount pill only)
 opacity = 1.0                     # opacity of the surface; 1 with a surface of its own, else history.chat.bubble_opacity
 text_scale = 0.88                 # defaults to history.chat.text_scale
-badge = { color = "accent", text_color = "#ffffff", radius = 999, border_color = "#ffffff", border_width = 0 }   # the amount pill (¥30); without badge, and unless price_color is badge, no pill is drawn and a Super Chat keeps its amount at the start of its text
+badge = true                      # show the amount pill (¥30); without badge, and unless price_color is badge, no pill is drawn and a Super Chat keeps its amount at the start of its text
 
 [history.event.super_chat]        # per-kind overrides: gift, super_chat (paid messages) and member (memberships)
 price_color = "badge"             # the same fields as [history.event], overriding one by one; a field left out comes from [history.event], and failing that from the message row
 
-[history.event.member]            # a kind that sets color does not inherit the gradient of [history.event]
-color = "accent"
+[history.event.member]
 icon = "★"
 
 [history.reply]                   # for lines replying to chat, a one-line quote above the bubble: avatar · nickname: original (in inline layout, above the whole row, aligned with the text column)
 visible = true
-size = 12                         # defaults to 62% of the body text
-color = "#7a6070"                 # color of the original text, defaults to the body color, accepts color roles; the nickname uses accent
-opacity = 0.8
 
-# The quoted nickname uses fonts.name and the original text uses fonts.body; both inherit the outline and shadow of the current area's text.
-# On a transparent background with no outline set, quote text gets a thin contrast outline so the stream background doesn't swallow it.
-# In a transparent history, floating nicknames, times and plate-less body text without an outline get the same thin contrast outline, keeping their colors.
 
 [dialogue.reply]                  # reply quote on the dialogue box, same fields as [history.reply]
 visible = true                    # users can also turn it off in the Chat panel settings
@@ -463,15 +358,44 @@ screen_shake_px = 6
 contrast_guard = 3.0              # add a 1.5px outline when colored text contrasts less than 3:1 with the box color (0 = off)
 ```
 
+The stylesheet that goes with it:
+
+```css
+/* the box */
+nana-dialogue[part="box"] {
+  background: linear-gradient(160deg, #ffffff, #ffe9f1);
+  border: 2px solid #f0cfdc;
+  border-radius: 18px;
+  box-shadow: 0 3px 8px #00000030;
+  margin: 0 0 26px;
+}
+nana-dialogue[part="content"] { padding: 22px 20px 14px; }
+/* body text */
+nana-dialogue[part="body"] { color: #3a2230; font-size: 28px; line-height: 1.4; }
+nana-dialogue[part="nameplate-surface"] { background: #e86a92; border-radius: 10px; padding: 4px 10px; }
+nana-dialogue[part="nameplate-text"] { color: #ffffff; font-size: 18px; }
+nana-dialogue[part="continue"] { color: #e86a92; font-size: 16px; }
+
+/* history panel and list */
+nana-history[part="panel"] { background: #edeef0; }
+nana-history[part="list"] { padding: 18px; row-gap: 10px; }
+nana-history[part="bubble"] { background: #ffffffee; border: 1px solid #f0cfdc; border-radius: 14px; padding: 8px 12px; }
+nana-history[part="body"] { color: #3a2230; font-size: 18px; }
+nana-history[part="name-text"] { color: #e86a92; font-size: 14px; }
+/* gifts */
+nana-history[data-event="gift"][part="bubble"] { background: #fff0f5; border-color: #f2c4d5; }
+nana-history[data-event="gift"][part="event-badge"] { background: var(--accent); color: #ffffff; border-radius: 999px; }
+```
+
 ## Restricted WGSL effects
 
-The `package.toml` at the package root declares `format = 1`, `schema = 6` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
+The `package.toml` at the package root declares `format = 1`, `schema = 6` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and `skin.ntcss` references them from `-nt-shader` or a decoration's `shader(...)`.
 
 Older formats are no longer supported.
 
 Exports carry dependencies and all resources, so a package loads offline on its own.
 
-Arrays are replaced whole: `shader_effects = []` clears the inherited display-box effects and `decor = []` clears decoration effects.
+Several declarations in one rule form a list, and a later winning rule replaces it whole: `-nt-shader: none` clears inherited effects and `-nt-decor: none` clears decorations.
 
 Named effect tables merge by key; an inherited effect that is no longer referenced isn't drawn.
 
@@ -493,18 +417,18 @@ period_s = 12                    # 0.5–3600 seconds
 intensity = 0.16                 # 0–1, multiplied into opacity by the host at the end
 textures = []                    # up to two images from the skin; sampling returns linear RGBA
 params = [0.35]                  # up to eight finite floats
+```
 
-[[dialogue.shader_effects]]
-shader = "world"
-target = "background"           # background | border | artwork
+```css
+/* save the following as skin.ntcss */
+nana-dialogue[part="box"] {
+  -nt-shader: effect("world") fill; /* fill | border | overlay | mask | artwork */
+}
 
-[[dialogue.decor]]
-shader = "world"                # overlay the effect inside this decoration's shape
-motif = "moon"
-color = "#B5A1E8"
-anchor = "top_right"
-offset = [-12, -12]
-size = [36, 36]
+nana-dialogue[data-layer="above"][part="decor"] {
+  /* overlay the effect inside this decoration's shape */
+  -nt-decor: decor(motif(moon), shader(effect("world")), color(#b5a1e8), anchor(top-right), offset(-12px -12px), size(36px 36px));
+}
 ```
 
 A WGSL file implements only `fn effect(input: EffectInput) -> vec4<f32>`, plus any pure helper functions. It returns non-premultiplied linear RGBA; the host clamps the color range, multiplies in the coverage mask and intensity, then premultiplies and hands it to the output pipeline for color conversion. Body text, names and quotes are always drawn above these effects; effects cannot read the frame or change text.
@@ -554,13 +478,13 @@ Runtime isolation: WGSL validation runs on a separate thread, so a validator cra
 
 GPU compilation likewise runs on a separate thread inside an error scope, and a failure disables that effect.
 
-All skin programs share a per-second GPU budget (per-pixel expanded complexity × covered pixels, accumulated per draw, about 1.6× the heaviest built-in theme filling 3840×2160 at 60 fps): when it's exceeded within a second, the costliest program is frozen first (drawn as with motion off), and if it's still exceeded once frozen, the program is disabled with a notice.
+All skin programs share a per-second deterministic work budget (per-pixel expanded complexity × covered pixels, accumulated per draw). It is a cross-backend work proxy, not a measured GPU frame-time guarantee: when it's exceeded within a second, the costliest program is frozen first (drawn as with motion off), and if it's still exceeded once frozen, the program is disabled with a notice.
 
 After a GPU device loss, every program drawn in the two seconds before the loss gets a strike, and a second strike disables it.
 
 Crash protection records a program's first draw in `config/shader-guard.json` and removes the record after about two seconds or 120 normal draws; if the app or driver exits in that window, the program stays disabled from the next launch on.
 
-Turning **Advanced skin effects** off and on again clears these disabled and frozen records and retries; when a skin changes a program, its hash changes and it's tried again too. `materials.*` are drawn by the UI framework under the same budget and crash protection, and count toward device-loss strikes when the device they're on also drew effects: the framework asks the host before every compile and draw, and charges by shape area or text draw extent; materials themselves are static with no animation to freeze, so exceeding the budget disables them, and a disabled material draws in its original style.
+Turning **Advanced skin effects** off and on again clears these disabled and frozen records and retries; when a skin changes a program, its hash changes and it's tried again too. `materials.*` are drawn by the UI framework under the same budget and crash protection, and count toward device-loss strikes when the device they're on also drew effects: the framework asks the host before every compile and draw, and charges by shape area or text draw extent; materials themselves are static with no animation to freeze, so exceeding the budget disables them, and a disabled material draws in its original style. The current NanaUI Material admission interface does not supply the covered pixel area before drawing, so a material's first crossing can still execute once and is disabled immediately afterward; later draws are rejected by admission.
 
 These measures limit damage after a fault; they can't prevent a single driver failure.
 
@@ -574,11 +498,11 @@ Loops only request draw frames; a skin's own loop runs at 30 fps by default, whi
 
 Import errors show the file path and WGSL diagnostics (line and column map directly to the skin file); an invalid hot reload keeps the last valid skin, and a GPU compile failure disables that effect while keeping the static look.
 
-A complete author example is [aurora/skin.toml](../examples/aurora/skin.toml), and [aurora.ntpkg](../examples/aurora.ntpkg) can be imported directly.
+A complete author example is [aurora/skin.toml](../examples/aurora/skin.toml) with [aurora/skin.ntcss](../examples/aurora/skin.ntcss), and [aurora.ntpkg](../examples/aurora.ntpkg) can be imported directly.
 
 Each of the six new built-in themes uses one WGSL, one transparent decoration texture, zero custom parameters and zero decoration nodes; composition and static fallbacks are in the [design notes](../skin-art-direction.md), and art references and vector sources are in the [source log](../skin-art-sources.md).
 
-`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in `shader_effects` order; when a single program exceeds the node limit, split it into a back layer and a front layer. Configure `dialogue.box.frame` as the complete static fallback; run `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-skin --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
+`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in the order of their `-nt-shader` declarations; when a single program exceeds the node limit, split it into a back layer and a front layer. Set the complete static fallback with `-nt-frame` on `box`; run `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-skin --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
 
 ## Content color reference (design_system.palette)
 
@@ -610,22 +534,14 @@ textures = []                   # up to two slots: an image path or a pipeline t
 
 [materials.pencil]
 source = "materials/pencil.wgsl"
-
-[dialogue.box]
-material = "paper"              # background fill material
-# border_material = "paper"     # separate border material
-
-[dialogue.text]
-material = "pencil"
-
-[history.bubble]
-material = "paper"
-
-[history.text]
-material = "pencil"
 ```
 
-The shared shape fields `material` and `border_material` also work on nameplates, panels and plain geometric decorations.
+```css
+nana-dialogue[part="box"], nana-history[part="bubble"] { -nt-material: material("paper"); }
+nana-dialogue[part="body"], nana-history[part="body"] { -nt-material: material("pencil"); }
+```
+
+`-nt-material` also works on nameplates, panels and other surfaces; decorations use `decor(..., material(...), border-material(...))`.
 
 Materials currently apply to plain rectangles, rounded rectangles and polygon clipping; custom path drawing with contour/motif is left as is.
 
@@ -679,13 +595,13 @@ cargo run -p nanatype --example material_artwork -- crates/skin/builtin/crayon/p
 ## Text effects and contrast
 
 - **Glow**: when text with `[shadow=color,0,0,blur]` (no offset means glow) sits on a light box, its opacity is capped at 55% and blur raised to at least 10px, so it reads as light rather than a smudge. Glows inserted from the toolbar use the skin's `accent` by default.
-- **Contrast guard** (`effects.contrast_guard`): when a run of colored text contrasts less than this value with `dialogue.box.color` (`history.bubble.color` in the history), a 1.5px outline is added beneath it, using whichever ink among the skin's text and border colors is furthest from that text (`#0f380f` for pixel). Text that already has an outline is left alone; boxes less than 50% opaque aren't checked. The built-in light skins, pixel and terminal default to 3.0; the rest default to 0 (off).
-- **Skin text shadow**: when `dialogue.text.shadow` is a colored glow (like terminal's green or night's blue), colored text glows in its own color instead of getting the skin's green glow; neutral drop shadows such as black stay unchanged.
+- **Contrast guard** (`effects.contrast_guard`): when a run of colored text contrasts less than this value with the fill of the box (of the bubble in the history), a 1.5px outline is added beneath it, using whichever ink among the skin's text and border colors is furthest from that text (`#0f380f` for pixel). Text that already has an outline is left alone; boxes less than 50% opaque aren't checked. The built-in light skins, pixel and terminal default to 3.0; the rest default to 0 (off).
+- **Skin text shadow**: when the `text-shadow` of the body is a colored glow (like terminal's green or night's blue), colored text glows in its own color instead of getting the skin's green glow; neutral drop shadows such as black stay unchanged.
 - All of the above only apply to the display box, history and skin preview; text in the input box always shows exactly as written so it can be saved as is.
 
 ## Colors, gradients and shadows
 
-Colors are written as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. The newer fields above (gradient stops, `shadows`, tails, decorations, nameplate borders, history name capsules and avatar rings) also accept color roles, which follow the corresponding color in the skin as well as the user's personalization:
+Colors are written as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. The color fields of the manifest (design system surfaces, the tail, inline tags and so on) also accept color roles, which follow the corresponding color in the skin as well as the user's personalization; a stylesheet uses variables such as `var(--accent)`:
 
 | Role | Maps to |
 |---|---|
@@ -693,10 +609,10 @@ Colors are written as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. The newer field
 | `border` | `design_system.palette.border` |
 | `accent` | `design_system.palette.accent` |
 | `text` | `design_system.palette.text` |
-| `name` | `dialogue.nameplate.color` |
-| `name_text` | `dialogue.nameplate.text_color` |
+| `name` | the fill of `nameplate-surface` |
+| `name_text` | the text color of `nameplate-text` |
 
-Boxes, nameplates, history panels, history bubbles (`[history.bubble]`), and decorations support an optional `contour`, and history name capsules can set `contour` inside `name_plate`.
+Boxes, nameplates, history panels, history bubbles, history name capsules and decorations support an optional contour: `-nt-contour` in the stylesheet, `contour` on a design system surface.
 
 The presets are `rounded` (smooth corners and a continuous curved tail), `orbit` (offset rounded corners), `hud` (instrument-panel chamfers), `parchment` (paper edge), `cinema` (widescreen chamfers), `rpg` (stepped frame), `slant` (bevel cut), `cloud`, `chat` (comment bubble), `comic` (comic panel), `terminal` (device casing), `pixel` (pixel grooves), `sakura` (petal edge), `ink` (irregular paper), `ribbon` and `seal` (stamp).
 
@@ -736,11 +652,11 @@ When reduced motion is enabled in the app, the resting pose is used too.
 
 An empty display box doesn't keep requesting frames for decorations; a hidden window still draws as usual while it has OBS output.
 
-Gradients are `gradient = { kind, angle, center, circle, stops }`: `kind` is `linear` (default; `angle` works as in CSS, 0 = up, 90 = right, default 180) or `radial` (`center` in percent, default `[50, 50]`); `stops` is 2–8 entries of `[position 0–1, color]`, and positions may not decrease.
+Gradients of a design system surface are `gradient = { kind, angle, center, circle, stops }`: `kind` is `linear` (default; `angle` works as in CSS, 0 = up, 90 = right, default 180) or `radial` (`center` in percent, default `[50, 50]`); `stops` is 2–8 entries of `[position 0–1, color]`, and positions may not decrease.
 
 Gradients can't be drawn on borders; for a gradient border, place a decoration with `layer = "below"` and a negative `inset` under the box.
 
-Each box supports up to 4 unified `shadows` layers (outer shadows, outer glows via `dx = 0, dy = 0, blur > 0`, and inner borders/shadows via `inset = true`).
+Each design system surface supports up to 4 unified `shadows` layers (outer shadows, outer glows via `dx = 0, dy = 0, blur > 0`, and inner borders/shadows via `inset = true`).
 
 Overriding the palette's `surface` color in Settings turns off the primary surface's gradient, material and frame decoration; overriding `secondary` turns off its surface gradient, so the chosen color is visible.
 
@@ -769,10 +685,11 @@ On import, the whole skin is rejected, with the specific field shown, if any of 
 - a single file is over 64 MiB, or the whole skin over 256 MiB;
 - an image isn't PNG / JPEG / WebP / GIF, a side is over 8192, or nine-slice slices exceed the image;
 - a font can't be parsed; a sound isn't WAV / OGG / FLAC / MP3;
-- a color or number is invalid (for example a font size outside 4–400);
-- gradient stops aren't 2–8 or positions decrease; corner radii outside 0–2000, borders outside 0–64; more than 4 shadow layers;
-- an `icon` of `[history.event]` or one of its kinds over 8 characters, `padding` outside 0–1024, `opacity` outside 0–1 or `text_scale` outside 0.3–3;
-- more than 16 decorations, a polygon that isn't 3–8 points, text over 8 characters; tail or `continue` frame counts and speeds out of range; `margin` fills the whole region;
+- a color or number is invalid;
+- on a design system surface, gradient stops aren't 2–8 or positions decrease, corner radii are outside 0–2000, borders outside 0–64, or there are more than 4 shadow layers;
+- `skin.ntcss` doesn't compile, or one of its nine-slice, material or shader references is invalid;
+- an `icon` of `[history.event]` or one of its kinds over 8 characters, `opacity` outside 0–1 or `text_scale` outside 0.3–3;
+- more than 16 decorations, a polygon that isn't 3–8 points, text over 8 characters; tail or `continue` frame counts and speeds out of range;
 - a parameter declaration, preset or `{ param = … }` placeholder is invalid, or some value the parameter can take (either end of the range, each option, the longest text, each preset) would push the field it fills out of range (see [Skin parameters](#skin-parameters)).
 
 Invalid `tags` only produce a notice.
@@ -822,8 +739,17 @@ foreground = "text"                         # a color parameter, or a color role
 background = "fur"
 min = 4.5
 
-[dialogue.box]
-color = { param = "fur" }                   # any field can be written as a placeholder
+[mention]
+fill = { param = "fur" }                    # manifest fields can be written as placeholders
+```
+
+The stylesheet reads the same params as `var(--param-<id>)`; numbers carry no unit:
+
+```css
+nana-dialogue[part="box"] {
+  background-color: var(--param-fur);
+  border-radius: calc(var(--param-ear_height) * 1px);
+}
 ```
 
 **Placeholders**: `{ param = "<id>" }` must be the entire value, with no other keys.
@@ -980,13 +906,13 @@ Run `snapshots` with `NANATYPE_TRANSITION_AUDIT=1` to capture keyframes of the d
 
 Inheriting skins also need an explicit declaration to enable this: `dialogue.responsive = {}` inherits both of the base skin's layouts and resources directly, while older child skins that omit it keep using their own original layout.
 
-`landscape`, `portrait`, and `single_line` are layout overrides supporting `padding`, `box`, `nameplate`, `continue`, `portrait` (avatar), `decor`, and `shader_effects`. `dialogue.responsive.single_line` applies exclusively in single-line ticker mode (`overflow = "ticker"`; a window whose template has `<DisplayTrack single-line>`, such as the built-in Subtitle bar template `nanatype.subtitle_line`, draws with ticker overflow), replacing `landscape`/`portrait`/`rules`, and always hides the nameplate, portrait, reply quote, and `when = "speaker"` decorations to present a compact subtitle pill whose width adapts to the line. Of these, `box`, `nameplate`, `continue` and `portrait` are partial overrides: write only the fields that differ from the base display box, and on load they deep-merge into the same-named part of `[dialogue]` (nested tables merge field by field). Arrays aren't merged item by item but replaced whole, including `padding`, `decor`, `shader_effects` and the `shadows`, `stops`, `polygon` and so on inside each part. To remove optional fields present in the base, list them in `unset` as dotted paths, for example `unset = ["box.frame", "nameplate.gradient"]`; it runs after merging, applies only to the parts that layout writes (which may be empty tables), and a path that doesn't exist produces a warning.
+`landscape`, `portrait`, and `single_line` are layout overrides for the layout fields of `nameplate`, `continue` and `portrait` (avatar) that stay in the manifest. Colors, sizes, spacing, decorations and shaders that change with the window size belong in `@media` and `[data-single-line]` rules of `skin.ntcss`. `dialogue.responsive.single_line` applies exclusively in single-line ticker mode (`overflow = "ticker"`; a window whose template has `<DisplayTrack single-line>`, such as the built-in Subtitle bar template `nanatype.subtitle_line`, draws with ticker overflow), replacing `landscape`/`portrait`/`rules`, and always hides the nameplate, portrait, reply quote, and `when = "speaker"` decorations to present a compact subtitle pill whose width adapts to the line. All three are partial overrides: write only the fields that differ from the base display box, and on load they deep-merge into the same-named part of `[dialogue]` (nested tables merge field by field). Arrays aren't merged item by item but replaced whole, such as `offset` and `glyph_scales`. To remove optional fields present in the base, list them in `unset` as dotted paths, for example `unset = ["continue.image", "nameplate.typography"]`; it runs after merging, applies only to the parts that layout writes (which may be empty tables), and a path that doesn't exist produces a warning.
 
-As soon as a layout includes a part (even an empty table like `box = {}`), a match replaces that part wholesale with "base display box + this layout's differences", also overriding what the orientation layout or earlier rules set for it; parts that don't appear keep the previous layer's result.
+As soon as a layout includes a part (even an empty table like `continue = {}`), a match replaces that part wholesale with "base display box + this layout's differences", also overriding what the orientation layout or earlier rules set for it; parts that don't appear keep the previous layer's result.
 
 Body typography still comes from the user's personalization.
 
-Fully written-out parts in older manifests are still valid overrides, except that optional fields they omit (such as `frame`) now carry over from the base — move them into `unset` if you need them gone.
+Fully written-out parts in older manifests are still valid overrides, except that optional fields they omit (such as `image`) now carry over from the base — move them into `unset` if you need them gone.
 
 Decorations should be layered with the native border, nine-slice and separate images; don't stretch one landscape image to stand in for a portrait composition.
 
@@ -1013,23 +939,26 @@ The built-in neon (Night) only flickers for 0.6 seconds after a new line, RPG on
 `rules` override the orientation layouts in declaration order; `max_width` and `max_height` default to 8192, and a rule matches only when all its conditions hold. A rule's `portrait` can restrict it to portrait or landscape, and omitting it matches both; `layout` is the same kind of layout override. At most 16 rules, and thresholds must be finite and within 1–8192.
 
 ```toml
-[dialogue.responsive]
-landscape = { padding = [24, 40, 80, 20] }
-
 [dialogue.responsive.portrait]
-padding = [20, 24, 56, 80]
-shader_effects = []
-unset = ["box.frame"]              # portrait doesn't use the landscape nine-slice
-box = { margin = [0, 0, 0, 0] }    # the other box fields carry over from [dialogue.box]
+unset = ["continue.image"]         # portrait doesn't use the image
+continue = {}
 nameplate = { anchor = "top_right" }
 
 [[dialogue.responsive.rules]]
 max_width = 240
 portrait = true
-layout = { padding = [12, 16, 48, 32], decor = [] }
+layout = { nameplate = { visible = false } }
 ```
 
-Display-box decorations with responsive layout enabled can declare `aspect_ratio` (0.01–100, physical width-to-height ratio), `max_fraction` (maximum share of the window width and height, 0.001–4 each) and `min_window` (hidden when either window dimension falls short, 0–8192 each).
+The portrait padding is written in the stylesheet:
+
+```css
+@media (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] { padding: 20px 24px 56px 80px; }
+}
+```
+
+`-nt-decor: decor(...)` can declare `aspect-ratio(...)` (0.01–100, physical width-to-height ratio), `max-fraction(...)` (maximum share of the window width and height, 0.001–4 each) and `min-window(...)` (hidden when either window dimension falls short, 0–8192 each).
 
 These constraints only shrink decorations, never enlarge them, and resolve to logical pixels before positioning.
 
@@ -1073,7 +1002,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 6: Universal Design System, surface inheritance & Skin Kit v1
 
-Under Schema 6 (`schema = 6`; manifests with `schema != 6` are rejected), skins provide semantic visual tokens in `[design_system]` shared by all built-in scene templates (`nanatype.dialogue`, `nanatype.subtitle_line`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.supporters`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`) and third-party templates. `[design_system.surfaces.*]` supports `inherits` to reuse a parent surface role (expanded acyclically on load; cycles produce an error), and `[dialogue.box]`, `[history.panel]`, and `[history.bubble]` support `surface = "<role>"` (e.g. `"primary"`, `"panel"`, `"card"`) to align with the Design System while keeping only differing fields.
+Under Schema 6 (`schema = 6`; manifests with `schema != 6` are rejected), skins provide semantic visual tokens in `[design_system]` shared by all built-in scene templates (`nanatype.dialogue`, `nanatype.subtitle_line`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.supporters`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`) and third-party templates. `[design_system.surfaces.*]` supports `inherits` to reuse a parent surface role (expanded acyclically on load; cycles produce an error). Tokens left out are derived from how the stylesheet dresses the box, the panel and the bubbles.
 
 ```toml
 [design_system.palette]
@@ -1100,30 +1029,61 @@ padding = [12.0, 16.0, 12.0, 16.0]
 inherits = "primary"
 radius = 14.0
 
+[design_system.surfaces.card]
+inherits = "primary"
+radii = [4, 18, 18, 18]         # per-corner radii: top-left top-right bottom-right bottom-left (replaces radius)
+border_widths = [0, 0, 0, 4]    # per-side widths: top right bottom left (replaces border_width)
+border_style = "dashed"         # solid | dashed | dotted
+shadows = [                     # at most 4 layers; spread widens a layer, inset = true draws an inner shadow or border
+    { color = "#00000030", dy = 3, blur = 8 },
+    { color = "accent", spread = 2, inset = true },
+]
+
+[[design_system.surfaces.panel.decor]]   # ornaments of Skin Kit component surfaces, at most 16 each; dialogue and history ornaments go in -nt-decor in skin.ntcss
+anchor = "top_right"            # this point of the ornament lands on the same point of the surface, plus offset
+offset = [-3, 3]
+size = [8, 8]                   # pixels, or a percentage of the surface such as "56%"
+text = "✦"                      # glyphs drawn centred; or use image, motif, shader, color or polygon
+text_color = "accent"
+text_size = 8
+font = "accent"
+rotate = 0
+opacity = 0.85
+layer = "above"                 # above | below
+# Also: inset, radius, border_color, border_width, shadows, aspect_ratio, max_fraction, min_window, motion
+
 [design_system.typography.heading]
 font = "name"                   # body | heading | caption | meta
 color = "text"
 size = 18.0
 line_height = 1.3
-
-[skin.kit]
-version = 1
-import_from = "nanatype.base"
-import = [
-  "nana_frame", "nana_panel", "nana_card", "nana_badge",
-  "nana_progress", "nana_divider", "nana_avatar",
-  "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_canvas",
-]
-
-[components.nana_frame.surface]
-color = "surface"
-border_color = "accent"
-border_width = 1.5
-radius = 16.0
+stroke = { color = "#000000", width = 1.5 }   # text outline
 ```
 
-- **Skin Kit v1 (`[skin.kit]` and `[components.*]`)**: Skins only provide components they explicitly import, override, or inherit via `base`. Skin Kit v1 has 12 standard UI components: `nana_frame`, `nana_panel`, `nana_card`, `nana_badge`, `nana_progress`, `nana_divider`, `nana_avatar`, `nana_header`, `nana_list_item`, `nana_alert`, `nana_stat`, and `nana_canvas` (`surface`, `heading`/`body`/`meta`, `layout`, `variants`, `density`). Give each component its own structural decoration instead of copying the card surface to `NanaListItem`, `NanaStat`, and `NanaAlert`; the base resolver supplies distinct fallbacks. Variant patches can replace `decor`, so `accent`, `warning`, and `danger` may use different ornaments as well as colors. Bar and ring `NanaProgress` both support surface decorations. [`crates/template/component_catalogue.json`](../crates/template/component_catalogue.json) v2 is the single source for component order plus profile recipes (`decor_source`, `decor`, `variant_decor`, `variant_glyphs`); Rust and the NanaTypeSkins generator interpret the same recipes rather than maintaining separate default visuals. **Schema 6 rejects `nana_dialogue` and `nana_log` in both `[skin.kit].import` and `[components.*]`** — configure dialogue and history via `[dialogue]`, `[history]`, and `[design_system]`.
+### Unified style layer (`skin.ntcss`)
+
+`skin.ntcss` is the only visual source. NanaUI's `nana-ui-css` owns CSS syntax, selectors, variables, cascade, at-rules and standard properties. `nanatype-style` adds only semantic part contracts, `-nt-*` host properties, resource closure and budgets. NanaType does not maintain a second CSS parser, and there is no legacy `skin.css` path.
+
+```css
+:root {
+  --surface-card: #2a1420;
+}
+
+nana-card[data-variant="accent"][part="surface"] {
+  background: linear-gradient(180deg, var(--surface-card), #17111a);
+  border: 1px solid #a8a9b4;
+  border-radius: 3px;
+}
+
+nana-dialogue[data-source="display"][part="box"] {
+  -nt-frame: nine-slice("images/frame.png", 12px);
+  -nt-shader: effect("hologram") overlay;
+}
+```
+
+Colors, sizes and other values the user changes in settings always win over the skin: the host compiles them into the first anonymous `@layer`, with `!important` rules. Skin parameters reach CSS as `var(--param-<id>)`; numbers are unitless (use `calc(var(--param-<id>) * 1px)`) and switches are `1` / `0`.
+
+The public `part` attribute addresses the twelve Skin Kit components, `nana-dialogue`, `nana-history`, and static template exports. See [Unified style architecture](../skin-style.md) and [Part contracts](../skin-parts.md) for WGSL local layers, variables, safety gates, resource closure and budgets.
 
 ## Scene templates: host primitives and Skin Kit
 

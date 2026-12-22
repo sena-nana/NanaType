@@ -239,6 +239,19 @@ pub struct Measure<'a> {
     pub inline: Option<InlineMeasure>,
 }
 
+impl Measure<'_> {
+    fn lines_overflow(&self) -> bool {
+        self.lines
+            .last()
+            .is_some_and(|l| !fits(self.lines[0].top, l.bottom, self.viewport))
+    }
+
+    /// The page outgrows its viewport, down the page or along a ticker line.
+    fn overflowing(&self) -> bool {
+        self.lines_overflow() || self.inline.is_some_and(|line| line.overflowing())
+    }
+}
+
 /// The line being typed on a ticker, in the layout's line-relative
 /// coordinates: across a horizontal line, down a vertical column.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -297,6 +310,36 @@ impl Scroll {
     }
 }
 
+/// Whether the page on screen has outgrown its viewport. It stays so until
+/// the page or the window changes: a style that answers by shrinking the text
+/// must not undo its own condition.
+#[derive(Debug, Default)]
+pub struct Overflowing {
+    page: Option<(PageKey, [f32; 2])>,
+    overflowing: bool,
+}
+
+impl Overflowing {
+    /// Read one frame; `measure` is `None` while no layout of `key`'s page is
+    /// available yet.
+    pub fn frame(
+        &mut self,
+        key: Option<PageKey>,
+        window: [f32; 2],
+        measure: Option<&Measure<'_>>,
+    ) -> bool {
+        let page = key.map(|key| (key, window));
+        if page != self.page {
+            *self = Self {
+                page,
+                overflowing: false,
+            };
+        }
+        self.overflowing |= measure.is_some_and(Measure::overflowing);
+        self.overflowing
+    }
+}
+
 /// The typewriter's scroll: eases a line up as typing reaches the bottom,
 /// slides a ticker's line along as typing reaches its end, and starts every
 /// page at its own top.
@@ -337,10 +380,7 @@ impl Follow {
         if let Some(m) = measure {
             let axis_changed = self.vertical != m.vertical;
             self.vertical = m.vertical;
-            let overflowing = m
-                .lines
-                .last()
-                .is_some_and(|l| !fits(m.lines[0].top, l.bottom, m.viewport));
+            let overflowing = m.lines_overflow();
             let (block, next_line) = if overflowing {
                 let frontier = frontier_line(&m.lines, m.glyphs, now);
                 let next = m
@@ -735,5 +775,33 @@ mod tests {
         let mut r = Follow::default();
         assert_eq!(r.frame(key, Some(&at(end)), end, true).inline, 500.0);
         assert_eq!(r.next_line_at(), None, "nothing left to type");
+    }
+
+    #[test]
+    fn overflowing_holds_until_the_page_or_window_changes() {
+        let glyphs = typed(12);
+        let measure = |viewport| Measure {
+            vertical: false,
+            lines: lines(3, 4),
+            viewport,
+            glyphs: &glyphs,
+            inline: None,
+        };
+        let page = |visible_from| {
+            Some(PageKey {
+                line: None,
+                visible_from,
+            })
+        };
+        let window = [300.0, 100.0];
+        let mut state = Overflowing::default();
+        assert!(!state.frame(page(0), window, None));
+        assert!(!state.frame(page(0), window, Some(&measure(120.0))));
+        assert!(state.frame(page(0), window, Some(&measure(100.0))));
+        // Shrunk by its own `[data-overflowing]` rule, the text fits again.
+        assert!(state.frame(page(0), window, Some(&measure(120.0))));
+        assert!(!state.frame(page(5), window, Some(&measure(120.0))));
+        assert!(state.frame(page(5), window, Some(&measure(100.0))));
+        assert!(!state.frame(page(5), [300.0, 200.0], Some(&measure(120.0))));
     }
 }

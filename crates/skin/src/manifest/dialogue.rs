@@ -2,8 +2,8 @@
 //! `PortraitSpec`, `ContinueSpec`, `DecorSpec`, `TailSpec`, reveal/transition specs).
 
 use super::{
-    Anchor, DecorSpec, Edge, Edges, NineSlice, Rgba8, ShapeSpec, TextAlign, TextShadowSpec,
-    TextStrokeSpec, ThemeColor,
+    Anchor, Edge, Edges, NineSlice, Rgba8, ShapeSpec, TextAlign, TextShadowSpec, TextStrokeSpec,
+    ThemeColor,
 };
 use nanatype_model::{EntranceKind, Overflow, PacingParams, PunctPauses};
 use serde::{Deserialize, Serialize};
@@ -51,11 +51,20 @@ pub enum ContinueMotion {
     None,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+impl ContinueMotion {
+    /// The motion as a stylesheet's `data-motion` spells it.
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Bob => "bob",
+            Self::Blink => "blink",
+            Self::Pulse => "pulse",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BoxSpec {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface: Option<crate::SurfaceRole>,
     pub color: Rgba8,
     pub border_color: Rgba8,
     pub border_width: f32,
@@ -64,7 +73,6 @@ pub struct BoxSpec {
     pub frame: Option<NineSlice>,
     /// Box width as a fraction of the region (ADV boxes span the screen).
     pub width_fraction: f32,
-    #[serde(flatten)]
     pub shape: ShapeSpec,
     /// Room kept free inside the region (`top, right, bottom, left`), for tails
     /// and ornaments that reach past the box.
@@ -74,7 +82,6 @@ pub struct BoxSpec {
 impl Default for BoxSpec {
     fn default() -> Self {
         Self {
-            surface: None,
             color: Rgba8::rgba(0, 0, 0, 0),
             border_color: Rgba8::rgba(0, 0, 0, 0),
             border_width: 0.0,
@@ -98,8 +105,7 @@ impl BoxSpec {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextSpec {
     /// Optional body-only font override; name and accent roles are unchanged.
     pub font_family: Option<String>,
@@ -166,20 +172,30 @@ impl Default for NameplateTypographySpec {
 #[serde(default)]
 pub struct NameplateSpec {
     pub visible: bool,
+    #[serde(skip)]
     pub color: Rgba8,
+    #[serde(skip)]
     pub text_color: Rgba8,
+    #[serde(skip)]
     pub size: f32,
+    #[serde(skip)]
     pub radius: f32,
+    #[serde(skip)]
     pub padding: [f32; 2],
     /// Offset of the plate from the box's top-left corner; negative `y`
     /// lifts it onto the border like most ADV skins.
     pub offset: [f32; 2],
+    #[serde(skip)]
     pub frame: Option<NineSlice>,
+    #[serde(skip)]
     pub stroke: Option<TextStrokeSpec>,
+    #[serde(skip)]
     pub border_color: Option<ThemeColor>,
+    #[serde(skip)]
     pub border_width: f32,
-    #[serde(flatten)]
+    #[serde(skip)]
     pub shape: ShapeSpec,
+    #[serde(skip)]
     pub text_shadow: Option<TextShadowSpec>,
     /// Optional per-grapheme sizing and initial-glyph styling.
     pub typography: Option<NameplateTypographySpec>,
@@ -226,13 +242,14 @@ pub enum Side {
 pub struct PortraitSpec {
     pub visible: bool,
     pub side: Side,
+    #[serde(skip)]
     pub size: [f32; 2],
-    pub offset: [f32; 2],
     /// Image used when no variant is active, or when the active one is missing.
     pub image: Option<String>,
     /// Variant name → image. Expression markers switch to the variant of the
     /// same name.
     pub variants: BTreeMap<String, String>,
+    #[serde(skip)]
     pub radius: f32,
 }
 
@@ -242,7 +259,6 @@ impl Default for PortraitSpec {
             visible: false,
             side: Side::Left,
             size: [160.0, 200.0],
-            offset: [0.0, 0.0],
             image: None,
             variants: BTreeMap::new(),
             radius: 12.0,
@@ -255,7 +271,9 @@ impl Default for PortraitSpec {
 pub struct ContinueSpec {
     /// A glyph drawn when no image is given.
     pub glyph: String,
+    #[serde(skip)]
     pub color: Rgba8,
+    #[serde(skip)]
     pub size: f32,
     /// Sprite sheet laid out horizontally.
     pub image: Option<String>,
@@ -410,16 +428,17 @@ impl Default for RevealSpec {
 #[serde(default)]
 pub struct Dialogue {
     pub responsive: Option<crate::ResponsiveDialogue>,
-    pub shader_effects: Vec<crate::ShaderEffect>,
     /// Logical size of the dialogue region; the display window and the input
     /// stage are this size (plus `overscan` on every side).
     pub region: [f32; 2],
     /// Transparent margin so jumping, shaking and glowing text is not clipped.
     pub overscan: f32,
     /// Text inset inside the box (`top, right, bottom, left`).
+    #[serde(skip)]
     pub padding: Edges,
-    #[serde(rename = "box")]
+    #[serde(skip)]
     pub box_: BoxSpec,
+    #[serde(skip)]
     pub text: TextSpec,
     pub nameplate: NameplateSpec,
     pub portrait: PortraitSpec,
@@ -434,30 +453,15 @@ pub struct Dialogue {
     /// Background drawn behind the box inside the region (rarely used).
     pub background: Option<String>,
     pub tail: Option<TailSpec>,
-    pub decor: Vec<DecorSpec>,
     /// The quoted chat message above a line that answers one.
     pub reply: ReplySpec,
     pub sweep: SweepSpec,
-}
-
-impl Dialogue {
-    /// Full authored dialogue artwork, either a static plate or a live effect.
-    pub fn has_artwork(&self) -> bool {
-        self.box_.frame.as_ref().is_some_and(|f| !f.layout_inset) || self.has_shader_artwork()
-    }
-
-    pub fn has_shader_artwork(&self) -> bool {
-        self.shader_effects
-            .iter()
-            .any(|e| e.target == crate::ShaderTarget::Artwork)
-    }
 }
 
 impl Default for Dialogue {
     fn default() -> Self {
         Self {
             responsive: None,
-            shader_effects: Vec::new(),
             region: [760.0, 150.0],
             overscan: 18.0,
             padding: Edges::ltrb(20.0, 22.0, 20.0, 14.0),
@@ -471,7 +475,6 @@ impl Default for Dialogue {
             overflow_auto_ms: None,
             background: None,
             tail: None,
-            decor: Vec::new(),
             reply: ReplySpec::default(),
             sweep: SweepSpec::default(),
         }
@@ -505,11 +508,14 @@ impl Default for SweepSpec {
 pub struct ReplySpec {
     pub visible: bool,
     /// Text size; `None` is 62% of the line's text.
+    #[serde(skip)]
     pub size: Option<f32>,
     /// Defaults to the text colour; the name takes the accent colour.
+    #[serde(skip)]
     pub color: Option<ThemeColor>,
     /// How strongly the quote's accent rule and avatar are drawn; its name
     /// and text stay at full strength, so they keep their contrast.
+    #[serde(skip)]
     pub opacity: f32,
 }
 

@@ -13,11 +13,30 @@ pub fn enabled(ui: Stage) -> bool {
     ui.chrome.settings.with(|s| s.skin.advanced_effects)
 }
 pub fn resolve(skin: &PreparedSkin, name: Option<&str>) -> Option<MaterialRef> {
+    resolve_with_admission(skin, name, true)
+}
+
+/// Resolve a host-functional material that is not attached to a public CSS
+/// part, such as a playback transition mask. The scene shader plan governs
+/// part presentation; the global material guard still owns crash, loss, and
+/// aggregate GPU-cost protection for this instance.
+pub fn resolve_host(skin: &PreparedSkin, name: Option<&str>) -> Option<MaterialRef> {
+    resolve_with_admission(skin, name, false)
+}
+
+fn resolve_with_admission(
+    skin: &PreparedSkin,
+    name: Option<&str>,
+    admitted: bool,
+) -> Option<MaterialRef> {
     let name = name?;
+    if admitted && !super::shader_effects::admission_allows_material(skin, name) {
+        return None;
+    }
     let spec = skin.materials.get(name)?;
     let program = skin.material_programs.get(name)?;
     let mut hash = blake3::Hasher::new();
-    hash.update(program.hash.as_bytes());
+    hash.update(program.hash().as_bytes());
     for parameter in &spec.params {
         hash.update(&parameter.to_le_bytes());
     }
@@ -31,14 +50,14 @@ pub fn resolve(skin: &PreparedSkin, name: Option<&str>) -> Option<MaterialRef> {
         params[index / 4][index % 4] = *value;
     }
     let textures: Arc<[MaterialTexture]> = program
-        .textures
+        .textures()
         .iter()
         .map(|t| MaterialTexture {
-            size: t.size,
-            rgba: t.bytes.clone(),
+            size: t.size(),
+            rgba: t.bytes_arc().clone(),
         })
         .collect();
-    let material = MaterialRef::new(MaterialProgram::new(program.source.clone()))
+    let material = MaterialRef::new(MaterialProgram::new(program.source_arc()))
         .with_parameters(Arc::from(params))
         .with_textures(textures);
     super::shader_effects::guard_material(material.program().key(), program);
@@ -69,8 +88,7 @@ mod tests {
         ui.chrome.reduced_motion.set(true);
         assert!(enabled(ui));
         assert!(
-            super::super::surface::Surface::dialogue_box(&skin, None)
-                .materials(enabled(ui))
+            super::super::test_skin::box_surface(ui, &skin)
                 .material
                 .is_some()
         );
@@ -84,8 +102,7 @@ mod tests {
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         assert!(!enabled(ui));
         assert!(
-            super::super::surface::Surface::dialogue_box(&skin, None)
-                .materials(enabled(ui))
+            super::super::test_skin::box_surface(ui, &skin)
                 .material
                 .is_none()
         );

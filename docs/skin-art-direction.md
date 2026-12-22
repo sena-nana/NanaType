@@ -22,15 +22,17 @@
 ```toml
 [dialogue]
 region = [920, 220]
-padding = [36, 65, 217, 28]
-shader_effects = [{ shader = "artwork", target = "artwork" }]
-box = { frame = { image = "celestial/still.png", slice = [0, 0, 0, 0] } }
 
 [shaders.artwork]
 source = "celestial/artwork.wgsl"
 period_s = 16
 intensity = 1
 textures = ["celestial/ornament.png"]
+```
+
+```css
+nana-dialogue[part="content"] { padding: 36px 65px 217px 28px; }
+nana-dialogue[part="decor"] { -nt-shader: effect("artwork") artwork; }
 ```
 
 主画面在 WGSL 中绘制框体、材质、光线和事件响应；主清单只增加一条纹理引用。烘焙并编译：

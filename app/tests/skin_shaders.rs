@@ -13,28 +13,68 @@ use nanatype::{
 };
 use nanatype_pkg::ShaderTarget;
 use nanatype_skin::PreparedSkin;
-use nanatype_wgsl::{ShaderSpec, ShaderTexture, validate_shader};
-use std::sync::Arc;
+use nanatype_wgsl::{LoadShadersInput, ShaderSpec, load_shaders, validate_material};
+use std::{collections::BTreeMap, io::Cursor, sync::Arc};
+
+#[derive(Debug)]
+struct Files(BTreeMap<String, Vec<u8>>);
+
+impl nanatype_pkg::SkinFiles for Files {
+    fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_pkg::FileError> {
+        self.0
+            .get(path)
+            .cloned()
+            .ok_or_else(|| nanatype_pkg::FileError::Missing(path.into()))
+    }
+
+    fn list(&self) -> Vec<String> {
+        self.0.keys().cloned().collect()
+    }
+}
 
 #[test]
 fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
     clock::capture_at(3000, || {
         let mut skin = PreparedSkin::default();
-        let mut program =
-            validate_shader("fn effect(i:EffectInput)->vec4<f32>{return sample0(i.uv);}").unwrap();
-        program.textures.push(ShaderTexture {
-            size: [1, 1],
-            bytes: Arc::from([255u8, 0, 0, 255]),
-        });
-        skin.shader_programs
-            .insert("test".into(), Arc::new(program));
-        skin.shaders.insert(
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            1,
+            1,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let files = Files(BTreeMap::from([
+            (
+                "shader.wgsl".into(),
+                b"fn effect(i:EffectInput)->vec4<f32>{return sample0(i.uv) + vec4(i.phase * 0.);}"
+                    .to_vec(),
+            ),
+            ("red.png".into(), png.into_inner()),
+        ]));
+        let shaders = BTreeMap::from([(
             "test".into(),
             ShaderSpec {
+                source: "shader.wgsl".into(),
+                textures: vec!["red.png".into()],
                 intensity: 1.,
                 ..Default::default()
             },
+        )]);
+        let param_kinds = BTreeMap::new();
+        let mut diagnostics = Vec::new();
+        skin.shader_programs = load_shaders(
+            &LoadShadersInput {
+                schema: nanatype_pkg::SKIN_SCHEMA,
+                shaders: &shaders,
+                artwork: Default::default(),
+                param_kinds: &param_kinds,
+            },
+            &files,
+            &mut diagnostics,
         );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        skin.shaders = shaders;
         let skin = Arc::new(skin);
         let ui = Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
@@ -162,19 +202,17 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
         assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
         drop(session);
 
-        // An invalid module simulates a backend compiler rejection after the
-        // import validator. It must neither crash nor retry on every frame.
+        // A material program passed through the effect compiler is valid in
+        // its own domain but rejected by the backend here. It must neither
+        // crash nor retry on every frame.
         let mut bad = (*skin).clone();
-        let mut program = (*bad.shader_programs["test"]).clone();
-        program.hash = "backend-failure-fixture".into();
-        program.source = "intentionally invalid WGSL".into();
-        bad.shader_programs.insert("test".into(), Arc::new(program));
-        bad.dialogue
-            .shader_effects
-            .push(nanatype_pkg::ShaderEffect {
-                shader: "test".into(),
-                target: ShaderTarget::Background,
-            });
+        let material = validate_material(
+            "fn material(i: MaterialInput) -> vec4<f32> { return vec4(i.color.rgb, 1.); }",
+            nana_ui_core::MATERIAL_ABI,
+        )
+        .unwrap();
+        bad.shader_programs
+            .insert("test".into(), Arc::new(material));
         let bad = Arc::new(bad);
         let bad_ui = Ui::new(
             Arc::new(nanatype_settings::Settings::default()),

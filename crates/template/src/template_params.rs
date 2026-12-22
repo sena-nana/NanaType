@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use nanatype_model::ParamValue;
+use serde::{Deserialize, Serialize};
 
 use crate::design_system::{SurfaceRole, ThemeColor};
 use crate::params::{ParamSpec, ParamType, Resolved};
@@ -24,7 +25,8 @@ fn whole_numbers(spec: &ParamSpec) -> bool {
 }
 
 /// A step from a [`TemplateSpec`] root down to a target [`TemplateNode`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeStep {
     Root,
     Child(usize),

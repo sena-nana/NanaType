@@ -3477,6 +3477,7 @@ dependencies = [
  "nanatype-skin",
  "nanatype-speech",
  "nanatype-stickers",
+ "nanatype-style",
  "nanatype-template",
  "nanatype-tts",
  "nanatype-update",
@@ -3696,6 +3697,7 @@ dependencies = [
  "nana-ui-core",
  "nanatype-model",
  "nanatype-pkg",
+ "nanatype-style",
  "nanatype-template",
  "nanatype-wgsl",
  "proptest",
@@ -3755,12 +3757,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanatype-style"
+version = "1.0.0-pre1"
+dependencies = [
+ "nana-ui-core",
+ "nana-ui-css",
+ "nanatype-wgsl",
+]
+
+[[package]]
 name = "nanatype-template"
 version = "1.0.0-pre1"
 dependencies = [
  "blake3",
+ "nana-ui-core",
+ "nana-ui-css",
  "nanatype-model",
  "nanatype-pkg",
+ "nanatype-style",
  "oxc_allocator",
  "oxc_ast",
  "oxc_parser",

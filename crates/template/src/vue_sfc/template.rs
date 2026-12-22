@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use nanatype_model::ParamValue;
+use nanatype_style::PartRole;
 
 use crate::bindings::TextPart;
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
@@ -12,7 +13,9 @@ use crate::style::TextAlign;
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
     KitPropValue, ListDirection, LogFeedKind, MAX_CONDITION_DEPTH, NodeLayout, RevealBindingMode,
-    SizeSpec, TemplateNode, TemplateNodeKind, TemplateSpec, TextTemplate, ValueFormatter,
+    SizeSpec, TemplateNode, TemplateNodeKind, TemplatePartBinding, TemplatePartExport,
+    TemplatePartKind, TemplatePartPresence, TemplateSpec, TextTemplate, ValueFormatter,
+    roles_for_kind, shared_part_is_repeatable, shared_template_part, validate_template_part_name,
 };
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,
@@ -51,6 +54,30 @@ struct LoopAlias {
     index_var: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PartBranch {
+    group: u32,
+    branch: u32,
+}
+
+#[derive(Debug, Clone)]
+struct PendingTemplatePart {
+    name: String,
+    path: Vec<NodeStep>,
+    kind: TemplatePartKind,
+    role: PartRole,
+    conditional: bool,
+    repeatable: bool,
+    branches: Vec<PartBranch>,
+    offset: usize,
+}
+
+#[derive(Debug, Clone)]
+struct StaticPartAttribute {
+    name: String,
+    offset: usize,
+}
+
 struct CompileCtx<'a> {
     full_source: &'a str,
     map: &'a SourceMap,
@@ -58,12 +85,23 @@ struct CompileCtx<'a> {
     styles: &'a StyleSheet,
     sites: Vec<ParamSite>,
     diags: Vec<SkinDiagnostic>,
+    part_occurrences: Vec<PendingTemplatePart>,
+    part_repeat_depth: usize,
+    part_conditional_depth: usize,
+    part_branches: Vec<PartBranch>,
+    next_part_branch_group: u32,
 }
 
 impl<'a> CompileCtx<'a> {
     fn error(&mut self, offset: usize, field: impl Into<String>, msg: impl Into<String>) {
         self.diags
             .push(self.map.error(self.full_source, offset, field, msg));
+    }
+
+    fn allocate_part_branch_group(&mut self) -> u32 {
+        let group = self.next_part_branch_group;
+        self.next_part_branch_group += 1;
+        group
     }
 
     fn record_param_site(
@@ -117,7 +155,22 @@ pub fn compile_template(
         styles,
         sites: Vec::new(),
         diags: Vec::new(),
+        part_occurrences: Vec::new(),
+        part_repeat_depth: 0,
+        part_conditional_depth: 0,
+        part_branches: Vec::new(),
+        next_part_branch_group: 0,
     };
+
+    for attr in &block.attrs {
+        if attr.name == "part" || is_bound_part_attribute(&attr.name) {
+            ctx.error(
+                attr.offset,
+                "template.part",
+                "`part` must be declared on a concrete node inside `<template>`, not on the SFC block itself",
+            );
+        }
+    }
 
     let raw_nodes = parse_html_nodes(&block.content, block.content_offset, &mut ctx);
     if !ctx.diags.is_empty() {
@@ -125,6 +178,7 @@ pub fn compile_template(
     }
 
     let root_path = vec![NodeStep::Root];
+    let parts_before_root = ctx.part_occurrences.len();
     let diags_before = ctx.diags.len();
     let compiled_roots = compile_sibling_list(&raw_nodes, None, &root_path, false, &mut ctx);
 
@@ -148,6 +202,7 @@ pub fn compile_template(
             // Multiple root nodes: re-compile under a Column root so NodeStep paths stay exact,
             // discarding the first pass's ParamSites and diagnostics to avoid duplicates.
             ctx.sites.clear();
+            ctx.part_occurrences.truncate(parts_before_root);
             ctx.diags.truncate(diags_before);
             let children = compile_sibling_list(&raw_nodes, None, &root_path, true, &mut ctx);
             TemplateNode {
@@ -168,6 +223,7 @@ pub fn compile_template(
         }
     };
 
+    let parts = finalize_template_parts(&mut ctx);
     if ctx
         .diags
         .iter()
@@ -189,6 +245,7 @@ pub fn compile_template(
         param_groups: script.param_groups.clone(),
         presets: script.presets.clone(),
         root,
+        parts,
         used_components: Vec::new(),
         used_namespaces: Vec::new(),
         used_state_keys: Vec::new(),
@@ -383,6 +440,7 @@ fn compile_sibling_list(
 ) -> Vec<TemplateNode> {
     let mut out = Vec::new();
     let mut active_if_branches: Vec<Condition> = Vec::new();
+    let mut current_if_group: Option<(u32, u32)> = None;
 
     for raw in nodes {
         let mut child_path = parent_path.to_vec();
@@ -393,6 +451,7 @@ fn compile_sibling_list(
         match raw {
             RawNode::Text { text, offset } => {
                 active_if_branches.clear();
+                current_if_group = None;
                 let tmpl = parse_mustache_text(text.trim(), loop_alias, *offset, ctx);
                 out.push(TemplateNode {
                     id: None,
@@ -415,6 +474,11 @@ fn compile_sibling_list(
                 children,
                 offset,
             } => {
+                reject_dynamic_part_bindings(attrs, ctx);
+                if tag == "template" {
+                    reject_part_on_fragment(attrs, *offset, ctx);
+                }
+
                 let v_if = find_attr(attrs, "v-if");
                 let v_else_if = find_attr(attrs, "v-else-if");
                 let v_else = find_attr(attrs, "v-else");
@@ -435,12 +499,15 @@ fn compile_sibling_list(
                     let expr = attr.value.as_deref().unwrap_or("");
                     let cond = parse_condition_expr(expr, loop_alias, attr.value_offset, ctx);
                     active_if_branches.clear();
+                    let group = ctx.allocate_part_branch_group();
+                    current_if_group = Some((group, 0));
                     if let Some(c) = &cond {
                         active_if_branches.push(c.clone());
                     }
                     cond
                 } else if let Some(attr) = v_else_if {
                     if active_if_branches.is_empty() {
+                        current_if_group = None;
                         ctx.error(
                             attr.offset,
                             "template.directive",
@@ -448,6 +515,12 @@ fn compile_sibling_list(
                         );
                         None
                     } else {
+                        let group = match current_if_group {
+                            Some((group, _)) => group,
+                            None => ctx.allocate_part_branch_group(),
+                        };
+                        let branch = current_if_group.map_or(0, |(_, branch)| branch + 1);
+                        current_if_group = Some((group, branch));
                         let expr = attr.value.as_deref().unwrap_or("");
                         let cond = parse_condition_expr(expr, loop_alias, attr.value_offset, ctx);
                         let negated_prev = negate_branches(&active_if_branches);
@@ -460,6 +533,7 @@ fn compile_sibling_list(
                     }
                 } else if let Some(attr) = v_else {
                     if active_if_branches.is_empty() {
+                        current_if_group = None;
                         ctx.error(
                             attr.offset,
                             "template.directive",
@@ -467,14 +541,31 @@ fn compile_sibling_list(
                         );
                         None
                     } else {
+                        let group = match current_if_group {
+                            Some((group, _)) => group,
+                            None => ctx.allocate_part_branch_group(),
+                        };
+                        let branch = current_if_group.map_or(0, |(_, branch)| branch + 1);
+                        current_if_group = Some((group, branch));
                         let negated_prev = negate_branches(&active_if_branches);
                         active_if_branches.clear();
                         Some(negated_prev)
                     }
                 } else {
                     active_if_branches.clear();
+                    current_if_group = None;
                     None
                 };
+
+                let part_branch =
+                    current_if_group.map(|(group, branch)| PartBranch { group, branch });
+                let conditional = when.is_some();
+                if let Some(branch) = part_branch {
+                    ctx.part_branches.push(branch);
+                }
+                if conditional {
+                    ctx.part_conditional_depth += 1;
+                }
 
                 // `<template v-if="...">` / `<template v-for="...">` transparent fragment
                 if tag == "template" && find_attr(attrs, "v-for").is_none() {
@@ -484,6 +575,12 @@ fn compile_sibling_list(
                             "template.slot",
                             "`<template #slot>` is only allowed as a direct child of a `<Nana*>` Skin Kit component",
                         );
+                        if conditional {
+                            ctx.part_conditional_depth -= 1;
+                        }
+                        if part_branch.is_some() {
+                            ctx.part_branches.pop();
+                        }
                         continue;
                     }
                     let expanded = compile_sibling_list(
@@ -512,6 +609,12 @@ fn compile_sibling_list(
                             },
                         });
                     }
+                    if conditional {
+                        ctx.part_conditional_depth -= 1;
+                    }
+                    if part_branch.is_some() {
+                        ctx.part_branches.pop();
+                    }
                     continue;
                 }
 
@@ -525,6 +628,12 @@ fn compile_sibling_list(
                     &child_path,
                     ctx,
                 );
+                if conditional {
+                    ctx.part_conditional_depth -= 1;
+                }
+                if part_branch.is_some() {
+                    ctx.part_branches.pop();
+                }
                 out.push(node);
             }
         }
@@ -632,6 +741,7 @@ fn compile_element(
             .cloned()
             .collect();
 
+        ctx.part_repeat_depth += 1;
         let item_node = if tag == "template" {
             let expanded =
                 compile_sibling_list(children, Some(&alias), &item_path, children.len() > 1, ctx);
@@ -662,6 +772,7 @@ fn compile_element(
                 ctx,
             )
         };
+        ctx.part_repeat_depth -= 1;
 
         let mut list_layout = NodeLayout::default();
         if let Some(w) = style.width {
@@ -731,9 +842,16 @@ fn compile_concrete_element(
     let mut layout = NodeLayout::default();
     style.apply_to_layout(&mut layout);
     apply_layout_attrs(attrs, &mut layout, node_path, loop_alias, ctx);
+    let declared_part = parse_part_attribute(attrs, ctx);
 
     // 1. Check 12 Skin Kit v1 components
     if let Some(component) = KitComponent::from_tag(tag) {
+        record_template_part(
+            declared_part,
+            Some(TemplatePartKind::ComponentRoot),
+            node_path,
+            ctx,
+        );
         return compile_kit_component(
             component, id, when, layout, attrs, children, loop_alias, node_path, ctx,
         );
@@ -769,6 +887,18 @@ fn compile_concrete_element(
     } else {
         tag_lower.as_str()
     };
+
+    let part_kind = match effective_tag {
+        "row" | "col" | "column" | "marquee" | "spacer" => Some(TemplatePartKind::Layout),
+        "box" => Some(TemplatePartKind::Surface),
+        "text" | "span" | "p" | "richtext" | "rich-text" | "richtextreveal"
+        | "rich-text-reveal" | "rich_text_reveal" => Some(TemplatePartKind::Text),
+        "image" | "img" => Some(TemplatePartKind::Media),
+        "displaytrack" | "display-track" | "display_track" | "logfeed" | "log-feed"
+        | "log_feed" => Some(TemplatePartKind::HostRoot),
+        _ => None,
+    };
+    record_template_part(declared_part, part_kind, node_path, ctx);
 
     match effective_tag {
         "row" => {
@@ -1226,6 +1356,7 @@ fn compile_kit_component(
             if matches!(
                 bound_name,
                 "key"
+                    | "part"
                     | "variant"
                     | "density"
                     | "width"
@@ -1251,6 +1382,7 @@ fn compile_kit_component(
         if matches!(
             a.name.as_str(),
             "id" | "class"
+                | "part"
                 | "variant"
                 | "density"
                 | "v-if"
@@ -1291,6 +1423,10 @@ fn compile_kit_component(
             offset: child_offset,
         } = child
         {
+            if tag == "template" || tag == "slot" {
+                reject_dynamic_part_bindings(child_attrs, ctx);
+                reject_part_on_fragment(child_attrs, *child_offset, ctx);
+            }
             if tag == "template"
                 && let Some(slot_name) = find_slot_name(child_attrs)
             {
@@ -1383,6 +1519,7 @@ fn compile_slot_children(
     // we want NodeStep::KitSlot { slot, index }. We can record sites against KitSlot cleanly by
     // passing a path that swaps Child -> KitSlot or handling each node with its exact slot index.
     let before_len = ctx.sites.len();
+    let before_parts = ctx.part_occurrences.len();
     let base_depth = parent_path.len();
     let compiled = compile_sibling_list(nodes, loop_alias, parent_path, true, ctx);
     for site in &mut ctx.sites[before_len..] {
@@ -1393,7 +1530,237 @@ fn compile_slot_children(
             };
         }
     }
+    for part in &mut ctx.part_occurrences[before_parts..] {
+        if let Some(NodeStep::Child(idx)) = part.path.get(base_depth).cloned() {
+            part.path[base_depth] = NodeStep::KitSlot {
+                slot: slot_name.to_owned(),
+                index: start_idx + idx,
+            };
+        }
+    }
     compiled
+}
+
+fn is_bound_part_attribute(name: &str) -> bool {
+    let rest = name
+        .strip_prefix(':')
+        .or_else(|| name.strip_prefix("v-bind:"));
+    rest.and_then(|rest| rest.split('.').next())
+        .is_some_and(|name| name == "part" || name == "[part]")
+}
+
+fn reject_dynamic_part_bindings(attrs: &[RawAttr], ctx: &mut CompileCtx<'_>) {
+    for attr in attrs {
+        if is_bound_part_attribute(&attr.name) {
+            ctx.error(
+                attr.offset,
+                "template.part",
+                "`part` must be a static literal string; dynamic bindings are not supported",
+            );
+        }
+    }
+}
+
+fn reject_part_on_fragment(attrs: &[RawAttr], offset: usize, ctx: &mut CompileCtx<'_>) {
+    if find_attr(attrs, "part").is_some() {
+        ctx.error(
+            offset,
+            "template.part",
+            "`part` must be declared on a concrete template node, not a `<template>` or `<slot>` fragment",
+        );
+    }
+}
+
+fn parse_part_attribute(
+    attrs: &[RawAttr],
+    ctx: &mut CompileCtx<'_>,
+) -> Option<StaticPartAttribute> {
+    let mut declared: Option<StaticPartAttribute> = None;
+    for attr in attrs {
+        if attr.name != "part" {
+            continue;
+        }
+        if declared.is_some() {
+            ctx.error(
+                attr.offset,
+                "template.part",
+                "an element may declare only one `part` attribute",
+            );
+            continue;
+        }
+        let Some(value) = attr.value.as_deref() else {
+            ctx.error(
+                attr.offset,
+                "template.part",
+                "`part` requires a static lowercase kebab-case name",
+            );
+            continue;
+        };
+        if let Err(error) = validate_template_part_name(value) {
+            ctx.error(attr.offset, "template.part", error.to_string());
+            continue;
+        }
+        declared = Some(StaticPartAttribute {
+            name: value.to_owned(),
+            offset: attr.offset,
+        });
+    }
+    declared
+}
+
+fn record_template_part(
+    declared: Option<StaticPartAttribute>,
+    kind: Option<TemplatePartKind>,
+    node_path: &[NodeStep],
+    ctx: &mut CompileCtx<'_>,
+) {
+    let Some(declared) = declared else {
+        return;
+    };
+    let Some(kind) = kind else {
+        return;
+    };
+    let role = match roles_for_kind(&declared.name, kind) {
+        Ok(role) => role,
+        Err(error) => {
+            ctx.error(declared.offset, "template.part", error.to_string());
+            return;
+        }
+    };
+    ctx.part_occurrences.push(PendingTemplatePart {
+        name: declared.name,
+        path: node_path.to_vec(),
+        kind,
+        role,
+        conditional: ctx.part_conditional_depth > 0,
+        repeatable: ctx.part_repeat_depth > 0,
+        branches: ctx.part_branches.clone(),
+        offset: declared.offset,
+    });
+}
+
+struct CollectedTemplatePart {
+    export: TemplatePartExport,
+    role: PartRole,
+    branches: Vec<PartBranch>,
+}
+
+fn mutually_exclusive(left: &[PartBranch], right: &[PartBranch]) -> bool {
+    left.iter().any(|left| {
+        right
+            .iter()
+            .any(|right| left.group == right.group && left.branch != right.branch)
+    })
+}
+
+fn finalize_template_parts(ctx: &mut CompileCtx<'_>) -> Vec<TemplatePartExport> {
+    let mut collected: Vec<CollectedTemplatePart> = Vec::new();
+    for occurrence in std::mem::take(&mut ctx.part_occurrences) {
+        let repeatable = occurrence.repeatable || shared_part_is_repeatable(&occurrence.name);
+        let mut added = false;
+        for existing in &mut collected {
+            if existing.export.name != occurrence.name {
+                continue;
+            }
+            added = true;
+            if existing.role != occurrence.role {
+                ctx.error(
+                    occurrence.offset,
+                    "template.part",
+                    format!(
+                        "template part `{}` resolves to incompatible roles {:?} and {:?}",
+                        occurrence.name, existing.role, occurrence.role
+                    ),
+                );
+                break;
+            }
+            if shared_template_part(&occurrence.name).is_none()
+                && existing
+                    .export
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.kind != occurrence.kind)
+            {
+                ctx.error(
+                    occurrence.offset,
+                    "template.part",
+                    format!(
+                        "template part `{}` binds incompatible node kinds across branches",
+                        occurrence.name
+                    ),
+                );
+                break;
+            }
+            let exclusive = mutually_exclusive(&existing.branches, &occurrence.branches);
+            if !exclusive && !repeatable && !existing.export.repeatable {
+                ctx.error(
+                    occurrence.offset,
+                    "template.part",
+                    format!(
+                        "template part `{}` is declared more than once in the same rendered branch",
+                        occurrence.name
+                    ),
+                );
+                break;
+            }
+            if !existing
+                .export
+                .bindings
+                .iter()
+                .any(|binding| binding.path == occurrence.path && binding.kind == occurrence.kind)
+            {
+                existing.export.bindings.push(TemplatePartBinding {
+                    path: occurrence.path.clone(),
+                    kind: occurrence.kind,
+                });
+            }
+            existing.export.repeatable |= repeatable;
+            if existing.export.repeatable {
+                existing.export.presence = TemplatePartPresence::Optional;
+            } else if occurrence.conditional || exclusive {
+                existing.export.presence = TemplatePartPresence::Conditional;
+            }
+            existing
+                .branches
+                .extend(occurrence.branches.iter().copied());
+            break;
+        }
+        if added {
+            continue;
+        }
+        if collected.len() >= crate::template::MAX_TEMPLATE_PARTS {
+            ctx.error(
+                occurrence.offset,
+                "template.part",
+                format!(
+                    "template exports more than {} parts",
+                    crate::template::MAX_TEMPLATE_PARTS
+                ),
+            );
+            continue;
+        }
+        let presence = if repeatable {
+            TemplatePartPresence::Optional
+        } else if occurrence.conditional {
+            TemplatePartPresence::Conditional
+        } else {
+            TemplatePartPresence::Required
+        };
+        collected.push(CollectedTemplatePart {
+            export: TemplatePartExport {
+                name: occurrence.name,
+                presence,
+                repeatable,
+                bindings: vec![TemplatePartBinding {
+                    path: occurrence.path,
+                    kind: occurrence.kind,
+                }],
+            },
+            role: occurrence.role,
+            branches: occurrence.branches,
+        });
+    }
+    collected.into_iter().map(|part| part.export).collect()
 }
 
 fn parse_kit_bound_prop(

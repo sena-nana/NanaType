@@ -1,0 +1,317 @@
+/* echo_void: palette, spacing, radii and host font-role handles */
+:root {
+  --accent: #888888;
+  --surface: #ffffff;
+  --surface-alt: #fafbfd;
+  --surface-subtle: #f1f1f1;
+  --border: #cbe0ef;
+  --text: #202124;
+  --text-muted: #888888;
+  --text-on-accent: #0f1014;
+}
+
+nana-badge[part="surface"] {
+  background-color: #90909022;
+  border-color: var(--border);
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36), text-color(var(--text)), text-size(16px));
+  padding: 3px 8px 3px 8px;
+}
+
+nana-badge {
+  padding: 3px 8px 3px 8px;
+  gap: 4px;
+}
+
+nana-badge[part="label"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #202124;
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-divider[part="surface"] {
+  background-color: var(--border);
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(center), size(8px 8px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.72), text-color(var(--text)), text-size(16px));
+  padding: 0px 0px 0px 0px;
+}
+
+nana-divider {
+  padding: 0px 0px 0px 0px;
+  gap: 8px;
+  min-height: 1px;
+}
+
+nana-dialogue[part="box"] {
+  border-color: #cbe0ef;
+}
+
+nana-dialogue[part="content"] {
+  padding: 52px 173px 44px 173px;
+}
+
+@media (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(anchor(bottom-left), offset(169px -8px), size(46px 22px), radius(0px), opacity(1), text("SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(228px -8px), size(48px 22px), radius(0px), opacity(1), text("LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(289px -8px), size(62px 22px), radius(0px), opacity(1), text("Q.SAVE"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(364px -8px), size(64px 22px), radius(0px), opacity(1), text("Q.LOAD"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(441px -8px), size(52px 22px), radius(0px), opacity(1), text("« ‹ › »"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(506px -8px), size(78px 22px), radius(0px), opacity(1), text("HISTORY"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+    -nt-decor: decor(anchor(bottom-left), offset(597px -8px), size(18px 22px), radius(0px), opacity(1), text("✕"), text-color(#73767c), text-size(18px), font(body), when(display), min-window(1000px 160px));
+  }
+}
+
+@media (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 24px 56px 72px 20px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="box"] {
+    background-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    -nt-material: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    padding-block: 4px;
+    padding-inline: 4px;
+    background-color: #00000000;
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    box-shadow: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="portrait"] {
+    position: absolute;
+    display: none;
+    width: 160px;
+    height: 200px;
+    bottom: 0px;
+    left: -80px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="continue"] {
+    font-size: 16px;
+    justify-self: flex-start;
+    transform: translate(12px, -8px);
+  }
+}
+
+nana-dialogue[data-single-line="true"][part="content"] {
+  padding: 8px 20px 8px 20px;
+}
+
+nana-dialogue[data-single-line="true"][part="box"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  margin: 0px 0px 0px 0px;
+  -nt-material: none;
+}
+
+nana-dialogue[data-single-line="true"][part="nameplate-surface"] {
+  background-color: #00000000;
+  border-color: #00000000;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+nana-dialogue[data-single-line="true"][part="portrait"] {
+  position: absolute;
+  display: none;
+  width: 160px;
+  height: 200px;
+  bottom: 0px;
+  left: -80px;
+}
+
+@media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 40px 16px 16px 16px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="box"] {
+    background-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    -nt-material: none;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    background-color: #00000000;
+    border-color: #00000000;
+    border-width: 0px;
+    border-style: solid;
+    border-radius: 0px;
+    box-shadow: none;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
+}
+
+@media (max-width: 240px) and (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 16px 48px 48px 12px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 16px 48px 24px 12px;
+  }
+}
+
+@media (max-width: 200px) and (max-height: 140px) {
+  nana-dialogue[data-single-line="false"][part="content"] {
+    padding: 12px 10px 12px 10px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    padding-block: 4px;
+    padding-inline: 10px;
+    background-color: #888888;
+    border-radius: 10px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
+    color: #ffffff;
+    font-size: 18px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="portrait"] {
+    position: absolute;
+    display: none;
+    width: 160px;
+    height: 200px;
+    bottom: 0px;
+    left: -80px;
+  }
+}
+
+nana-dialogue[part="body"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #202124;
+  font-size: 27px;
+  line-height: 1.4;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-dialogue[part="nameplate-surface"] {
+  padding-block: 0px;
+  padding-inline: 0px;
+}
+
+nana-dialogue[part="nameplate-text"] {
+  font-family: var(--font-name);
+  font-weight: 400;
+  color: #202124;
+  font-size: 27px;
+  line-height: 1;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-dialogue[part="continue"] {
+  color: #73767c;
+  align-self: flex-end;
+  justify-self: flex-end;
+  transform: translate(-14px, -8px);
+  -nt-motion: none;
+}
+
+nana-history[part="panel"] {
+  background-color: #00000000;
+  border-color: #cbe0ef;
+  border-width: 0px;
+  border-style: solid;
+  border-radius: 0px;
+  margin: 0px 0px 0px 0px;
+}
+
+nana-history[part="list"] {
+  padding: 12px 12px 12px 12px;
+  row-gap: 9px;
+}
+
+nana-history[part="bubble"] {
+  padding: 0px 0px 0px 0px;
+}
+
+nana-history[part="body"] {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: #000000;
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: 0px;
+  opacity: 1;
+}
+
+nana-history[part="time"] {
+  color: #888888;
+  font-size: 15px;
+}
+
+nana-history[part="avatar"] {
+  display: none;
+}
+
+nana-history[part="name-text"] {
+  font-size: 17px;
+  font-weight: 400;
+}
+
+nana-history[part="event-icon"] {
+  color: #888888;
+}
+
+nana-history[data-event="member"][part="bubble"] {
+  background-color: #888888;
+  border-radius: 2px;
+  padding: 8px 12px;
+}
+
+nana-history[data-event="member"][part="event-badge"] {
+  background-color: #ffffff;
+  border-radius: 2px;
+  color: #555555;
+}
+
+nana-history[data-event="member"][part="body"] {
+  color: #101620;
+}
+
+nana-history[data-event="member"][part="name-text"],
+nana-history[data-event="member"][part="event-icon"] {
+  color: #ffffff;
+}
+
+nana-history[data-event="super_chat"][part="bubble"] {
+  background-color: #ffffff;
+  border-color: #888888;
+  border-width: 1px;
+  border-radius: 2px;
+  padding: 8px 12px;
+}

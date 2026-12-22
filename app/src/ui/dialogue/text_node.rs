@@ -15,6 +15,7 @@ use nanatype_template::{TextAlign, TextShadowSpec as SkinShadow, TextStrokeSpec 
 use super::super::overflow;
 use super::super::rich::{Env, Look, RevealPlan, to_rich_with_palette};
 use super::super::scene::display_track::{Source, vertical_text};
+use super::super::scene::style_runtime::{StylePatch, rgba8};
 use super::super::surface::{self};
 use super::super::{Stage, c};
 use super::track::drawn_untracked_for;
@@ -61,7 +62,7 @@ pub(crate) fn skin_mask(
     ms: u64,
 ) -> Option<nana_ui_core::PresentationMask> {
     Some(nana_ui_core::PresentationMask {
-        material: super::super::materials::resolve(skin, name)?,
+        material: super::super::materials::resolve_host(skin, name)?,
         space: match scope {
             nanatype_skin::TransitionScope::Glyph => nana_ui_core::PresentationMaskSpace::Local,
             nanatype_skin::TransitionScope::Text => nana_ui_core::PresentationMaskSpace::Target,
@@ -196,6 +197,22 @@ impl Base {
             mention: self.mention.clone(),
             ink: self.ink.clone(),
         }
+    }
+
+    pub(crate) fn apply_css(&mut self, skin: &PreparedSkin, patch: &StylePatch) {
+        let layout = &patch.layout;
+        if let Some(color) = layout.paint_colors.color {
+            self.color = rgba8(color);
+        }
+        self.size = layout.font_size.unwrap_or(self.size);
+        self.line_height = patch.line_height(self.size).unwrap_or(self.line_height);
+        self.weight = layout.font_weight.unwrap_or(self.weight);
+        self.family = patch.font_family(skin).or_else(|| self.family.take());
+        self.letter_spacing = layout
+            .text_ext
+            .letter_spacing
+            .unwrap_or(self.letter_spacing);
+        self.align = patch.text_align().unwrap_or(self.align);
     }
 
     /// The node style every rich text of this look shares: size, family,

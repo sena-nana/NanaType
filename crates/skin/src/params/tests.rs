@@ -47,20 +47,30 @@ values = { fur = "#2b2730", ink = "#f5efe6" }
 foreground = "ink"
 background = "fur"
 min = 4.5
-[dialogue.box]
-color = { param = "fur" }
-[dialogue.text]
-color = { param = "ink" }
-size = { param = "size" }
-align = { param = "align" }
+[params.pace]
+type = "number"
+default = 50
+min = 10
+max = 200
+[mention]
+fill = { param = "fur" }
+[dialogue.reveal]
+base_ms = { param = "pace" }
 [shaders.art]
 animated = false
 source = "art.wgsl"
 bindings = [["round", "tail", 3, "align"], "fur"]
-[[dialogue.shader_effects]]
-shader = "art"
-target = "artwork"
 "##;
+
+const CSS: &str = r#"
+nana-dialogue[part="box"] { background-color: var(--param-fur); }
+nana-dialogue[part="body"] {
+  color: var(--param-ink);
+  font-size: calc(var(--param-size) * 1px);
+  text-align: var(--param-align);
+}
+nana-dialogue[part="decor"] { -nt-shader: effect("art") artwork; }
+"#;
 
 fn load_str(manifest: &str) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
     let dir = tempfile::tempdir().unwrap();
@@ -82,6 +92,12 @@ fn load_str(manifest: &str) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
     );
     std::fs::write(dir.path().join(PACKAGE_MANIFEST), pkg).unwrap();
     std::fs::write(dir.path().join(MANIFEST), manifest).unwrap();
+    let css = if manifest.contains("[shaders.art]") {
+        CSS
+    } else {
+        ""
+    };
+    std::fs::write(dir.path().join(SKIN_STYLE_FILE), css).unwrap();
     std::fs::write(dir.path().join("art.wgsl"), SHADER).unwrap();
     let files: Arc<dyn SkinFiles> = Arc::new(DirFiles::new(dir.path()));
     let out = load(files, SkinOrigin::Directory(dir.path().into()), &(), APP);
@@ -118,7 +134,7 @@ fn defaults_fill_placeholders_and_values_resolve_without_recompiling() {
     let skin = &loaded.skin;
     assert_eq!(skin.dialogue.box_.color, Rgba8::rgb(0xff, 0xf7, 0xec));
     assert_eq!(skin.dialogue.text.size, 28.0);
-    assert_eq!(skin.param_sites.len(), 4);
+    assert_eq!(skin.param_sites.len(), 2);
     assert_eq!(skin.param_values.get("tail"), Some(&Resolved::Bool(true)));
 
     let (resolved, warnings) = resolve_params(
@@ -238,7 +254,7 @@ fn schema_rules_are_enforced() {
 fn placeholders_cannot_reach_files_or_mismatch_their_field() {
     for (patch, expect) in [
         (
-            "[dialogue.box.frame]\nimage={ param = 'ink' }",
+            "[dialogue.continue]\nimage={ param = 'ink' }",
             "cannot set files",
         ),
         (
@@ -250,21 +266,18 @@ fn placeholders_cannot_reach_files_or_mismatch_their_field() {
             "cannot set files",
         ),
         (
-            "[dialogue.nameplate]\ncolor={ param = 'tail' }",
+            "[dialogue.nameplate.typography]\ninitial_color={ param = 'tail' }",
             "expected a string",
         ),
         (
-            "[dialogue.nameplate]\ncolor={ param = 'missing' }",
+            "[dialogue.nameplate.typography]\ninitial_color={ param = 'missing' }",
             "not a declared param",
         ),
         (
-            "[dialogue.nameplate]\ncolor={ param = 'ink', x = 1 }",
+            "[dialogue.nameplate.typography]\ninitial_color={ param = 'ink', x = 1 }",
             "whole value",
         ),
-        (
-            "[dialogue.reveal]\nbase_ms={ param = 'round' }",
-            "whole number",
-        ),
+        ("[history]\nentrance_ms={ param = 'round' }", "whole number"),
     ] {
         let errors = errors_of(&format!("{BASE}\n{patch}\n"));
         assert!(
@@ -277,31 +290,17 @@ fn placeholders_cannot_reach_files_or_mismatch_their_field() {
 #[test]
 fn every_value_a_param_can_take_is_validated_where_it_lands() {
     // A whole-number field takes a whole-number param.
-    let ok = load_str(&format!(
-        "{BASE}\n[params.ms]\ndefault=50\nmin=10\nmax=200\n[dialogue.reveal]\nbase_ms={{ param = 'ms' }}\n"
-    ))
-    .unwrap();
-    let (fast, _) = resolve_params(&ok.skin, &values(&[("ms", ParamValue::Number(10.0))]), APP);
+    let ok = load_str(BASE).unwrap();
+    let (fast, _) = resolve_params(
+        &ok.skin,
+        &values(&[("pace", ParamValue::Number(10.0))]),
+        APP,
+    );
     assert_eq!(fast.dialogue.reveal.base_ms, 10);
-    // Text bound to decor text must fit its 8-character limit.
-    let decor = "[[dialogue.decor]]\nsize=[20,20]\ntext={ param = 'sign' }\n";
-    let errors = errors_of(&format!(
-        "{BASE}\n[params.sign]\ntype='text'\ndefault='喵'\nmax_len=12\n{decor}"
-    ));
+    // A param whose range leaves the field's limits is refused.
+    let errors = errors_of(&BASE.replace("min = 10\n", "min = 0\n"));
     assert!(
-        errors.iter().any(|e| e.contains("params.sign")),
-        "{errors:?}"
-    );
-    assert!(
-        load_str(&format!(
-            "{BASE}\n[params.sign]\ntype='text'\ndefault='喵'\nmax_len=4\n{decor}"
-        ))
-        .is_ok()
-    );
-    // A size param whose range leaves the field's limits is refused.
-    let errors = errors_of(&BASE.replace("max = 40", "max = 500"));
-    assert!(
-        errors.iter().any(|e| e.contains("params.size = 500")),
+        errors.iter().any(|e| e.contains("params.pace = 0")),
         "{errors:?}"
     );
 }
@@ -422,16 +421,20 @@ fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
     let registry = SkinRegistry::new(None, APP);
     for entry in registry.entries() {
         let prepared = registry.load(&entry.id).unwrap().skin;
-        let restored: Skin = toml::Value::try_from(&prepared.skin)
-            .unwrap()
-            .try_into()
-            .unwrap();
-        assert_eq!(restored, prepared.skin, "{}", entry.id);
+        let manifest = toml::Value::try_from(&prepared.skin).unwrap();
+        let restored: Skin = manifest.clone().try_into().unwrap();
+        // The look is the stylesheet's; the manifest neither writes nor reads it.
+        assert_eq!(
+            toml::Value::try_from(&restored).unwrap(),
+            manifest,
+            "{}",
+            entry.id
+        );
     }
 }
 
 #[test]
-fn design_system_and_component_params_patch_updates_skin_kit_provided_components() {
+fn design_system_params_reach_the_palette() {
     let manifest = r##"
 [meta]
 id = "user.ds_patch"
@@ -439,12 +442,6 @@ id = "user.ds_patch"
 [params.accent_color]
 type = "color"
 default = "#112233"
-
-[params.badge_radius]
-type = "number"
-default = 6
-min = 0
-max = 32
 
 [design_system.palette]
 background = "#101216"
@@ -454,13 +451,6 @@ muted = "#94a3b8"
 accent = { param = "accent_color" }
 accent_soft = "#334155"
 border = "#334155"
-
-[skin.kit]
-kit_version = 1
-imports = ["nanatype.halo"]
-
-[components.nana_badge.surface]
-radius = { param = "badge_radius" }
 "##;
     let loaded = load_str(manifest).expect("schema 4 params manifest loads");
     let skin = &loaded.skin;
@@ -468,30 +458,12 @@ radius = { param = "badge_radius" }
         skin.effective_design_system().palette.accent,
         Rgba8::rgb(0x11, 0x22, 0x33)
     );
-    assert_eq!(
-        skin.provided_components[&KitComponent::NanaBadge]
-            .surface
-            .radius,
-        6.0
-    );
 
-    let (resolved, warnings) = resolve_params(
-        skin,
-        &values(&[
-            ("accent_color", text("#336699")),
-            ("badge_radius", ParamValue::Number(14.0)),
-        ]),
-        APP,
-    );
+    let (resolved, warnings) =
+        resolve_params(skin, &values(&[("accent_color", text("#336699"))]), APP);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         resolved.effective_design_system().palette.accent,
         Rgba8::rgb(0x33, 0x66, 0x99)
-    );
-    assert_eq!(
-        resolved.provided_components[&KitComponent::NanaBadge]
-            .surface
-            .radius,
-        14.0
     );
 }

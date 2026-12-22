@@ -1,584 +1,98 @@
-//! Skin Kit v1 contract, base-kit resolution, and compatibility validation.
-//!
-//! Skin Kit v1 defines the 12 medium-granularity UI components (`NanaFrame`
-//! through `NanaCanvas`), density/variant patching, `[skin.kit]` imports, and
-//! `[components.<snake_case_name>]` overrides in `skin.toml`.
-//!
-//! A skin ONLY provides a component when it explicitly defines
-//! `[components.<name>]`, explicitly names it in `[skin.kit].import`, or
-//! inherits it from a parent skin (`meta.base`). Missing components are NEVER
-//! silently populated onto a skin.
+//! Which Skin Kit components a skin provides, and whether a template can use it.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use toml::{Table, Value};
-
-use crate::load::{BaseResolver, SkinDiagnostic, load_for_kit_import};
 use crate::prepared::PreparedSkin;
-use nanatype_template::skin_kit::*;
+use nanatype_template::{KitComponent, SkinTemplateCompat};
 
-const MAX_IMPORT_DEPTH: usize = 8;
+/// The Skin Kit components the skin's stylesheet, or an ancestor's, has a rule
+/// for.
+pub fn provided_components(skin: &PreparedSkin) -> Vec<KitComponent> {
+    let compiled = skin.compiled_style();
+    KitComponent::ALL
+        .into_iter()
+        .filter(|component| {
+            skin.part_registry
+                .contract_id_by_tag(component.css_tag_name())
+                .is_some_and(|contract| compiled.has_rules_for_contract(contract))
+        })
+        .collect()
+}
 
 /// Strictly verify whether `skin` satisfies all Skin Kit components used by a template.
 ///
-/// Enforces strict zero-fallback compatibility: any used component missing from
-/// `skin.provided_components` sets `compatible = false`.
+/// A used component without a rule in the skin's stylesheet makes the pair
+/// incompatible.
 pub fn check_skin_template_compat(
     skin: &PreparedSkin,
     used_components: &[KitComponent],
 ) -> SkinTemplateCompat {
-    check_kit_compatibility(
-        skin.skin_kit.as_ref().map(|c| c.version),
-        &skin.provided_components,
-        used_components,
-    )
-}
-
-/// Extract and validate `[skin.kit]` from a raw manifest table.
-pub(crate) fn extract_skin_kit_table(
-    merged: &Table,
-    out: &mut Vec<SkinDiagnostic>,
-) -> Option<SkinKitConfig> {
-    let skin_val = merged.get("skin")?;
-    let Value::Table(skin_tbl) = skin_val else {
-        out.push(SkinDiagnostic::error("skin", "`[skin]` must be a table"));
-        return None;
+    let provided = provided_components(skin);
+    let mut compat = SkinTemplateCompat {
+        compatible: true,
+        ..SkinTemplateCompat::default()
     };
-    let kit_val = skin_tbl.get("kit")?;
-    let Value::Table(kit_tbl) = kit_val else {
-        out.push(SkinDiagnostic::error(
-            "skin.kit",
-            "`[skin.kit]` must be a table",
+    for &component in used_components {
+        if !provided.contains(&component) && !compat.missing_components.contains(&component) {
+            compat.compatible = false;
+            compat.missing_components.push(component);
+        }
+    }
+    if !compat.missing_components.is_empty() {
+        compat.reasons.push(format!(
+            "stylesheet does not declare component(s): {}",
+            compat
+                .missing_components
+                .iter()
+                .map(|component| component.css_tag_name())
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
-        return None;
-    };
-    match Value::Table(kit_tbl.clone()).try_into::<SkinKitConfig>() {
-        Ok(cfg) => {
-            if cfg.version != SKIN_KIT_VERSION {
-                out.push(SkinDiagnostic::error(
-                    "skin.kit.version",
-                    format!(
-                        "unsupported skin kit version {} (expected {})",
-                        cfg.version, SKIN_KIT_VERSION
-                    ),
-                ));
-            }
-            Some(cfg)
-        }
-        Err(e) => {
-            out.push(SkinDiagnostic::error(
-                "skin.kit",
-                e.to_string().trim().to_owned(),
-            ));
-            None
-        }
     }
-}
-
-/// Validate `[components.*]` table keys early (rejecting unknown or non-snake_case
-/// component names, including removed `nana_dialogue` / `nana_log`).
-pub(crate) fn validate_components_keys(merged: &Table, out: &mut Vec<SkinDiagnostic>) {
-    let Some(val) = merged.get("components") else {
-        return;
-    };
-    let Value::Table(tbl) = val else {
-        out.push(SkinDiagnostic::error(
-            "components",
-            "`[components]` must be a table",
-        ));
-        return;
-    };
-    for (key, value) in tbl {
-        if KitComponent::from_snake_case(key).is_none() {
-            out.push(SkinDiagnostic::error(
-                format!("components.{key}"),
-                format!("unknown or non-snake_case Skin Kit component `{key}`"),
-            ));
-            continue;
-        }
-        if !value.is_table() {
-            out.push(SkinDiagnostic::error(
-                format!("components.{key}"),
-                format!("`[components.{key}]` must be a table"),
-            ));
-        }
-    }
-}
-
-/// Collect inherited `[skin.kit].import` components from ancestor layers and
-/// resolve any `import_from = "<skin_id>"` external skin components via the
-/// single main skin loader (zero duplicated shadow loader).
-pub(crate) fn resolve_kit_dependencies(
-    self_id: &str,
-    skin_kit: Option<&SkinKitConfig>,
-    chain: &[Table],
-    resolver: &dyn BaseResolver,
-    app_version: &str,
-    visited: &mut BTreeSet<String>,
-    out: &mut Vec<SkinDiagnostic>,
-) -> (Vec<KitComponent>, BTreeMap<KitComponent, KitComponentStyle>) {
-    let mut inherited_imports = Vec::new();
-    let mut external_imports = BTreeMap::new();
-    if !self_id.is_empty() {
-        visited.insert(self_id.to_owned());
-    }
-
-    // 1. Replay ancestor layers (root down to immediate parent) so inherited
-    //    `[skin.kit].import` declarations are preserved even if a child overrides
-    //    `[skin.kit].import`.
-    for ancestor in chain.iter().skip(1).rev() {
-        if let Some(cfg) = parse_skin_kit_lenient(ancestor) {
-            resolve_import_source(
-                &cfg,
-                resolver,
-                app_version,
-                visited,
-                &mut inherited_imports,
-                &mut external_imports,
-                out,
-                false,
-            );
-        }
-    }
-
-    // 2. Resolve this skin's own `[skin.kit]` external imports (if any).
-    if let Some(cfg) = skin_kit {
-        resolve_import_source(
-            cfg,
-            resolver,
-            app_version,
-            visited,
-            &mut Vec::new(),
-            &mut external_imports,
-            out,
-            true,
-        );
-    }
-
-    (inherited_imports, external_imports)
-}
-
-fn parse_skin_kit_lenient(table: &Table) -> Option<SkinKitConfig> {
-    let kit_val = table.get("skin")?.as_table()?.get("kit")?;
-    kit_val.clone().try_into::<SkinKitConfig>().ok()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_import_source(
-    cfg: &SkinKitConfig,
-    resolver: &dyn BaseResolver,
-    app_version: &str,
-    visited: &mut BTreeSet<String>,
-    inherited_out: &mut Vec<KitComponent>,
-    external_out: &mut BTreeMap<KitComponent, KitComponentStyle>,
-    out: &mut Vec<SkinDiagnostic>,
-    overwrite_existing: bool,
-) {
-    let source = cfg.import_from.as_deref().unwrap_or(BASE_KIT_SOURCE);
-    if cfg.import.is_empty() {
-        if source != BASE_KIT_SOURCE && resolver.base(source).is_none() {
-            out.push(SkinDiagnostic::error(
-                "skin.kit.import_from",
-                format!("skin `{source}` is not installed"),
-            ));
-        }
-        return;
-    }
-
-    if source == BASE_KIT_SOURCE {
-        for &comp in &cfg.import {
-            if !inherited_out.contains(&comp) {
-                inherited_out.push(comp);
-            }
-        }
-        return;
-    }
-
-    if visited.contains(source) || visited.len() >= MAX_IMPORT_DEPTH {
-        out.push(SkinDiagnostic::error(
-            "skin.kit.import_from",
-            format!("skin kit import cycle or depth > {MAX_IMPORT_DEPTH}: `{source}`"),
-        ));
-        return;
-    }
-    let Some((_, source_files)) = resolver.base(source) else {
-        out.push(SkinDiagnostic::error(
-            "skin.kit.import_from",
-            format!("skin `{source}` is not installed"),
-        ));
-        return;
-    };
-    visited.insert(source.to_owned());
-    let loaded = load_for_kit_import(source_files, resolver, app_version, visited);
-    visited.remove(source);
-
-    let source_components = match loaded {
-        Ok(skin) => skin.provided_components.clone(),
-        Err(errs) => {
-            out.extend(errs);
-            return;
-        }
-    };
-
-    for &comp in &cfg.import {
-        if let Some(style) = source_components.get(&comp) {
-            if !inherited_out.contains(&comp) {
-                inherited_out.push(comp);
-            }
-            if overwrite_existing || !external_out.contains_key(&comp) {
-                external_out.insert(comp, style.clone());
-            }
-        } else {
-            out.push(SkinDiagnostic::error(
-                "skin.kit.import",
-                format!(
-                    "skin `{source}` does not provide component `{}`",
-                    comp.snake_case_name()
-                ),
-            ));
-        }
-    }
+    compat
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::sync::Arc;
-
     use super::*;
-    use crate::load::{SkinOrigin, load};
-    use nanatype_pkg::MemoryFiles;
-    use nanatype_template::DesignSystem;
-
-    fn skin_files(id: &str, skin_toml: &'static [u8]) -> MemoryFiles {
-        let pkg = format!(
-            "format = 1\nschema = 6\nid = \"{id}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
-        );
-        let pkg_bytes: &'static [u8] = Box::leak(pkg.into_bytes().into_boxed_slice());
-        MemoryFiles::new(&[("package.toml", pkg_bytes), ("skin.toml", skin_toml)])
-    }
+    use crate::tests::{load_dir, write_skin};
 
     #[test]
-    fn skin_kit_explicit_imports_never_silently_populate_missing_components() {
-        let files = skin_files(
-            "user.kit_partial",
-            br#"
-[meta]
-schema = 6
-id = "user.kit_partial"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import = ["nana_card", "nana_badge"]
-
-[components.nana_card.surface]
-radius = 22
-"#,
+    fn a_skin_provides_what_its_stylesheet_and_its_ancestors_style() {
+        let tmp = tempfile::tempdir().unwrap();
+        let css = |text: &str| [("skin.ntcss", text.as_bytes().to_vec())];
+        write_skin(
+            tmp.path(),
+            "[meta]\nid='card-only'\n",
+            &css("nana-card[part=\"surface\"] { background: #123456; }"),
         );
-        let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        let skin = &loaded.skin;
-        assert_eq!(skin.provided_components.len(), 2);
-        assert!(
-            skin.provided_components
-                .contains_key(&KitComponent::NanaCard)
-        );
-        assert!(
-            skin.provided_components
-                .contains_key(&KitComponent::NanaBadge)
-        );
-        assert!(
-            !skin
-                .provided_components
-                .contains_key(&KitComponent::NanaAlert)
-        );
-        assert_eq!(
-            skin.provided_components[&KitComponent::NanaCard]
-                .surface
-                .radius,
-            22.0
-        );
-
-        let ok =
-            check_skin_template_compat(skin, &[KitComponent::NanaCard, KitComponent::NanaBadge]);
-        assert!(ok.compatible);
-        assert!(ok.missing_components.is_empty());
-
-        let fail =
-            check_skin_template_compat(skin, &[KitComponent::NanaCard, KitComponent::NanaAlert]);
-        assert!(!fail.compatible);
-        assert_eq!(fail.missing_components, vec![KitComponent::NanaAlert]);
-
-        let standalone = crate::load::standalone_manifest(skin).unwrap();
-        assert!(standalone.get("skin").and_then(|s| s.get("kit")).is_some());
-        assert!(
-            standalone
-                .get("components")
-                .and_then(|c| c.get("nana_card"))
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn skin_without_kit_config_loads_empty_provided_components_and_fails_strict_compat() {
-        let files = skin_files(
-            "user.no_kit",
-            br#"
-[meta]
-schema = 6
-id = "user.no_kit"
-version = "1.0.0"
-"#,
-        );
-        let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
-        assert!(loaded.skin.skin_kit.is_none());
-        assert!(loaded.skin.provided_components.is_empty());
-
-        let compat = check_skin_template_compat(&loaded.skin, &[KitComponent::NanaPanel]);
+        let skin = load_dir(tmp.path()).unwrap().skin;
+        assert_eq!(provided_components(&skin), [KitComponent::NanaCard]);
+        let compat =
+            check_skin_template_compat(&skin, &[KitComponent::NanaCard, KitComponent::NanaBadge]);
         assert!(!compat.compatible);
-        assert_eq!(compat.missing_components, vec![KitComponent::NanaPanel]);
-        assert!(compat.kit_version_mismatch.is_none());
-    }
+        assert_eq!(compat.missing_components, [KitComponent::NanaBadge]);
 
-    #[test]
-    fn skin_kit_rejects_bad_version_and_unknown_component() {
-        let bad_ver = skin_files(
-            "user.bad_kit_ver",
-            br#"
-[meta]
-schema = 6
-id = "user.bad_kit_ver"
-version = "1.0.0"
-
-[skin.kit]
-version = 2
-import = ["nana_card"]
-"#,
+        let parent = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load("nanatype.subtitle")
+            .unwrap()
+            .skin;
+        let mut expected = provided_components(&parent);
+        let added = KitComponent::ALL
+            .into_iter()
+            .find(|component| !expected.contains(component))
+            .expect("subtitle styles only some components");
+        write_skin(
+            tmp.path(),
+            "[meta]\nid='child'\nbase='nanatype.subtitle'\n",
+            &css(&format!(
+                "{}[part=\"root\"] {{ opacity: 0.5; }}",
+                added.css_tag_name()
+            )),
         );
-        let errs = load(Arc::new(bad_ver), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
-        assert!(errs.iter().any(|d| d.field == "skin.kit.version"));
-
-        let bad_comp = skin_files(
-            "user.bad_comp",
-            br#"
-[meta]
-schema = 6
-id = "user.bad_comp"
-version = "1.0.0"
-
-[components.nana_unknown]
-"#,
-        );
-        let errs = load(Arc::new(bad_comp), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
-        assert!(errs.iter().any(|d| d.field == "components.nana_unknown"));
-    }
-
-    #[test]
-    fn schema6_rejects_nana_dialogue_and_nana_log_in_imports_and_components() {
-        let bad_import = skin_files(
-            "user.bad_import",
-            br#"
-[meta]
-schema = 6
-id = "user.bad_import"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import = ["nana_card", "nana_dialogue"]
-"#,
-        );
-        assert!(load(Arc::new(bad_import), SkinOrigin::Builtin, &(), "0.1.0").is_err());
-
-        let bad_dlg = skin_files(
-            "user.bad_nana_dialogue",
-            br#"
-[meta]
-schema = 6
-id = "user.bad_nana_dialogue"
-version = "1.0.0"
-
-[components.nana_dialogue.surface]
-radius = 12
-"#,
-        );
-        let errs = load(Arc::new(bad_dlg), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
-        assert!(errs.iter().any(|d| d.field == "components.nana_dialogue"));
-
-        let bad_log = skin_files(
-            "user.bad_nana_log",
-            br#"
-[meta]
-schema = 6
-id = "user.bad_nana_log"
-version = "1.0.0"
-
-[components.nana_log.surface]
-radius = 12
-"#,
-        );
-        let errs = load(Arc::new(bad_log), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
-        assert!(errs.iter().any(|d| d.field == "components.nana_log"));
-    }
-
-    #[test]
-    fn compat_reports_kit_version_mismatch() {
-        let mut provided_components = BTreeMap::new();
-        provided_components.insert(
-            KitComponent::NanaCard,
-            resolve_base_kit_component(&DesignSystem::default(), KitComponent::NanaCard),
-        );
-        let skin = PreparedSkin {
-            skin: crate::Skin {
-                skin_kit: Some(SkinKitConfig {
-                    version: 99,
-                    import_from: None,
-                    import: vec![KitComponent::NanaCard],
-                }),
-                ..Default::default()
-            },
-            provided_components: Arc::new(provided_components),
-            ..Default::default()
-        };
-        let compat = check_skin_template_compat(&skin, &[KitComponent::NanaCard]);
-        assert!(!compat.compatible);
-        assert_eq!(compat.kit_version_mismatch, Some((99, SKIN_KIT_VERSION)));
-        assert!(compat.missing_components.is_empty());
-    }
-
-    struct MapResolver(BTreeMap<String, (Table, Arc<dyn crate::SkinFiles>)>);
-    impl BaseResolver for MapResolver {
-        fn base(&self, id: &str) -> Option<(Table, Arc<dyn crate::SkinFiles>)> {
-            self.0.get(id).cloned()
-        }
-    }
-
-    #[test]
-    fn child_skin_inherits_parent_provided_components_without_silent_extras() {
-        let parent_toml: &'static str = r#"
-[meta]
-schema = 6
-id = "user.parent_kit"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import = ["nana_card"]
-
-[components.nana_card.surface]
-radius = 18
-"#;
-        let child_toml: &'static str = r#"
-[meta]
-schema = 6
-id = "user.child_kit"
-base = "user.parent_kit"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import = ["nana_badge"]
-"#;
-        let parent_files: Arc<dyn crate::SkinFiles> =
-            Arc::new(skin_files("user.parent_kit", parent_toml.as_bytes()));
-        let parent_tbl: Table = parent_toml.parse().unwrap();
-        let resolver = MapResolver(BTreeMap::from([(
-            "user.parent_kit".into(),
-            (parent_tbl, parent_files),
-        )]));
-
-        let child_files = Arc::new(skin_files("user.child_kit", child_toml.as_bytes()));
-        let loaded = load(child_files, SkinOrigin::Builtin, &resolver, "0.1.0").unwrap();
-        let skin = &loaded.skin;
-
-        assert!(
-            skin.provided_components
-                .contains_key(&KitComponent::NanaCard)
-        );
-        assert!(
-            skin.provided_components
-                .contains_key(&KitComponent::NanaBadge)
-        );
-        assert!(
-            !skin
-                .provided_components
-                .contains_key(&KitComponent::NanaAlert)
-        );
-        assert_eq!(
-            skin.provided_components[&KitComponent::NanaCard]
-                .surface
-                .radius,
-            18.0
-        );
-    }
-
-    #[test]
-    fn import_from_external_skin_succeeds_and_rejects_missing_component() {
-        let source_toml: &'static str = r#"
-[meta]
-schema = 6
-id = "user.source_kit"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import = ["nana_alert"]
-
-[components.nana_alert.surface]
-radius = 14
-"#;
-        let ok_toml: &'static str = r#"
-[meta]
-schema = 6
-id = "user.consumer_ok"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import_from = "user.source_kit"
-import = ["nana_alert"]
-"#;
-        let missing_toml: &'static str = r#"
-[meta]
-schema = 6
-id = "user.consumer_missing"
-version = "1.0.0"
-
-[skin.kit]
-version = 1
-import_from = "user.source_kit"
-import = ["nana_card"]
-"#;
-        let source_files: Arc<dyn crate::SkinFiles> =
-            Arc::new(skin_files("user.source_kit", source_toml.as_bytes()));
-        let source_tbl: Table = source_toml.parse().unwrap();
-        let resolver = MapResolver(BTreeMap::from([(
-            "user.source_kit".into(),
-            (source_tbl, source_files),
-        )]));
-
-        let loaded = load(
-            Arc::new(skin_files("user.consumer_ok", ok_toml.as_bytes())),
-            SkinOrigin::Builtin,
-            &resolver,
-            "0.1.0",
-        )
-        .unwrap();
-        assert_eq!(
-            loaded.skin.provided_components[&KitComponent::NanaAlert]
-                .surface
-                .radius,
-            14.0
-        );
-
-        let errs = load(
-            Arc::new(skin_files("user.consumer_missing", missing_toml.as_bytes())),
-            SkinOrigin::Builtin,
-            &resolver,
-            "0.1.0",
-        )
-        .unwrap_err();
-        assert!(errs.iter().any(|d| d.field == "skin.kit.import"));
+        let child = load_dir(tmp.path()).unwrap().skin;
+        expected.push(added);
+        expected.sort();
+        let mut provided = provided_components(&child);
+        provided.sort();
+        assert_eq!(provided, expected);
     }
 }

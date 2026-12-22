@@ -181,25 +181,12 @@ impl App {
             p.palette.surface = None;
             p.palette.accent = None;
         }
-        let mut dialogue = TomlTable::new();
-        if let Some(c) = palette.surface {
-            let mut b = TomlTable::new();
-            b.insert("color".into(), c.to_hex().into());
-            dialogue.insert("box".into(), b.into());
-        }
-        if let Some(c) = palette.secondary {
-            let mut p = TomlTable::new();
-            p.insert("color".into(), c.to_hex().into());
-            dialogue.insert("nameplate".into(), p.into());
-        }
-        if !dialogue.is_empty() {
-            over.insert("dialogue".into(), dialogue.into());
-        }
-        if let Some(c) = palette.accent {
-            let mut ch = TomlTable::new();
-            ch.insert("accent".into(), c.to_hex().into());
-            over.insert("chrome".into(), ch.into());
-        }
+        let look = nanatype_skin::SkinLoweringOptions {
+            box_color: palette.surface,
+            name_color: palette.secondary,
+            accent: palette.accent,
+            ..Default::default()
+        };
         // Param values become the copy's defaults, so the copy carries the
         // look on its own and its profile starts without them.
         if let Some(p) = profile.as_mut().filter(|p| !p.params.is_empty()) {
@@ -216,7 +203,11 @@ impl App {
             }
             over.insert("params".into(), params.into());
         }
-        match self.appearance.registry.duplicate(base, &id, &name, &over) {
+        match self
+            .appearance
+            .registry
+            .duplicate(base, &id, &name, &over, &look)
+        {
             Ok(dir) => {
                 self.refresh_skin_rows();
                 let mut next = self.settings.clone();

@@ -34,6 +34,8 @@ pub(crate) mod speech;
 pub mod stage;
 pub mod state;
 pub mod surface;
+#[cfg(test)]
+mod test_skin;
 pub mod text_effects;
 pub mod tray_hint;
 pub mod twitch;

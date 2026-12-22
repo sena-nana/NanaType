@@ -15,7 +15,7 @@ A package can provide one capability or a valid combination. Every item in `capa
 | `["template"]` | Pure declarative scene template | `templates/*.vue`; only static macros, so zero Wasm |
 | `["template", "script"]` | Template with runtime interaction | `templates/*.vue`, with at least one runtime `<script setup>` |
 | `["resources"]` | Extra images, fonts, or data | At least one non-manifest resource; data also needs `[data.<id>]` |
-| `["skin"]` (add `template` or `script` when bundling templates) | Skin package, optionally with its own templates | `skin.toml` and styling assets |
+| `["skin"]` (add `template` or `script` when bundling templates) | Skin package, optionally with its own templates | `skin.ntcss`, optional functional `skin.toml`, and styling assets |
 | `["sounds"]` | Sound pack | `sounds.toml` and audio |
 
 The current format is `format = 1`, `schema = 4`. Legacy `.ntskin`, TOML templates, and Lua `main.lua` entries are not supported.

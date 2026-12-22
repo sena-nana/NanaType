@@ -2,10 +2,9 @@
 //! `HistoryTitle`, `HistoryEvents`, `HistoryAvatar`, etc.).
 
 use super::dialogue::{ReplySpec, TextSpec};
-use super::{
-    BorderStyleSpec, DecorSpec, Edges, NineSlice, Rgba8, ShapeSpec, TextStrokeSpec, ThemeColor,
-};
+use super::{Edges, NineSlice, Rgba8, ShapeSpec, TextStrokeSpec, ThemeColor};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// How history shows live-chat rows next to the streamer's own lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,115 +53,49 @@ pub enum EventPriceColor {
     Badge,
 }
 
-/// The pill around an event's amount (`¥30`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HistoryEventBadge {
-    pub color: ThemeColor,
-    pub text_color: ThemeColor,
-    pub radius: f32,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: f32,
-}
-
-impl Default for HistoryEventBadge {
-    fn default() -> Self {
-        Self {
-            color: ThemeColor::Accent,
-            text_color: ThemeColor::Rgba(Rgba8::rgb(255, 255, 255)),
-            radius: 999.0,
-            border_color: None,
-            border_width: 0.0,
-        }
-    }
-}
-
 /// How one kind of event row looks. A field left out falls back: from a
 /// kind's own table to `[history.event]`, and from there to the message row.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HistoryEventStyle {
     pub layout: Option<HistoryEventLayout>,
-    pub color: Option<ThemeColor>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub radius: Option<f32>,
-    /// Horizontal, vertical.
-    pub padding: Option<[f32; 2]>,
-    pub text_color: Option<ThemeColor>,
-    pub name_color: Option<ThemeColor>,
     /// A mark before the text.
     pub icon: Option<String>,
-    pub icon_color: Option<ThemeColor>,
     pub price_color: Option<EventPriceColor>,
     /// Opacity of the artwork behind the text.
     pub opacity: Option<f32>,
     /// Text size relative to the history text.
     pub text_scale: Option<f32>,
-    pub badge: Option<HistoryEventBadge>,
-    #[serde(flatten)]
-    pub shape: ShapeSpec,
+    /// Shows the amount as a pill (part `event-badge`).
+    pub badge: Option<bool>,
 }
 
 impl HistoryEventStyle {
-    /// Whether the row paints a surface of its own instead of the bubble's.
-    pub fn has_surface(&self) -> bool {
-        self.color.is_some()
-            || self.border_color.is_some()
-            || self.border_width.is_some()
-            || self.radius.is_some()
-            || self.shape != ShapeSpec::default()
-    }
-
-    /// `self` with the fields `over` sets replaced.
+    /// `over` on top of this style, one property at a time.
     fn overlaid(&self, over: &Self) -> Self {
-        let base = &self.shape;
-        let top = &over.shape;
         Self {
             layout: over.layout.or(self.layout),
-            color: over.color.or(self.color),
-            border_color: over.border_color.or(self.border_color),
-            border_width: over.border_width.or(self.border_width),
-            radius: over.radius.or(self.radius),
-            padding: over.padding.or(self.padding),
-            text_color: over.text_color.or(self.text_color),
-            name_color: over.name_color.or(self.name_color),
             icon: over.icon.clone().or_else(|| self.icon.clone()),
-            icon_color: over.icon_color.or(self.icon_color),
             price_color: over.price_color.or(self.price_color),
             opacity: over.opacity.or(self.opacity),
             text_scale: over.text_scale.or(self.text_scale),
-            badge: over.badge.clone().or_else(|| self.badge.clone()),
-            shape: ShapeSpec {
-                material: top.material.clone().or_else(|| base.material.clone()),
-                border_material: top
-                    .border_material
-                    .clone()
-                    .or_else(|| base.border_material.clone()),
-                contour: top.contour.or(base.contour),
-                // A kind that recolours its fill does not keep the gradient
-                // painted over the shared one.
-                gradient: top
-                    .gradient
-                    .clone()
-                    .or_else(|| base.gradient.clone().filter(|_| over.color.is_none())),
-                radii: top.radii.or(base.radii.filter(|_| over.radius.is_none())),
-                border_widths: top
-                    .border_widths
-                    .or(base.border_widths.filter(|_| over.border_width.is_none())),
-                border_style: if top.border_style == BorderStyleSpec::default() {
-                    base.border_style
-                } else {
-                    top.border_style
-                },
-                shadows: if top.shadows.is_empty() {
-                    base.shadows.clone()
-                } else {
-                    top.shadows.clone()
-                },
-            },
+            badge: over.badge.or(self.badge),
         }
     }
+}
+
+/// What the stylesheet declares for the rows of one kind of event.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryEventColors {
+    /// The row's bubble is painted unlike a message's.
+    pub has_surface: bool,
+    pub fill: Rgba8,
+    pub text: Rgba8,
+    pub name: Rgba8,
+    pub icon: Option<Rgba8>,
+    pub badge: Option<Rgba8>,
+    pub badge_text: Option<Rgba8>,
+    pub padding: Edges,
 }
 
 /// `[history.event]`: gifts, paid messages and memberships in the list. Its
@@ -176,6 +109,8 @@ pub struct HistoryEvents {
     pub gift: Option<Box<HistoryEventStyle>>,
     pub super_chat: Option<Box<HistoryEventStyle>>,
     pub member: Option<Box<HistoryEventStyle>>,
+    #[serde(skip)]
+    pub colors: BTreeMap<nanatype_model::EventKind, HistoryEventColors>,
 }
 
 impl HistoryEvents {
@@ -194,16 +129,20 @@ impl HistoryEvents {
     /// The style of one kind of event, its fallbacks to `[history.event]`
     /// applied.
     pub fn resolve(&self, kind: nanatype_model::EventKind) -> HistoryEventStyle {
-        use nanatype_model::EventKind;
-        let over = match kind {
-            EventKind::Gift => &self.gift,
-            EventKind::SuperChat => &self.super_chat,
-            EventKind::Member => &self.member,
-            EventKind::Notice => &None,
-        };
-        match over {
+        match self.of(kind) {
             Some(over) => self.style.overlaid(over),
             None => self.style.clone(),
+        }
+    }
+
+    /// The table one kind of event has of its own.
+    pub fn of(&self, kind: nanatype_model::EventKind) -> Option<&HistoryEventStyle> {
+        use nanatype_model::EventKind;
+        match kind {
+            EventKind::Gift => self.gift.as_deref(),
+            EventKind::SuperChat => self.super_chat.as_deref(),
+            EventKind::Member => self.member.as_deref(),
+            EventKind::Notice => None,
         }
     }
 }
@@ -217,17 +156,33 @@ pub enum AvatarShape {
     None,
 }
 
+impl AvatarShape {
+    /// The shape as a stylesheet's `data-shape` spells it.
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Circle => "circle",
+            Self::Square => "square",
+            Self::None => "none",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HistoryAvatar {
     pub shape: AvatarShape,
+    #[serde(skip)]
     pub size: f32,
+    #[serde(skip)]
     pub ring_color: Option<ThemeColor>,
+    #[serde(skip)]
     pub ring_width: f32,
     /// A speaker's fallback avatar (no picture): a flat fill instead of
     /// the accent gradient.
+    #[serde(skip)]
     pub color: Option<ThemeColor>,
     /// Corner radius of a square avatar; default 18% of the size.
+    #[serde(skip)]
     pub radius: Option<f32>,
 }
 
@@ -291,29 +246,6 @@ pub enum HistoryAlign {
     Center,
 }
 
-/// A rule in the gap between two speakers' rows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HistorySeparator {
-    pub color: ThemeColor,
-    pub width: f32,
-    /// Space kept clear at both ends.
-    pub inset: f32,
-    /// Fade out towards both ends instead of ending square.
-    pub fade: bool,
-}
-
-impl Default for HistorySeparator {
-    fn default() -> Self {
-        Self {
-            color: ThemeColor::Border,
-            width: 1.0,
-            inset: 0.0,
-            fade: false,
-        }
-    }
-}
-
 /// Older rows step back: each row above the newest loses `step` of its
 /// opacity, down to `floor`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -340,8 +272,7 @@ impl HistoryRecede {
 }
 
 /// A pill behind the speaker's name in the history list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HistoryNamePlate {
     pub color: ThemeColor,
     pub text_color: ThemeColor,
@@ -349,7 +280,6 @@ pub struct HistoryNamePlate {
     pub padding: [f32; 2],
     pub border_color: Option<ThemeColor>,
     pub border_width: f32,
-    #[serde(flatten)]
     pub shape: ShapeSpec,
 }
 
@@ -378,34 +308,23 @@ pub enum HistoryLayout {
 }
 
 /// A surface behind the whole history list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HistoryPanel {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface: Option<crate::SurfaceRole>,
     pub color: Rgba8,
     pub border_color: Option<ThemeColor>,
     pub border_width: f32,
     pub radius: f32,
-    #[serde(flatten)]
     pub shape: ShapeSpec,
-    /// List inset inside the panel (`top, right, bottom, left`).
-    pub padding: Edges,
-    /// Space around the panel inside the window (`top, right, bottom, left`).
-    pub margin: Edges,
 }
 
 impl Default for HistoryPanel {
     fn default() -> Self {
         Self {
-            surface: None,
             color: Rgba8::rgba(0, 0, 0, 0),
             border_color: None,
             border_width: 0.0,
             radius: 0.0,
             shape: ShapeSpec::default(),
-            padding: Edges::all(12.0),
-            margin: Edges::ZERO,
         }
     }
 }
@@ -415,12 +334,18 @@ impl Default for HistoryPanel {
 #[serde(default)]
 pub struct HistoryTitle {
     pub text: String,
+    #[serde(skip)]
     pub color: Rgba8,
+    #[serde(skip)]
     pub size: f32,
+    #[serde(skip)]
     pub weight: u16,
+    #[serde(skip)]
     pub background: Rgba8,
+    #[serde(skip)]
     pub height: f32,
     /// Horizontal inset of the text.
+    #[serde(skip)]
     pub padding: f32,
 }
 
@@ -440,27 +365,20 @@ impl Default for HistoryTitle {
 
 /// `[history.bubble]`: message bubble surface for the history list.
 /// Can bind to a `DesignSystem` surface role while retaining per-field overrides.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HistoryBubble {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface: Option<crate::SurfaceRole>,
     pub color: Rgba8,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<Rgba8>,
     pub border_width: f32,
     pub radius: f32,
     pub padding: Edges,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<NineSlice>,
-    #[serde(flatten)]
     pub shape: ShapeSpec,
 }
 
 impl Default for HistoryBubble {
     fn default() -> Self {
         Self {
-            surface: None,
             color: Rgba8::rgba(0, 0, 0, 0),
             border: None,
             border_width: 0.0,
@@ -478,40 +396,52 @@ pub struct History {
     /// Whether consecutive messages from one author share their header.
     pub group_speakers: bool,
     /// Panel-less window padding (`top, right, bottom, left`).
+    #[serde(skip)]
     pub padding: Edges,
     /// Panel-less window margin (`top, right, bottom, left`).
+    #[serde(skip)]
     pub margin: Edges,
     /// Extra horizontal room around each row.
+    #[serde(skip)]
     pub row_padding: f32,
     /// Additional width reserved beside the text column (independent of row paint).
     pub column_inset: f32,
     pub width: f32,
     pub height: f32,
     pub avatar: HistoryAvatar,
+    #[serde(skip)]
     pub name_color: Rgba8,
+    #[serde(skip)]
     pub name_size: f32,
+    #[serde(skip)]
     pub name_stroke: Option<TextStrokeSpec>,
+    #[serde(skip)]
     pub bubble: HistoryBubble,
+    #[serde(skip)]
     pub text: TextSpec,
+    #[serde(skip)]
     pub gap: f32,
     pub entrance: HistoryEntrance,
     /// How long a new row takes to settle, and the rows above it to move.
     pub entrance_ms: u16,
     pub entrance_ease: HistoryEase,
+    #[serde(skip)]
     pub time_color: Rgba8,
+    #[serde(skip)]
     pub name_plate: Option<HistoryNamePlate>,
     pub layout: HistoryLayout,
     /// Width of the name column in the inline layout.
     pub name_width: f32,
+    #[serde(skip)]
     pub name_weight: u16,
     /// Defaults to two points under the name.
+    #[serde(skip)]
     pub time_size: Option<f32>,
     /// Show `HH:MM:SS` instead of `HH:MM`.
     pub time_seconds: bool,
+    #[serde(skip)]
     pub panel: Option<HistoryPanel>,
     pub title: Option<HistoryTitle>,
-    /// Decorations placed on the panel (or the window, without one).
-    pub decor: Vec<DecorSpec>,
     /// Leave out the line still on the dialogue box until it clears; the
     /// user's setting can override this.
     pub hide_latest: bool,
@@ -525,7 +455,6 @@ pub struct History {
     /// `"【{name}】"`, `"{name}@live:~$"`.
     pub name_format: Option<String>,
     pub align: HistoryAlign,
-    pub separator: Option<HistorySeparator>,
     pub recede: Option<HistoryRecede>,
 }
 
@@ -572,14 +501,12 @@ impl Default for History {
             time_seconds: false,
             panel: None,
             title: None,
-            decor: Vec::new(),
             hide_latest: false,
             chat: HistoryChatSpec::default(),
             event: None,
             reply: ReplySpec::default(),
             name_format: None,
             align: HistoryAlign::Start,
-            separator: None,
             recede: None,
         }
     }

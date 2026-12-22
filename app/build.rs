@@ -7,6 +7,7 @@
 
 const BIN_NAME: &str = "nanatype";
 const ICON_PATH: &str = "assets/nanatype.ico";
+#[cfg_attr(not(windows), allow(dead_code))]
 const PRODUCT_NAME: &str = "NanaType";
 
 fn main() {

@@ -658,12 +658,11 @@ fn register_skin_fonts(
         .filter_map(|s| s.file.clone())
         .filter(|p| nanatype_skin::is_builtin_font(p))
         .collect();
-    if let Some(p) = personalization {
-        if let Some(family) = p.font_family.as_ref() {
-            if let Some(font) = crate::ui::preview::builtin_font_by_family(family) {
-                wanted.push(format!("builtin:{}", font.path));
-            }
-        }
+    if let Some(p) = personalization
+        && let Some(family) = p.font_family.as_ref()
+        && let Some(font) = crate::ui::preview::builtin_font_by_family(family)
+    {
+        wanted.push(format!("builtin:{}", font.path));
     }
     let mut errors = builtin_fonts.sync(
         wanted.iter().map(String::as_str),
@@ -700,6 +699,7 @@ fn register_skin_fonts(
         packaged.insert(file.clone(), family.clone());
         families[i] = family;
     }
+    let _ = crate::skin_fonts::ingest_stylesheet_fonts(loaded);
     let latin = families[3].take();
     (
         [families[0].take(), families[1].take(), families[2].take()],
