@@ -4,7 +4,7 @@
 use nana_ui::runtime::view::untrack;
 
 use super::*;
-use crate::ui::preview::{pending, skin_of, staged};
+use crate::ui::preview::{pending, staged};
 use crate::ui::settings::pages::skin_grid::flush_thumb_well;
 
 /// Height of the skin card's thumbnail.
@@ -145,39 +145,9 @@ fn skin_card(ui: Ui) -> AnyView {
     )
 }
 
-/// What a component shows and, when it is its own, the skin it wears.
-fn component_detail(ui: Ui, id: &OverlayId, name: &str) -> String {
-    let s = staged(*ui);
-    let drawn = choices::drawn(ui, id);
-    let template = id
-        .template(&s, &drawn.skin, Some(&drawn.external))
-        .map(|t| nanatype_pkg::localized(&t.spec.name, ui.chrome.locale.get().tag(), "").to_owned())
-        .unwrap_or_default();
-    let skin = skin_of(&s, id);
-    if skin == s.skin.id {
-        // Named after its template, it would only say its name twice.
-        return if template == name {
-            I18N.t_in(ui.chrome.locale.get(), "components-follows-skin")
-        } else {
-            template
-        };
-    }
-    let skin = ui.media.skins.with(|rows| {
-        rows.iter()
-            .find(|r| r.id == skin)
-            .map_or_else(|| skin.to_owned(), |r| r.name.clone())
-    });
-    if template == name {
-        skin
-    } else {
-        format!("{template} · {skin}")
-    }
-}
-
 fn component_row(ui: Ui, id: OverlayId, name: String) -> AnyView {
     let key = component_key(&id);
     let (selected, pick) = (id.clone(), id.clone());
-    let (changed, detail, own_name) = (id.clone(), id.clone(), name.clone());
     widget(item(name.clone()))
         .key(format!("component-select-{key}"))
         .bind(move |i: &mut ListItem| {
@@ -185,13 +155,8 @@ fn component_row(ui: Ui, id: OverlayId, name: String) -> AnyView {
         })
         .on(move |_: &Activate| select(ui, Some(pick.clone())))
         .content(
-            widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children((
-                widget(Text::new(name.clone()).style(Type::Label.one_line())),
-                subtitle(
-                    ui,
-                    move || pending(ui).touches(&changed, skin_of(&staged(*ui), &changed)),
-                    move || component_detail(ui, &detail, &own_name),
-                ),
+            widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(widget(
+                Text::new(name.clone()).style(Type::Label.one_line()),
             )),
         )
         .trailing(crate::ui::kit::hstack((

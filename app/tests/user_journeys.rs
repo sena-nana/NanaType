@@ -131,6 +131,12 @@ impl Fixture {
             history.x + history.width <= column.x + column.width + 0.5,
             "clipped preview"
         );
+        // The now-playing card is under the dialogue, in skins that draw it.
+        if let Some(song) = common::maybe_keyed(&self.session, "skin-preview-song-box") {
+            let song = song.bounds;
+            assert!(song.y >= display.y + display.height, "samples overlap");
+            assert!(song.x + song.width <= history.x, "samples overlap");
+        }
         // Side by side, neither over the other, in every width.
         assert!(display.x + display.width <= history.x, "samples overlap");
         for (sample, history) in [(&display, false), (&history, true)] {

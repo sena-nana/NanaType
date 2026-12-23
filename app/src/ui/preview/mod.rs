@@ -176,7 +176,7 @@ fn preview_text_exit_ms(skin: &PreparedSkin, materials_enabled: bool) -> u16 {
 /// preview through [`super::scene::render_scene`] with `TEMPLATE_DIALOGUE`, or
 /// `TEMPLATE_SUBTITLE_LINE` when the display window draws a single-line bar.
 fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> AnyView {
-    play_sample_line(ready, chrome, text);
+    play_sample_line(ready, chrome, chrome.now_t("skins-preview-name"), text);
     let skin = &ready.skin;
     let single_line = skin.dialogue.overflow.unwrapped();
     let template_id = if single_line {
@@ -210,10 +210,9 @@ fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> A
     })
 }
 
-/// Start the sample line typing on `ready`'s channel.
-fn play_sample_line(ready: &SampleStage, chrome: ChromeStage, text: &str) {
+/// Start `preview_name` saying the sample line on `ready`'s channel.
+fn play_sample_line(ready: &SampleStage, chrome: ChromeStage, preview_name: String, text: &str) {
     let skin = &ready.skin;
-    let preview_name = chrome.now_t("skins-preview-name");
     ready.preview.display.skin.set(skin.clone());
     ready.preview.display.size.set(ready.display);
     ready.channel.name.set(preview_name.clone());
@@ -820,38 +819,41 @@ fn fit(available: f32, [w, h]: [f32; 2]) -> f32 {
 /// The dialogue's share of a pair's row; the history takes the rest.
 const PAIR_DISPLAY: f32 = 0.6;
 
-/// The widths the dialogue and the history sample get side by side.
+/// The widths the dialogue and the history sample get side by side, each with
+/// the board's inset [`fit`] takes off: they share the one between them.
 fn pair_widths(available: f32) -> [f32; 2] {
-    let room = (available - gap::CONTROL).max(1.0);
-    [room * PAIR_DISPLAY, room * (1.0 - PAIR_DISPLAY)]
+    let room = (available - 3.0 * inset::PANEL).max(1.0);
+    [PAIR_DISPLAY, 1.0 - PAIR_DISPLAY].map(|share| room * share + 2.0 * inset::PANEL)
 }
 
-/// The dialogue's sample beside the history's.
-fn pair_row(display: AnyView, history: AnyView) -> AnyView {
-    let side = |share: f32, view: AnyView| {
-        widget(
-            Stack::column(0.0)
-                .grow(share)
-                .shrink(1.0)
-                .align(AlignSpec::Stretch)
-                .with_layout(move |l| {
-                    l.flex_basis = Some(LengthSpec::Px(0.0));
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                }),
-        )
-        .children(view)
-    };
-    widget(
-        Stack::row(0.0)
+/// The dialogue's sample beside the history's, the song's under it, all on
+/// one checkerboard: boards of their own would end at different heights.
+fn pair_row(dark: bool, display: AnyView, song: Option<AnyView>, history: AnyView) -> AnyView {
+    let side = |share: f32| {
+        Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Stretch)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        side(PAIR_DISPLAY, display),
-        side(1.0 - PAIR_DISPLAY, history),
-    ))
-    .into_any()
+            .align(AlignSpec::Start)
+            .grow(share)
+            .shrink(1.0)
+            .with_layout(|l| {
+                l.flex_basis = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(0.0));
+            })
+    };
+    widget(checkerboard(dark).width(LengthSpec::Fill))
+        .children(
+            widget(
+                Stack::row(0.0)
+                    .gap_step(inset::step::PANEL)
+                    .align(AlignSpec::Start)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(side(PAIR_DISPLAY)).children((display, song)),
+                widget(side(1.0 - PAIR_DISPLAY)).children(history),
+            )),
+        )
+        .into_any()
 }
 
 fn size_caption([w, h]: [f32; 2], scale: f32) -> String {
@@ -889,9 +891,20 @@ fn metrics_badge(
     .into_any()
 }
 
-/// One render on the checkerboard, with its resolution and scale above it.
-fn labeled_preview(
-    dark: bool,
+/// The checkerboard samples stand on.
+fn checkerboard(dark: bool) -> Stack {
+    Stack::column(0.0)
+        .gap_step(gap::step::CONTROL)
+        .padding_step(inset::step::PANEL, inset::step::PANEL)
+        .align(AlignSpec::Start)
+        .radius(RadiusTier::Md)
+        .with_layout(move |l| {
+            l.paint.background_layers = vec![BackgroundImage::url(super::kit::checker_url(dark))];
+        })
+}
+
+/// One render with its resolution and scale above it.
+fn labeled(
     metrics_key: &'static str,
     caption: impl Fn() -> String + Send + Sync + 'static,
     stage: impl IntoView,
@@ -899,17 +912,22 @@ fn labeled_preview(
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
-            .padding_step(inset::step::PANEL, inset::step::PANEL)
-            .align(AlignSpec::Start)
-            .grow(1.0)
-            .radius(RadiusTier::Md)
-            .with_layout(move |l| {
-                l.paint.background_layers =
-                    vec![BackgroundImage::url(super::kit::checker_url(dark))];
-            }),
+            .align(AlignSpec::Start),
     )
     .children((metrics_badge(metrics_key, caption), stage))
     .into_any()
+}
+
+/// [`labeled`] on a checkerboard of its own.
+fn labeled_preview(
+    dark: bool,
+    metrics_key: &'static str,
+    caption: impl Fn() -> String + Send + Sync + 'static,
+    stage: impl IntoView,
+) -> AnyView {
+    widget(checkerboard(dark).grow(1.0))
+        .children(labeled(metrics_key, caption, stage))
+        .into_any()
 }
 
 /// A render at `scale`, with its resolution and scale at the top-left.
@@ -997,15 +1015,15 @@ fn pane_size(
     [w, h]
 }
 
-/// Display and history from one prepared skin, each on its own checkerboard.
-/// They stand side by side, so the controls under them stay in view.
+/// Display, now-playing card and history from one prepared skin. The history stands
+/// beside the other two, so the controls under them stay in view.
 pub fn stage_pair(
     ui: Stage,
     assets: Arc<StageAssets>,
     urls: Arc<HashMap<String, String>>,
     width: Signal<f32>,
 ) -> AnyView {
-    let (preview, chrome) = (ui.preview, ui.chrome);
+    let (preview, chrome, host) = (ui.preview, ui.chrome, ui.scene);
     let sample_id = assets.base.meta.id.clone();
     dynamic(
         move || {
@@ -1022,9 +1040,13 @@ pub fn stage_pair(
                     s.overlays.display.size,
                     s.overlays.history.size,
                 ),
+                (
+                    song_scene(&s),
+                    host.external_templates.with(|e| Arc::as_ptr(e) as usize),
+                ),
             )
         },
-        move |(draft, dark, _, _, _)| {
+        move |(draft, dark, _, _, _, _)| {
             assets.pick_families(&draft.fonts());
             let Some(SamplePair {
                 display,
@@ -1045,9 +1067,45 @@ pub fn stage_pair(
             };
             let display_scale = move || fit(pair_widths(width.get())[0], display_size);
             let history_scale = move || fit(pair_widths(width.get())[1], history_size);
+            let (settings, song) = with_song_scene(&untrack(|| staged_in(preview, chrome)));
+            let song = sample_stage(
+                chrome,
+                &settings,
+                &assets.base,
+                &assets.base.meta.id,
+                draft,
+                urls.clone(),
+            )
+            // A skin that cannot draw it leaves it to another skin on stream too.
+            .filter(|ready| {
+                crate::canvas::resolve_overlay_template(
+                    nanatype_template::TEMPLATE_NOW_PLAYING,
+                    &ready.skin,
+                    None,
+                    false,
+                )
+                .is_some_and(|t| super::scene::check_skin_template(&ready.skin, t.spec).compatible)
+            })
+            .and_then(|mut ready| {
+                let (view, size) = component_scene_view(&mut ready, host, chrome, draft, &song)?;
+                let scale = move || fit(pair_widths(width.get())[0], size);
+                Some(labeled(
+                    "skin-preview-song-metrics",
+                    move || size_caption(size, scale()),
+                    scaled_stage(
+                        "skin-preview-song-box",
+                        "skin-preview-song-canvas",
+                        "skin-preview-song",
+                        view,
+                        size,
+                        scale,
+                        ready.channel,
+                    ),
+                ))
+            });
             pair_row(
-                labeled_preview(
-                    *dark,
+                *dark,
+                labeled(
                     "skin-preview-display-metrics",
                     move || size_caption(display_size, display_scale()),
                     scaled_stage(
@@ -1060,8 +1118,8 @@ pub fn stage_pair(
                         Arc::clone(&channel),
                     ),
                 ),
-                labeled_preview(
-                    *dark,
+                song,
+                labeled(
                     "skin-preview-history-metrics",
                     move || size_caption(history_size, history_scale()),
                     scaled_stage(
@@ -1085,12 +1143,17 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
     let chrome = ui.chrome;
     let display = pane_size(chrome, skin, &crate::windows::OverlayId::Display);
     let history = pane_size(chrome, skin, &crate::windows::OverlayId::History);
+    let song: [f32; 2] = {
+        let (settings, id) = with_song_scene(&untrack(|| staged_in(ui.preview, chrome)));
+        crate::canvas::size_of(&id, skin, &settings).into()
+    };
     dynamic(
         move || (width.get(), chrome.chrome_dark.get()),
         move |(available, dark)| {
             let [display_w, history_w] = pair_widths(*available);
             let display_scale = fit(display_w, display);
             let history_scale = fit(history_w, history);
+            let song_scale = fit(display_w, song);
             let loading = widget(
                 Stack::column(0.0)
                     .width(LengthSpec::Px(display[0] * display_scale))
@@ -1108,8 +1171,8 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
             )
             .key("skin-preview-history-box");
             pair_row(
-                labeled_preview(
-                    *dark,
+                *dark,
+                labeled(
                     "skin-preview-display-metrics",
                     move || size_caption(display, display_scale),
                     widget(
@@ -1121,8 +1184,17 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
                     .key("skin-preview-display-box")
                     .children(loading),
                 ),
-                labeled_preview(
-                    *dark,
+                Some(labeled(
+                    "skin-preview-song-metrics",
+                    move || size_caption(song, song_scale),
+                    widget(
+                        Stack::column(0.0)
+                            .width(LengthSpec::Px(song[0] * song_scale))
+                            .height(LengthSpec::Px(song[1] * song_scale)),
+                    )
+                    .key("skin-preview-song-box"),
+                )),
+                labeled(
                     "skin-preview-history-metrics",
                     move || size_caption(history, history_scale),
                     history_box,
@@ -1131,6 +1203,64 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
         },
     )
     .into_any()
+}
+
+/// The sample song's cover: a low sun over a dusk sea, as a data URL.
+static SAMPLE_COVER: LazyLock<String> = LazyLock::new(|| {
+    const SIDE: u32 = 192;
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
+        std::array::from_fn::<f32, 3, _>(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0))
+    };
+    let img = image::RgbImage::from_fn(SIDE, SIDE, |x, y| {
+        let (u, v) = (x as f32 / SIDE as f32, y as f32 / SIDE as f32);
+        let sun = [255.0, 226.0, 170.0];
+        let color = if v < 0.64 {
+            let sky = mix([72.0, 62.0, 140.0], [244.0, 138.0, 132.0], v / 0.64);
+            let edge = ((u - 0.5).hypot(v - 0.5) - 0.2) * SIDE as f32;
+            mix(sun, sky, edge)
+        } else {
+            let sea = mix([146.0, 84.0, 140.0], [38.0, 40.0, 92.0], (v - 0.64) / 0.36);
+            // The sun's reflection, in bars that narrow towards the viewer.
+            let bar = ((v - 0.64) * 28.0).fract() < 0.45;
+            let lit = bar && (u - 0.5).abs() < 0.2 - (v - 0.64) * 0.4;
+            if lit { mix(sea, sun, 0.65) } else { sea }
+        };
+        image::Rgb(color.map(|c| c as u8))
+    });
+    let mut png = Vec::new();
+    let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    format!("data:image/png;base64,{}", crate::assets::base64(&png))
+});
+
+/// The now-playing scene the whole skin's sample shows: the user's own while
+/// it follows the main skin, else one as it would be added.
+fn song_scene(settings: &nanatype_settings::Settings) -> nanatype_settings::SceneOverlayConfig {
+    let song = Some(nanatype_template::TEMPLATE_NOW_PLAYING);
+    settings
+        .overlays
+        .custom
+        .iter()
+        .find(|c| c.overlay.skin.is_none() && c.overlay.template.as_deref() == song)
+        .cloned()
+        .unwrap_or_else(|| nanatype_settings::SceneOverlayConfig {
+            id: "preview-song".into(),
+            overlay: nanatype_settings::OverlaySettings {
+                template: song.map(Into::into),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+}
+
+/// `settings` with [`song_scene`] in them, and its id.
+fn with_song_scene(
+    settings: &nanatype_settings::Settings,
+) -> (nanatype_settings::Settings, crate::windows::OverlayId) {
+    let mut settings = settings.clone();
+    let scene = song_scene(&settings);
+    let id = crate::windows::OverlayId::Custom(scene.id.clone().into());
+    settings.overlays.custom = vec![scene];
+    (settings, id)
 }
 
 /// A song and its lyrics for the samples of templates that show them.
@@ -1151,6 +1281,8 @@ fn sample_media(
         position_ms: 84_000,
         duration_ms: 200_000,
         progress: 0.42,
+        has_cover: true,
+        cover_url: Some(SAMPLE_COVER.clone()),
         ..Default::default()
     };
     let lines = [
@@ -1221,7 +1353,27 @@ fn component_scene_view(
     let (media, lyrics) = sample_media(chrome);
     ready.preview.scene.media_scene.set(Arc::new(media));
     ready.preview.scene.lyrics_scene.set(Arc::new(lyrics));
-    play_sample_line(ready, chrome, &draft.sample);
+    if *overlay == OverlayId::Lyrics {
+        // The name plate holds the song, where the lyrics show one.
+        let song = if chrome.settings.with_untracked(|s| s.lyrics.show_nameplate) {
+            format!(
+                "♪ {} - {}",
+                chrome.now_t("skin-preview-song-title"),
+                chrome.now_t("skin-preview-song-artist")
+            )
+        } else {
+            String::new()
+        };
+        play_sample_line(
+            ready,
+            chrome,
+            song,
+            &chrome.now_t("skin-preview-lyric-current"),
+        );
+    } else {
+        let name = chrome.now_t("skins-preview-name");
+        play_sample_line(ready, chrome, name, &draft.sample);
+    }
     let meta = ready.preview.scene.resolve_overlay_meta_untracked(
         ready.preview.chrome,
         overlay,

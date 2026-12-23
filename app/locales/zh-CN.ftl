@@ -1796,4 +1796,3 @@ lyrics-look-hint = 单独皮肤、字号和模板参数在「皮肤与组件」�
 lyrics-look-open = 打开歌词组件
 components-preview-unavailable = 这个组件的模板暂时无法预览。
 components-tabs = 设置分类
-components-follows-skin = 跟随整套皮肤

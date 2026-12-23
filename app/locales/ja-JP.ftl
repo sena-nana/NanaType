@@ -1796,4 +1796,3 @@ lyrics-look-hint = 専用スキン・文字サイズ・テンプレートの設�
 lyrics-look-open = 歌詞コンポーネントを開く
 components-preview-unavailable = このコンポーネントのテンプレートは今はプレビューできません。
 components-tabs = 設定の分類
-components-follows-skin = スキン全体に従う

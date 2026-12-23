@@ -856,10 +856,11 @@ nana-dialogue[part="body"] {
                         .clone()
                 };
                 let column = bounds("skin-preview-stage-column");
-                // Side by side, three parts to two; each keeps its padding.
-                let room = column.width - crate::ui::kit::gap::CONTROL;
-                let display_w = room * 0.6 - 24.0;
-                let history_w = room * 0.4 - 24.0;
+                // Side by side, three parts to two, with the board's inset
+                // around and between them.
+                let room = column.width - 3.0 * crate::ui::kit::inset::PANEL;
+                let display_w = room * 0.6;
+                let history_w = room * 0.4;
                 let display_logical = if history {
                     default_size(&skin, false)
                 } else {

@@ -49,6 +49,10 @@ struct Offer {
     adds: Option<OverlayId>,
 }
 
+/// Height of a name over two lines of description, which every card keeps
+/// so the rows are alike.
+const TEXT_H: f32 = 52.0;
+
 fn card(ui: Ui, offer: Offer) -> AnyView {
     let mut item = ListItem::new(offer.name.clone()).auto_height(true);
     item.disabled = offer.refused.is_some();
@@ -58,45 +62,56 @@ fn card(ui: Ui, offer: Offer) -> AnyView {
         .radius(RadiusTier::Md);
     item.style.set_control_padding_x(None);
     let l = Arc::make_mut(&mut item.style.layout);
-    l.width = Some(LengthSpec::Fill);
-    l.flex_grow = Some(1.0);
+    in_grid(l);
+    // Names line up along a row, however long the descriptions are.
+    l.align_items = AlignSpec::Start;
     l.padding_left = Some(LengthSpec::Px(inset::CARD));
     l.padding_right = Some(LengthSpec::Px(inset::CARD));
     l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
     l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
     let (msg, adds) = (offer.msg, offer.adds);
-    cell()
-        .children(
-            widget(item)
-                .key(offer.key)
-                .content(
-                    widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children((
-                        widget(Text::new(offer.name).style(Type::Label.one_line())),
-                        hint(offer.description),
-                        offer.refused.map(|reason| {
-                            widget(Type::Caption.text(reason).color(SemanticColorRole::Warning))
-                        }),
-                    )),
+    widget(item)
+        .key(offer.key)
+        .content(
+            widget(
+                crate::ui::kit::grow_column_step(gap::step::HAIR)
+                    .with_layout(|l| l.min_height = Some(LengthSpec::Px(TEXT_H))),
+            )
+            .children((
+                // Why it is refused goes beside the name: a line of its
+                // own would make this card taller than its neighbours.
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Center)
+                        .justify(JustifySpec::SpaceBetween)
+                        .width(LengthSpec::Fill),
                 )
-                .on_cx(move |_, _: &Activate, cx| {
-                    cx.dispatch_program_all(msg());
-                    if let Some(id) = &adds {
-                        ui.settings_ui.component_add.set(false);
-                        list::select(ui, Some(id.clone()));
-                    }
-                }),
+                .children((
+                    widget(Text::new(offer.name).style(Type::Label.one_line())),
+                    offer.refused.map(|reason| {
+                        widget(Type::Caption.text(reason).color(SemanticColorRole::Warning))
+                    }),
+                )),
+                hint(offer.description),
+            )),
         )
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(msg());
+            if let Some(id) = &adds {
+                ui.settings_ui.component_add.set(false);
+                list::select(ui, Some(id.clone()));
+            }
+        })
         .into_any()
 }
 
-/// Two to a row, one where they would get too narrow to read.
-fn cell() -> nana_ui::runtime::view::El<Stack> {
-    widget(
-        Stack::column(0.0)
-            .grow(1.0)
-            .shrink(1.0)
-            .with_layout(|l| l.flex_basis = Some(LengthSpec::Px(field::MD))),
-    )
+/// Two to a row, one where they would get too narrow to read. The cards are
+/// the row's own items, which it stretches to one height.
+fn in_grid(l: &mut nana_ui_core::LayoutStyle) {
+    l.flex_grow = Some(1.0);
+    l.flex_shrink = Some(1.0);
+    l.flex_basis = Some(LengthSpec::Px(field::MD));
 }
 
 fn group(ui: Ui, title_key: &str, offers: Vec<Offer>) -> Option<AnyView> {
@@ -106,7 +121,7 @@ fn group(ui: Ui, title_key: &str, offers: Vec<Offer>) -> Option<AnyView> {
     let mut cards: Vec<AnyView> = offers.into_iter().map(|o| card(ui, o)).collect();
     if cards.len() % 2 == 1 {
         // The last one keeps to its half of the row.
-        cards.push(cell().into_any());
+        cards.push(widget(Stack::column(0.0).with_layout(in_grid)).into_any());
     }
     Some(section(
         ui,

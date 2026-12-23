@@ -1796,4 +1796,3 @@ lyrics-look-hint = 單獨皮膚、字級和範本參數在「皮膚與元件」�
 lyrics-look-open = 開啟歌詞元件
 components-preview-unavailable = 這個元件的範本暫時無法預覽。
 components-tabs = 設定分類
-components-follows-skin = 跟隨整套皮膚

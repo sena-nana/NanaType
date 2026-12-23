@@ -1808,4 +1808,3 @@ lyrics-look-hint = Its own skin, text size and template options are under Skins 
 lyrics-look-open = Open the lyrics component
 components-preview-unavailable = This component's template can't be previewed right now.
 components-tabs = Settings groups
-components-follows-skin = Follows the whole skin
