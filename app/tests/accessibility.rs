@@ -107,7 +107,7 @@ fn a_settings_row_names_its_control_by_its_label() {
 }
 
 #[test]
-fn component_list_opens_child_pages_with_explicit_window_and_output_switches() {
+fn component_list_names_each_window_and_output_switch() {
     let ui = Ui::new(
         Arc::new(Settings::default()),
         common::skin("nanatype.halo"),
@@ -126,44 +126,32 @@ fn component_list_opens_child_pages_with_explicit_window_and_output_switches() {
     for _ in 0..4 {
         session.flush().unwrap();
     }
-    // Skin switching and its preview are inline; the component rows expand
-    // in place while their gear still opens the full settings page.
+    // Each row's two icon buttons say which component and how it stands.
     let dump = session.accessibility_dump();
-    assert!(
+    let named = |name: &str| {
         dump.iter()
-            .any(|n| n.role == "combo-box" && n.label.as_deref() == Some("Current skin")),
-        "no inline current-skin selector"
-    );
+            .any(|n| n.role == "button" && n.label.as_deref() == Some(name))
+    };
     for name in ["Display", "History"] {
-        let open = format!("Open {name} settings");
         assert!(
             dump.iter()
-                .any(|n| n.label.as_deref() == Some(open.as_str())),
-            "no settings entry for {name:?}"
+                .any(|n| n.role == "list-item" && n.label.as_deref() == Some(name)),
+            "no row for {name:?}"
         );
-    }
-    let header = dump
-        .iter()
-        .find(|n| n.role == "button" && n.label.as_deref() == Some("Display"))
-        .expect("no expandable Display row");
-    session.click_node(header.id).unwrap();
-    session.flush().unwrap();
-    let dump = session.accessibility_dump();
-    let output = ui.now_t(if cfg!(target_os = "macos") {
-        "output-syphon"
-    } else {
-        "output-spout"
-    });
-    for name in [ui.now_t("windows-visible"), output] {
         assert!(
-            dump.iter().any(|n| {
-                n.role == "switch"
-                    && n.label.as_deref() == Some(name.as_str())
-                    && n.bounds.height > 0.0
-            }),
-            "no switch named {name:?}"
+            ["shown", "hidden"]
+                .iter()
+                .any(|s| named(&format!("{name}: desktop window {s}"))),
+            "no window switch for {name:?}"
+        );
+        assert!(
+            ["on", "off"]
+                .iter()
+                .any(|s| named(&format!("{name}: output to OBS {s}"))),
+            "no output switch for {name:?}"
         );
     }
+    assert!(named("Change skin"));
 }
 
 #[test]

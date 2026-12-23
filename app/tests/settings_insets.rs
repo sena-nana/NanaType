@@ -5,7 +5,11 @@
 //! that skips them.
 mod common;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, kit::inset, settings};
+use nanatype::ui::{
+    Ui,
+    kit::{PAGE_HEADER_H, inset},
+    settings,
+};
 use nanatype_settings::Settings;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,7 +51,8 @@ fn settings_rows_keep_the_card_inset() {
                 // A page-level control (sub-tab bar or platform switch) heads the page,
                 // where no card row can start; what is inside it goes with it. The
                 // Advanced line is one too: it runs across the page above the cards
-                // it opens, its chevron in line with the groups' titles.
+                // it opens, its chevron in line with the groups' titles. So is
+                // the button that adds a component, under the list's cards.
                 let parents: HashMap<u64, Option<u64>> =
                     nodes.iter().map(|n| (n.id, n.parent)).collect();
                 let heads: HashSet<u64> = nodes
@@ -57,6 +62,7 @@ fn settings_rows_keep_the_card_inset() {
                             || n.agent_path.as_deref().is_some_and(|p| {
                                 p.ends_with("settings-platform-tabs")
                                     || p.ends_with("settings-advanced-toggle")
+                                    || p.ends_with("components-add")
                             })
                     })
                     .map(|n| n.id)
@@ -71,10 +77,16 @@ fn settings_rows_keep_the_card_inset() {
                     }
                 };
                 for n in &nodes {
-                    if matches!(n.role.as_str(), "generic" | "separator") {
+                    // A selectable row's fill reaches towards the card's edge; what
+                    // it holds is checked like anything else.
+                    if matches!(n.role.as_str(), "generic" | "separator" | "list-item") {
                         continue;
                     }
                     let b = &n.bounds;
+                    // The page heading is over the cards, not in one.
+                    if b.y + b.height <= PAGE_HEADER_H {
+                        continue;
+                    }
                     let in_gutter = b.x > left - 0.5 && b.x < left + inset::CARD - 0.5;
                     // A group's title sits just inside the card's edge, above it.
                     let title = n.role == "text" && (b.x - title_x).abs() < 0.5;

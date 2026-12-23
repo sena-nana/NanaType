@@ -23,7 +23,7 @@ Their right-click menu lets you close the window, switch the global skin or open
 
 Your own display can also continue playback, skip what is currently playing and clear the display; the history window can toggle avatars, names and timestamps, and clear this session's history via **Clear history › Confirm clear** (unavailable during a session with friends).
 
-A locked window lets the mouse pass through; unlock it from the tray or from its page under **Settings › Look & Playback › Skins & components › Components**.
+A locked window lets the mouse pass through; unlock it from the tray or from **Window** on its component under **Settings › Look & Playback › Skins & components**.
 
 Closing a window only hides it — any enabled Spout2 / Syphon output keeps running, and native context menus never end up in the shared-texture output.
 

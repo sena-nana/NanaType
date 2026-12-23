@@ -38,7 +38,7 @@ mod speech;
 pub use self::about::font_licence_panel;
 pub use self::backup::import_dialog;
 pub use self::characters::open as open_characters;
-pub(crate) use self::components::component_name;
+pub(crate) use self::components::name_in;
 pub use self::hotkeys::action_name;
 pub(crate) use self::output::{spout_plugin, spout_plugin_with};
 
@@ -135,27 +135,17 @@ pub fn page(ui: Ui, route: SettingsRoute) -> AnyView {
             crate::ui::kit::sections((subtabs_bar(ui, Page::TypingHotkeys), content))
         }
         SettingsRoute::LookPlayback(tab) => {
-            if tab == LookPlaybackTab::Components && ui.settings_ui.skins_library.get_untracked() {
+            let open =
+                |page: Signal<bool>| tab == LookPlaybackTab::Components && page.get_untracked();
+            if open(ui.settings_ui.skins_library) {
                 skins::library(ui)
-            } else if let Some(id) =
-                open_component(ui).filter(|_| tab == LookPlaybackTab::Components)
-            {
-                components::detail(ui, id)
+            } else if open(ui.settings_ui.component_add) {
+                components::add::page(ui)
             } else {
                 let content = match tab {
                     LookPlaybackTab::Playback => playback::playback(ui),
                     LookPlaybackTab::Sound => playback::sound(ui),
-                    LookPlaybackTab::Components => crate::ui::kit::sections((
-                        components::components(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            crate::ui::kit::sections((
-                                skins::skins_advanced(ui),
-                                components::components_advanced(ui),
-                            )),
-                        ),
-                    )),
+                    LookPlaybackTab::Components => components::page(ui),
                 };
                 crate::ui::kit::sections((look::look_bar(ui), look::look_notice(ui), content))
             }
@@ -218,8 +208,8 @@ pub fn title_key(_ui: Ui, route: SettingsRoute) -> &'static str {
     route.page().label_key()
 }
 
-/// The component whose page is open in place of the Components list, while
-/// it is still in use.
+/// The component selected on the Skins & components page while it is still in
+/// use; `None` is the whole skin.
 pub fn open_component(ui: Ui) -> Option<crate::windows::OverlayId> {
     ui.settings_ui
         .component
@@ -235,8 +225,10 @@ pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(String, &'static str)> {
             if ui.settings_ui.skins_library.get_untracked() {
                 return Some((ui.now_t("skins-library"), "skins-library-back"));
             }
-            nana_ui::runtime::view::untrack(|| open_component(ui))
-                .map(|id| (component_name(ui, &id), "components-back"))
+            ui.settings_ui
+                .component_add
+                .get_untracked()
+                .then(|| (ui.now_t("components-add"), "components-back"))
         }
         _ => None,
     }
@@ -246,7 +238,7 @@ pub fn subpage(ui: Ui, route: SettingsRoute) -> Option<(String, &'static str)> {
 pub fn close_subpage(ui: Ui, route: SettingsRoute) {
     if route.page() == Page::LookPlayback {
         ui.settings_ui.skins_library.set(false);
-        ui.settings_ui.component.set(None);
+        ui.settings_ui.component_add.set(false);
     }
 }
 

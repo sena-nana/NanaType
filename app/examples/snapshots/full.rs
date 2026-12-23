@@ -345,8 +345,9 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     ui.settings_ui.skins_grid.set(true);
     ui.settings_ui.skins_library.set(false);
 
-    // Components: the list with lyrics on and a scene added, then the
-    // dialogue's page and the scene's, each under the list in its place.
+    // Skins & components: the whole skin selected, then the dialogue's and a
+    // scene's groups of settings, the page as narrow as it gets with an
+    // unapplied change, and the page that adds a component.
     let mut with_components = settings.clone();
     with_components.lyrics.enabled = true;
     with_components
@@ -366,26 +367,79 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         .set(settings::SettingsRoute::LookPlayback(
             settings::LookPlaybackTab::Components,
         ));
-    for (name, component, h) in [
-        ("settings-Components", None, 660),
+    use nanatype::windows::OverlayId;
+    use settings::EditTab;
+    let scene = OverlayId::Custom("scene-1".into());
+    for (name, component, tab, w, h) in [
+        ("Components", None, EditTab::Look, 920, 660),
+        ("Components-effects", None, EditTab::Effects, 1280, 800),
         (
-            "settings-Component-Display",
-            Some(nanatype::windows::OverlayId::Display),
+            "Component-Display",
+            Some(OverlayId::Display),
+            EditTab::Template,
+            920,
             900,
         ),
         (
-            "settings-Component-Scene",
-            Some(nanatype::windows::OverlayId::Custom("scene-1".into())),
+            "Component-Display-look",
+            Some(OverlayId::Display),
+            EditTab::Look,
+            920,
             900,
         ),
+        (
+            "Component-Display-window",
+            Some(OverlayId::Display),
+            EditTab::Window,
+            920,
+            900,
+        ),
+        (
+            "Component-Scene",
+            Some(scene.clone()),
+            EditTab::Template,
+            920,
+            900,
+        ),
+        ("Component-narrow", Some(scene), EditTab::Look, 720, 1200),
     ] {
         ui.settings_ui.component.set(component);
-        shot(name, out, 920, h, theme.clone(), |doc, id| {
+        ui.settings_ui.edit_tab.set(tab);
+        if name == "Component-narrow" {
+            nanatype::ui::preview::set_template(
+                *ui,
+                &OverlayId::Display,
+                Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.into()),
+            );
+        }
+        shot(
+            &format!("settings-{name}"),
+            out,
+            w,
+            h,
+            theme.clone(),
+            |doc, id| {
+                doc.context_mut()
+                    .mount_view_root(id, move || settings::settings_window(ui))
+                    .unwrap();
+            },
+        );
+    }
+    nanatype::ui::preview::discard(*ui);
+    ui.settings_ui.component_add.set(true);
+    shot(
+        "settings-Component-add",
+        out,
+        920,
+        1100,
+        theme.clone(),
+        |doc, id| {
             doc.context_mut()
                 .mount_view_root(id, move || settings::settings_window(ui))
                 .unwrap();
-        });
-    }
+        },
+    );
+    ui.settings_ui.component_add.set(false);
     ui.settings_ui.component.set(None);
     ui.chrome.settings.set(Arc::new(settings.clone()));
 }

@@ -1,11 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, ColorChanged, Icon, IconButton, NumberChanged, NumberInput, NumberScrubbing,
+    Activate, ColorChanged, Icon, IconButton, NumberChanged, NumberInput, NumberScrubbing,
     RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, Stack, Switch,
     ToggleChanged,
 };
@@ -15,10 +14,10 @@ use nanatype_model::Rgba8;
 use nanatype_skin::PreparedSkin;
 
 use super::{Draft, change, draft};
-use crate::msg::{FontImportFor, Msg, SkinMsg};
+use crate::msg::{FontImportFor, Msg};
 use crate::ui::Ui;
 use crate::ui::kit::{self, gap, hint};
-use crate::ui::settings::controls::{section, subheading};
+use crate::ui::settings::controls::subheading;
 
 /// The body size (px) and line height (× size) the profile accepts.
 const SIZE_RANGE: (f64, f64) = (8.0, 200.0);
@@ -393,25 +392,58 @@ fn palette_fields(ui: Ui, id: &str, base: &PreparedSkin) -> AnyView {
     .into_any()
 }
 
-/// Display component layout and parts: overflow, auto page turn, name plate
-/// visibility and ornament scales.
-pub(in crate::ui::settings) fn display_layout_fields(ui: Ui, id: &str) -> AnyView {
+/// Fields that mean nothing while the dialogue draws a single-line bar.
+fn boxed_only(ui: Ui, fields: impl IntoView) -> AnyView {
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
-    .visible(move || {
-        !ui.chrome
-            .settings
-            .with(|s| crate::windows::display_single_line(s))
-    })
-    .children((
-        overflow_select(ui, id),
-        page_auto_slider(ui, id),
-        part_fields(ui, id),
-    ))
+    .visible(move || !crate::windows::display_single_line(&crate::ui::preview::staged(*ui)))
+    .children(fields)
     .into_any()
+}
+
+/// What the dialogue box shows and does with a long line: overflow, the
+/// automatic page turn and the name plate.
+pub(in crate::ui::settings) fn display_template_fields(
+    ui: Ui,
+    id: &str,
+    base: &PreparedSkin,
+) -> AnyView {
+    let own = base.dialogue.overflow;
+    let read_id = id.to_owned();
+    let pages = widget(Stack::column(0.0).width(LengthSpec::Fill))
+        .visible(move || {
+            draft(ui, &read_id).overflow.unwrap_or(own) == nanatype_model::Overflow::Page
+        })
+        .children(page_auto_slider(ui, id));
+    boxed_only(ui, (overflow_select(ui, id), pages, name_switch(ui, id)))
+}
+
+/// The dialogue's name plate and ornament scales.
+pub(in crate::ui::settings) fn display_part_fields(ui: Ui, id: &str) -> AnyView {
+    boxed_only(
+        ui,
+        (
+            part_scale_slider(
+                ui,
+                id,
+                "skins-override-name-scale",
+                "skin-part-name-scale",
+                |d| d.name_scale,
+                |d, v| d.name_scale = v,
+            ),
+            part_scale_slider(
+                ui,
+                id,
+                "skins-override-decor-scale",
+                "skin-part-decor-scale",
+                |d| d.decor_scale,
+                |d, v| d.decor_scale = v,
+            ),
+        ),
+    )
 }
 
 /// What the dialogue box does with text taller than itself.
@@ -491,52 +523,27 @@ fn page_auto_slider(ui: Ui, id: &str) -> AnyView {
         .into_any()
 }
 
-/// Whether the dialogue name plate shows, and the name plate's and the box
-/// ornaments' scale: this skin's own, kept in the draft with the fields above.
-pub(in crate::ui::settings) fn part_fields(ui: Ui, id: &str) -> AnyView {
+/// Whether the dialogue's name plate shows.
+fn name_switch(ui: Ui, id: &str) -> AnyView {
     let read_id = id.to_owned();
     let write_id = id.to_owned();
     let shown = move || draft(ui, &read_id).name_visible != Some(false);
     let switch = kit::compact_switch(shown());
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill),
+    kit::dense_row(
+        ui.now_t("skins-override-name-visible"),
+        widget(switch)
+            .key("skin-part-name-visible")
+            .bind(move |s: &mut Switch| {
+                let v = shown();
+                if s.checked != v {
+                    s.checked = v;
+                }
+            })
+            .on(move |e: &ToggleChanged| {
+                let v = e.checked;
+                change(ui, &write_id, |d| d.name_visible = (!v).then_some(false));
+            }),
     )
-    .children((
-        kit::dense_row(
-            ui.now_t("skins-override-name-visible"),
-            widget(switch)
-                .key("skin-part-name-visible")
-                .bind(move |s: &mut Switch| {
-                    let v = shown();
-                    if s.checked != v {
-                        s.checked = v;
-                    }
-                })
-                .on(move |e: &ToggleChanged| {
-                    let v = e.checked;
-                    change(ui, &write_id, |d| d.name_visible = (!v).then_some(false));
-                }),
-        ),
-        part_scale_slider(
-            ui,
-            id,
-            "skins-override-name-scale",
-            "skin-part-name-scale",
-            |d| d.name_scale,
-            |d, v| d.name_scale = v,
-        ),
-        part_scale_slider(
-            ui,
-            id,
-            "skins-override-decor-scale",
-            "skin-part-decor-scale",
-            |d| d.decor_scale,
-            |d, v| d.decor_scale = v,
-        ),
-    ))
-    .into_any()
 }
 
 /// A part's scale across [`nanatype_settings::SKIN_PART_SCALE`], laid out
@@ -615,8 +622,8 @@ pub(super) fn follows_skin(d: &Draft) -> bool {
             }
 }
 
-/// Every field of skin `id`'s draft in one column, as the outer skin card
-/// shows them.
+/// Every field of skin `id`'s draft in one column, with the bar that applies
+/// them.
 #[cfg(test)]
 pub(super) fn editor(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: bool) -> AnyView {
     use nanatype_settings::{SURFACE_DISPLAY, SURFACE_HISTORY};
@@ -627,169 +634,72 @@ pub(super) fn editor(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: b
     )
     .children((
         crate::ui::param_controls::view(*ui, id, base.clone()),
-        font_select(ui, id),
-        palette_fields(ui, id, &base),
+        style_fields(ui, id, &base, fallback_font),
         pane_fields(ui, id, &base, SURFACE_DISPLAY, false),
-        display_layout_fields(ui, id),
+        display_template_fields(ui, id, &base),
+        display_part_fields(ui, id),
         pane_fields(ui, id, &base, SURFACE_HISTORY, true),
-        save_bar(
-            ui,
-            id,
-            base,
-            fallback_font,
-            |d, _| {
-                *d = Draft {
-                    sample: std::mem::take(&mut d.sample),
-                    ..Default::default()
-                }
-            },
-            None,
-        ),
+        reset_button(ui, id, |d| {
+            *d = Draft {
+                sample: std::mem::take(&mut d.sample),
+                ..Default::default()
+            }
+        }),
+        super::apply_bar(ui),
     ))
     .into_any()
 }
 
-/// Where skin `id`'s draft stands, and Reset (by `reset`), Discard and Save
-/// beside it.
-pub(in crate::ui::settings) fn save_bar(
+/// Put what `reset` covers of skin `id` back to the skin's own, unsaved like
+/// any other change.
+pub(in crate::ui::settings) fn reset_button(
     ui: Ui,
     id: &str,
-    base: Arc<PreparedSkin>,
-    fallback_font: bool,
-    reset: fn(&mut Draft, &str),
-    surface: Option<String>,
+    reset: impl Fn(&mut Draft) + Send + 'static,
 ) -> AnyView {
-    let reset_id = id.to_owned();
-    let discard_id = id.to_owned();
-    let save_id = id.to_owned();
-    let valid_id = id.to_owned();
-    let valid_base = base.clone();
-    let save_base = base.clone();
-    let status_id = id.to_owned();
-    let pick_id = id.to_owned();
-    let reset_surface = surface.unwrap_or_default();
-    let status = dynamic(
-        move || {
-            (
-                draft(ui, &status_id),
-                ui.chrome
-                    .settings
-                    .with(|s| s.skin.personalizations.get(&status_id).cloned()),
-                ui.media.user_fonts.get(),
-            )
-        },
-        move |(d, saved, imported)| {
-            let Ok(profile) = d.profile(&base) else {
-                return hint(ui.now_t("skin-edit-invalid"));
-            };
-            let mut notes = Vec::new();
-            let fonts = [d.font.clone()];
+    let id = id.to_owned();
+    widget(action(ui, ti::RESTORE, "skin-edit-reset"))
+        .key("skin-edit-reset")
+        .on(move |_: &Activate| change(ui, &id, |d| reset(d)))
+        .into_any()
+}
+
+/// Whether the font skin `id`'s draft names cannot be drawn.
+fn font_note(ui: Ui, id: &str, fallback_font: bool) -> AnyView {
+    let id = id.to_owned();
+    dynamic(
+        move || (draft(ui, &id).font, ui.media.user_fonts.get()),
+        move |(font, imported)| {
             // A built-in font the draft names is registered by the sample;
             // register it here too, whichever of them runs first.
-            for font in &fonts {
-                ui.media.skin_preview.with_untracked(|p| {
-                    if let Some(p) = p.as_ref().filter(|p| p.id == pick_id) {
-                        p.assets.pick_family(font);
-                    }
-                });
-            }
-            if fonts
-                .iter()
-                .any(|f| font_missing(f, fallback_font, imported))
-            {
-                notes.push(ui.now_t("skin-edit-font-missing"));
-            }
-            notes.push(ui.now_t(if saved.clone().unwrap_or_default() == profile {
-                "skin-edit-saved"
-            } else {
-                "skin-edit-draft-hint"
-            }));
-            hint(notes.join("\n"))
-        },
-    );
-    // Where the draft stands on the left, what can be done with it on the
-    // right.
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill)
-            .wrap(true)
-            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
-    )
-    .children((
-        widget(kit::grow_column_step(gap::step::TIGHT)).children(status),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .with_layout(|l| l.flex_shrink = Some(0.0)),
-        )
-        .children((
-            widget(action(ui, ti::RESTORE, "skin-edit-reset")).on(move |_: &Activate| {
-                let key = reset_surface.clone();
-                change(ui, &reset_id, |d| reset(d, &key))
-            }),
-            widget(action(ui, ti::ARROW_BACK_UP, "skin-edit-discard")).on(move |_: &Activate| {
-                ui.preview.skin_drafts.update(|m| {
-                    m.remove(&discard_id);
-                });
-            }),
-            widget(
-                Button::new(ui.now_t("skin-edit-save"))
-                    .icon(ti::DEVICE_FLOPPY)
-                    .size(ControlSize::Small)
-                    .kind(ButtonKind::Primary),
-            )
-            .key("skin-edit-save")
-            .bind(move |b: &mut Button| {
-                b.disabled = draft(ui, &valid_id).profile(&valid_base).is_err()
-            })
-            .on_cx(move |_, _: &Activate, cx| {
-                if let Ok(profile) = draft(ui, &save_id).profile(&save_base) {
-                    cx.dispatch_program_all(Msg::Skin(SkinMsg::SavePersonalization {
-                        id: save_id.clone(),
-                        profile,
-                    }));
+            ui.media.skin_preview.with_untracked(|p| {
+                if let Some(p) = p {
+                    p.assets.pick_family(font);
                 }
-            }),
-        )),
-    ))
+            });
+            font_missing(font, fallback_font, imported)
+                .then(|| hint(ui.now_t("skin-edit-font-missing")))
+        },
+    )
     .into_any()
 }
 
-/// The outer skin card's fields: skin-wide params and presets, shared font
-/// and base palette.
-pub(super) fn controls(ui: Ui, id: &str, base: Arc<PreparedSkin>, fallback_font: bool) -> AnyView {
-    let params = crate::ui::param_controls::view(*ui, id, base.clone());
-    let skin_fields = widget(
+/// The whole skin's colours and body font.
+pub(in crate::ui::settings) fn style_fields(
+    ui: Ui,
+    id: &str,
+    base: &PreparedSkin,
+    fallback_font: bool,
+) -> AnyView {
+    widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
-    .children((font_select(ui, id), palette_fields(ui, id, &base)));
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::GROUP)
-            .width(LengthSpec::Fill),
-    )
     .children((
-        params,
-        crate::ui::settings::controls::anchor(
-            "skins-settings",
-            section(ui, "skins-settings", vec![kit::block(skin_fields)]),
-        ),
-        save_bar(
-            ui,
-            id,
-            base,
-            fallback_font,
-            |d, _| {
-                d.params = Default::default();
-                d.clear_visual_style();
-            },
-            None,
-        ),
+        palette_fields(ui, id, base),
+        font_select(ui, id),
+        font_note(ui, id, fallback_font),
     ))
     .into_any()
 }

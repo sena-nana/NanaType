@@ -124,11 +124,12 @@ pub struct SettingsUi {
     /// The merged skin-and-components page shows its skin library instead
     /// of the list; navigating to a page closes it.
     pub skins_library: Signal<bool>,
-    /// The component whose own page shows under Components in place of the
-    /// list; navigating to a page closes it.
+    /// The component selected on that page; `None` selects the whole skin.
     pub component: Signal<Option<crate::windows::OverlayId>>,
-    /// The component whose inline window/output switches are expanded.
-    pub component_expanded: Signal<Option<String>>,
+    /// The group of settings open for what is selected.
+    pub edit_tab: Signal<settings::EditTab>,
+    /// That page shows what components can be added instead of its list.
+    pub component_add: Signal<bool>,
     /// The character menu at the top of Appearance & Playback is open: its
     /// own trigger, and every "edit characters" link elsewhere, open it.
     pub character_menu: Signal<bool>,
@@ -250,16 +251,17 @@ impl Ui {
         let settings_advanced_open = signal(false);
         let settings_skins_library = signal(false);
         let settings_component = signal(None);
-        let settings_component_expanded = signal(None);
         let playbook_open = signal(false);
         let input_dock = settings.input.folded_controls;
         let chat_open = settings.input.chat_open;
         let mut stage = Stage::new(settings, skin, locale);
+        let component_add = signal(false);
         stage.chrome.live_preview = computed(move || {
             route.get()
                 == settings::SettingsRoute::LookPlayback(settings::LookPlaybackTab::Components)
                 && !playbook_open.get()
                 && settings_search.with(String::is_empty)
+                && !component_add.get()
         });
         let chat_messages = signal(Arc::new(Vec::<Arc<crate::chat::ChatMessage>>::new()));
         let chat_index = computed(move || {
@@ -322,7 +324,8 @@ impl Ui {
                 skins_grid: signal(true),
                 skins_library: settings_skins_library,
                 component: settings_component,
-                component_expanded: settings_component_expanded,
+                edit_tab: signal(settings::EditTab::default()),
+                component_add,
                 character_menu: signal(false),
                 packages_filter: signal(plugins::PackageFilter::All),
                 recording: signal(None),

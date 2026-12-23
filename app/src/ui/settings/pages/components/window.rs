@@ -1,5 +1,5 @@
 //! Controls bound to one component's window (`OverlayWindowConfig`), the
-//! same for every component's page, and the input window's own rows.
+//! same for every component. They take effect at once.
 
 use crate::msg::WindowMsg;
 use crate::ui::settings::pages::*;
@@ -32,57 +32,87 @@ pub(super) fn window_switch(
         .into_any()
 }
 
-/// A switch bound to one component's Spout2/Syphon output.
-fn output_switch(ui: Ui, target: OverlayId) -> AnyView {
-    let read = target.clone();
-    let initial = ui
-        .chrome
-        .settings
-        .with_untracked(|s| target.output(s).is_some_and(|o| o.enabled));
-    widget(crate::ui::kit::compact_switch(initial))
-        .bind(move |sw: &mut Switch| {
-            sw.checked = ui
-                .chrome
-                .settings
-                .with(|s| read.output(s).is_some_and(|o| o.enabled));
-        })
-        .on_cx(move |_, e: &ToggleChanged, cx| {
-            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
-                target: target.clone(),
-                enabled: e.checked,
-            }));
-        })
-        .into_any()
+/// An icon button that turns one of component `target`'s two outputs on and
+/// off; its label says which component and how it stands.
+fn state_toggle(
+    ui: Ui,
+    key: String,
+    glyphs: [nana_ui::runtime::Icon; 2],
+    labels: [&'static str; 2],
+    name: &str,
+    get: impl Fn(&Settings) -> bool + Send + Sync + 'static,
+    msg: impl Fn(bool) -> SettingsMsg + Send + Sync + 'static,
+) -> AnyView {
+    let name = name.to_owned();
+    let get = Arc::new(get);
+    let read = get.clone();
+    let look = move |on: bool| {
+        let label: Arc<str> = I18N
+            .tr_in(
+                ui.chrome.locale.get(),
+                labels[usize::from(!on)],
+                &[("name", name.as_str().into())],
+            )
+            .into();
+        (glyphs[usize::from(!on)], label)
+    };
+    let (glyph, label) =
+        nana_ui::runtime::view::untrack(|| look(ui.chrome.settings.with(|s| get(s))));
+    widget(
+        IconButton::new(glyph, label.clone())
+            .size(ControlSize::Small)
+            .with_tooltip(label.to_string()),
+    )
+    .key(key)
+    .bind(move |b: &mut IconButton| {
+        let on = ui.chrome.settings.with(|s| read(s));
+        let (glyph, label) = look(on);
+        b.icon = glyph;
+        b.selected = on;
+        if let Some(tip) = &mut b.tooltip {
+            tip.label = label.clone();
+        }
+        b.label = label;
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        let on = ui.chrome.settings.with_untracked(|s| get(s));
+        cx.dispatch_program_all(Msg::Settings(msg(!on)));
+    })
+    .into_any()
 }
 
-/// The two top-level switches of a component: whether its desktop window is
-/// shown and whether Spout2 (or Syphon on macOS) publishes it.
-pub(super) fn switch_rows(ui: Ui, target: &OverlayId) -> Vec<(Row, Shown)> {
-    let output_key = if cfg!(target_os = "macos") {
-        "output-syphon"
-    } else {
-        "output-spout"
-    };
-    vec![
-        (
-            row(
-                ui,
-                "windows-visible",
-                None,
-                window_switch(
-                    ui,
-                    target.clone(),
-                    |o| o.visible,
-                    |target, visible| SettingsMsg::SetOverlayVisible { target, visible },
-                ),
-            ),
-            None,
-        ),
-        (
-            row(ui, output_key, None, output_switch(ui, target.clone())),
-            None,
-        ),
-    ]
+/// Whether component `target`'s desktop window is shown.
+pub(super) fn visible_toggle(ui: Ui, target: &OverlayId, name: &str) -> AnyView {
+    let (read, write) = (target.clone(), target.clone());
+    state_toggle(
+        ui,
+        format!("component-visible-{}", super::component_key(target)),
+        [ti::EYE, ti::EYE_OFF],
+        ["components-window-on", "components-window-off"],
+        name,
+        move |s| read.window_config(s).is_some_and(|o| o.visible),
+        move |visible| SettingsMsg::SetOverlayVisible {
+            target: write.clone(),
+            visible,
+        },
+    )
+}
+
+/// Whether Spout2 (Syphon on macOS) publishes component `target`.
+pub(super) fn output_toggle(ui: Ui, target: &OverlayId, name: &str) -> AnyView {
+    let (read, write) = (target.clone(), target.clone());
+    state_toggle(
+        ui,
+        format!("component-output-{}", super::component_key(target)),
+        [ti::BROADCAST, ti::BROADCAST_OFF],
+        ["components-output-on", "components-output-off"],
+        name,
+        move |s| read.output(s).is_some_and(|o| o.enabled),
+        move |enabled| SettingsMsg::SetOutputEnabled {
+            target: write.clone(),
+            enabled,
+        },
+    )
 }
 
 /// A select bound to one field of `target`'s window; options are
@@ -129,7 +159,7 @@ pub(super) fn window_select(
 }
 
 /// Interaction, on top and size: what every component's window has beyond
-/// the two headline switches.
+/// the two switches in the list.
 pub(super) fn window_rows(ui: Ui, target: &OverlayId) -> Vec<(Row, Shown)> {
     let mut rows = vec![
         (
@@ -324,21 +354,6 @@ pub(super) fn text_rows(ui: Ui, target: &OverlayId) -> Vec<(Row, Shown)> {
     ]
 }
 
-/// Skip the skin's own template for this component and draw the universal one.
-pub(super) fn force_universal_row(ui: Ui, target: &OverlayId) -> Row {
-    row(
-        ui,
-        "windows-force-universal",
-        Some("windows-force-universal-hint"),
-        window_switch(
-            ui,
-            target.clone(),
-            |o| o.force_universal_template,
-            |target, force| SettingsMsg::SetOverlayForceUniversal { target, force },
-        ),
-    )
-}
-
 /// The size the window was dragged to ("Follow skin" until it is), and the
 /// reset that puts it back where and as big as the skin says.
 fn size_control(ui: Ui, target: OverlayId) -> AnyView {
@@ -386,21 +401,4 @@ fn size_control(ui: Ui, target: OverlayId) -> AnyView {
         },
     ))
     .into_any()
-}
-
-/// Whether the display window draws a single-line subtitle bar.
-pub(super) fn single_line_row(ui: Ui) -> Row {
-    anchor_row(
-        "skins-single-line",
-        row(
-            ui,
-            "skins-single-line",
-            hint_key("skins-single-line").as_deref(),
-            switch(
-                ui,
-                crate::windows::display_single_line,
-                SettingsMsg::SetDisplaySingleLine,
-            ),
-        ),
-    )
 }

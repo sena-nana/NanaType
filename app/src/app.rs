@@ -2236,7 +2236,7 @@ impl App {
 
     pub(crate) fn window_closed(&mut self, id: WindowId) {
         if id == AppWindow::SETTINGS_ID {
-            self.ui.preview.skin_drafts.set(HashMap::new());
+            crate::ui::preview::discard(*self.ui);
             if self.ui.settings_ui.recording.get_untracked().is_some() {
                 self.update(Msg::RecordHotkey(None));
             }
@@ -2871,10 +2871,24 @@ impl App {
                     true
                 },
             ),
-            SettingsMsg::AddCustomOverlay { template } => self.edit_settings(
-                |s| s.sanitize_overlays() | s.sanitize_output(),
-                |s| s.overlays.add_custom(&template).is_some(),
-            ),
+            SettingsMsg::AddCustomOverlay { template } => {
+                let added = self.edit_settings(
+                    |s| s.sanitize_overlays() | s.sanitize_output(),
+                    |s| s.overlays.add_custom(&template).is_some(),
+                );
+                // Added from its page: show the settings of the new scene.
+                let page = self.ui.settings_ui;
+                if added
+                    && page.component_add.get_untracked()
+                    && let Some(scene) = self.settings.overlays.custom.last()
+                {
+                    page.component
+                        .set(Some(OverlayId::Custom(scene.id.clone())));
+                    page.edit_tab.set(crate::ui::settings::EditTab::Template);
+                    page.component_add.set(false);
+                }
+                added
+            }
             SettingsMsg::RemoveCustomOverlay(cid) => self.edit_settings(
                 |s| s.sanitize_overlays() | s.sanitize_skin() | s.sanitize_output(),
                 |s| s.remove_custom_overlay(&cid),

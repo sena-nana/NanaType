@@ -303,6 +303,7 @@ fn single_line_settings_rows_keep_uniform_pitch() {
     ui.settings_ui
         .component
         .set(Some(nanatype::windows::OverlayId::Display));
+    ui.settings_ui.edit_tab.set(settings::EditTab::Window);
     let mut settings_session =
         common::session()
             .themed(false)
@@ -312,17 +313,8 @@ fn single_line_settings_rows_keep_uniform_pitch() {
         settings_session.flush().unwrap();
     }
     let win_nodes = settings_session.accessibility_dump();
-    // The Display's own page keeps its switch card and window card at the
-    // same compact row pitch, without treating the gap between cards as a row.
-    let output_key = if cfg!(target_os = "macos") {
-        "output-syphon"
-    } else {
-        "output-spout"
-    };
-    for target_names in [
-        vec![ui.now_t("windows-visible"), ui.now_t(output_key)],
-        vec![ui.now_t("windows-lock"), ui.now_t("windows-on-top")],
-    ] {
+    // The Display's window rows keep one compact pitch.
+    for target_names in [vec![ui.now_t("windows-lock"), ui.now_t("windows-on-top")]] {
         let mut win_controls: Vec<(f32, f32)> = target_names
             .iter()
             .map(|name| {

@@ -168,6 +168,8 @@ pub struct ChromeStage {
 #[derive(Clone, Copy)]
 pub struct PreviewStage {
     pub skin_drafts: Signal<HashMap<String, super::preview::Draft>>,
+    /// The unsaved main skin and component choices.
+    pub look_draft: Signal<super::preview::LookDraft>,
     pub display: Signal<Arc<DisplayView>>,
     pub text_exit_ms: Signal<u16>,
     pub name: Signal<String>,
@@ -723,6 +725,7 @@ impl Stage {
             },
             preview: PreviewStage {
                 skin_drafts: signal(HashMap::new()),
+                look_draft: signal(super::preview::LookDraft::default()),
                 display: signal(Arc::new(DisplayView::empty(entrance))),
                 text_exit_ms: signal(0),
                 name: signal(preview_name),

@@ -233,6 +233,8 @@ pub mod icon {
 pub const SIDEBAR_W: f32 = 216.0;
 /// The widest a settings page's content grows.
 pub const PAGE_MAX_W: f32 = 720.0;
+/// The widest a page of two columns (a list and its editor) grows.
+pub const EDITOR_MAX_W: f32 = 1080.0;
 /// The height of a settings page's fixed header.
 pub const PAGE_HEADER_H: f32 = 64.0;
 /// A small status dot.

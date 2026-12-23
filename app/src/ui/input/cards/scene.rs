@@ -241,7 +241,10 @@ fn scene_card_for(ui: Ui, id: String) -> AnyView {
     let head = super::super::top_bar::CardHead::new(ti::LAYOUT_BOARD, scene_name(ui, &id))
         .title_with(move || scene_name(ui, &title_id))
         .settings("input-scene-card-settings", settings_label, move || {
-            Msg::Window(crate::msg::WindowMsg::SettingsComponent(target.clone()))
+            Msg::Window(crate::msg::WindowMsg::SettingsComponent(
+                target.clone(),
+                crate::ui::settings::EditTab::Template,
+            ))
         });
     super::super::top_bar::overlay_card_shell("input-overlay-scene", head, body)
 }

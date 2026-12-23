@@ -691,23 +691,31 @@ pub fn miniature(t: &Thumb) -> AnyView {
 
 /// Checkerboard preview well wrapping a miniature of `row`.
 pub(crate) fn thumb_well(row: &SkinRow, height: f32, dark: bool) -> AnyView {
+    well(row, height, dark, Some(RadiusTier::Sm))
+}
+
+/// [`thumb_well`] for a card it fills to the edges, which rounds it.
+pub(crate) fn flush_thumb_well(row: &SkinRow, height: f32, dark: bool) -> AnyView {
+    well(row, height, dark, None)
+}
+
+fn well(row: &SkinRow, height: f32, dark: bool, radius: Option<RadiusTier>) -> AnyView {
     let backdrop = BackgroundImage::url(crate::ui::kit::checker_url(dark));
-    widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Fill)
-            .height(LengthSpec::Px(height))
-            .align(AlignSpec::Center)
-            .justify(JustifySpec::Center)
-            .radius(RadiusTier::Sm)
-            .with_layout(move |l| {
-                l.position = PositionSpec::Relative;
-                l.overflow_x = OverflowSpec::Hidden;
-                l.overflow_y = OverflowSpec::Hidden;
-                l.paint.background_layers = vec![backdrop];
-            }),
-    )
-    .children(miniature(&thumb(row)))
-    .into_any()
+    let mut stack = Stack::row(0.0)
+        .width(LengthSpec::Fill)
+        .height(LengthSpec::Px(height))
+        .align(AlignSpec::Center)
+        .justify(JustifySpec::Center)
+        .with_layout(move |l| {
+            l.position = PositionSpec::Relative;
+            l.overflow_x = OverflowSpec::Hidden;
+            l.overflow_y = OverflowSpec::Hidden;
+            l.paint.background_layers = vec![backdrop];
+        });
+    if let Some(radius) = radius {
+        stack = stack.radius(radius);
+    }
+    widget(stack).children(miniature(&thumb(row))).into_any()
 }
 
 #[cfg(test)]

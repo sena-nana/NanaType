@@ -15,6 +15,10 @@ impl App {
                     self.notice(text, true);
                 }
                 self.refresh_skin_rows();
+                self.ui
+                    .preview
+                    .look_draft
+                    .update(|look| look.forget_skin(&id));
                 if id == self.settings.skin.id {
                     self.settings_msg(crate::msg::SettingsMsg::SetSkin(
                         nanatype_skin::DEFAULT_SKIN.into(),
@@ -79,32 +83,7 @@ impl App {
                 }
                 Err(error) => self.notice(error, true),
             },
-            SkinMsg::SavePersonalization { id, mut profile } => {
-                if profile.valid()
-                    && self
-                        .appearance
-                        .registry
-                        .entries()
-                        .iter()
-                        .any(|r| r.id == id)
-                {
-                    // Keep only values the skin's params accept and that
-                    // differ from their defaults.
-                    match self.appearance.registry.load(&id) {
-                        Ok(loaded) => {
-                            nanatype_skin::retain_valid_params(&loaded.skin, &mut profile.params)
-                        }
-                        Err(_) => profile.params.clear(),
-                    }
-                    let active = id == self.settings.skin.id;
-                    let mut next = self.settings.clone();
-                    next.skin.personalizations.insert(id, profile);
-                    self.commit_settings(next);
-                    if active {
-                        self.apply_saved_sizes();
-                    }
-                }
-            }
+            SkinMsg::ApplyLook(pending) => self.apply_look_draft(*pending),
             SkinMsg::SoundsLoaded {
                 ticket,
                 bank,
@@ -122,6 +101,37 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Save what the Skins & components page changed, all at once, and leave
+    /// it nothing unsaved.
+    fn apply_look_draft(&mut self, pending: crate::ui::preview::Pending) {
+        let mut look = pending.look;
+        // A skin removed since it was picked.
+        let registry = &self.appearance.registry;
+        look.skin = look.skin.filter(|id| registry.entry(id).is_some());
+        let active = self.settings.skin.id.clone();
+        let mut resize = false;
+        let mut next = self.settings.clone();
+        look.stage(&mut next);
+        for (id, mut profile) in pending.profiles {
+            if !profile.valid() || registry.entry(&id).is_none() {
+                continue;
+            }
+            // Keep only values the skin's params accept and that differ from
+            // their defaults.
+            match registry.load(&id) {
+                Ok(loaded) => nanatype_skin::retain_valid_params(&loaded.skin, &mut profile.params),
+                Err(_) => profile.params.clear(),
+            }
+            resize |= id == active;
+            next.skin.personalizations.insert(id, profile);
+        }
+        self.commit_settings(next);
+        if resize {
+            self.apply_saved_sizes();
+        }
+        crate::ui::preview::discard(*self.ui);
     }
 
     /// Load, register the fonts of and theme skin `id`'s preview off the UI

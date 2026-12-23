@@ -242,7 +242,7 @@ const ENTRIES: &[Entry] = &[
         hint_key: None,
         aliases: "skin hot reload watch 皮肤 自动重载 热重载 ホットリロード",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
-        advanced: true,
+        advanced: false,
         anchor_id: "skins-hot-reload",
     },
     Entry {
@@ -251,7 +251,7 @@ const ENTRIES: &[Entry] = &[
         hint_key: Some("skins-motion-hint"),
         aliases: "skin shader effects motion fps 30 60 皮肤 高级效果 动态 刷新率 シェーダー FPS",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
-        advanced: true,
+        advanced: false,
         anchor_id: "skins-advanced-effects",
     },
     Entry {
@@ -332,7 +332,7 @@ const ENTRIES: &[Entry] = &[
         hint_key: Some("windows-vertical-text-tip"),
         aliases: "vertical text name side 竖排文字 竖排姓名框 縦書き",
         route: SettingsRoute::LookPlayback(LookPlaybackTab::Components),
-        advanced: true,
+        advanced: false,
         anchor_id: "windows-vertical-text",
     },
     // Assets & Voice
@@ -634,17 +634,23 @@ pub fn result_ids() -> Vec<&'static str> {
 /// where on it to scroll.
 pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
     let e = ENTRIES.iter().find(|e| e.id == id)?;
-    // The dialogue's own window settings sit on its page under Components.
-    let component = matches!(
-        e.anchor_id,
-        "windows-background" | "windows-vertical-text" | "skins-single-line" | "component-look"
-    )
-    .then_some(super::BuiltinComponent::Display);
+    // Which component, and which group of settings, has it on the Skins &
+    // components page.
+    use super::{BuiltinComponent::Display, EditTab};
+    let (component, tab) = match e.anchor_id {
+        "skins-single-line" => (Some(Display), Some(EditTab::Template)),
+        "component-look" => (Some(Display), Some(EditTab::Look)),
+        "windows-background" | "windows-vertical-text" => (Some(Display), Some(EditTab::Window)),
+        "font-import" => (None, Some(EditTab::Look)),
+        "skins-hot-reload" | "skins-advanced-effects" => (None, Some(EditTab::Effects)),
+        _ => (None, None),
+    };
     let anchor = super::SettingsAnchor {
         route: e.route,
         advanced: e.advanced,
         anchor_id: e.anchor_id,
         component,
+        tab,
     };
     let tab = &ui.settings_ui.platform_tab;
     match id {
@@ -803,6 +809,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                     if id == "playbook" {
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set(false);
+                        ui.settings_ui.component_add.set(false);
                         ui.settings_ui.component.set(None);
                         ui.input.playbook_open.set(true);
                         return;

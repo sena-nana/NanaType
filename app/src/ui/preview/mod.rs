@@ -3,12 +3,13 @@
 //! or sibling preview channel is written.
 mod assets;
 mod draft;
+mod look;
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 use nana_ui::runtime::view::{
-    AnyView, IntoView, RaisedSurfacePainter, Signal, computed, dynamic, signal, widget,
+    AnyView, IntoView, RaisedSurfacePainter, Signal, computed, dynamic, signal, untrack, widget,
 };
 use nana_ui::runtime::{Stack, Text};
 use nana_ui_core::{
@@ -33,6 +34,11 @@ pub use assets::{
 };
 use draft::draft_in;
 pub use draft::{Draft, InvalidProfile, Pane, ParamDraft, change, default_size, draft};
+use look::staged_in;
+pub use look::{
+    Change, EffectsDraft, LookDraft, OverlayDraft, Pending, catalogue_skin, change_effects,
+    change_overlay, discard, kept_by, pending, pick_skin, set_template, skin_of, staged,
+};
 
 /// Live per-preview playback channels, automatically cleaned up on [`Drop`].
 static CHANNELS: LazyLock<Registry<PreviewChannel>> = LazyLock::new(Default::default);
@@ -178,10 +184,12 @@ fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> A
     } else {
         nanatype_template::TEMPLATE_DIALOGUE
     };
-    let template = nanatype_skin::resolve_template(template_id, skin, None)
-        .map(|resolved| Arc::new(resolved.spec.clone()))
-        .expect("the dialogue templates are built in");
     let settings = ready.preview.chrome.settings.get_untracked();
+    let force_universal = settings.overlays.display.force_universal_template;
+    let template =
+        crate::canvas::resolve_overlay_template(template_id, skin, None, force_universal)
+            .map(|resolved| Arc::new(resolved.spec.clone()))
+            .expect("the dialogue templates are built in");
     let is_vertical = crate::windows::OverlayId::Display.vertical_text(&settings, skin);
     super::scene::render_scene(super::scene::SceneInput {
         stage: ready.preview,
@@ -198,7 +206,7 @@ fn display_scene_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> A
         is_vertical: signal(is_vertical),
         dialogue_source: dialogue::Source::Preview,
         script_package: None,
-        force_universal: false,
+        force_universal,
     })
 }
 
@@ -261,10 +269,19 @@ fn play_sample_line(ready: &SampleStage, chrome: ChromeStage, text: &str) {
 }
 
 fn history_scene_view(ready: &SampleStage) -> AnyView {
-    let template =
-        nanatype_skin::resolve_template(nanatype_template::TEMPLATE_HISTORY, &ready.skin, None)
-            .map(|resolved| Arc::new(resolved.spec.clone()))
-            .expect("the history template is built in");
+    let force_universal = ready
+        .preview
+        .chrome
+        .settings
+        .with_untracked(|s| s.overlays.history.force_universal_template);
+    let template = crate::canvas::resolve_overlay_template(
+        nanatype_template::TEMPLATE_HISTORY,
+        &ready.skin,
+        None,
+        force_universal,
+    )
+    .map(|resolved| Arc::new(resolved.spec.clone()))
+    .expect("the history template is built in");
     super::scene::render_scene(super::scene::SceneInput {
         stage: ready.preview,
         skin: ready.skin.clone(),
@@ -280,7 +297,7 @@ fn history_scene_view(ready: &SampleStage) -> AnyView {
         is_vertical: signal(false),
         dialogue_source: dialogue::Source::Preview,
         script_package: None,
-        force_universal: false,
+        force_universal,
     })
 }
 
@@ -292,7 +309,8 @@ pub fn sample_history(
     draft: &Draft,
 ) -> Option<(AnyView, [f32; 2])> {
     let chrome = ui.chrome;
-    let mut ready = sample_stage(chrome, base, id, draft, Arc::default())?;
+    let settings = chrome.settings.get_untracked();
+    let mut ready = sample_stage(chrome, &settings, base, id, draft, Arc::default())?;
     let rows = designed_history(chrome);
     play_history(
         &mut ready.preview,
@@ -307,13 +325,14 @@ pub fn sample_history(
 /// and its dedicated [`PreviewChannel`].
 fn sample_stage(
     chrome: ChromeStage,
+    settings: &nanatype_settings::Settings,
     base: &PreparedSkin,
     id: &str,
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
 ) -> Option<SampleStage> {
     let profile = draft.profile(base).ok()?;
-    let mut settings = (*chrome.settings.get_untracked()).clone();
+    let mut settings = settings.clone();
     settings.skin.id = id.to_owned();
     let name = chrome.now_t("skins-preview-name");
     settings.general.characters = vec![nanatype_settings::Character {
@@ -761,6 +780,7 @@ struct SamplePair {
 /// dedicated [`PreviewChannel`].
 fn sample_both(
     chrome: ChromeStage,
+    settings: &nanatype_settings::Settings,
     base: &PreparedSkin,
     id: &str,
     draft: &Draft,
@@ -768,7 +788,7 @@ fn sample_both(
 ) -> Option<SamplePair> {
     #[cfg(test)]
     SAMPLE_BOTH_BUILDS.with(|c| c.set(c.get() + 1));
-    let mut ready = sample_stage(chrome, base, id, draft, urls)?;
+    let mut ready = sample_stage(chrome, settings, base, id, draft, urls)?;
     play_history(
         &mut ready.preview,
         Arc::clone(&ready.channel),
@@ -787,7 +807,7 @@ fn sample_both(
 }
 
 /// Maximum logical height of a fitted preview sample.
-const MAX_PREVIEW_H: f32 = 340.0;
+const MAX_PREVIEW_H: f32 = 240.0;
 
 /// How far a `w` × `h` sample shrinks to fit `available` px: tall previews
 /// as well as wide ones, without altering their layout.
@@ -797,9 +817,41 @@ fn fit(available: f32, [w, h]: [f32; 2]) -> f32 {
         .min(1.0)
 }
 
-/// Scale that makes a sample `w` px wide fill the preview column.
-fn fill_width(available: f32, w: f32) -> f32 {
-    (available - 2.0 * inset::PANEL).max(1.0) / w.max(1.0)
+/// The dialogue's share of a pair's row; the history takes the rest.
+const PAIR_DISPLAY: f32 = 0.6;
+
+/// The widths the dialogue and the history sample get side by side.
+fn pair_widths(available: f32) -> [f32; 2] {
+    let room = (available - gap::CONTROL).max(1.0);
+    [room * PAIR_DISPLAY, room * (1.0 - PAIR_DISPLAY)]
+}
+
+/// The dialogue's sample beside the history's.
+fn pair_row(display: AnyView, history: AnyView) -> AnyView {
+    let side = |share: f32, view: AnyView| {
+        widget(
+            Stack::column(0.0)
+                .grow(share)
+                .shrink(1.0)
+                .align(AlignSpec::Stretch)
+                .with_layout(move |l| {
+                    l.flex_basis = Some(LengthSpec::Px(0.0));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                }),
+        )
+        .children(view)
+    };
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Stretch)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        side(PAIR_DISPLAY, display),
+        side(1.0 - PAIR_DISPLAY, history),
+    ))
+    .into_any()
 }
 
 fn size_caption([w, h]: [f32; 2], scale: f32) -> String {
@@ -849,6 +901,8 @@ fn labeled_preview(
             .gap_step(gap::step::TIGHT)
             .padding_step(inset::step::PANEL, inset::step::PANEL)
             .align(AlignSpec::Start)
+            .grow(1.0)
+            .radius(RadiusTier::Md)
             .with_layout(move |l| {
                 l.paint.background_layers =
                     vec![BackgroundImage::url(super::kit::checker_url(dark))];
@@ -926,6 +980,11 @@ fn scaled_stage(
     .into_any()
 }
 
+/// The effect switches a sample draws by.
+fn effects_key(s: &nanatype_settings::Settings) -> (bool, bool, u32) {
+    (s.skin.advanced_effects, s.skin.motion, s.skin.frame_rate)
+}
+
 /// The size `overlay` takes in `skin`: its saved size, else the skin's.
 fn pane_size(
     chrome: ChromeStage,
@@ -939,7 +998,7 @@ fn pane_size(
 }
 
 /// Display and history from one prepared skin, each on its own checkerboard.
-/// The display fits the column; history scales to the column's width.
+/// They stand side by side, so the controls under them stay in view.
 pub fn stage_pair(
     ui: Stage,
     assets: Arc<StageAssets>,
@@ -950,20 +1009,22 @@ pub fn stage_pair(
     let sample_id = assets.base.meta.id.clone();
     dynamic(
         move || {
+            let s = staged_in(preview, chrome);
             (
                 draft_in(preview, chrome, &sample_id),
                 chrome.chrome_dark.get(),
                 chrome.shader_preview.get(),
-                chrome.settings.with(|s| {
-                    (
-                        s.overlays.display.template.clone(),
-                        s.overlays.display.size,
-                        s.overlays.history.size,
-                    )
-                }),
+                effects_key(&s),
+                (
+                    s.overlays.display.template.clone(),
+                    s.overlays.display.force_universal_template,
+                    s.overlays.history.force_universal_template,
+                    s.overlays.display.size,
+                    s.overlays.history.size,
+                ),
             )
         },
-        move |(draft, dark, _, _)| {
+        move |(draft, dark, _, _, _)| {
             assets.pick_families(&draft.fonts());
             let Some(SamplePair {
                 display,
@@ -973,6 +1034,7 @@ pub fn stage_pair(
                 channel,
             }) = sample_both(
                 chrome,
+                &untrack(|| staged_in(preview, chrome)),
                 &assets.base,
                 &assets.base.meta.id,
                 draft,
@@ -981,14 +1043,9 @@ pub fn stage_pair(
             else {
                 return hint(chrome.now_t("skin-edit-invalid"));
             };
-            let display_scale = move || fit(width.get(), display_size);
-            let history_scale = move || fill_width(width.get(), history_size[0]);
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::GROUP)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
+            let display_scale = move || fit(pair_widths(width.get())[0], display_size);
+            let history_scale = move || fit(pair_widths(width.get())[1], history_size);
+            pair_row(
                 labeled_preview(
                     *dark,
                     "skin-preview-display-metrics",
@@ -1017,8 +1074,7 @@ pub fn stage_pair(
                         channel,
                     ),
                 ),
-            ))
-            .into_any()
+            )
         },
     )
     .into_any()
@@ -1032,8 +1088,9 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
     dynamic(
         move || (width.get(), chrome.chrome_dark.get()),
         move |(available, dark)| {
-            let display_scale = fit(*available, display);
-            let history_scale = fill_width(*available, history[0]);
+            let [display_w, history_w] = pair_widths(*available);
+            let display_scale = fit(display_w, display);
+            let history_scale = fit(history_w, history);
             let loading = widget(
                 Stack::column(0.0)
                     .width(LengthSpec::Px(display[0] * display_scale))
@@ -1050,12 +1107,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
                     .with_layout(|l| l.position = PositionSpec::Relative),
             )
             .key("skin-preview-history-box");
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::GROUP)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
+            pair_row(
                 labeled_preview(
                     *dark,
                     "skin-preview-display-metrics",
@@ -1075,8 +1127,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &PreparedSkin, width: Signal<f32>
                     move || size_caption(history, history_scale),
                     history_box,
                 ),
-            ))
-            .into_any()
+            )
         },
     )
     .into_any()
@@ -1225,29 +1276,28 @@ pub fn stage_component(
     let key_overlay = overlay.clone();
     dynamic(
         move || {
+            let s = staged_in(preview, chrome);
             (
                 draft_in(preview, chrome, &sample_id),
                 chrome.chrome_dark.get(),
                 chrome.shader_preview.get(),
-                chrome.settings.with(|s| {
+                effects_key(&s),
+                key_overlay.overlay_settings(&s).map(|o| {
                     (
-                        key_overlay.template_id(s).map(str::to_owned),
-                        key_overlay.window_config(s).map(|w| {
-                            (
-                                w.template_params.clone(),
-                                w.size,
-                                w.force_universal_template,
-                            )
-                        }),
+                        o.template.clone(),
+                        o.window.template_params.clone(),
+                        o.window.size,
+                        o.window.force_universal_template,
                     )
                 }),
                 host.external_templates.with(|e| Arc::as_ptr(e) as usize),
             )
         },
-        move |(draft, dark, _, _, _)| {
+        move |(draft, dark, _, _, _, _)| {
             assets.pick_families(&draft.fonts());
             let Some(mut ready) = sample_stage(
                 chrome,
+                &untrack(|| staged_in(preview, chrome)),
                 &assets.base,
                 &assets.base.meta.id,
                 draft,
@@ -1331,6 +1381,7 @@ mod tests {
         );
         let ready = sample_stage(
             ui.chrome,
+            &ui.chrome.settings.get_untracked(),
             &PreparedSkin::default(),
             "nanatype.love_letter",
             &Draft::default(),
@@ -1353,6 +1404,7 @@ mod tests {
 
         let a = sample_stage(
             ui.chrome,
+            &ui.chrome.settings.get_untracked(),
             &PreparedSkin::default(),
             "nanatype.vanilla",
             &Draft::default(),
@@ -1361,6 +1413,7 @@ mod tests {
         .unwrap();
         let b = sample_stage(
             ui.chrome,
+            &ui.chrome.settings.get_untracked(),
             &PreparedSkin::default(),
             "nanatype.vanilla",
             &Draft::default(),
@@ -1567,7 +1620,7 @@ mod tests {
                 "display content children must not remount on width={next_w}"
             );
 
-            let expected_scale = fit(next_w, display_size);
+            let expected_scale = fit(pair_widths(next_w)[0], display_size);
             let box_layout = world.layout_box(display_box).unwrap();
             assert!(
                 (box_layout.width - display_size[0] * expected_scale).abs() < 1.0,

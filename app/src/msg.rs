@@ -761,8 +761,9 @@ pub enum WindowMsg {
     },
     /// The live-platforms page, open at this platform.
     SettingsPlatform(crate::ui::sources::PlatformTab),
-    /// Appearance & Playback → Components, open at this component's page.
-    SettingsComponent(crate::windows::OverlayId),
+    /// Appearance & Playback → Skins & components, with this component
+    /// selected and this group of its settings open.
+    SettingsComponent(crate::windows::OverlayId, crate::ui::settings::EditTab),
     /// A second instance asked us to come forward.
     SecondInstance,
     /// The monitor layout was read.
@@ -818,10 +819,8 @@ pub enum SkinMsg {
         ticket: u64,
         result: Result<Box<crate::ui::PreparedPreview>, String>,
     },
-    SavePersonalization {
-        id: String,
-        profile: nanatype_settings::SkinPersonalization,
-    },
+    /// Put everything the Skins & components page changed on the canvas.
+    ApplyLook(Box<crate::ui::preview::Pending>),
     /// Skin sounds finished decoding.
     SoundsLoaded {
         ticket: u64,

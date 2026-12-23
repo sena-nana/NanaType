@@ -11,7 +11,7 @@ mod telegram;
 pub use controls::links_pulsing;
 pub use pages::open_characters;
 pub use pages::{action_name, font_licence_panel};
-pub(crate) use pages::{language_options, skin_grid, spout_plugin, spout_plugin_with};
+pub(crate) use pages::{language_options, name_in, skin_grid, spout_plugin, spout_plugin_with};
 pub use search::{open_result as open_search_result, result_ids as search_result_ids};
 
 use std::sync::Arc;
@@ -24,7 +24,7 @@ use nana_ui_core::{LengthSpec, SemanticColorRole};
 
 use super::Ui;
 use crate::msg::{Msg, SettingsMsg, WindowMsg};
-use crate::ui::kit::{PAGE_HEADER_H, PAGE_MAX_W, SIDEBAR_W, Type, gap, icon, inset};
+use crate::ui::kit::{EDITOR_MAX_W, PAGE_HEADER_H, PAGE_MAX_W, SIDEBAR_W, Type, gap, icon, inset};
 
 /// The panel and settings page use the same persisted style control.
 pub(crate) fn chat_panel_style(ui: Ui) -> AnyView {
@@ -88,6 +88,44 @@ impl LookPlaybackTab {
             Self::Components => "settings-subtab-components",
             Self::Playback => "settings-subtab-playback",
             Self::Sound => "settings-subtab-sound",
+        }
+    }
+}
+
+/// The groups of settings on the Skins & components page: a component has
+/// its template, look and window, the whole skin its look and effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum EditTab {
+    #[default]
+    Template,
+    Look,
+    Window,
+    Effects,
+}
+
+impl EditTab {
+    /// The groups a component has, or the whole skin.
+    pub const fn all(component: bool) -> &'static [Self] {
+        if component {
+            &[Self::Template, Self::Look, Self::Window]
+        } else {
+            &[Self::Look, Self::Effects]
+        }
+    }
+
+    /// This group, or the first where what is selected has none such.
+    pub fn resolve(self, component: bool) -> Self {
+        let all = Self::all(component);
+        if all.contains(&self) { self } else { all[0] }
+    }
+
+    pub const fn label_key(self, component: bool) -> &'static str {
+        match self {
+            Self::Template => "components-tab-template",
+            Self::Look if component => "components-look",
+            Self::Look => "skins-tab-style",
+            Self::Window => "components-window",
+            Self::Effects => "skins-tab-effects",
         }
     }
 }
@@ -431,6 +469,7 @@ fn nav_playbook(ui: Ui) -> AnyView {
             ui.input.playbook_open.set(true);
             ui.settings_ui.search.set(String::new());
             ui.settings_ui.skins_library.set(false);
+            ui.settings_ui.component_add.set(false);
             ui.settings_ui.component.set(None);
         })
         .into_any()
@@ -611,11 +650,13 @@ pub struct SettingsAnchor {
     pub advanced: bool,
     /// The stable node key suffix (`anchor:<anchor_id>`) to bring into view.
     pub anchor_id: &'static str,
-    /// The component whose own page holds the setting, under Components.
+    /// The component that has the setting, under Skins & components.
     pub component: Option<BuiltinComponent>,
+    /// The group of settings it is in there.
+    pub tab: Option<EditTab>,
 }
 
-/// A built-in component, whose own page a [`SettingsAnchor`] can open.
+/// A built-in component a [`SettingsAnchor`] can select.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinComponent {
     Display,
@@ -649,6 +690,7 @@ impl SettingsAnchor {
         advanced: false,
         anchor_id: "components",
         component: None,
+        tab: None,
     };
     /// Appearance & Playback → Components → the dialogue: its capture background.
     pub const WINDOW_CAPTURE: Self = Self {
@@ -656,6 +698,7 @@ impl SettingsAnchor {
         advanced: false,
         anchor_id: "windows-background",
         component: Some(BuiltinComponent::Display),
+        tab: Some(EditTab::Window),
     };
 
     /// The assembly key (`"anchor:<anchor_id>"`) attached to the target node.
@@ -671,6 +714,9 @@ impl SettingsAnchor {
         ui.settings_ui
             .component
             .set(self.component.map(BuiltinComponent::overlay));
+        if let Some(tab) = self.tab {
+            ui.settings_ui.edit_tab.set(tab);
+        }
         Msg::Window(WindowMsg::SettingsTarget {
             route: self.route,
             advanced: self.advanced,
@@ -790,13 +836,20 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                         ui.settings_ui.route.get(),
                         ui.chrome.locale.get(),
                         ui.settings_ui.skins_library.get(),
-                        pages::open_component(ui),
+                        ui.settings_ui.component_add.get(),
                         ui.input.playbook_open.get(),
                         ui.settings_ui.search.get(),
                     )
                 },
                 move |(route, _, _, _, playbook, query)| {
                     let trimmed = query.trim();
+                    // The page that lists components beside their settings
+                    // takes more room, and applies its changes from a bar
+                    // that stays under it.
+                    let editing = trimmed.is_empty()
+                        && !playbook
+                        && *route == SettingsRoute::LookPlayback(LookPlaybackTab::Components);
+                    let max_width = if editing { EDITOR_MAX_W } else { PAGE_MAX_W };
                     let (header, content) = if !trimmed.is_empty() {
                         let clear = widget(
                             Button::new(ui.now_t("settings-search-clear"))
@@ -845,13 +898,14 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                                     .children(
                                         widget(
                                             Stack::column(0.0)
-                                                .max_width(PAGE_MAX_W)
+                                                .max_width(max_width)
                                                 .width(LengthSpec::Fill),
                                         )
                                         .key("settings-page-column")
                                         .children(content),
                                     ),
                                 ),
+                            editing.then(|| preview::apply_bar(ui)),
                         ))
                         .into_any()
                 },

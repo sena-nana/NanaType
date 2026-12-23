@@ -53,7 +53,10 @@ impl Action {
                 target,
                 skin: Some(skin_id),
             }),
-            Self::AdjustSkin => Msg::Window(WindowMsg::SettingsComponent(target)),
+            Self::AdjustSkin => Msg::Window(WindowMsg::SettingsComponent(
+                target,
+                crate::ui::settings::EditTab::Look,
+            )),
             Self::VerticalText => {
                 let cur = target
                     .window_config(settings)

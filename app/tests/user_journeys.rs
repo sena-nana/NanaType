@@ -11,7 +11,7 @@ use nana_ui_devtools::agent::{
 use nana_ui_platform::InputModifiers;
 use nanatype::i18n::Locale;
 use nanatype::{
-    msg::{Msg, WindowMsg},
+    msg::{Msg, SkinMsg, WindowMsg},
     ui::{
         Ui,
         settings::{
@@ -105,8 +105,15 @@ impl Fixture {
     fn apply_edits(&mut self) {
         let mut settings = (*self.ui.chrome.settings.get_untracked()).clone();
         for message in self.messages() {
-            if let Msg::Settings(smsg) = message {
-                let _ = common::apply_test_settings_msg(&mut settings, smsg);
+            match message {
+                Msg::Settings(smsg) => {
+                    let _ = common::apply_test_settings_msg(&mut settings, smsg);
+                }
+                Msg::Skin(SkinMsg::ApplyLook(pending)) => {
+                    common::apply_look(&mut settings, &pending);
+                    nanatype::ui::preview::discard(*self.ui);
+                }
+                _ => {}
             }
         }
         self.ui.chrome.settings.set(Arc::new(settings));
@@ -124,14 +131,13 @@ impl Fixture {
             history.x + history.width <= column.x + column.width + 0.5,
             "clipped preview"
         );
-        let content = (column.width - 24.0).max(1.0);
-        assert!(
-            (history.width - content).abs() < 1.5,
-            "history does not fill the column: {history:?} content {content}"
-        );
-        let logical = nanatype::ui::settings::preview::default_size(skin, false);
-        assert!(display.width <= logical[0] + 0.5, "upscaled display");
-        assert!(display.width <= content + 0.5);
+        // Side by side, neither over the other, in every width.
+        assert!(display.x + display.width <= history.x, "samples overlap");
+        for (sample, history) in [(&display, false), (&history, true)] {
+            let logical = nanatype::ui::settings::preview::default_size(skin, history);
+            assert!(sample.width <= logical[0] + 0.5, "upscaled sample");
+            assert!(sample.height <= 240.5, "sample too tall: {sample:?}");
+        }
         history.width
     }
 }
@@ -784,13 +790,16 @@ fn skin_preview_fits_settings_through_resizes() {
                 f.session.set_viewport(w, h, 1.0).unwrap();
                 let sample_width = f.preview(w, &skin);
                 let preview = f.keyed("skin-preview-stage-column").bounds;
-                let controls = f.keyed("skin-preview-controls-column").bounds;
                 assert!(sample_width <= preview.width - 24.0 + 0.5);
+                // The editor stands beside the list where there is room for
+                // both, and under it where there is not.
+                let list = f.keyed("anchor:components").bounds;
+                let editor = f.keyed("anchor:component-editor").bounds;
                 if w == 720 {
-                    assert!((preview.x - controls.x).abs() < 1.0);
-                    assert!(controls.y >= preview.y + preview.height - 1.0);
+                    assert!((editor.x - list.x).abs() < 1.0);
+                    assert!(editor.y >= list.y + list.height);
                 } else {
-                    assert!(controls.x >= preview.x + preview.width - 1.0);
+                    assert!(editor.x >= list.x + list.width);
                 }
                 sample_width
             })
@@ -858,26 +867,25 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
                 .unwrap();
             f.prepare(&row.id);
             f.preview(720, skin);
-            let apply = f.reach(650.0, 480.0, |f| f.keyed("apply-preview"));
-            assert!(apply.bounds.x >= 196.0 && apply.bounds.x + apply.bounds.width <= 720.0);
-            // A skin made for other windows than the ones shown cannot be
-            // the global skin: its Apply stays disabled.
-            let fits = nanatype::ui::scene::check_global_skin_compat_for_ui(*f.ui, skin, locale)
-                .1
-                .is_none();
-            let before = f.ui.chrome.settings.get_untracked().skin.id.clone();
+            // Picking brings the page back with the skin only in its preview.
+            let pick = f.reach(650.0, 480.0, |f| f.keyed("skin-use"));
+            assert!(pick.bounds.x >= 196.0 && pick.bounds.x + pick.bounds.width <= 720.0);
+            let before = f.ui.chrome.settings.get_untracked();
+            f.click(&pick);
+            f.apply_edits();
+            assert_eq!(f.ui.chrome.settings.get_untracked(), before);
+            assert!(!f.ui.settings_ui.skins_library.get_untracked());
+            f.prepare(&row.id);
+            let apply = f.keyed("look-apply");
+            assert!(apply.bounds.x + apply.bounds.width <= 720.0);
+            assert!(apply.bounds.y + apply.bounds.height <= 480.0);
             f.click(&apply);
             f.apply_edits();
             let s = f.ui.chrome.settings.get_untracked();
-            if !fits {
-                assert_eq!(
-                    row.id, "nanatype.livechat",
-                    "only the chat panel skin lacks a dialogue box"
-                );
-                assert_eq!(s.skin.id, before);
-                continue;
-            }
             assert_eq!(s.skin.id, row.id);
+            // Every builtin skin draws these windows, so none keeps its own.
+            assert_eq!(s.overlays.display.skin, None, "{}", row.id);
+            assert_eq!(s.overlays.history.skin, None, "{}", row.id);
             f.ui.display
                 .skin
                 .set(Arc::new(nanatype::skin_theme::prepare(
@@ -890,8 +898,10 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
             assert!(!f.session.accessibility_dump().iter().any(|n| {
                 n.agent_path
                     .as_deref()
-                    .is_some_and(|p| p.ends_with("/apply-preview"))
+                    .is_some_and(|p| p.ends_with("/look-apply"))
             }));
+            f.ui.settings_ui.skins_library.set(true);
+            f.session.flush().unwrap();
         }
     }
 }
@@ -1173,97 +1183,119 @@ fn input_window_switches_live_in_general_not_skin_components() {
 }
 
 #[test]
-fn merged_appearance_page_opens_the_skin_and_component_switches() {
+fn one_page_edits_the_whole_skin_and_every_component() {
+    use nanatype::windows::OverlayId;
     let mut f = Fixture::new(
         Locale::ZhCn,
         false,
         SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
-    let skin_heading = titled(&f, "settings-subtab-skins").unwrap().bounds;
-    let library = f.keyed("skin-library-open").bounds;
-    assert!((skin_heading.y - library.y).abs() < 16.0);
-    assert!(library.x > skin_heading.x);
-    assert!(f.keyed("skin-preview").bounds.height > 0.0);
-    let active = f.ui.chrome.settings.get_untracked().skin.id.clone();
-    let active_name =
-        f.ui.media
-            .skins
-            .get_untracked()
-            .iter()
-            .find(|row| row.id == active)
-            .expect("active skin row")
-            .name
-            .clone();
-    let select = f.find("combo-box", "skins-current");
-    f.click(&select);
+    f.session.set_viewport(1000, 900, 1.0).unwrap();
     f.session.flush().unwrap();
-    let option = f
-        .session
-        .accessibility_dump()
-        .into_iter()
-        .find(|n| {
-            n.role == "option" && !n.disabled && n.label.as_deref() != Some(active_name.as_str())
-        })
-        .expect("another enabled skin option");
-    let target_id =
-        f.ui.media
-            .skins
-            .get_untracked()
-            .iter()
-            .find(|row| Some(row.name.as_str()) == option.label.as_deref())
-            .expect("option's skin row")
-            .id
-            .clone();
-    f.click(&option);
+    // The whole skin is selected first, with the one way to another skin.
+    assert!(f.keyed("skin-preview").bounds.height > 0.0);
+    f.keyed("skin-library-open");
+    f.keyed("skin-palette-text");
+
+    // Its two switches work from the list, at once and without opening it.
+    let output = f.keyed("component-output-display");
+    f.click(&output);
     f.apply_edits();
-    assert_eq!(f.ui.chrome.settings.get_untracked().skin.id, target_id);
-
-    let components_heading = titled(&f, "components-in-use").unwrap().bounds;
-    let add = f.keyed("components-add").bounds;
-    assert!((components_heading.y - add.y).abs() < 16.0);
-    assert!(add.x > components_heading.x);
-
-    let output_key = if cfg!(target_os = "macos") {
-        "output-syphon"
-    } else {
-        "output-spout"
-    };
-    let output_label = f.ui.now_t(output_key);
-    assert!(
-        !f.session.accessibility_dump().iter().any(|n| {
-            n.role == "switch"
-                && n.label.as_deref() == Some(output_label.as_str())
-                && n.bounds.height > 0.0
-        }),
-        "the output switch should stay collapsed"
+    assert!(f.ui.chrome.settings.get_untracked().output.display.enabled);
+    let visible =
+        f.ui.chrome
+            .settings
+            .get_untracked()
+            .overlays
+            .display
+            .visible;
+    let window = f.keyed("component-visible-display");
+    f.click(&window);
+    f.apply_edits();
+    assert_eq!(
+        f.ui.chrome
+            .settings
+            .get_untracked()
+            .overlays
+            .display
+            .visible,
+        !visible
     );
-    let gear = f.reach(650.0, 480.0, |f| f.keyed("component-open-display"));
-    f.click(&gear);
+    assert!(f.ui.settings_ui.component.get_untracked().is_none());
+
+    // Selecting a component shows its settings beside the same list.
+    let row = f.keyed("component-select-display");
+    f.session
+        .click_xy(row.bounds.x + 24.0, row.bounds.y + 12.0)
+        .unwrap();
     f.session.flush().unwrap();
     assert_eq!(
         f.ui.settings_ui.component.get_untracked(),
-        Some(nanatype::windows::OverlayId::Display)
+        Some(OverlayId::Display)
     );
-    assert!(
-        f.ui.settings_ui
-            .component_expanded
-            .get_untracked()
-            .is_none()
-    );
-    f.ui.settings_ui.component.set(None);
-    f.session.flush().unwrap();
+    f.keyed("component-template");
+    f.keyed("component-select-history");
 
-    let display = f.reach(650.0, 480.0, |f| f.find("button", "windows-display"));
-    f.click(&display);
+    // What changes the picture waits; one button applies it, one drops it.
+    let before = f.ui.chrome.settings.get_untracked();
+    let single = |f: &Fixture| {
+        nanatype::ui::preview::set_template(
+            *f.ui,
+            &OverlayId::Display,
+            Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.into()),
+        );
+    };
+    single(&f);
     f.session.flush().unwrap();
-    let switch = f.reach(650.0, 480.0, |f| f.find("switch", output_key));
-    f.click(&switch);
+    assert_eq!(f.ui.chrome.settings.get_untracked(), before);
+    let discard = f.keyed("look-discard");
+    f.click(&discard);
     f.apply_edits();
-    assert!(f.ui.chrome.settings.get_untracked().output.display.enabled);
-    assert_eq!(
-        f.ui.settings_ui.component_expanded.get_untracked(),
-        Some("display".into())
+    assert_eq!(f.ui.chrome.settings.get_untracked(), before);
+    assert!(common::maybe_keyed(&f.session, "look-apply-bar").is_none());
+    single(&f);
+    f.session.flush().unwrap();
+    let apply = f.keyed("look-apply");
+    f.click(&apply);
+    f.apply_edits();
+    assert!(nanatype::windows::display_single_line(
+        &f.ui.chrome.settings.get_untracked()
+    ));
+    assert!(common::maybe_keyed(&f.session, "look-apply-bar").is_none());
+}
+
+#[test]
+fn components_are_added_from_a_page_of_their_own() {
+    let mut f = Fixture::new(
+        Locale::ZhCn,
+        false,
+        SettingsRoute::LookPlayback(LookPlaybackTab::Components),
     );
+    f.session.set_viewport(1000, 1600, 1.0).unwrap();
+    f.session.flush().unwrap();
+    let add = f.keyed("components-add");
+    f.click(&add);
+    f.session.flush().unwrap();
+    let clock = f.keyed("component-add-scene-nanatype.clock");
+    f.click(&clock);
+    f.apply_edits();
+    assert_eq!(
+        f.ui.chrome.settings.get_untracked().overlays.custom.len(),
+        1
+    );
+    let danmaku = f.keyed("component-add-danmaku");
+    f.click(&danmaku);
+    f.apply_edits();
+    assert!(f.ui.chrome.settings.get_untracked().history.chat.separate);
+    assert!(!f.ui.settings_ui.component_add.get_untracked());
+    assert_eq!(
+        f.ui.settings_ui.component.get_untracked(),
+        Some(nanatype::windows::OverlayId::Danmaku)
+    );
+    // Added already: listed, but not to be added again.
+    f.ui.settings_ui.component_add.set(true);
+    f.session.flush().unwrap();
+    assert!(f.keyed("component-add-danmaku").disabled);
 }
 
 #[test]

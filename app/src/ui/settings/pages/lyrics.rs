@@ -398,139 +398,6 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         ],
     );
 
-    let skin_override = dynamic(
-        move || {
-            let (tmpl, force_uni) = ui.chrome.settings.with(|s| {
-                (
-                    s.overlays.lyrics.template.clone(),
-                    s.overlays.lyrics.force_universal_template,
-                )
-            });
-            (
-                ui.media.skins.with(|r| Arc::as_ptr(r) as usize),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
-                ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize),
-                tmpl,
-                force_uni,
-                ui.chrome.locale.get(),
-            )
-        },
-        move |&(_, _, _, _, _, locale)| {
-            let external = ui.scene.external_templates.get_untracked();
-            let global_skin = ui.display.skin.get_untracked();
-            let check_for_skin = |sk: &nanatype_skin::PreparedSkin| -> Option<String> {
-                let resolved = ui.chrome.settings.with_untracked(|s| {
-                    crate::windows::OverlayId::Lyrics
-                        .template(s, sk, Some(&*external))
-                        .expect("lyrics overlay resolves template")
-                });
-                let compat = crate::ui::scene::check_skin_template(sk, resolved.spec);
-                crate::ui::scene::format_compat_short(&compat, locale)
-            };
-            let mut follow = SelectOption::new(
-                String::new(),
-                crate::ui::I18N.t_in(locale, "lyrics-skin-override-follow"),
-            );
-            if let Some(reason) = check_for_skin(&global_skin) {
-                follow = follow.hint(reason).disabled(true);
-            }
-            let mut opts = vec![follow];
-            ui.media.skins.with_untracked(|rows| {
-                for r in rows.iter() {
-                    let Some(skin) = r.skin.as_ref() else {
-                        continue;
-                    };
-                    let mut opt = SelectOption::new(r.id.clone(), r.name.clone());
-                    if let Some(reason) = check_for_skin(skin) {
-                        opt = opt.hint(reason).disabled(true);
-                    }
-                    opts.push(opt);
-                }
-            });
-            widget(Stack::row(0.0).width(LengthSpec::Px(crate::ui::kit::field::MD)))
-                .children(
-                    widget(
-                        Select::new(Some(ui.chrome.settings.with_untracked(|s| {
-                            s.overlays.lyrics.skin.clone().unwrap_or_default()
-                        })))
-                        .options(opts)
-                        .size(ControlSize::Small),
-                    )
-                    .bind(move |s: &mut Select| {
-                        let v: Arc<str> = ui
-                            .chrome
-                            .settings
-                            .with(|x| x.overlays.lyrics.skin.clone().unwrap_or_default())
-                            .into();
-                        if s.value.as_ref() != Some(&v) {
-                            s.value = Some(v);
-                        }
-                    })
-                    .on_cx(move |_, e: &SelectChanged, cx| {
-                        let v = e.value.to_string();
-                        let ext = ui.scene.external_templates.get_untracked();
-                        let candidate_skin = if v.is_empty() {
-                            Some(ui.display.skin.get_untracked())
-                        } else {
-                            ui.media.skins.with_untracked(|rows| {
-                                rows.iter().find(|r| r.id == v).and_then(|r| r.skin.clone())
-                            })
-                        };
-                        if let Some(sk) = candidate_skin {
-                            let resolved = ui.chrome.settings.with_untracked(|s| {
-                                crate::windows::OverlayId::Lyrics
-                                    .template(s, &sk, Some(&*ext))
-                                    .expect("lyrics overlay resolves template")
-                            });
-                            let compat = crate::ui::scene::check_skin_template(&sk, resolved.spec);
-                            if !compat.compatible {
-                                return;
-                            }
-                        }
-                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaySkin {
-                            target: crate::windows::OverlayId::Lyrics,
-                            skin: (!v.is_empty()).then(|| v.to_owned()),
-                        }));
-                    }),
-                )
-                .into_any()
-        },
-    )
-    .into_any();
-
-    let lyrics_compat_message = move || -> Option<String> {
-        let locale = ui.chrome.locale.get();
-        let skin = ui.lyrics.skin.get();
-        let external = ui.scene.external_templates.get();
-        let resolved = ui.chrome.settings.with(|s| {
-            crate::windows::OverlayId::Lyrics
-                .template(s, &skin, Some(&*external))
-                .expect("lyrics overlay resolves template")
-        });
-        let compat = crate::ui::scene::check_skin_template(&skin, resolved.spec);
-        crate::ui::scene::format_compat_reason(&resolved.id, &compat, locale)
-    };
-    let lyrics_compat_row = shown_if(
-        block(dynamic(lyrics_compat_message, move |msg| {
-            msg.as_ref()
-                .map(|text| crate::ui::kit::callout(crate::ui::kit::Tone::Danger, text.clone()))
-        })),
-        move || lyrics_compat_message().is_some(),
-    );
-
-    // Folded away while the window's template declares no params.
-    let lyrics_params_row = shown_if(block(lyrics_template_params(ui)), move || {
-        let skin = ui.lyrics.skin.get();
-        let external = ui.scene.external_templates.get();
-        ui.chrome.settings.with(|s| {
-            crate::windows::OverlayId::Lyrics
-                .template(s, &skin, Some(&*external))
-                .is_some_and(|r| !r.spec.params.is_empty())
-        })
-    });
-
     let appearance_section = section_with(
         ui,
         "lyrics-section-appearance",
@@ -555,33 +422,29 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 ),
                 None,
             ),
-            lyrics_params_row,
-            (
+            // Its skin, size and the template's own options sit with the
+            // other components, once the window is one of them.
+            shown_if(
                 row(
                     ui,
-                    "lyrics-skin-override",
-                    Some("lyrics-skin-override-hint"),
-                    skin_override,
+                    "lyrics-look",
+                    Some("lyrics-look-hint"),
+                    widget(
+                        Button::new(ui.now_t("lyrics-look-open"))
+                            .size(ControlSize::Small)
+                            .kind(ButtonKind::Subtle),
+                    )
+                    .key("lyrics-look-open")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsComponent(
+                            crate::windows::OverlayId::Lyrics,
+                            crate::ui::settings::EditTab::Look,
+                        )));
+                    })
+                    .into_any(),
                 ),
-                None,
+                move || ui.chrome.settings.with(|s| s.lyrics.enabled),
             ),
-            (
-                row(
-                    ui,
-                    "lyrics-force-universal",
-                    Some("lyrics-force-universal-hint"),
-                    switch(
-                        ui,
-                        |s| s.overlays.lyrics.force_universal_template,
-                        |force| SettingsMsg::SetOverlayForceUniversal {
-                            target: crate::windows::OverlayId::Lyrics,
-                            force,
-                        },
-                    ),
-                ),
-                None,
-            ),
-            lyrics_compat_row,
             (
                 row(
                     ui,
@@ -757,44 +620,4 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         anchor("lyrics-sources", sources_section),
         anchor("lyrics-players", filtering_section),
     ))
-}
-
-/// The params the lyrics window's template declares (its presets included),
-/// rebuilt when the window switches template or skin.
-fn lyrics_template_params(ui: Ui) -> AnyView {
-    dynamic(
-        move || {
-            let (template, force_universal) = ui.chrome.settings.with(|s| {
-                (
-                    s.overlays.lyrics.template.clone(),
-                    s.overlays.lyrics.force_universal_template,
-                )
-            });
-            // Pointers, so editing a param (a settings change) keeps the panel.
-            (
-                template,
-                force_universal,
-                ui.lyrics.skin.with(|sk| Arc::as_ptr(sk) as usize),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
-            )
-        },
-        move |_| {
-            let (skin, external) = nana_ui::runtime::view::untrack(|| {
-                (ui.lyrics.skin.get(), ui.scene.external_templates.get())
-            });
-            let spec = ui.chrome.settings.with_untracked(|s| {
-                Arc::new(
-                    crate::windows::OverlayId::Lyrics
-                        .template(s, &skin, Some(&*external))
-                        .expect("lyrics overlay resolves template")
-                        .spec
-                        .clone(),
-                )
-            });
-            crate::ui::param_controls::overlay_view(*ui, crate::windows::OverlayId::Lyrics, spec)
-        },
-    )
-    .into_any()
 }

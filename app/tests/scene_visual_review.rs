@@ -1603,13 +1603,16 @@ fn render_all_scenes_for_visual_review() {
             .click_xy(b.x + b.width / 2.0, b.y + b.height / 2.0)
             .unwrap();
         session.flush().unwrap();
-        let msgs = common::take_msgs(&mut session);
-        common::apply_ui_msgs(ui, msgs);
-        session.flush().unwrap();
-        let params = ui
+        // The change waits in the preview; what is saved stays as it was.
+        let saved = ui
             .chrome
             .settings
             .with_untracked(|s| s.overlays.custom[0].overlay.template_params.clone());
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        let params = nanatype::ui::preview::staged(*ui).overlays.custom[0]
+            .overlay
+            .template_params
+            .clone();
         assert_eq!(
             params.get("speed"),
             Some(&nanatype_model::ParamValue::Number(120.0))

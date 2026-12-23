@@ -446,6 +446,22 @@ pub fn apply_test_settings_msg(
     *settings != before
 }
 
+/// Save what the Skins & components page changed, as the program does.
+#[allow(dead_code)]
+pub fn apply_look(
+    settings: &mut nanatype_settings::Settings,
+    pending: &nanatype::ui::preview::Pending,
+) {
+    pending.look.stage(settings);
+    for (id, profile) in &pending.profiles {
+        settings
+            .skin
+            .personalizations
+            .insert(id.clone(), profile.clone());
+    }
+    settings.sanitize();
+}
+
 /// Apply UI-state messages (`SetInputPopup`, `SettingsTarget`,
 /// `SettingsPlatform`, `Dock`, and `Settings`) emitted by Views in headless tests,
 /// returning any non-`Settings` messages so callers can assert on them.
@@ -477,6 +493,7 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set_if_changed(false);
+                        ui.settings_ui.component_add.set_if_changed(false);
                         ui.settings_ui.component.set(None);
                     }
                     Msg::Window(WindowMsg::SettingsTarget { route, advanced }) => {
@@ -485,6 +502,7 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
                         ui.input.playbook_open.set_if_changed(false);
                         ui.settings_ui.search.set(String::new());
                         ui.settings_ui.skins_library.set_if_changed(false);
+                        ui.settings_ui.component_add.set_if_changed(false);
                         ui.settings_ui.component.set(None);
                     }
                     Msg::Window(WindowMsg::Dock(layout)) => {

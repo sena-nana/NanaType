@@ -109,7 +109,7 @@ impl App {
             WindowMsg::SettingsTarget { route, advanced } => {
                 self.open_settings_target(route, advanced);
             }
-            WindowMsg::SettingsComponent(id) => {
+            WindowMsg::SettingsComponent(id, tab) => {
                 self.open_settings_target(
                     crate::ui::settings::SettingsRoute::LookPlayback(
                         crate::ui::settings::LookPlaybackTab::Components,
@@ -117,6 +117,7 @@ impl App {
                     false,
                 );
                 self.ui.settings_ui.component.set(Some(id));
+                self.ui.settings_ui.edit_tab.set(tab);
             }
             WindowMsg::SecondInstance => {
                 self.shell.windows.dismiss_tray_hint();
@@ -246,6 +247,7 @@ impl App {
         self.ui.input.playbook_open.set_if_changed(false);
         self.ui.settings_ui.search.set(String::new());
         self.ui.settings_ui.skins_library.set_if_changed(false);
+        self.ui.settings_ui.component_add.set_if_changed(false);
         // A reveal that asked for a component's page keeps it open.
         let component = self.ui.settings_ui.reveal.with_untracked(|r| {
             r.as_ref()

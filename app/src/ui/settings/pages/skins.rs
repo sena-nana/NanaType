@@ -17,9 +17,9 @@ const ACCENT_BAR: (f32, f32) = (3.0, 14.0);
 /// A skin's colour swatch in the list.
 const SWATCH: f32 = 14.0;
 
-/// The skin card's "Skin library" action.
+/// "Change skin": the one way to the skin library.
 pub(super) fn library_button(ui: Ui) -> AnyView {
-    let mut button = Button::new(ui.now_t("skins-library-open"))
+    let mut button = Button::new(ui.now_t("skins-change"))
         .icon(ti::LAYOUT_GRID)
         .trailing_icon(ti::CHEVRON_RIGHT)
         .size(ControlSize::Small)
@@ -34,87 +34,87 @@ pub(super) fn library_button(ui: Ui) -> AnyView {
         .into_any()
 }
 
-/// Switch the global skin in place, disabling skins the current components
-/// cannot draw.
-fn skin_select(ui: Ui) -> AnyView {
+/// The skin looked at in the library: its name and tags, the button that
+/// picks it for the page this came from, and which components would keep
+/// the skin in use because this one cannot draw them.
+fn picked(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
     dynamic(
         move || {
-            let (active, compat) = ui.chrome.settings.with(|s| {
-                (
-                    s.skin.id.clone(),
-                    crate::ui::scene::global_skin_compat_key(s),
-                )
-            });
+            let s = crate::ui::preview::staged(*ui);
+            let id = previewing.get().unwrap_or_else(|| s.skin.id.clone());
+            let row = ui
+                .media
+                .skins
+                .with(|rows| rows.iter().find(|r| r.id == id).cloned());
+            let kept: Vec<String> = row
+                .as_ref()
+                .filter(|_| id != s.skin.id)
+                .and_then(|r| r.skin.as_ref())
+                .map(|skin| crate::ui::preview::kept_by(ui, skin))
+                .unwrap_or_default()
+                .iter()
+                .map(|component| name_in(ui, &s, component))
+                .collect();
             (
-                ui.media.skins.with(|rows| Arc::as_ptr(rows) as usize),
-                (active, compat),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
+                id == s.skin.id,
+                id,
+                row.map(|r| (r.name.clone(), r)),
+                kept,
                 ui.chrome.locale.get(),
             )
         },
-        move |(_, (active, _), _, locale)| {
-            let active = active.to_owned();
-            let mut options: Vec<SelectOption> = ui.media.skins.with_untracked(|rows| {
-                rows.iter()
-                    .map(|row| {
-                        let mut option = SelectOption::new(row.id.clone(), row.name.clone());
-                        if let Some(error) = &row.error {
-                            return option
-                                .hint(format!("{} · {error}", I18N.t_in(*locale, "skins-broken")))
-                                .disabled(true);
-                        }
-                        if let Some(skin) = &row.skin {
-                            let (_, reason) = crate::ui::scene::check_global_skin_compat_for_ui(
-                                *ui, skin, *locale,
-                            );
-                            if let Some(reason) = reason {
-                                option = option.hint(reason).disabled(true);
-                            }
-                        }
-                        option
-                    })
-                    .collect()
-            });
-            if !options
-                .iter()
-                .any(|option| option.value.as_ref() == active.as_str())
-            {
-                options.push(SelectOption::new(active.clone(), active.clone()));
-            }
-            let selected = active.clone();
-            widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-                .children(
-                    widget(
-                        Select::new(Some(active.clone()))
-                            .options(options)
-                            .size(ControlSize::Small),
-                    )
-                    .key("skin-select")
-                    .bind(move |select: &mut Select| {
-                        let active = active.clone();
-                        if select.value.as_deref() != Some(active.as_str()) {
-                            select.value = Some(active.into());
-                        }
-                    })
-                    .on_cx(move |_, e: &SelectChanged, cx| {
-                        if e.value.as_ref() == selected.as_str() {
-                            return;
-                        }
-                        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(
-                            e.value.to_string(),
-                        )));
-                    }),
+        move |(current, id, row, kept, locale)| {
+            let (name, row) = row.clone()?;
+            let mut button = Button::new(if *current {
+                ui.now_t("skins-in-use")
+            } else {
+                ui.tr("skins-use", &[("name", name.as_str().into())])
+            })
+            .size(ControlSize::Small)
+            .kind(ButtonKind::Primary);
+            button.disabled = *current;
+            let pick = id.clone();
+            let head = widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children((
+                    widget(Text::new(name.clone()).style(Type::Title.one_line())),
+                    hint(tag_line(*locale, &row)),
+                )),
+                unshrinking(widget(button).key("skin-use").on(move |_: &Activate| {
+                    crate::ui::preview::pick_skin(ui, &pick);
+                    ui.settings_ui.component.set(None);
+                    ui.settings_ui.skins_library.set(false);
+                })),
+            ));
+            let note = (!kept.is_empty()).then(|| {
+                crate::ui::kit::callout(
+                    crate::ui::kit::Tone::Warning,
+                    ui.tr(
+                        "skins-kept",
+                        &[
+                            ("name", name.as_str().into()),
+                            (
+                                "components",
+                                kept.join(&ui.now_t("look-changes-separator")).into(),
+                            ),
+                        ],
+                    ),
                 )
-                .into_any()
+            });
+            Some(block((head, note)))
         },
     )
     .into_any()
 }
 
-/// The skin library, a page under Skins: the preview of the skin picked,
-/// over every skin as cards or a list, with filters.
+/// The skin library, in place of Skins & components: the skin looked at,
+/// over every skin as cards or a list, with filters. It only picks one; its
+/// colours are edited where it is used.
 pub(super) fn library(ui: Ui) -> AnyView {
     let filter: Signal<Option<String>> = signal(None);
     let previewing: Signal<Option<String>> = signal(None);
@@ -125,22 +125,14 @@ pub(super) fn library(ui: Ui) -> AnyView {
         move || {
             (
                 ui.media.skins.get(),
-                ui.chrome.settings.with(|s| {
-                    (
-                        s.skin.id.clone(),
-                        crate::ui::scene::global_skin_compat_key(s),
-                    )
-                }),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
+                ui.chrome.settings.with(|s| s.skin.id.clone()),
                 filter.get(),
                 grid.get(),
                 ui.chrome.chrome_dark.get(),
                 ui.chrome.locale.get(),
             )
         },
-        move |(_, (active, _), _, shown, grid, _, locale)| {
+        move |(_, active, shown, grid, _, locale)| {
             let locale = *locale;
             let skins = ui.media.skins.get_untracked();
             let rows = skins
@@ -170,11 +162,8 @@ pub(super) fn library(ui: Ui) -> AnyView {
         },
     );
     crate::ui::kit::sections((
-        section(
-            ui,
-            "skins-preview",
-            vec![block(skin_preview(ui, previewing))],
-        ),
+        section(ui, "", vec![Row::inset(picked(ui, previewing))]),
+        crate::ui::settings::preview::view(ui, previewing, None),
         section(
             ui,
             "",
@@ -188,76 +177,6 @@ pub(super) fn library(ui: Ui) -> AnyView {
             ],
         ),
     ))
-}
-
-/// The outer page's skin card: global switching, preview, parameters, presets
-/// and the base palette, with the library one click away in its heading.
-pub(super) fn card(ui: Ui) -> AnyView {
-    let previewing: Signal<Option<String>> = signal(None);
-    anchor(
-        "skins",
-        section_tools(
-            ui,
-            "settings-subtab-skins",
-            vec![library_button(ui)],
-            vec![
-                (
-                    row(ui, "skins-current", None, skin_select(ui)).into_any(),
-                    None,
-                ),
-                (block(skin_preview(ui, previewing)).into_any(), None),
-            ],
-        ),
-    )
-}
-
-pub(super) fn skins_advanced(ui: Ui) -> AnyView {
-    section(
-        ui,
-        "skins-interface",
-        vec![
-            anchor_row(
-                "skins-advanced-effects",
-                toggle_row!(
-                    ui,
-                    "skins-advanced-effects",
-                    skin.advanced_effects,
-                    SettingsMsg::SetSkinAdvancedEffects
-                ),
-            ),
-            toggle_row!(ui, "skins-motion", skin.motion, SettingsMsg::SetSkinMotion),
-            row(
-                ui,
-                "skins-frame-rate",
-                None,
-                select(
-                    ui,
-                    select_keys(
-                        ui,
-                        &[("30", "skins-frame-rate-30"), ("60", "skins-frame-rate-60")],
-                    ),
-                    |s| s.skin.frame_rate.to_string(),
-                    |v| {
-                        SettingsMsg::SetSkinFrameRate(
-                            v.parse::<u32>()
-                                .ok()
-                                .filter(|fps| nanatype_settings::SKIN_FRAME_RATES.contains(fps))
-                                .unwrap_or(60),
-                        )
-                    },
-                ),
-            ),
-            anchor_row(
-                "skins-hot-reload",
-                toggle_row!(
-                    ui,
-                    "skins-hot-reload",
-                    skin.hot_reload,
-                    SettingsMsg::SetSkinHotReload
-                ),
-            ),
-        ],
-    )
 }
 
 /// A labelled menu entry that closes its menu and sends `msg()`.
@@ -291,45 +210,9 @@ pub(super) fn previewed(
     move || {
         previewing.with(|p| match p {
             Some(p) => *p == id,
-            None => ui.chrome.settings.with(|s| s.skin.id == id),
+            None => crate::ui::preview::staged(*ui).skin.id == id,
         })
     }
-}
-
-/// The solid Apply button that makes skin `id` the active one, shown while
-/// `shown` holds.
-pub(super) fn apply_button(
-    ui: Ui,
-    id: String,
-    shown: impl Fn() -> bool + Send + 'static,
-) -> AnyView {
-    widget(
-        Button::new(ui.now_t("common-apply"))
-            .size(ControlSize::Small)
-            .kind(ButtonKind::Primary),
-    )
-    .visible(shown)
-    .on_cx(move |_, _: &Activate, cx| {
-        let allowed = ui.media.skins.with_untracked(|rows| {
-            rows.iter().find(|r| r.id == id).is_some_and(|r| {
-                r.error.is_none()
-                    && r.skin.as_ref().is_none_or(|sk| {
-                        let (_, compat_err) = crate::ui::scene::check_global_skin_compat_for_ui(
-                            *ui,
-                            sk,
-                            ui.chrome.locale.get_untracked(),
-                        );
-                        compat_err.is_none()
-                    })
-            })
-        });
-        if !allowed {
-            return;
-        }
-        let id = id.clone();
-        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
-    })
-    .into_any()
 }
 
 /// A skin's "⋯" menu: duplicate, export, open folder and, for a skin the
@@ -432,21 +315,7 @@ pub(super) fn skin_list_row(
             .compact(true),
         ))
     });
-    let (compat_short, compat_full) = skin.skin.as_ref().map_or((None, None), |sk| {
-        crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
-    });
-    let incompat_badge = compat_full.as_ref().map(|_| {
-        unshrinking(widget(
-            StatusBadge::new(I18N.t_in(locale, "skins-incompatible"), StatusTone::Danger)
-                .compact(true),
-        ))
-    });
-    let mut detail = detail_line(ui, skin, locale);
-    if let Some(reason) = compat_full.as_deref() {
-        detail = format!("{detail} · {reason}");
-    }
-    let usable = skin.error.is_none() && compat_full.is_none();
-    let _ = compat_short;
+    let detail = detail_line(ui, skin, locale);
     let previewed = previewed(ui, previewing, skin.id.clone());
     let trailing = widget(
         Stack::row(0.0)
@@ -455,7 +324,6 @@ pub(super) fn skin_list_row(
     )
     .children((
         selected.then(|| current_badge(ui)),
-        (!selected && usable).then(|| apply_button(ui, skin.id.clone(), previewed.clone())),
         skin_actions(ui, skin, locale),
     ));
     // The current skin keeps a 3px accent bar; the row being previewed
@@ -519,7 +387,6 @@ pub(super) fn skin_list_row(
                         .into_iter()
                         .map(unshrinking)
                         .collect::<Vec<_>>(),
-                    incompat_badge,
                     fallback,
                 )),
                 hint(detail),
@@ -636,16 +503,12 @@ pub(super) fn skin_card(
     previewing: Signal<Option<String>>,
     locale: Locale,
 ) -> AnyView {
-    let (compat_short, compat_full) = skin.skin.as_ref().map_or((None, None), |sk| {
-        crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
-    });
-    let usable = skin.error.is_none() && compat_full.is_none();
     let previewed = previewed(ui, previewing, skin.id.clone());
     let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome.chrome_dark.get_untracked());
-    let (tags, tone) = match (&skin.error, &compat_short) {
-        (Some(_), _) => (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger),
-        (None, Some(reason)) => (reason.clone(), SemanticColorRole::Danger),
-        (None, None) => (tag_line(locale, skin), SemanticColorRole::Muted),
+    let (tags, tone) = if skin.error.is_some() {
+        (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger)
+    } else {
+        (tag_line(locale, skin), SemanticColorRole::Muted)
     };
     // "· Fallback font" never shrinks: when the line is too long for the
     // card (English, Japanese), the tags are cut, not the hint.
@@ -688,17 +551,7 @@ pub(super) fn skin_card(
     )
     .children((
         widget(Text::new(skin.name.clone()).style(Type::Label.one_line())),
-        // The current skin's badge takes the Apply button's place, off the
-        // thumbnail, so no box is covered.
         current.then(|| unshrinking(current_badge(ui))),
-        (!current && !usable && compat_full.is_some()).then(|| {
-            unshrinking(widget(
-                StatusBadge::new(I18N.t_in(locale, "skins-incompatible"), StatusTone::Danger)
-                    .compact(true),
-            ))
-        }),
-        (!current && usable)
-            .then(|| unshrinking(apply_button(ui, skin.id.clone(), previewed.clone()))),
         skin_actions(ui, skin, locale),
     ));
     let card = previewable(
@@ -894,10 +747,4 @@ pub(super) fn skin_filters(ui: Ui, filter: Signal<Option<String>>, grid: Signal<
         },
     )
     .into_any()
-}
-
-/// A live sample of the previewed skin (the active one by default) with the
-/// user's personalisation, scaled to fit the page.
-pub(super) fn skin_preview(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
-    crate::ui::settings::preview::view(ui, previewing)
 }

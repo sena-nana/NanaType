@@ -1,17 +1,17 @@
-//! Appearance & Playback → Skins & components: the active skin inline,
-//! then every window a skin draws (the dialogue, history, danmaku, lyrics
-//! and each custom scene) as an expandable row. Expanding shows its window
-//! and Spout/Syphon switches; its gear opens the full component page.
+//! Appearance & Playback → Skins & components: on the left the whole skin
+//! and every component in use (the dialogue, history, danmaku, lyrics and
+//! each custom scene), on the right the settings of the one selected over a
+//! single preview. A component is a template, a look and a window; what
+//! changes the picture stays in the preview until it is applied.
 
 use super::*;
 use crate::windows::OverlayId;
-use nana_ui::runtime::view::{collapse, disclosure_toggle, keyed};
 
-mod custom;
-mod look;
+pub(super) mod add;
+mod choices;
+mod editor;
+mod list;
 mod window;
-
-use custom::scene_templates;
 
 /// The components in use, in list order: the dialogue and history always,
 /// danmaku while it has a window of its own, lyrics while lyrics are on,
@@ -41,39 +41,31 @@ pub(super) fn in_use_now(s: &Settings, id: &OverlayId) -> bool {
 /// A component's name: the built-ins' own, a scene's label or else its
 /// template's name. A new scene is labelled with its id (`scene-1`), which
 /// names nothing to the user, so that counts as none.
-pub(crate) fn component_name(ui: Ui, id: &OverlayId) -> String {
+/// Read from `s`, tracking the skin and the templates that name it.
+pub(crate) fn name_in(ui: Ui, s: &Settings, id: &OverlayId) -> String {
     let key = match id {
         OverlayId::Display => "windows-display",
         OverlayId::History => "windows-history",
         OverlayId::Danmaku => "windows-danmaku",
         OverlayId::Lyrics => "windows-lyrics",
         OverlayId::Custom(cid) => {
-            let (label, template) = ui.chrome.settings.with_untracked(|s| {
-                s.overlays
-                    .custom
-                    .iter()
-                    .find(|c| &c.id == cid)
-                    .map(|c| {
-                        (
-                            c.label.trim().to_owned(),
-                            c.overlay.template.clone().unwrap_or_default(),
-                        )
-                    })
-                    .unwrap_or_default()
-            });
-            if !label.is_empty() && label != *cid {
-                return label;
+            let Some(scene) = s.overlays.custom.iter().find(|c| &c.id == cid) else {
+                return cid.clone();
+            };
+            let label = scene.label.trim();
+            if !label.is_empty() && label != cid {
+                return label.to_owned();
             }
-            let tag = ui.chrome.locale.get_untracked().tag();
-            let skin = ui.display.skin.get_untracked();
-            let external = ui.scene.external_templates.get_untracked();
+            let tag = ui.chrome.locale.get().tag();
+            let skin = ui.display.skin.get();
+            let external = ui.scene.external_templates.get();
             return crate::canvas::resolve_overlay_template(
-                &template,
+                scene.overlay.template.as_deref().unwrap_or_default(),
                 &skin,
                 Some(&*external),
                 false,
             )
-            .map(|r| nanatype_pkg::localized(&r.spec.name, tag, ""))
+            .map(|r| nanatype_pkg::localized(&r.spec.name, tag, "").to_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| cid.clone());
         }
@@ -81,253 +73,48 @@ pub(crate) fn component_name(ui: Ui, id: &OverlayId) -> String {
     ui.now_t(key)
 }
 
-/// Open component `id`'s full settings page.
-fn open_button(ui: Ui, id: OverlayId, name: &str) -> AnyView {
-    let label = ui.tr("components-open", &[("name", name.to_owned().into())]);
-    widget(crate::ui::kit::icon_button_small(ti::SETTINGS, label, true))
-        .key(format!("component-open-{}", component_key(&id)))
-        .on(move |_: &Activate| ui.settings_ui.component.set(Some(id.clone())))
-        .into_any()
-}
-
 /// A stable node-key fragment for `id`.
 fn component_key(id: &OverlayId) -> String {
     match id {
-        OverlayId::Display => "display".into(),
-        OverlayId::History => "history".into(),
-        OverlayId::Danmaku => "danmaku".into(),
-        OverlayId::Lyrics => "lyrics".into(),
         OverlayId::Custom(cid) => format!("custom-{cid}"),
+        _ => id.key().into_owned(),
     }
 }
 
-/// One collapsed component row; expanding shows its two direct output
-/// switches without navigating away.
-fn component_row(ui: Ui, id: OverlayId) -> AnyView {
-    let name = component_name(ui, &id);
-    let key = component_key(&id);
-    let toggle_key = key.clone();
-    let toggle_open = move || {
-        ui.settings_ui
-            .component_expanded
-            .with(|open| open.as_deref() == Some(toggle_key.as_str()))
+/// The narrowest the list and the editor get side by side; the page stacks
+/// them below that.
+const LIST_MIN_W: f32 = 208.0;
+const EDITOR_MIN_W: f32 = 380.0;
+
+/// The list beside the editor of what is selected in it.
+pub(super) fn page(ui: Ui) -> AnyView {
+    let column = |basis: f32, grow: f32, view: AnyView| {
+        widget(
+            Stack::column(0.0)
+                .grow(grow)
+                .shrink(1.0)
+                .with_layout(move |l| {
+                    l.flex_basis = Some(LengthSpec::Px(basis));
+                    // Without a floor the editor's grow squeezes the list.
+                    l.min_width = Some(LengthSpec::Px(basis));
+                }),
+        )
+        .children(view)
     };
-    let body_key = key.clone();
-    let body_open = move || {
-        ui.settings_ui
-            .component_expanded
-            .with(|open| open.as_deref() == Some(body_key.as_str()))
-    };
-    let set_key = key.clone();
-    let header = widget(
-        Stack::column(0.0)
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::SECTION)
+            .wrap(true)
+            .align(AlignSpec::Start)
             .width(LengthSpec::Fill)
-            .padding_xy(inset::CARD, 0.0),
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::SECTION))),
     )
-    .children(keyed(
-        format!("component-toggle-{key}"),
-        disclosure_toggle(name.clone(), toggle_open)
-            .size(ControlSize::Small)
-            .trailing(open_button(ui, id.clone(), &name))
-            .on_toggle(move |next| {
-                if next {
-                    ui.settings_ui.component_expanded.set(Some(set_key.clone()));
-                } else if ui
-                    .settings_ui
-                    .component_expanded
-                    .with_untracked(|open| open.as_deref() == Some(set_key.as_str()))
-                {
-                    ui.settings_ui.component_expanded.set(None);
-                }
-            }),
+    .key("components-page")
+    .children((
+        column(LIST_MIN_W, 1.0, list::list(ui)),
+        // All the room beyond the list's own goes here.
+        column(EDITOR_MIN_W, 999.0, editor::editor(ui)),
     ))
-    .into_any();
-    let switches = window::switch_rows(ui, &id)
-        .into_iter()
-        .map(|(row, _)| row)
-        .collect::<Vec<_>>();
-    let body = widget(Stack::column(0.0).width(LengthSpec::Fill))
-        .key(format!("component-switches-{key}"))
-        .children(switches)
-        .into_any();
-    widget(Stack::column(0.0).width(LengthSpec::Fill))
-        .key(format!("component-row-{key}"))
-        .children((header, collapse(body_open, body)))
-        .into_any()
-}
-
-/// The merged skins-and-components page: the active skin, then every
-/// component in use.
-pub(super) fn components(ui: Ui) -> AnyView {
-    let list = dynamic(
-        move || {
-            // What names and orders the rows: which components there are,
-            // and the scenes' labels and templates.
-            let ids = ui.chrome.settings.with(|s| {
-                let names: Vec<(String, String)> = s
-                    .overlays
-                    .custom
-                    .iter()
-                    .map(|c| {
-                        (
-                            c.label.clone(),
-                            c.overlay.template.clone().unwrap_or_default(),
-                        )
-                    })
-                    .collect();
-                (in_use(s), names)
-            });
-            let skin_ptr = ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize);
-            let ext_ptr = ui
-                .scene
-                .external_templates
-                .with(|e| Arc::as_ptr(e) as usize);
-            (ids, skin_ptr, ext_ptr, ui.chrome.locale.get())
-        },
-        move |((ids, _), _, _, _)| {
-            // The anchor sits on the card: a switch over views lays out no
-            // box of its own to scroll to.
-            anchor(
-                "components",
-                section_tools(
-                    ui,
-                    "components-in-use",
-                    vec![add_menu(ui)],
-                    ids.iter()
-                        .cloned()
-                        .map(|id| (component_row(ui, id), None))
-                        .collect::<Vec<_>>(),
-                ),
-            )
-        },
-    );
-    crate::ui::kit::sections((skins::card(ui), list))
-}
-
-/// Under Advanced: the live counts the scene templates read.
-pub(super) fn components_advanced(ui: Ui) -> AnyView {
-    let reset_btn = widget(
-        Button::new(ui.now_t("windows-custom-stats-reset"))
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::ResetChatStats);
-    })
-    .into_any();
-    section(
-        ui,
-        "",
-        vec![row(
-            ui,
-            "windows-custom-stats-row",
-            Some("windows-custom-stats-hint"),
-            reset_btn,
-        )],
-    )
-}
-
-/// "Add component" in the in-use heading: the built-ins not in use, then a
-/// scene per template, each refused with the reason when the main skin
-/// cannot draw it.
-pub(super) fn add_menu(ui: Ui) -> AnyView {
-    let open = signal(false);
-    dynamic(
-        move || {
-            let (lyrics, danmaku, scenes) = ui.chrome.settings.with(|s| {
-                (
-                    !s.lyrics.enabled,
-                    !s.history.chat.separate,
-                    s.overlays.custom.len() < nanatype_settings::MAX_CUSTOM_OVERLAYS,
-                )
-            });
-            (
-                ui.chrome.locale.get(),
-                (lyrics, danmaku, scenes),
-                ui.display.skin.with(|sk| Arc::as_ptr(sk) as usize),
-                ui.scene
-                    .external_templates
-                    .with(|e| Arc::as_ptr(e) as usize),
-            )
-        },
-        move |&(locale, (lyrics, danmaku, scenes), _, _)| {
-            let mut items: Vec<AnyView> = Vec::new();
-            let mut item = |key: String,
-                            glyph: nana_ui::runtime::Icon,
-                            text: String,
-                            unusable: Option<String>,
-                            msg: Box<dyn Fn() -> Msg + Send + Sync>| {
-                let mut entry = ActionMenuItem::new(text).leading(glyph);
-                if let Some(reason) = unusable {
-                    entry = entry.hint(reason);
-                    entry.disabled = true;
-                }
-                items.push(
-                    widget(entry)
-                        .key(key)
-                        .on_cx(move |_, _: &Activate, cx| {
-                            open.set(false);
-                            cx.dispatch_program_all(msg());
-                        })
-                        .into_any(),
-                );
-            };
-            if danmaku {
-                item(
-                    "component-add-danmaku".into(),
-                    ti::MESSAGES,
-                    ui.now_t("windows-danmaku"),
-                    None,
-                    Box::new(|| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(true))),
-                );
-            }
-            if lyrics {
-                item(
-                    "component-add-lyrics".into(),
-                    ti::MUSIC,
-                    ui.now_t("windows-lyrics"),
-                    None,
-                    Box::new(|| Msg::Lyrics(crate::msg::LyricsMsg::ToggleEnabled)),
-                );
-            }
-            if scenes {
-                // A new scene follows the main skin, so that skin decides
-                // which templates it can draw.
-                let skin = ui.display.skin.get_untracked();
-                for t in scene_templates(ui, &skin, false, locale) {
-                    item(
-                        format!("component-add-scene-{}", t.id),
-                        ti::LAYOUT_BOARD,
-                        t.name,
-                        t.unusable,
-                        Box::new(move || {
-                            Msg::Settings(SettingsMsg::AddCustomOverlay {
-                                template: t.id.clone(),
-                            })
-                        }),
-                    );
-                }
-            }
-            let label = ui.now_t("components-add");
-            let mut b = Button::new(label.clone())
-                .icon(ti::PLUS)
-                .size(ControlSize::Small);
-            b.disabled = items.is_empty();
-            let trigger = widget(b)
-                .key("components-add")
-                .on(move |_: &Activate| open.set(!open.get_untracked()));
-            let mut menu = ActionMenu::new().trigger(label).bare_trigger(true);
-            menu.popover.compact_trigger = true;
-            menu.popover.alignment = nana_ui::runtime::PopoverAlignment::End;
-            widget(menu)
-                .trigger(trigger)
-                .bind(move |m: &mut ActionMenu| m.popover.open = open.get())
-                .on(move |e: &PopoverToggled| open.set(e.open))
-                .on(move |_: &PopoverClosed| open.set(false))
-                .children(items)
-                .into_any()
-        },
-    )
     .into_any()
 }
 
@@ -371,73 +158,11 @@ fn remove_row(ui: Ui, id: &OverlayId) -> Row {
     )
 }
 
-/// Component `id`'s own page: for a scene its template, skin and the
-/// template's params; its sample and look; then its window; under Advanced
-/// the rest.
-pub(super) fn detail(ui: Ui, id: OverlayId) -> AnyView {
-    let locale = ui.chrome.locale.get_untracked();
-    let content = match &id {
-        OverlayId::Custom(cid) => Some(crate::ui::kit::sections((
-            custom::compat_banner(ui, cid.clone(), locale),
-            section(
-                ui,
-                "components-content",
-                vec![
-                    row(
-                        ui,
-                        "windows-custom-template",
-                        None,
-                        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-                            .children(custom::template_select(ui, cid.clone(), locale))
-                            .into_any(),
-                    ),
-                    row(
-                        ui,
-                        "windows-custom-skin",
-                        None,
-                        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-                            .children(custom::skin_select(ui, cid.clone(), locale))
-                            .into_any(),
-                    ),
-                    Row::inset(custom::custom_overlay_params(ui, cid.clone())),
-                ],
-            ),
-        ))),
-        _ => None,
-    };
-    let mut window_rows = window::window_rows(ui, &id);
-    if id == OverlayId::Display {
-        window_rows.insert(0, (window::single_line_row(ui), None));
-    }
-    let switches = section_with(ui, "components-switches", window::switch_rows(ui, &id));
-    let window = section_with(ui, "components-window", window_rows);
-    let mut advanced: Vec<(Row, Shown)> = Vec::new();
-    if matches!(id, OverlayId::Display | OverlayId::Lyrics) {
-        advanced.extend(window::text_rows(ui, &id));
-    }
-    if id != OverlayId::Lyrics {
-        advanced.push((window::force_universal_row(ui, &id), None));
-    }
-    if !matches!(id, OverlayId::Display | OverlayId::History) {
-        advanced.push((remove_row(ui, &id), None));
-    }
-    crate::ui::kit::sections((
-        content,
-        switches,
-        look::look(ui, id.clone()),
-        window,
-        collapsible_advanced(
-            ui,
-            "settings-advanced-title",
-            section_with(ui, "", advanced),
-        ),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::custom::{custom_overlay_skin_options, custom_overlay_template_options};
+    use super::choices::{skin_options, template_options};
     use super::*;
+    use crate::ui::settings::EditTab;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nanatype_settings::SceneOverlayConfig;
     use nanatype_skin::SkinRegistry;
@@ -467,6 +192,7 @@ defineMeta({
         let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
 
         let mut settings = Settings::default();
+        settings.skin.id = "nanatype.subtitle".into();
         settings.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Strict".into(),
@@ -482,7 +208,8 @@ defineMeta({
             .skins
             .set(Arc::new(crate::ui::skin_rows(&registry, Locale::EnUs)));
 
-        let tmpl_opts = custom_overlay_template_options(ui, &subtitle, false, Locale::EnUs);
+        let scene = OverlayId::Custom("scene-1".into());
+        let tmpl_opts = template_options(ui, &scene);
         let strict_opt = tmpl_opts
             .iter()
             .find(|o| &*o.value == "ext.strict_kit")
@@ -492,7 +219,7 @@ defineMeta({
         assert!(hint.contains("NanaCard"));
         assert!(hint.contains("NanaProgress"));
 
-        let skin_opts = custom_overlay_skin_options(ui, "ext.strict_kit", false, Locale::EnUs);
+        let skin_opts = skin_options(ui, &scene);
         let follow_opt = skin_opts.first().expect("follow global skin option");
         assert!(follow_opt.disabled);
         assert!(
@@ -502,16 +229,12 @@ defineMeta({
                 .is_some_and(|h| h.contains("NanaCard"))
         );
 
-        // The list and the incompatible scene's own page both mount cleanly.
+        // The page mounts cleanly with the incompatible scene selected.
+        ui.settings_ui.component.set(Some(scene));
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || {
-                crate::ui::kit::sections((
-                    components(ui),
-                    detail(ui, OverlayId::Custom("scene-1".into())),
-                ))
-            })
+            .mount_view_root(id, move || page(ui))
             .unwrap();
     }
 
@@ -538,9 +261,12 @@ defineMeta({
         assert!(!in_use_now(&s, &OverlayId::Custom("scene-2".into())));
     }
 
-    /// Component `id`'s page over a prepared preview of halo, with danmaku
-    /// in a window of its own.
-    fn page(id: OverlayId) -> (Ui, nana_ui_devtools::agent::RuntimeAgentSession) {
+    /// The page over a prepared preview of halo, with danmaku in a window of
+    /// its own and `id` selected.
+    fn mounted(
+        id: Option<OverlayId>,
+        tab: EditTab,
+    ) -> (Ui, nana_ui_devtools::agent::RuntimeAgentSession) {
         use nana_ui_devtools::agent::RuntimeAgentSession;
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut settings = Settings::default();
@@ -553,10 +279,12 @@ defineMeta({
             crate::i18n::Locale::ZhCn,
         )));
         crate::ui::prepare_skin_preview(ui, &registry, "nanatype.halo", false).unwrap();
+        ui.settings_ui.component.set(id);
+        ui.settings_ui.edit_tab.set(tab);
         let doc_id = DocumentId::new(31).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
-            .mount_view_root(doc_id, move || detail(ui, id.clone()))
+            .mount_view_root(doc_id, move || page(ui))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 720, 2400).unwrap();
         session.flush().unwrap();
@@ -564,47 +292,119 @@ defineMeta({
     }
 
     fn keyed(session: &mut nana_ui_devtools::agent::RuntimeAgentSession, key: &str) -> bool {
-        session
-            .accessibility_dump()
-            .iter()
-            .any(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key)))
+        session.flush().unwrap();
+        session.accessibility_dump().iter().any(|n| {
+            n.bounds.height > 0.0 && n.agent_path.as_deref().is_some_and(|p| p.ends_with(key))
+        })
     }
 
     #[test]
-    fn the_dialogues_page_owns_layout_but_not_skin_visual_style() {
-        let (_, mut session) = page(OverlayId::Display);
-        assert!(keyed(&mut session, "component-preview"));
-        for key in [
-            "skin-edit-size-display",
-            "skin-edit-line-display",
-            "skin-overflow",
-            "skin-part-name-visible",
-            "skin-part-name-scale",
-            "skin-part-decor-scale",
-            "skin-edit-save",
-        ] {
-            assert!(keyed(&mut session, key), "{key} belongs to the display");
+    fn a_components_settings_are_split_by_what_they_change() {
+        let groups = [
+            (
+                EditTab::Template,
+                &[
+                    "skin-overflow",
+                    "skin-part-name-visible",
+                    "component-template",
+                ][..],
+            ),
+            (
+                EditTab::Look,
+                &[
+                    "skin-edit-size-display",
+                    "skin-edit-line-display",
+                    "skin-part-name-scale",
+                    "skin-part-decor-scale",
+                    "component-skin",
+                ][..],
+            ),
+        ];
+        let (ui, mut session) = mounted(Some(OverlayId::Display), EditTab::Template);
+        for (tab, _) in &groups {
+            ui.settings_ui.edit_tab.set(*tab);
+            for (owner, keys) in &groups {
+                for key in *keys {
+                    assert_eq!(keyed(&mut session, key), owner == tab, "{key} in {tab:?}");
+                }
+            }
+            for key in ["skin-edit-font", "skin-palette-text"] {
+                assert!(!keyed(&mut session, key), "{key} belongs to the skin");
+            }
         }
-        for key in [
-            "skin-edit-font",
-            "skin-palette-text",
-            "skin-palette-accent",
-            "skin-palette-surface",
-            "skin-palette-secondary",
-        ] {
-            assert!(!keyed(&mut session, key), "{key} belongs to the skin card");
-        }
-    }
-
-    #[test]
-    fn a_scene_page_owns_typography_but_not_font_color_or_skin_style() {
-        let (_, mut session) = page(OverlayId::Danmaku);
-        assert!(keyed(&mut session, "component-preview"));
-        assert!(keyed(&mut session, "skin-edit-size-danmaku"));
-        assert!(keyed(&mut session, "skin-edit-line-danmaku"));
-        assert!(keyed(&mut session, "skin-edit-save"));
-        assert!(!keyed(&mut session, "skin-edit-font"));
-        assert!(!keyed(&mut session, "skin-palette-text"));
+        // A single line has no box to overflow and no name plate.
+        ui.settings_ui.edit_tab.set(EditTab::Template);
+        crate::ui::preview::set_template(
+            *ui,
+            &OverlayId::Display,
+            Some(nanatype_template::TEMPLATE_SUBTITLE_LINE.into()),
+        );
         assert!(!keyed(&mut session, "skin-overflow"));
+        assert!(!keyed(&mut session, "skin-part-name-visible"));
+    }
+
+    #[test]
+    fn a_skin_only_one_component_wears_is_edited_with_it() {
+        let (ui, mut session) = mounted(Some(OverlayId::Danmaku), EditTab::Look);
+        assert!(keyed(&mut session, "skin-edit-size-danmaku"));
+        assert!(keyed(&mut session, "component-open-skin"));
+        assert!(!keyed(&mut session, "skin-palette-text"));
+        crate::ui::preview::change_overlay(*ui, &OverlayId::Danmaku, |d| {
+            d.skin = Some(Some("nanatype.night".into()));
+        });
+        assert!(keyed(&mut session, "skin-palette-text"));
+        assert!(!keyed(&mut session, "component-open-skin"));
+        // Until it is applied the settings keep the main skin.
+        assert_eq!(
+            ui.chrome
+                .settings
+                .with_untracked(|s| s.overlays.danmaku.skin.clone()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_group_the_selection_lacks_falls_back_to_its_first() {
+        let (ui, mut session) = mounted(None, EditTab::Window);
+        assert!(keyed(&mut session, "skin-palette-text"));
+        ui.settings_ui.edit_tab.set(EditTab::Effects);
+        assert!(keyed(&mut session, "skins-motion"));
+        ui.settings_ui.component.set(Some(OverlayId::History));
+        assert!(!keyed(&mut session, "skins-motion"));
+        assert!(
+            session
+                .accessibility_dump()
+                .iter()
+                .any(|n| n.label.as_deref() == Some(ui.now_t("components-content").as_str()))
+        );
+    }
+
+    #[test]
+    fn picking_a_skin_keeps_the_old_one_for_what_it_cannot_draw() {
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut settings = Settings::default();
+        settings.skin.id = "nanatype.halo".into();
+        settings.overlays.custom.push(SceneOverlayConfig {
+            id: "scene-1".into(),
+            overlay: nanatype_settings::OverlaySettings {
+                window: Default::default(),
+                template: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
+            },
+            ..Default::default()
+        });
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
+        ui.media
+            .skins
+            .set(Arc::new(crate::ui::skin_rows(&registry, Locale::ZhCn)));
+        let scene = OverlayId::Custom("scene-1".into());
+        crate::ui::preview::pick_skin(ui, "nanatype.subtitle");
+        let staged = crate::ui::preview::staged(*ui);
+        assert_eq!(staged.skin.id, "nanatype.subtitle");
+        assert_eq!(scene.skin_override(&staged), Some("nanatype.halo"));
+        assert_eq!(OverlayId::Display.skin_override(&staged), None);
+        // Another pick decides again, and picking the one in use is no change.
+        crate::ui::preview::pick_skin(ui, "nanatype.halo");
+        assert!(crate::ui::preview::pending(ui).changes.is_empty());
     }
 }

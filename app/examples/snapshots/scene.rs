@@ -132,6 +132,8 @@ impl Scene {
         ui.media
             .skins
             .set(Arc::new(nanatype::ui::skin_rows(registry, locale)));
+        // The settings page's own preview, as the program prepares it.
+        let _ = nanatype::ui::prepare_skin_preview(ui, registry, skin_id, false);
         let mut urls = nanatype::assets::skin_preview_urls(&loaded.skin, &*loaded.files);
         let chat = sample_chat(out, &mut urls);
         let stickers = sample_stickers(out, &mut urls);

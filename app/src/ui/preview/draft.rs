@@ -217,13 +217,18 @@ impl Draft {
         self.palette = SkinPalette::default();
     }
 
-    /// The display component's layout behavior back to the skin's defaults.
+    /// What the dialogue shows, and does with a long line, back to the
+    /// skin's defaults.
     pub fn clear_display_layout(&mut self) {
         self.name_visible = None;
-        self.name_scale = None;
-        self.decor_scale = None;
         self.overflow = None;
         self.overflow_auto_ms = None;
+    }
+
+    /// The sizes of the dialogue's parts back to the skin's defaults.
+    pub fn clear_display_parts(&mut self) {
+        self.name_scale = None;
+        self.decor_scale = None;
     }
 
     pub fn profile(&self, base: &PreparedSkin) -> Result<SkinPersonalization, InvalidProfile> {
@@ -271,11 +276,7 @@ pub(super) fn draft_in(preview: PreviewStage, chrome: ChromeStage, id: &str) -> 
     preview
         .skin_drafts
         .with(|map| map.get(id).cloned())
-        .unwrap_or_else(|| {
-            chrome
-                .settings
-                .with_untracked(|s| Draft::load_with(s, id, chrome))
-        })
+        .unwrap_or_else(|| chrome.settings.with(|s| Draft::load_with(s, id, chrome)))
 }
 
 pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {

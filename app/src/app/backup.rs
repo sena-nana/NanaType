@@ -389,6 +389,8 @@ impl App {
     /// character's look given or taken), saying which hotkeys of the phrases
     /// it brings clash and stay unregistered (`hotkey_bindings`).
     pub(super) fn apply_look(&mut self, next: Settings) {
+        // Unsaved edits were made to the look being replaced.
+        crate::ui::preview::discard(*self.ui);
         let brought: Vec<String> = GlobalAction::new_clashes(&self.settings, &next)
             .into_iter()
             .map(|action| {

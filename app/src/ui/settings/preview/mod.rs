@@ -1,4 +1,5 @@
-//! Isolated, unsaved skin editing. Only Save dispatches an application message.
+//! Isolated, unsaved skin editing. Only Apply dispatches an application message.
+mod apply_bar;
 mod skin_editor;
 mod stage;
 
@@ -6,22 +7,22 @@ pub use crate::ui::preview::{
     Draft, Pane, default_size, stage_component, stage_component_placeholder, stage_pair,
     stage_pair_placeholder,
 };
-use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
 };
-use nana_ui::runtime::{Activate, SizeChanged, Stack};
-use nana_ui_core::{AlignSpec, LengthSpec};
+use nana_ui::runtime::{SizeChanged, Stack};
+use nana_ui_core::LengthSpec;
 use nanatype_settings::Settings;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 
-use self::skin_editor::{action, controls};
-pub(in crate::ui::settings) use self::skin_editor::{display_layout_fields, pane_fields, save_bar};
-pub(in crate::ui::settings) use self::stage::preview_stage;
-use crate::msg::{Msg, SettingsMsg, SkinMsg};
-use crate::ui::kit::{self, gap, hint};
+pub(in crate::ui::settings) use self::apply_bar::apply_bar;
+pub(in crate::ui::settings) use self::skin_editor::{
+    display_part_fields, display_template_fields, pane_fields, reset_button, style_fields,
+};
+use self::stage::preview_stage;
+use crate::msg::{Msg, SkinMsg};
+use crate::ui::kit::hint;
 use crate::ui::{SkinRow, Ui};
 
 pub fn load_draft(settings: &Settings, id: &str, ui: Ui) -> Draft {
@@ -47,7 +48,7 @@ pub(in crate::ui::settings) fn select(previewing: Signal<Option<String>>, row: &
 /// Fingerprint of a catalogue row's availability, fonts, and parameter/preset
 /// schema so the editor remounts only when the skin schema or validity changes,
 /// never when `ui.media.skin_preview` finishes loading.
-fn param_schema_version(row: Option<&SkinRow>) -> u64 {
+pub(in crate::ui::settings) fn param_schema_version(row: Option<&SkinRow>) -> u64 {
     let mut h = DefaultHasher::new();
     let Some(row) = row.filter(|r| r.error.is_none()) else {
         0u8.hash(&mut h);
@@ -63,54 +64,42 @@ fn param_schema_version(row: Option<&SkinRow>) -> u64 {
     h.finish()
 }
 
-/// The stage and the fields side by side: each column's basis and the
-/// least it narrows to before they stack.
-const COLUMN_W: f32 = 300.0;
-const COLUMN_MIN_W: f32 = 280.0;
-
 /// Set skin `id`'s shared body font in its editor draft.
 pub fn set_font(ui: Ui, id: &str, family: &str) {
     change(ui, id, |d| d.font = family.to_owned());
 }
 
-pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
+/// The sample of `component` in the skin it is drawn in, or of the whole
+/// skin: the one `previewing`, else the main one. Asks for its stage once it
+/// shows.
+pub fn view(
+    ui: Ui,
+    previewing: Signal<Option<String>>,
+    component: Option<crate::windows::OverlayId>,
+) -> AnyView {
     let width = signal(0.0_f32);
+    let shown = component.clone();
     dynamic(
         move || {
-            let id = previewing
-                .get()
-                .unwrap_or_else(|| ui.chrome.settings.with(|s| s.skin.id.clone()));
+            let s = crate::ui::preview::staged(*ui);
+            let id = match &shown {
+                Some(c) => crate::ui::preview::skin_of(&s, c).to_owned(),
+                None => previewing.get().unwrap_or_else(|| s.skin.id.clone()),
+            };
             let version = ui
                 .media
                 .skins
                 .with(|rows| param_schema_version(rows.iter().find(|r| r.id == id)));
-            let compat_key = ui
-                .chrome
-                .settings
-                .with(|s| crate::ui::scene::global_skin_compat_key(s));
-            let ext_ptr = ui
-                .scene
-                .external_templates
-                .with(|e| Arc::as_ptr(e) as usize);
-            (id, version, ui.chrome.locale.get(), compat_key, ext_ptr)
+            (id, version, ui.chrome.locale.get())
         },
-        move |(id, _, locale, _, _)| {
-            let id = id.clone();
+        move |(id, _, _)| {
             let row = ui
                 .media
                 .skins
-                .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned());
+                .with_untracked(|rows| rows.iter().find(|r| r.id == *id).cloned());
             let Some(row) = row.filter(|r| r.skin.is_some() && r.error.is_none()) else {
                 return hint(ui.now_t("skin-edit-unavailable"));
             };
-            let skin = row.skin.clone().expect("checked above");
-            let (_, compat_reason) =
-                crate::ui::scene::check_global_skin_compat_for_ui(*ui, &skin, *locale);
-            let incompatible = compat_reason.is_some();
-            let compat_callout = compat_reason.map(|msg| kit::callout(kit::Tone::Danger, msg));
-            let fallback_font = row.fallback_font;
-            let apply_id = id.clone();
-            let apply_read = id.clone();
             let ask = id.clone();
             let root = entity_ref::<Stack>();
             on_mount(move |cx| {
@@ -123,67 +112,18 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                     });
                 }
             });
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::GROUP)
-                    .width(LengthSpec::Fill),
-            )
-            .entity_ref(root)
-            .key("skin-preview")
-            .children((
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill),
+            widget(Stack::column(0.0).width(LengthSpec::Fill))
+                .entity_ref(root)
+                .key("skin-preview")
+                .children(
+                    widget(Stack::column(0.0).width(LengthSpec::Fill))
+                        .key("skin-preview-stage-column")
+                        .on(move |e: &SizeChanged| {
+                            width.set_if_changed(e.width);
+                        })
+                        .children(preview_stage(ui, row, width, component.clone())),
                 )
-                .children((
-                    kit::spacer(),
-                    widget(action(ui, ti::CHECK, "common-apply").disabled(incompatible))
-                        .key("apply-preview")
-                        .visible(move || ui.chrome.settings.with(|s| s.skin.id != apply_read))
-                        .on_cx(move |_, _: &Activate, cx| {
-                            if incompatible {
-                                return;
-                            }
-                            let id = apply_id.clone();
-                            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
-                        }),
-                )),
-                compat_callout,
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::GROUP)
-                        .wrap(true)
-                        .align(AlignSpec::Start)
-                        .width(LengthSpec::Fill)
-                        .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::GROUP))),
-                )
-                .children((
-                    widget(
-                        Stack::column(0.0)
-                            .width(LengthSpec::Px(COLUMN_W))
-                            .grow(1.0)
-                            .shrink(1.0)
-                            .with_layout(|l| l.min_width = Some(LengthSpec::Px(COLUMN_MIN_W))),
-                    )
-                    .key("skin-preview-stage-column")
-                    .on(move |e: &SizeChanged| {
-                        width.set_if_changed(e.width);
-                    })
-                    .children(preview_stage(ui, row, width, None)),
-                    widget(
-                        Stack::column(0.0)
-                            .width(LengthSpec::Px(COLUMN_W))
-                            .grow(1.0)
-                            .shrink(1.0)
-                            .with_layout(|l| l.min_width = Some(LengthSpec::Px(COLUMN_MIN_W))),
-                    )
-                    .key("skin-preview-controls-column")
-                    .children(controls(ui, &id, skin, fallback_font)),
-                )),
-            ))
-            .into_any()
+                .into_any()
         },
     )
     .into_any()
@@ -312,12 +252,9 @@ mod tests {
             session
                 .accessibility_dump()
                 .iter()
-                .any(
-                    |n| n.label.as_deref() == Some(ui.now_t("skin-edit-save").as_str())
-                        && n.disabled
-                )
+                .any(|n| n.label.as_deref() == Some(ui.now_t("look-apply").as_str()) && n.disabled)
         );
-        click(&mut session, &ui.now_t("skin-edit-save"));
+        click(&mut session, &ui.now_t("look-apply"));
         assert!(
             session
                 .document_mut()
@@ -327,18 +264,17 @@ mod tests {
         );
         change(ui, id, |d| d.pane_mut("display").size = "42".into());
         session.flush().unwrap();
-        click(&mut session, &ui.now_t("skin-edit-save"));
+        click(&mut session, &ui.now_t("look-apply"));
         let messages = session.document_mut().context_mut().take_program_messages();
         let saved = messages
             .into_iter()
             .find_map(|m| m.downcast::<Msg>().ok())
             .unwrap();
-        let Msg::Skin(SkinMsg::SavePersonalization {
-            id: saved_id,
-            profile,
-        }) = *saved
-        else {
-            panic!("save message");
+        let Msg::Skin(SkinMsg::ApplyLook(pending)) = *saved else {
+            panic!("apply message");
+        };
+        let [(saved_id, profile)] = pending.profiles.as_slice() else {
+            panic!("one skin's profile");
         };
         assert_eq!(saved_id, id);
         assert_eq!(profile.display().text_size, Some(42.0));
@@ -348,7 +284,7 @@ mod tests {
         assert_eq!(*restored.display(), SurfacePersonalization::default());
         assert_eq!(restored.font_family, None);
         change(ui, id, |d| d.pane_mut("display").size = "72".into());
-        click(&mut session, &ui.now_t("skin-edit-discard"));
+        click(&mut session, &ui.now_t("look-discard"));
         assert!(
             !ui.preview
                 .skin_drafts
@@ -397,7 +333,7 @@ mod tests {
         // Only the draft changes; nothing is saved yet.
         assert_eq!(ui.chrome.settings.get_untracked(), active);
         change(ui, id, |d| d.name_scale = Some(1.5));
-        click(&mut session, &ui.now_t("skin-edit-save"));
+        click(&mut session, &ui.now_t("look-apply"));
         let saved = session
             .document_mut()
             .context_mut()
@@ -405,12 +341,11 @@ mod tests {
             .into_iter()
             .find_map(|m| m.downcast::<Msg>().ok())
             .unwrap();
-        let Msg::Skin(SkinMsg::SavePersonalization {
-            id: saved_id,
-            profile,
-        }) = *saved
-        else {
-            panic!("save message");
+        let Msg::Skin(SkinMsg::ApplyLook(pending)) = *saved else {
+            panic!("apply message");
+        };
+        let [(saved_id, profile)] = pending.profiles.as_slice() else {
+            panic!("one skin's profile");
         };
         assert_eq!(saved_id, id);
         assert_eq!(profile.name_visible, Some(false));
@@ -481,19 +416,20 @@ mod tests {
             })
             .collect();
         assert_eq!(fonts.len(), 1, "{fonts:?}");
-        // The text buttons are icon buttons now, still named by their text.
-        for key in ["skin-edit-reset", "skin-edit-discard", "skin-edit-save"] {
-            assert!(
-                nodes
-                    .iter()
-                    .any(|n| n.role == "button"
-                        && n.label.as_deref() == Some(ui.now_t(key).as_str())),
-                "{key}"
-            );
-        }
+        let named = |nodes: &[nana_ui_devtools::agent::AccessibilityDumpNode], key: &str| {
+            nodes
+                .iter()
+                .any(|n| n.role == "button" && n.label.as_deref() == Some(ui.now_t(key).as_str()))
+        };
+        assert!(named(&nodes, "skin-edit-reset"));
+        // Nothing to apply or discard until something has changed.
+        assert!(!named(&nodes, "look-discard") && !named(&nodes, "look-apply"));
 
         commit_size(&mut session, "skin-edit-size-display", "40");
         assert_eq!(draft(ui, id).pane("display").size, "40");
+        session.flush().unwrap();
+        let nodes = session.accessibility_dump();
+        assert!(named(&nodes, "look-discard") && named(&nodes, "look-apply"));
         let default = base.dialogue.text.size;
         commit_size(&mut session, "skin-edit-size-display", &default.to_string());
         assert_eq!(draft(ui, id).pane("display").size, "");
@@ -579,6 +515,12 @@ nana-dialogue[part="body"] {
         let (ui, _) = fixture();
         let base = param_skin();
         let id = "test.params";
+        ui.media.skins.update(|rows| {
+            let mut row = rows[0].clone();
+            row.id = id.into();
+            row.skin = Some(base.clone());
+            Arc::make_mut(rows).push(row);
+        });
         let doc_id = DocumentId::new(5).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
@@ -653,7 +595,7 @@ nana-dialogue[part="body"] {
         let d = draft(ui, id);
         assert_eq!(d.params.matching_preset(base.param_set()), Some("night"));
         assert!(d.params.raw.is_empty());
-        click(&mut session, &ui.now_t("skin-edit-save"));
+        click(&mut session, &ui.now_t("look-apply"));
         let saved = session
             .document_mut()
             .context_mut()
@@ -661,8 +603,11 @@ nana-dialogue[part="body"] {
             .into_iter()
             .find_map(|m| m.downcast::<Msg>().ok())
             .unwrap();
-        let Msg::Skin(SkinMsg::SavePersonalization { profile, .. }) = *saved else {
-            panic!("save message");
+        let Msg::Skin(SkinMsg::ApplyLook(pending)) = *saved else {
+            panic!("apply message");
+        };
+        let [(_, profile)] = pending.profiles.as_slice() else {
+            panic!("one skin's profile");
         };
         // Only values that differ from the defaults are kept.
         assert_eq!(profile.params.len(), 2);
@@ -681,6 +626,9 @@ nana-dialogue[part="body"] {
         assert!(draft(ui, id).params.values.is_empty());
     }
 
+    /// As narrow as the page's editor column gets beside its list.
+    const NARROW_W: f32 = 320.0;
+
     #[test]
     fn color_param_control_fits_inside_controls_column_without_overflow() {
         let (ui, _) = fixture();
@@ -692,7 +640,7 @@ nana-dialogue[part="body"] {
         doc.context_mut()
             .mount_view_root(doc_id, move || editor(ui, id, render_base, false))
             .unwrap();
-        let mut session = RuntimeAgentSession::new(doc, COLUMN_MIN_W as u32, 1800).unwrap();
+        let mut session = RuntimeAgentSession::new(doc, NARROW_W as u32, 1800).unwrap();
         session.flush().unwrap();
 
         let dump = session.accessibility_dump();
@@ -719,8 +667,8 @@ nana-dialogue[part="body"] {
         for node in &fur_nodes {
             assert!(node.bounds.x >= -0.5, "node left out of bounds: {node:?}");
             assert!(
-                node.bounds.x + node.bounds.width <= COLUMN_MIN_W + 0.5,
-                "node overflows column width {COLUMN_MIN_W}: {node:?}"
+                node.bounds.x + node.bounds.width <= NARROW_W + 0.5,
+                "node overflows column width {NARROW_W}: {node:?}"
             );
             assert!(
                 node.bounds.width <= crate::ui::kit::field::DENSE + 1.0,
@@ -797,7 +745,7 @@ nana-dialogue[part="body"] {
         let mut doc = RuntimeDocument::new(doc_id);
         let previewing = signal(Some(id.to_owned()));
         doc.context_mut()
-            .mount_view_root(doc_id, move || view(ui, previewing))
+            .mount_view_root(doc_id, move || view(ui, previewing, None))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 720, 1400).unwrap();
         let keys = node_keys(&mut session);
@@ -810,8 +758,6 @@ nana-dialogue[part="body"] {
             !keys.iter().any(|k| k == "skin-preview-history"),
             "{keys:?}"
         );
-        assert!(keys.iter().any(|k| k == "apply-preview"));
-        assert!(!keys.iter().any(|k| k == "play-effects"), "{keys:?}");
         assert!(ui.media.skin_preview.get_untracked().is_none());
         let messages: Vec<_> = session
             .document_mut()
@@ -869,7 +815,7 @@ nana-dialogue[part="body"] {
         let doc_id = DocumentId::new(4).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
-            .mount_view_root(doc_id, move || view(ui, signal(None)))
+            .mount_view_root(doc_id, move || view(ui, signal(None), None))
             .unwrap();
         let skin = registry.load(id).unwrap().skin;
         let mut session = RuntimeAgentSession::new(doc, 720, 1400).unwrap();
@@ -910,7 +856,10 @@ nana-dialogue[part="body"] {
                         .clone()
                 };
                 let column = bounds("skin-preview-stage-column");
-                let content_w = (column.width - 24.0).max(1.0);
+                // Side by side, three parts to two; each keeps its padding.
+                let room = column.width - crate::ui::kit::gap::CONTROL;
+                let display_w = room * 0.6 - 24.0;
+                let history_w = room * 0.4 - 24.0;
                 let display_logical = if history {
                     default_size(&skin, false)
                 } else {
@@ -921,10 +870,9 @@ nana-dialogue[part="body"] {
                 } else {
                     default_size(&skin, true)
                 };
-                let display_expected = (content_w / display_logical[0])
-                    .min(340.0 / display_logical[1])
-                    .min(1.0);
-                let history_expected = content_w / history_logical[0].max(1.0);
+                let fitted = |width: f32, [w, h]: [f32; 2]| (width / w).min(240.0 / h).min(1.0);
+                let display_expected = fitted(display_w, display_logical);
+                let history_expected = fitted(history_w, history_logical);
                 let cases = [
                     (
                         "display",
@@ -993,10 +941,6 @@ nana-dialogue[part="body"] {
                         "{history} {name} missing {caption}"
                     );
                 }
-                assert!(
-                    (bounds("skin-preview-history-box").width - content_w).abs() < 1.5,
-                    "history does not fill the column"
-                );
                 assert!(bounds("skin-preview-display-box").width <= display_logical[0] + 0.5);
             }
         }
@@ -1011,7 +955,14 @@ nana-dialogue[part="body"] {
         let doc_id = DocumentId::new(8).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
-            .mount_view_root(doc_id, move || view(ui, signal(None)))
+            .mount_view_root(doc_id, move || {
+                crate::ui::settings::pages::page(
+                    ui,
+                    crate::ui::settings::SettingsRoute::LookPlayback(
+                        crate::ui::settings::LookPlaybackTab::Components,
+                    ),
+                )
+            })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 900, 2400).unwrap();
         session.flush().unwrap();
@@ -1069,7 +1020,7 @@ nana-dialogue[part="body"] {
             dump.iter()
                 .any(|n| n.label.as_deref() == Some(label.as_str()))
         };
-        assert!(has("skins-settings"), "skin settings group is shown");
+        assert!(has("skins-tab-style"), "the skin's groups are shown");
         assert!(has("skins-palette"), "base palette group is shown");
         for key in [
             "skin-edit-long-name",
