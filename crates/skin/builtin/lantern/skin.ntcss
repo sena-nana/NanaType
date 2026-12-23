@@ -233,6 +233,115 @@ nana-progress[part="fill"] {
   box-shadow: 0px 0px 7px 0px #ec8a4c55;
 }
 
+/* ---- Widget forms: a template picks one by `variant`. Each is a drawing laid
+   out by an empty card behind the content, so it never covers text. */
+nana-card[data-variant="scroll"][part="surface"],
+nana-card[data-variant="eave"][part="surface"],
+nana-card[data-variant="ribbon"][part="surface"],
+nana-card[data-variant="globe"][part="surface"],
+nana-card[data-variant="fan"][part="surface"],
+nana-card[data-variant="book"][part="surface"],
+nana-card[data-variant="plaque"][part="surface"],
+nana-card[data-variant="lintel"][part="surface"],
+nana-card[data-variant="envelope"][part="surface"],
+nana-card[data-variant="slip"][part="surface"],
+nana-card[data-variant="bare"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  box-shadow: none;
+}
+
+nana-card[data-variant="scroll"][part="surface"] {
+  -nt-shader: effect("scroll") overlay;
+}
+
+nana-card[data-variant="eave"][part="surface"] {
+  -nt-shader: effect("eave") overlay;
+}
+
+nana-card[data-variant="ribbon"][part="surface"] {
+  -nt-shader: effect("ribbon") overlay;
+}
+
+nana-card[data-variant="globe"][part="surface"] {
+  -nt-decor: decor(image("props/lantern.png"), layer(below), anchor(center), size(116px 170px), radius(0px));
+}
+
+nana-card[data-variant="fan"][part="surface"] {
+  -nt-shader: effect("fan") overlay;
+}
+
+nana-card[data-variant="book"][part="surface"] {
+  -nt-shader: effect("book") overlay;
+}
+
+nana-card[data-variant="plaque"][part="surface"] {
+  -nt-shader: effect("plaque") overlay;
+  -nt-decor: decor(image("props/cord.png"), layer(below), anchor(top-left), offset(40px -20px), size(12px 26px), radius(0px));
+  -nt-decor: decor(image("props/cord.png"), layer(below), anchor(top-right), offset(-40px -20px), size(12px 26px), radius(0px));
+}
+
+nana-card[data-variant="lintel"][part="surface"] {
+  -nt-shader: effect("lintel") overlay;
+}
+
+nana-card[data-variant="envelope"][part="surface"] {
+  -nt-shader: effect("envelope") overlay;
+}
+
+nana-card[data-variant="slip"][part="surface"] {
+  -nt-shader: effect("slip") overlay;
+}
+
+nana-progress[data-variant="lanterns"][part="surface"] {
+  background-color: #3d2620;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("lantern_string") overlay;
+}
+
+nana-progress[data-variant="lanterns"][part="fill"] {
+  background-color: #f58a45;
+  background-image: linear-gradient(180deg, #e0573a 0%, #ffb45e 46%, #e0573a 100%);
+  box-shadow: none;
+}
+
+nana-progress[data-variant="inlay"][part="surface"] {
+  background-color: #2b0c0ccc;
+  border-radius: 999px;
+  box-shadow: 0px 0px 0px 0.7px #ddb56866;
+  -nt-shader: none;
+}
+
+nana-progress[data-variant="inlay"][part="fill"] {
+  background-image: linear-gradient(180deg, #fbe9b8 0%, #ddb568 45%, #a9773a 100%);
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+nana-badge[data-variant="coin"][part="surface"] {
+  background-color: #e9c67e;
+  background-image: linear-gradient(180deg, #fbe9b8 0%, #ddb568 55%, #b98a45 100%);
+  border-color: #6a431b;
+  border-width: 0.8px;
+  border-radius: 999px;
+  box-shadow: inset 0px 0px 0px 1.4px #fbe9b8aa, 0px 1px 2px 0px #00000059;
+}
+
+nana-badge[data-variant="coin"][part="label"] {
+  color: #4e1512;
+  font-weight: 700;
+}
+
+nana-card[data-variant="label"][part="surface"] {
+  background-color: #1c0d0a99;
+  background-image: none;
+  border-color: #d9a84e99;
+  border-width: 0px 0px 0px 2px;
+  border-radius: 0px;
+}
+
 nana-dialogue[part="box"] {
   background-color: var(--surface);
   border-color: var(--border);
