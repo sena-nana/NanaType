@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, LazyLock, Mutex, Weak,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 
 #[cfg(test)]
@@ -27,7 +27,7 @@ pub use policy::{
     close_guard, flush_guard, guard_material, has_notices, init_guard, policy_epoch,
     retry_disabled, set_cost_budget, take_notices,
 };
-pub use renderer::{cache_stats, collect_garbage, register, set_rest_frames};
+pub use renderer::{cache_stats, collect_garbage, kept_versions, register, set_rest_frames};
 
 use policy::{stopped, throttled};
 
@@ -787,13 +787,14 @@ pub fn input_wake(_ui: Stage) -> Wake {
 
 pub(super) struct Material {
     warming: AtomicBool,
+    settled: Settled,
     /// The untransformed layout canvas; preview scaling is paint-only.
     pub logical_size: Arc<Mutex<[f32; 2]>>,
     pub id: u64,
     pub ui: Stage,
     pub source: Source,
-    /// Painted on a template's component, which stays up between lines, rather
-    /// than on the dialogue, which leaves with its line.
+    /// Painted on a template's component or the message log, which stay up
+    /// between lines, rather than on the dialogue, which leaves with its line.
     pub component: bool,
     pub surface: Surface,
     pub full_coverage: bool,
@@ -804,6 +805,31 @@ pub(super) struct Material {
     pub slots: Box<[f32; SLOT_FLOATS]>,
     /// Optional runtime texture overrides (e.g. live album cover art) per slot `0..2`.
     pub dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
+}
+
+/// Whether a program at rest has drawn its final picture, for outputs that
+/// keep theirs. A draw that misses it starts a new epoch, so no output keeps a
+/// picture without it because another one already has it.
+#[derive(Default)]
+pub(super) struct Settled {
+    epoch: AtomicU64,
+    drawn: AtomicBool,
+}
+
+impl Settled {
+    pub(super) fn set(&self, drawn: bool) {
+        if !drawn {
+            self.epoch.fetch_add(1, Ordering::AcqRel);
+        }
+        self.drawn.store(drawn, Ordering::Release);
+    }
+
+    /// Changes whenever a kept picture may be out of date; `None` until drawn.
+    pub(super) fn version(&self) -> Option<u64> {
+        self.drawn
+            .load(Ordering::Acquire)
+            .then(|| self.epoch.load(Ordering::Acquire))
+    }
 }
 
 impl Material {
@@ -1022,6 +1048,7 @@ fn build_prepared_shader_view(
         // A component's first draw says whether it waits for a compile: one that
         // is never drawn must not keep an idle display awake.
         warming: Material::new_warming(spec.static_fallback && !component),
+        settled: Settled::default(),
         logical_size: logical_size.clone(),
         id: mat_id,
         ui,
@@ -1053,12 +1080,14 @@ pub fn view(
     surface: Surface,
     target: ShaderTarget,
 ) -> Option<AnyView> {
-    view_with_admission(ui, source, skin, id, surface, target, None)
+    view_with_admission(ui, source, false, skin, id, surface, target, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn view_with_admission(
     ui: Stage,
     source: Source,
+    component: bool,
     skin: &PreparedSkin,
     id: &str,
     surface: Surface,
@@ -1091,7 +1120,7 @@ pub(crate) fn view_with_admission(
                     build_prepared_shader_view(
                         ui,
                         source,
-                        false,
+                        component,
                         program.clone(),
                         spec.clone(),
                         slots.clone(),
@@ -1111,7 +1140,7 @@ pub(crate) fn view_with_admission(
             build_shader_view(
                 ui,
                 source,
-                false,
+                component,
                 skin,
                 id,
                 surface,
@@ -1133,7 +1162,7 @@ pub(crate) fn view_with_admission(
             build_shader_view(
                 ui,
                 source,
-                false,
+                component,
                 skin,
                 id,
                 surface,
@@ -1155,12 +1184,25 @@ pub fn surface_layers(
     skin: &PreparedSkin,
     surface: &Surface,
 ) -> Vec<AnyView> {
-    surface_layers_with_admission(ui, source, skin, surface, None)
+    layers(ui, source, false, skin, surface, None)
 }
 
-pub(crate) fn surface_layers_with_admission(
+/// The shader layers of a part of the message log, which stays up between
+/// lines like a template's component.
+pub(crate) fn log_surface_layers(
     ui: Stage,
     source: Source,
+    skin: &PreparedSkin,
+    surface: &Surface,
+    admission: Option<&RuntimeShaderAdmission>,
+) -> Vec<AnyView> {
+    layers(ui, source, true, skin, surface, admission)
+}
+
+fn layers(
+    ui: Stage,
+    source: Source,
+    component: bool,
     skin: &PreparedSkin,
     surface: &Surface,
     admission: Option<&RuntimeShaderAdmission>,
@@ -1172,6 +1214,7 @@ pub(crate) fn surface_layers_with_admission(
             view_with_admission(
                 ui,
                 source,
+                component,
                 skin,
                 &effect.shader,
                 surface.clone(),
@@ -1647,6 +1690,9 @@ mod tests {
             .expect("tidal has an artwork");
         assert!(!owns_continue(ui, Source::Display, &skin));
         skin.shaders.get_mut(&artwork).unwrap().owns_continue = true;
+        // A plate that never moves leaves the mark to the host.
+        assert!(!owns_continue(ui, Source::Display, &skin));
+        skin.shaders.get_mut(&artwork).unwrap().animated = true;
         assert!(owns_continue(ui, Source::Display, &skin));
         // A preview owns it only while it plays effects.
         assert!(!owns_continue(ui, Source::Preview, &skin));
@@ -1657,6 +1703,23 @@ mod tests {
             .settings
             .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
         assert!(!owns_continue(ui, Source::Display, &skin));
+    }
+
+    #[test]
+    fn a_missed_draw_outdates_every_kept_picture() {
+        let settled = Settled::default();
+        assert_eq!(settled.version(), None);
+        settled.set(true);
+        let first = settled.version();
+        assert!(first.is_some());
+        settled.set(true);
+        assert_eq!(settled.version(), first);
+        // A second output has no pipeline yet; the first one then draws again.
+        settled.set(false);
+        assert_eq!(settled.version(), None);
+        settled.set(true);
+        assert!(settled.version().is_some());
+        assert_ne!(settled.version(), first);
     }
 
     #[test]
@@ -1742,6 +1805,7 @@ mod tests {
         let mut skin = (*ui.display.skin.get_untracked()).clone();
         for s in skin.shaders.values_mut() {
             s.owns_continue = true;
+            s.animated = true;
         }
         assert!(animating(ui) && owns_continue(ui, Source::Display, &skin));
         ui.chrome

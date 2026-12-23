@@ -666,6 +666,21 @@ impl Surface {
         Self::decor_image_for(skin, d, image_url, true)
     }
 
+    /// The shape a decoration's program covers: what the decoration draws, or
+    /// its whole box when it draws nothing, so a program can stand alone.
+    pub fn program_coverage(mut self) -> Self {
+        let draws = self.fill.is_some_and(|fill| fill[3] > 0.0)
+            || self.gradient.is_some()
+            || self.border.is_some()
+            || self.border_material.is_some()
+            || self.material.is_some()
+            || !matches!(self.kind(), SurfaceKind::StyledBox);
+        if !draws {
+            self.fill = Some([1.0; 4]);
+        }
+        self
+    }
+
     /// One triangle of a tail.
     pub fn tail_part(color: [f32; 4], points: &[[f32; 2]]) -> Self {
         Self {

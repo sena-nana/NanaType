@@ -1817,7 +1817,8 @@ fn shader_layers(ui: Stage, ctx: &BoxCtx, layer: DecorLayer) -> Vec<AnyView> {
             dec,
             dec.image.as_ref().and_then(|p| ctx.url(p)),
             materials_enabled,
-        );
+        )
+        .program_coverage();
         let Some(v) = super::super::shader_effects::view(
             ui,
             ctx.source,

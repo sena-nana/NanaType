@@ -35,7 +35,7 @@ use super::super::history::selection::{
     follow_ups, log_presence, query, row_opacity, search_allowed_for, visible_rows,
 };
 use super::super::shader_effects::{
-    RuntimeShaderAdmission, enter_scene_shader_admission, surface_layers_with_admission,
+    RuntimeShaderAdmission, enter_scene_shader_admission, log_surface_layers,
 };
 use super::super::surface::{
     self, Surface, SurfaceLayers, affine, render_surface_with_layers, render_surface_with_layers_by,
@@ -1172,7 +1172,7 @@ fn log_panel(scope: &LogScope, extra_overlays: Vec<AnyView>) -> AnyView {
     let panel_shaders = panel_surface
         .as_ref()
         .map(|surface| {
-            surface_layers_with_admission(
+            log_surface_layers(
                 scope.ui,
                 super::super::dialogue::Source::Display,
                 &scope.skin,
@@ -3357,7 +3357,7 @@ impl RowScope {
 
     fn section_bubble(&self, children: Vec<AnyView>) -> AnyView {
         let body = children.into_any();
-        let shaders = surface_layers_with_admission(
+        let shaders = log_surface_layers(
             self.data.ui,
             super::super::dialogue::Source::Display,
             &self.data.skin,

@@ -6,7 +6,8 @@ use nana_ui::{
     ScenePass, ScenePresentationProfile, wgpu,
 };
 use nanatype_wgsl::MAX_SHADER_CACHE_BYTES;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::DefaultHasher};
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Instant;
@@ -636,6 +637,31 @@ pub fn cache_stats() -> CacheStats {
     }
 }
 
+/// The picture an output may keep for `m`. Time and dialogue events change a
+/// playing program's pixels without rebuilding commands. One at rest keeps its
+/// picture once drawn, so a window with nothing else moving is not painted
+/// again.
+fn kept_version(m: &Material) -> Option<u64> {
+    if playing(m) || m.lineless() || !REST_FRAMES.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut hash = DefaultHasher::new();
+    m.id.hash(&mut hash);
+    m.settled.version()?.hash(&mut hash);
+    let size = *m.logical_size.lock().unwrap_or_else(|e| e.into_inner());
+    size.map(f32::to_bits).hash(&mut hash);
+    Some(hash.finish())
+}
+
+/// [`kept_version`] of every live program, for tests.
+pub fn kept_versions() -> Vec<Option<u64>> {
+    MATERIALS
+        .snapshot()
+        .iter()
+        .map(|m| kept_version(m))
+        .collect()
+}
+
 fn mask_extent_and_key(
     material: &Material,
     c: &SceneGpuPassContext<'_>,
@@ -704,8 +730,8 @@ impl SceneGpuRenderer for Renderer {
     fn preparation_version(&self, node: &CustomPassNode) -> Option<u64> {
         Some(node.revision)
     }
-    fn content_version(&self, _: &CustomPassNode) -> Option<u64> {
-        None // Time and dialogue events change pixels without rebuilding commands.
+    fn content_version(&self, node: &CustomPassNode) -> Option<u64> {
+        kept_version(&*MATERIALS.get(node.resource.parse().ok()?)?)
     }
 
     fn prepare(&self, node: &SceneGpuNode, c: SceneGpuPrepareContext<'_>) {
@@ -837,7 +863,28 @@ impl Renderer {
             return true;
         };
         let animated = playing(&m);
-        if !draws(&m, animated, node.opacity) {
+        let mut drawn = false;
+        let done = self.draw_material(&m, node, pass, c, defer, animated, &mut drawn);
+        if done && !animated {
+            m.settled.set(drawn);
+        }
+        done
+    }
+
+    /// [`Self::draw`], noting in `drawn` whether the program's own picture
+    /// reached `pass`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_material(
+        &self,
+        m: &Arc<Material>,
+        node: &SceneGpuNode,
+        pass: &mut ScenePass<'_, '_>,
+        c: SceneGpuPassContext<'_>,
+        defer: bool,
+        animated: bool,
+        drawn: &mut bool,
+    ) -> bool {
+        if !draws(m, animated, node.opacity) {
             return true;
         }
         let (disabled, retired) = {
@@ -852,14 +899,14 @@ impl Renderer {
             m.set_warming(false);
             return true;
         }
-        let scale = self.scale_of(&m, &c);
-        let Some((extent, key)) = mask_extent_and_key(&m, &c, scale) else {
+        let scale = self.scale_of(m, &c);
+        let Some((extent, key)) = mask_extent_and_key(m, &c, scale) else {
             return true;
         };
-        let prebuilt = prebuild_coverage_if_missing(self, &m, &c, scale, &key);
+        let prebuilt = prebuild_coverage_if_missing(self, m, &c, scale, &key);
         let blit = (!animated && REST_FRAMES.load(Ordering::Relaxed))
             .then(|| self.blits.get_or_create(c.gpu, c.target_format));
-        let ready_pipeline = match self.resolve_pipeline_if_missing(&m, &c, &key) {
+        let ready_pipeline = match self.resolve_pipeline_if_missing(m, &c, &key) {
             MaskPipelineCheck::Cached => None,
             MaskPipelineCheck::Ready(pipeline, texture_bytes) => Some((pipeline, texture_bytes)),
             MaskPipelineCheck::Pending => {
@@ -883,7 +930,7 @@ impl Renderer {
                 prepare_mask_entry(
                     &mut masks,
                     key,
-                    &m,
+                    m,
                     &c,
                     extent,
                     scale,
@@ -901,11 +948,12 @@ impl Renderer {
             };
             m.set_warming(false);
             if let Some(blit) = blit {
-                let shot = shot(&m, &c, scale);
+                let shot = shot(m, &c, scale);
                 if let Some(i) = prepared.frozen.iter().position(|f| f.key == shot.key) {
                     let mut frozen = prepared.frozen.remove(i);
                     copy_rest(&mut frozen, &blit, pass, &c, &shot, scale, node.opacity);
                     prepared.frozen.push(frozen);
+                    *drawn = true;
                     return true;
                 }
                 let others = held.saturating_sub(own_rest_bytes(prepared));
@@ -945,9 +993,9 @@ impl Renderer {
             };
             let width = c.bounds.width as f32;
             let height = c.bounds.height as f32;
-            let (_, _, draw_width, draw_height) = quad(&m, width, height);
+            let (_, _, draw_width, draw_height) = quad(m, width, height);
             let bytes = effect_uniforms(
-                &m,
+                m,
                 [c.dest_size[0] as f32, c.dest_size[1] as f32],
                 [
                     c.bounds.x as f32 + (width - draw_width) * 0.5,
@@ -972,6 +1020,7 @@ impl Renderer {
                 Some(&prepared.slots),
             );
             draw_quad(pass, &c, &pipeline.pipeline, binding, &bytes, None);
+            *drawn = true;
         }
         true
     }
