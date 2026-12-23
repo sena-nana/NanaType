@@ -1,6 +1,6 @@
 # NanaType 开发约定
 
-本文件供在本仓库工作的编码代理使用。先读当前源码和测试，再改实现或文档；不要把历史格式或旧 Lua 插件流程重新写回来。面向创作者的完整说明是 [docs/plugins.md](docs/plugins.md)，AI 制作插件包的流程是 [.agents/skills/nanatype-plugin-authoring/SKILL.md](.agents/skills/nanatype-plugin-authoring/SKILL.md)。
+本文件供在本仓库工作的编码代理使用。先读当前源码和测试，再改实现或文档；不要把历史格式或旧 Lua 插件流程重新写回来。面向创作者的完整说明是 [docs/plugins.md](docs/plugins.md)，AI 制作插件包的流程是 [.agents/skills/nanatype-plugin-authoring/SKILL.md](.agents/skills/nanatype-plugin-authoring/SKILL.md)。皮肤着色器与配套样式的写法见 [.agents/skills/nanatype-skin-shader/SKILL.md](.agents/skills/nanatype-skin-shader/SKILL.md)。
 
 ## 先定位权威来源
 
