@@ -312,9 +312,11 @@ mod tests {
         }
 
         fn save(&self, value: &[u8]) -> std::io::Result<()> {
+            // Settled before the op is announced: `wait_ops` lets the test flip it.
+            let fail = *self.fail_writes.lock().unwrap();
             self.ops.lock().unwrap().push(MockOp::Save(value.to_vec()));
             self.ops_wake.notify_all();
-            if *self.fail_writes.lock().unwrap() {
+            if fail {
                 return Err(std::io::Error::other("write denied"));
             }
             *self.stored.lock().unwrap() = Some(value.to_vec());
@@ -322,9 +324,11 @@ mod tests {
         }
 
         fn clear(&self) -> std::io::Result<()> {
+            // Settled before the op is announced: `wait_ops` lets the test flip it.
+            let fail = *self.fail_writes.lock().unwrap();
             self.ops.lock().unwrap().push(MockOp::Clear);
             self.ops_wake.notify_all();
-            if *self.fail_writes.lock().unwrap() {
+            if fail {
                 return Err(std::io::Error::other("clear denied"));
             }
             *self.stored.lock().unwrap() = None;
