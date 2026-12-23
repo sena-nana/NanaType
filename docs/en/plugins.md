@@ -312,6 +312,8 @@ Only single-class selectors such as `.counter-panel` are accepted. Multiple clas
 
 `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `padding`, `margin` (and individual sides), `gap`, `flex-grow`, `flex-shrink`, `align-items`, `justify-content`, `overflow: hidden|visible`, `position: static|relative|absolute`, `top/right/bottom/left`, `inset`, `z-index`, `opacity`, `border-radius`, and `color`.
 
+A `padding` the template gives a `Nana*` component outranks the skin's; without one the skin's applies. Room for frames and corner ornaments is always kept.
+
 Backgrounds, borders, shadows, and hardcoded colors are rejected because the active skin's Design System / Skin Kit owns them. `color` accepts only `var(--accent)`, `var(--text)`, `var(--text-muted)`, `var(--text-on-accent)`, and `var(--sc-tier-1)` through `var(--sc-tier-6)`. Prefer semantic component props and `Text`'s `role` / `color`.
 
 ### Host binding namespaces

@@ -108,6 +108,14 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
+[shaders.fern]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "fern.wgsl"
+static_fallback = true
+
 [shaders.responsive_artwork]
 animated = true
 intensity = 1.0

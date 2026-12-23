@@ -312,6 +312,8 @@ defineParams({
 
 `width`、`height`、`min-width`、`max-width`、`min-height`、`max-height`、`padding`、`margin`（各辺を含む）、`gap`、`flex-grow`、`flex-shrink`、`align-items`、`justify-content`、`overflow: hidden|visible`、`position: static|relative|absolute`、`top/right/bottom/left`、`inset`、`z-index`、`opacity`、`border-radius`、`color`。
 
+テンプレートが `Nana*` コンポーネントに書いた `padding` はスキンより優先されます。書かなければスキンの余白が使われます。枠や角飾りに必要な余白は常に確保されます。
+
 背景、枠線、影、ハードコード色は、現在のスキンの Design System / Skin Kit が所有するため拒否されます。`color` は `var(--accent)`、`var(--text)`、`var(--text-muted)`、`var(--text-on-accent)`、`var(--sc-tier-1)`〜`var(--sc-tier-6)` のみです。意味のあるコンポーネント属性や `Text` の `role` / `color` を優先してください。
 
 ### ホストバインディングの名前空間

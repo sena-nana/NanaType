@@ -15,34 +15,18 @@ nana-badge[part="surface"] {
   border-width: 0px;
   border-radius: 0px;
   -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
-  padding: 3px 8px;
-}
-
-nana-badge {
-  padding: 3px 8px;
-  gap: 4px;
 }
 
 nana-badge[part="label"] {
-  font-family: var(--font-body);
   font-weight: 400;
   color: var(--text);
   font-size: 13px;
-  line-height: 1.2;
 }
 
 nana-divider[part="surface"] {
   background-color: var(--border);
-  border-width: 0px;
   border-radius: 0px;
   -nt-decor: decor(anchor(center), size(8px 8px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.72));
-  padding: 0px;
-}
-
-nana-divider {
-  padding: 0px;
-  gap: 8px;
-  min-height: 1px;
 }
 
 nana-dialogue[part="box"] {

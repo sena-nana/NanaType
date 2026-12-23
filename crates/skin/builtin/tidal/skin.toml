@@ -98,6 +98,22 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
+[shaders.waterline]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "water.wgsl"
+static_fallback = true
+
+[shaders.bubbles]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "water.wgsl"
+static_fallback = true
+
 [shaders.responsive_artwork]
 animated = true
 intensity = 1.0

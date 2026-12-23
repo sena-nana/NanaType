@@ -1478,6 +1478,21 @@ fn current_component_style(
     }
 }
 
+/// The node layout of a component root: the skin's rules over the template's,
+/// except for a padding the template wrote. That one is measured for the
+/// template's own content; the skin's padding is the default for the rest.
+fn component_root_node_layout(
+    nl: &NodeLayout,
+    root_patch: &StylePatch,
+    surface_patch: &StylePatch,
+) -> NodeLayout {
+    let mut out = nl.clone();
+    root_patch.apply_to_layout(&mut out);
+    surface_patch.apply_to_layout(&mut out);
+    out.padding = nl.padding.or(out.padding);
+    out
+}
+
 fn apply_component_root_layout(
     layout: &mut LayoutStyle,
     nl: &NodeLayout,
@@ -1610,9 +1625,8 @@ fn build_surface_container(
         props.variant.as_deref(),
         &state_extra,
     );
-    let mut initial_layout_nl = nl.clone();
-    initial_root_patch.apply_to_layout(&mut initial_layout_nl);
-    initial_surface_patch.apply_to_layout(&mut initial_layout_nl);
+    let initial_layout_nl =
+        component_root_node_layout(&nl, &initial_root_patch, &initial_surface_patch);
     let initial_display_none = initial_root_patch.hidden() || initial_surface_patch.hidden();
     let layers = SurfaceLayers {
         below_decor,
@@ -1657,9 +1671,11 @@ fn build_surface_container(
                     } else {
                         resolved.gap
                     }));
-                    let mut next_nl = nl.clone();
-                    presentation.root_patch.apply_to_layout(&mut next_nl);
-                    presentation.surface_patch.apply_to_layout(&mut next_nl);
+                    let next_nl = component_root_node_layout(
+                        &nl,
+                        &presentation.root_patch,
+                        &presentation.surface_patch,
+                    );
                     apply_component_root_layout(&mut layout, &next_nl, resolved);
                     if presentation.display_none {
                         layout.display = Some(nana_ui_core::DisplaySpec::None);
@@ -1997,6 +2013,19 @@ pub fn render_kit_component(
         .flatten();
     let mut effective = props.clone();
     root_patch.apply_to_layout(&mut effective.layout);
+    // The template's own padding stands. A surface container without one takes
+    // the skin's when it lays itself out, where `surface` outranks the root.
+    effective.layout.padding = if matches!(
+        component,
+        KitComponent::NanaProgress
+            | KitComponent::NanaDivider
+            | KitComponent::NanaAvatar
+            | KitComponent::NanaCanvas
+    ) {
+        props.layout.padding.or(effective.layout.padding)
+    } else {
+        props.layout.padding
+    };
     // A skin's `min-height` is a meter's or rule's default thickness; the one
     // a template asks for replaces it.
     if props.thickness.is_some()
@@ -4035,6 +4064,7 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
                     let presentation = style.get();
                     let mut next_nl = nl.clone();
                     presentation.root_patch.apply_to_layout(&mut next_nl);
+                    next_nl.padding = nl.padding.or(next_nl.padding);
                     let resolved = &presentation.resolved;
                     let clearance = decor_clearance(&resolved.surface.decor);
                     let base_pad = next_nl.padding.unwrap_or(resolved.padding).to_ltrb();
@@ -4064,6 +4094,7 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             let resolved = &presentation.resolved;
             let mut next_nl = nl.clone();
             presentation.root_patch.apply_to_layout(&mut next_nl);
+            next_nl.padding = nl.padding.or(next_nl.padding);
             let clearance = decor_clearance(&resolved.surface.decor);
             let base_pad = next_nl.padding.unwrap_or(resolved.padding).to_ltrb();
             let pad = [
@@ -4222,6 +4253,29 @@ nana-badge[part="label"] {
             Some(expected.key()),
             "the public text part must project -nt-material into the Text node"
         );
+    }
+
+    #[test]
+    fn a_template_padding_outranks_the_skin_and_the_skin_fills_in_for_none() {
+        let mut skin_rule = StylePatch::default();
+        skin_rule.layout.padding_left = Some(LengthSpec::Px(16.0));
+        skin_rule.layout.padding_top = Some(LengthSpec::Px(12.0));
+        skin_rule.layout.padding_right = Some(LengthSpec::Px(16.0));
+        skin_rule.layout.padding_bottom = Some(LengthSpec::Px(12.0));
+        let padding = |nl: &NodeLayout| {
+            component_root_node_layout(nl, &StylePatch::default(), &skin_rule)
+                .padding
+                .map(|edges| edges.to_ltrb())
+        };
+        assert_eq!(
+            padding(&NodeLayout::default()),
+            Some([16.0, 12.0, 16.0, 12.0])
+        );
+        let template = NodeLayout {
+            padding: Some(nanatype_template::Edges::all(24.0)),
+            ..NodeLayout::default()
+        };
+        assert_eq!(padding(&template), Some([24.0; 4]));
     }
 
     #[test]

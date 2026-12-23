@@ -405,8 +405,18 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
         assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
-        let expected_programs =
-            3 + usize::from(original.skin.shaders.contains_key("single_line_print"));
+        let expected_programs = 3
+            + usize::from(original.skin.shaders.contains_key("single_line_print"))
+            // What a skin draws on its Skin Kit components.
+            + original
+                .skin
+                .shaders
+                .keys()
+                .filter(|id| {
+                    !matches!(id.as_str(), "artwork" | "single_line_print")
+                        && !id.starts_with("responsive_")
+                })
+                .count();
         assert_eq!(
             original.skin.shader_programs.len(),
             expected_programs,

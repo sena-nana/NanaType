@@ -151,6 +151,8 @@ nana-dialogue[part="box"] {
 
 - 不保留 v1 兼容分支、`[components.*]` 或旧 `KitComponentStyle` 运行路径。
 - 调色板可以省略 `text_on_accent`、`text_muted` 与 `surface_subtle`：宿主从参数代入后的 `accent`、`text`、`surface`、`border` 推导，换预设时文字对比度随之更新。写了就以写的为准。
+- Skin Kit 组件的间距、字体角色、行高和文字颜色角色由宿主样式表 `crates/skin/src/kit_base.ntcss` 提供，排在皮肤之前、优先级相同，皮肤写了就以皮肤为准；只作用于皮肤写过样式的组件。皮肤只写配色、轮廓、字重和装饰。
+- 组件根的 `padding` 以模板写的为准，模板没写时才用皮肤的；前景装饰需要的让位空间始终保留。
 - Skin Kit 各变体（`accent`、`warning` 等）的基准外观由宿主样式表 `crates/skin/src/kit_variants.rs` 提供，皮肤只写与之不同的部分。
 - 28 套内置皮肤、内置模板和示例包全部迁移到 `.ntcss` 与新 WGSL 绑定方式。
 - 绘制只走 `skin.ntcss`；已迁移的 TOML 视觉表出现即报错，不用适配器保留双路径。宿主推算对比度、事件行配色与窗口排版所需的颜色和尺寸由 `crates/skin/src/look.rs` 从解析后的样式读回，清单里不再有第二份；去向见 [Part 契约 §12](skin-parts.md)。

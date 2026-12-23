@@ -326,6 +326,8 @@ defineParams({
 
 `width`、`height`、`min-width`、`max-width`、`min-height`、`max-height`、`padding`、`margin`（及对应单边属性）、`gap`、`flex-grow`、`flex-shrink`、`align-items`、`justify-content`、`overflow: hidden|visible`、`position: static|relative|absolute`、`top/right/bottom/left`、`inset`、`z-index`、`opacity`、`border-radius`、`color`。
 
+模板给 `Nana*` 组件写的 `padding` 优先于皮肤；不写则使用皮肤的内边距。边框与角饰需要的空间始终保留。
+
 背景、边框、阴影和硬编码颜色会被拒绝，因为它们属于当前皮肤的 Design System / Skin Kit。`color` 只接受 `var(--accent)`、`var(--text)`、`var(--text-muted)`、`var(--text-on-accent)`、`var(--sc-tier-1)` 至 `var(--sc-tier-6)`；文字角色优先用组件或 `Text` 的 `role`、`color` 语义属性表达。
 
 ### 宿主绑定命名空间

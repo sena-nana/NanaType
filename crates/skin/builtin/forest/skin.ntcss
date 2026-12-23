@@ -11,360 +11,224 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: var(--surface);
-  border-width: 0px;
-  border-radius: 4px;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(#657b64), radius(0px), opacity(0.1));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(2px), border(color-mix(in srgb, var(--border) 40%, transparent) 0.8px solid));
-  -nt-decor: decor(motif(leaf), anchor(top), offset(0px -8px), color(#657b64), radius(0px), rotate(-30deg));
-  -nt-decor: decor(anchor(top-left), offset(3px 3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(top-right), offset(-3px 3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(bottom-left), offset(3px -3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(bottom-right), offset(-3px -3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-10px 0px), size(22% 84%), radius(0px), opacity(0.16));
+  background-color: #f1f2e6;
+  background-image: linear-gradient(180deg, #f6f7ed 0%, #ebeedd 100%);
+  border-color: #9fb08c;
+  border-width: 0.8px;
+  border-radius: 2px;
+  box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
+  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
+  -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
   padding: 14px 18px;
 }
 
 nana-frame {
   padding: 14px 18px;
-  gap: 24px;
 }
 
 nana-frame[part="content"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text);
   font-size: 26px;
   line-height: 1.45;
 }
 
 nana-panel[part="surface"] {
-  background-color: #c9d3b6fa;
-  border-color: #88a68a;
-  border-width: 1px;
+  background-color: #f1f2e6;
+  background-image: linear-gradient(180deg, #f6f7ed 0%, #ebeedd 100%);
+  border-color: #9fb08c;
+  border-width: 0.8px;
   border-radius: 2px;
-  box-shadow: 2px 3px 0px 0px #22382b20;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(#657b64), radius(0px), opacity(0.1));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(2px), border(color-mix(in srgb, var(--border) 40%, transparent) 0.8px solid));
-  -nt-decor: decor(motif(leaf), anchor(top), offset(0px -8px), color(#657b64), radius(0px), rotate(-30deg));
-  -nt-decor: decor(anchor(top-left), offset(3px 3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(top-right), offset(-3px 3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(bottom-left), offset(3px -3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(anchor(bottom-right), offset(-3px -3px), size(7px 7px), text("•"), text-color(#88a68a), text-size(7px));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-10px 0px), size(22% 84%), radius(0px), opacity(0.16));
+  box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
+  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
+  -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
   padding: 14px 18px;
 }
 
 nana-panel {
   padding: 14px 18px;
-  gap: 24px;
 }
 
 nana-panel[part="title"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
   font-size: 19px;
-  line-height: 1.3;
 }
 
 nana-panel[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text);
   font-size: 26px;
   line-height: 1.45;
 }
 
 nana-card[part="surface"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, #f4f5ea 0%, var(--surface-alt) 100%);
+  background-color: #fbfbf4;
   border-color: #a9b997;
   border-width: 0.8px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 0px 0px #22382b1a;
-  -nt-decor: decor(anchor(left), size(3px 62%), color(#88a68a), radius(1.5px));
-  padding: 8px 12px;
-}
-
-nana-card {
-  padding: 8px 12px;
-  gap: 8px;
-}
-
-nana-card[part="header"] {
-  gap: 4px;
+  border-radius: 1px;
+  box-shadow: 0px 1px 2px 0px #22382b26;
 }
 
 nana-card[part="title"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
   font-size: 19px;
-  line-height: 1.3;
 }
 
 nana-card[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text);
   font-size: 26px;
   line-height: 1.45;
 }
 
 nana-badge[part="surface"] {
-  background-color: #dce4cb;
+  background-color: #fbfbf4;
   border-color: var(--border);
-  border-width: 0px 0px 1px;
-  border-radius: 3px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
-  padding: 3px 8px;
-}
-
-nana-badge {
-  padding: 3px 8px;
-  gap: 4px;
+  border-width: 0.8px;
+  border-radius: 1px;
 }
 
 nana-badge[part="label"] {
-  font-family: var(--font-body);
   font-weight: 500;
   color: var(--accent);
   font-size: 14px;
-  line-height: 1.2;
 }
 
 nana-progress[part="surface"] {
-  background-color: #9eab92eb;
-  border-width: 0px;
+  background-color: #c3cdb2;
   border-radius: 999px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  padding: 0px;
-}
-
-nana-progress {
-  padding: 0px;
-  gap: 4px;
-  min-height: 6px;
+  -nt-shader: effect("fern") overlay;
 }
 
 nana-divider[part="surface"] {
-  background-color: color-mix(in srgb, var(--border) 66.7%, transparent);
-  background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 66.7%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
-  border-width: 0px;
+  background-color: color-mix(in srgb, var(--border) 67%, transparent);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 67%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(motif(leaf), anchor(center), size(10px 10px), color(#657b64), radius(0px));
-  padding: 0px;
-}
-
-nana-divider {
-  padding: 0px;
-  gap: 8px;
-  min-height: 1px;
+  -nt-decor: decor(motif(leaf), anchor(center), size(12px 12px), color(#657b64), radius(0px), rotate(60deg));
 }
 
 nana-avatar[part="surface"] {
   background-color: var(--accent);
-  border-color: var(--border);
+  border-color: #fbfbf4;
   border-width: 1.5px;
   border-radius: 999px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
-  padding: 0px;
-}
-
-nana-avatar {
-  padding: 0px;
-  gap: 8px;
-  min-width: 24px;
-  min-height: 24px;
+  box-shadow: 0px 0px 0px 0.8px var(--border);
 }
 
 nana-header[part="surface"] {
-  background-color: #00000000;
-  border-width: 0px;
   border-radius: 0px;
-  -nt-decor: decor(anchor(bottom-left), size(22px 2px), color(var(--accent)), radius(1px));
-  padding: 0px;
-}
-
-nana-header {
-  padding: 0px;
-  gap: 8px;
-}
-
-nana-header[part="titles"] {
-  gap: 4px;
+  -nt-decor: decor(anchor(bottom-left), size(100% 0.8px), color(color-mix(in srgb, var(--border) 45%, transparent)), radius(0px));
 }
 
 nana-header[part="title"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
   font-size: 19px;
-  line-height: 1.3;
 }
 
 nana-header[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text-muted);
   font-size: 14px;
-  line-height: 1.35;
 }
 
 nana-header[part="subtitle"] {
-  font-family: var(--font-accent);
   font-weight: 400;
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.25;
 }
 
 nana-list-item[part="surface"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, #f4f5ea 0%, var(--surface-alt) 100%);
+  background-color: #fbfbf4;
   border-color: #a9b997;
-  border-width: 1px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 0px 0px #22382b1a;
-  -nt-decor: decor(anchor(left), size(2px 64%), color(var(--accent)), radius(1px));
-  padding: 8px 12px;
-}
-
-nana-list-item {
-  padding: 8px 12px;
-  gap: 10px;
-}
-
-nana-list-item[part="content"] {
-  gap: 4px;
+  border-width: 0.8px;
+  border-radius: 1px;
+  box-shadow: 0px 1px 2px 0px #22382b26;
 }
 
 nana-list-item[part="title"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
   font-size: 19px;
-  line-height: 1.3;
 }
 
 nana-list-item[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text);
   font-size: 26px;
   line-height: 1.45;
 }
 
 nana-list-item[part="subtitle"] {
-  font-family: var(--font-accent);
   font-weight: 400;
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.25;
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, #f4f5ea 0%, var(--surface-alt) 100%);
-  border-color: var(--accent);
-  border-width: 1.5px;
-  border-radius: 4px;
-  box-shadow: 0px 2px 0px 0px #22382b1a;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(#657b64), radius(0px), opacity(0.1));
-  -nt-decor: decor(motif(leaf), anchor(top), offset(0px -7px), size(14px 14px), color(#657b64), radius(0px), rotate(-30deg));
-  -nt-decor: decor(layer(below), anchor(right), offset(-8px 0px), size(66px 30px), color(#fafaf2), radius(0px), border(var(--border) 1px solid), rotate(2deg), opacity(0.22), text("No.07 蕨"), text-color(var(--accent)), text-size(11px), font(body));
-  padding: 8px 14px;
+  background-color: #f1f2e6;
+  background-image: linear-gradient(180deg, #f6f7ed 0%, #ebeedd 100%);
+  border-color: #9fb08c;
+  border-width: 0.8px;
+  border-radius: 2px;
+  box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
+  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
+  -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
+  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(24% 92%), radius(0px), opacity(0.85));
 }
 
-nana-alert {
-  padding: 8px 14px;
-  gap: 4px;
-}
-
+/* Long names end before the picture on the right. */
 nana-alert[part="content"] {
-  gap: 4px;
+  padding: 0px 28% 0px 0px;
+}
+
+/* The frame carries the tone; this is only the hairline beside the avatar. */
+nana-alert[part="stripe"] {
+  background-color: color-mix(in srgb, var(--border) 45%, transparent);
+  width: 1px;
 }
 
 nana-alert[part="title"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
   font-size: 19px;
-  line-height: 1.3;
 }
 
 nana-alert[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text);
   font-size: 26px;
   line-height: 1.45;
 }
 
 nana-stat[part="surface"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, #f4f5ea 0%, var(--surface-alt) 100%);
+  background-color: #fbfbf4;
   border-color: #a9b997;
-  border-width: 1px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 0px 0px #22382b1a;
-  -nt-decor: decor(anchor(top), size(46% 2px), color(var(--accent)), radius(1px));
-  padding: 10px 12px;
-}
-
-nana-stat {
-  padding: 10px 12px;
-  gap: 4px;
+  border-width: 0.8px;
+  border-radius: 1px;
+  box-shadow: 0px 1px 2px 0px #22382b26;
 }
 
 nana-stat[part="value"] {
-  font-family: var(--font-name);
   font-weight: 700;
   color: var(--accent);
-  font-size: 20px;
-  line-height: 1.2;
 }
 
 nana-stat[part="body"] {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--text-muted);
   font-size: 14px;
-  line-height: 1.35;
 }
 
 nana-stat[part="label"],
 nana-stat[part="delta"] {
-  font-family: var(--font-accent);
   font-weight: 400;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.25;
 }
 
 nana-canvas[part="surface"] {
-  background-color: #b8c4a9eb;
+  background-color: #fbfbf4;
   border-color: #a9b997;
-  border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(2px 2px 2px 2px), radius(2px), border(var(--border) 0.8px solid), opacity(0.4));
-  -nt-decor: decor(layer(below), anchor(top-left), offset(4px 4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
-  -nt-decor: decor(layer(below), anchor(bottom-right), offset(-4px -4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
-  padding: 4px;
-}
-
-nana-canvas {
-  padding: 4px;
-  gap: 0px;
+  border-width: 0.8px;
+  border-radius: 1px;
 }
 
 nana-progress[part="fill"] {
   background-color: var(--accent);
-  background-image: linear-gradient(90deg, var(--accent) 0%, #6d8f6a 100%);
-  border-width: 0px;
+  background-image: linear-gradient(90deg, var(--accent) 0%, #5c8560 100%);
   border-radius: 999px;
 }
 

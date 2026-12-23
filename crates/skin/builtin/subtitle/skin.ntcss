@@ -16,12 +16,6 @@ nana-badge[part="surface"] {
   border-width: 1px;
   border-radius: 4px;
   -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
-  padding: 3px 8px;
-}
-
-nana-badge {
-  padding: 3px 8px;
-  gap: 4px;
 }
 
 nana-badge[part="label"] {
@@ -29,7 +23,6 @@ nana-badge[part="label"] {
   font-weight: 800;
   color: var(--accent);
   font-size: 13px;
-  line-height: 1.2;
 }
 
 nana-dialogue[part="box"] {

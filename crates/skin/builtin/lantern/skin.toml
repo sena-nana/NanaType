@@ -105,6 +105,22 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
+[shaders.rim]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "bamboo.wgsl"
+static_fallback = true
+
+[shaders.ribs]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "bamboo.wgsl"
+static_fallback = true
+
 [shaders.responsive_artwork]
 animated = true
 intensity = 1.0

@@ -1,10 +1,14 @@
-//! The host's baseline look for the Skin Kit's `variant` prop.
+//! The host's baseline for the Skin Kit: the structure of every component and
+//! the look of its `variant` prop.
 //!
-//! Templates may pass `variant="accent"` to any skin, so every skin needs an
-//! answer. [`kit_variants`] is an ordinary unlayered sheet that comes before
-//! the package closure: its selectors carry one attribute more than a skin's
-//! plain part rules and so refine them, while a skin that writes its own
-//! `[data-variant="accent"]` rule wins by order.
+//! [`kit_variants`] is an ordinary unlayered sheet that comes before the
+//! package closure. `kit_base.ntcss` gives spacing, type roles and line
+//! heights, so a skin only writes what sets it apart: its plain part rules
+//! have the same specificity and win by order. Templates may also pass
+//! `variant="accent"` to any skin, so every skin needs an answer: those
+//! selectors carry one attribute more than a skin's plain part rules and so
+//! refine them, while a skin that writes its own `[data-variant="accent"]`
+//! rule wins by order.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -15,20 +19,24 @@ use nanatype_template::KitComponent;
 /// Diagnostic file name of the generated sheet. It carries no resources.
 const KIT_VARIANTS_FILE: &str = "kit-variants.ntcss";
 
+/// One rule per component part, each naming a single tag.
+const KIT_BASE: &str = include_str!("kit_base.ntcss");
+
 /// The baseline for the components `sources` style. The others stay without
 /// rules, since having one is what makes a skin provide a component.
 pub(crate) fn kit_variants(sources: &[StyleSourceFile]) -> Option<StyleSourceFile> {
     let authored: Vec<String> = sources.iter().map(|s| without_comments(&s.css)).collect();
-    let styled: Vec<KitComponent> = KitComponent::ALL
+    let mut styled: Vec<KitComponent> = KitComponent::ALL
         .into_iter()
-        // A meter's fill already is the accent.
-        .filter(|component| *component != KitComponent::NanaProgress)
         .filter(|component| {
             authored
                 .iter()
                 .any(|css| names_tag(css, component.css_tag_name()))
         })
         .collect();
+    let mut css = base_rules(&styled);
+    // A meter's fill already is the accent.
+    styled.retain(|component| *component != KitComponent::NanaProgress);
     let badge: Vec<_> = styled
         .iter()
         .copied()
@@ -39,7 +47,6 @@ pub(crate) fn kit_variants(sources: &[StyleSourceFile]) -> Option<StyleSourceFil
         .copied()
         .filter(|component| *component != KitComponent::NanaBadge)
         .collect();
-    let mut css = String::new();
     let mut rule = |components: &[KitComponent], variant: &str, text: Text, body: &str| {
         let selectors: Vec<String> = components
             .iter()
@@ -131,6 +138,18 @@ fn parts(component: KitComponent, text: Text) -> &'static [&'static str] {
     }
 }
 
+/// The rules of [`KIT_BASE`] for the components in `styled`.
+fn base_rules(styled: &[KitComponent]) -> String {
+    without_comments(KIT_BASE)
+        .split_inclusive('}')
+        .filter(|rule| {
+            styled
+                .iter()
+                .any(|component| names_tag(rule, component.css_tag_name()))
+        })
+        .collect()
+}
+
 fn names_tag(css: &str, tag: &str) -> bool {
     css.match_indices(tag).any(|(at, _)| {
         !css[at + tag.len()..]
@@ -164,6 +183,40 @@ mod tests {
             .fill()
             .map(|color| crate::part_style::rgba8(color).to_hex())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn the_base_reaches_only_styled_components_and_yields_to_the_skin() {
+        let rules = base_rules(&[KitComponent::NanaCard]);
+        assert!(rules.contains("nana-card[part=\"title\"]"));
+        assert!(!rules.contains("nana-badge"));
+        assert_eq!(
+            base_rules(&KitComponent::ALL).matches('{').count(),
+            KIT_BASE.matches('{').count(),
+            "every base rule names a component"
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        write_skin(
+            tmp.path(),
+            "[meta]\nid='base'\n",
+            &[(
+                "skin.ntcss",
+                b"nana-card { padding: 1px; } nana-badge[part=\"surface\"] { color: #fff; }"
+                    .to_vec(),
+            )],
+        );
+        let skin = load_dir(tmp.path()).unwrap().skin;
+        let padding = |tag: &str| {
+            let size = [200.0, 40.0];
+            let states = host_part_states(size, false, []);
+            resolve_host_part_style(&skin, tag, "root", states, size, false)
+                .padding()
+                .map(|edges| edges.to_ltrb())
+        };
+        assert_eq!(padding("nana-card"), Some([1.0; 4]));
+        assert_eq!(padding("nana-badge"), Some([8.0, 3.0, 8.0, 3.0]));
+        assert_eq!(padding("nana-stat"), None);
     }
 
     #[test]

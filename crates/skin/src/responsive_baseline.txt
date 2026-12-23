@@ -7,7 +7,7 @@ nanatype.celestial 71df15d3305ba629 152a6444a8a41f75 d328f4397778bffc
 nanatype.forest ef355527e5443eb8 1e02b17f11024337 b2ced66aaba10564
 nanatype.tidal 54faf815074d86b4 2748baf196c38993 8df8f07063225cb5
 nanatype.lantern 240a87b80a27f49c 3f236abd6eae5c39 485aeec73c8c2ec9
-nanatype.citrus 91e19db2cee28311 ecc386597cd75eeb f54f567da45a9463
+nanatype.citrus 91e19db2cee28311 ecc386597cd75eeb ab1bc6cf8096b1b5
 nanatype.halo d265cca778712526 bc045bc620786364 b551cbfb55c0424d
 nanatype.night ca64ae08686f2900 e6f363071879a566 842006e5c8b8637d
 nanatype.parchment 438e5b7fa16a0b09 2cd8f439dec1a404 92c1ec6b2c4d8bc8
@@ -22,7 +22,7 @@ nanatype.terminal 2aa87c6d6de3a035 b4d3c8f6595d1cdd 09c190a1fb236e25
 nanatype.pixel d4d9c845589b2f66 880a05ebfe48b210 58b35b824c7b327b
 nanatype.sakura 33ac5f3faa16aff8 946553a71d77e1de 5e2b1f156c5809cb
 nanatype.ink 4230857186810072 842bab6692bbc691 cd455ade036c7396
-nanatype.echo_vanilla d5b7c0f800e5a145 7065b450b41fab11 f3ef201c3f2bd93c
-nanatype.echo_glass 4f80ddca90cd7383 df792b7fb71e33ac fe3df12a801cfa2e
+nanatype.echo_vanilla d5b7c0f800e5a145 7065b450b41fab11 3668a386c5574f4c
+nanatype.echo_glass 4f80ddca90cd7383 df792b7fb71e33ac 1aeb415fd617f43f
 nanatype.echo_bubble 4ce532711db6aec5 b838fea0121c0352 c649e73856a8b410
 nanatype.echo_void 4e0663dc0e273ec1 f2f0030a1094b026 8e0809c8f4e5e95d
