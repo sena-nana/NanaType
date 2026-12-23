@@ -316,6 +316,8 @@ A `padding` the template gives a `Nana*` component outranks the skin's; without 
 
 Backgrounds, borders, shadows, and hardcoded colors are rejected because the active skin's Design System / Skin Kit owns them. `color` accepts only `var(--accent)`, `var(--text)`, `var(--text-muted)`, `var(--text-on-accent)`, and `var(--sc-tier-1)` through `var(--sc-tier-6)`. Prefer semantic component props and `Text`'s `role` / `color`.
 
+Where a `<Text>` in `--accent` or `--sc-tier-1..6` has less than 3:1 contrast on the current skin's cards, its colour is darkened or lightened just far enough to be read.
+
 ### Host binding namespaces
 
 Templates read host snapshots, parameters, and script exports directly. These names exist in `<template>`, **not as JavaScript globals inside `<script setup>`**.

@@ -12,14 +12,11 @@
 
 nana-frame[part="surface"] {
   background-color: var(--surface);
-  border-color: var(--border);
-  border-width: 1.5px;
-  border-radius: 6px;
-  box-shadow: 0px 3px 8px 0px #00000059;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(3px), border(color-mix(in srgb, var(--accent) 19%, transparent) 1px dashed));
-  -nt-decor: decor(anchor(top-left), offset(8px 1px), size(30px 9px), text("● ● ●"), text-color(color-mix(in srgb, var(--accent) 53.3%, transparent)), text-size(6px));
-  -nt-decor: decor(anchor(top-right), offset(-8px 1px), size(34px 10px), text("utf-8"), text-color(color-mix(in srgb, var(--accent) 40%, transparent)), text-size(7px));
-  -nt-decor: decor(anchor(bottom-right), offset(-8px -2px), size(6px 8px), color(var(--accent)), radius(0px), opacity(0.8));
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+  border-width: 1px;
+  border-radius: 3px;
+  box-shadow: inset 0px 0px 18px 0px color-mix(in srgb, var(--accent) 2%, transparent), 0px 2px 7px 0px #00000059;
+  -nt-shader: effect("scan") fill;
 }
 
 nana-frame[part="content"] {
@@ -31,14 +28,12 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: var(--surface-alt);
-  border-color: var(--border);
+  background-color: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
   border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(3px), border(color-mix(in srgb, var(--accent) 19%, transparent) 1px dashed));
-  -nt-decor: decor(anchor(top-left), offset(8px 1px), size(30px 9px), text("● ● ●"), text-color(color-mix(in srgb, var(--accent) 53.3%, transparent)), text-size(6px));
-  -nt-decor: decor(anchor(top-right), offset(-8px 1px), size(34px 10px), text("utf-8"), text-color(color-mix(in srgb, var(--accent) 40%, transparent)), text-size(7px));
-  -nt-decor: decor(anchor(bottom-right), offset(-8px -2px), size(6px 8px), color(var(--accent)), radius(0px), opacity(0.8));
+  border-radius: 3px;
+  box-shadow: inset 0px 0px 18px 0px color-mix(in srgb, var(--accent) 2%, transparent), 0px 2px 7px 0px #00000059;
+  -nt-shader: effect("scan") fill;
 }
 
 nana-panel[part="title"] {
@@ -57,11 +52,10 @@ nana-panel[part="body"] {
 }
 
 nana-card[part="surface"] {
-  background-color: #141008f2;
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(anchor(left), size(2px 62%), color(var(--accent)), radius(0px));
+  background-color: #1e1709;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-width: 0.8px;
+  border-radius: 0px;
 }
 
 nana-card[part="title"] {
@@ -80,10 +74,9 @@ nana-card[part="body"] {
 }
 
 nana-badge[part="surface"] {
-  background-color: #2f2104;
+  background-color: #3a2803;
   border-width: 0px;
-  border-radius: 2px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
+  border-radius: 0px;
 }
 
 nana-badge[part="label"] {
@@ -93,31 +86,26 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #42413de6;
-  border-radius: 999px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
+  background-color: #4a360b;
+  border-radius: 0px;
+  -nt-shader: effect("blocks") overlay;
 }
 
 nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 0%, transparent) 0%, color-mix(in srgb, var(--accent) 40%, transparent) 50%, color-mix(in srgb, var(--accent) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(15px 11px), color(#0d0a05), radius(2px), text("+"), text-color(var(--accent)), text-size(9px));
 }
 
 nana-avatar[part="surface"] {
   background-color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 53.3%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   border-width: 1px;
-  border-radius: 3px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
+  border-radius: 0px;
 }
 
 nana-header[part="surface"] {
   border-radius: 0px;
-  -nt-decor: decor(anchor(bottom-left), size(30px 8px), text("────"), text-color(var(--accent)), text-size(7px));
+  -nt-decor: decor(anchor(bottom-left), size(100% 0.8px), color(color-mix(in srgb, var(--accent) 34%, transparent)), radius(0px));
 }
 
 nana-header[part="title"] {
@@ -139,11 +127,10 @@ nana-header[part="subtitle"] {
 }
 
 nana-list-item[part="surface"] {
-  background-color: #141008f2;
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(anchor(left), offset(3px 0px), size(4px 4px), color(var(--accent)), radius(1px));
+  background-color: #1e1709;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-width: 0.8px;
+  border-radius: 0px;
 }
 
 nana-list-item[part="title"] {
@@ -167,12 +154,23 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface-alt);
+  background-color: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+  border-width: 1px;
+  border-radius: 3px;
+  box-shadow: inset 0px 0px 18px 0px color-mix(in srgb, var(--accent) 2%, transparent), 0px 2px 7px 0px #00000059;
+  -nt-shader: effect("scan") fill;
+}
+
+/* The frame carries the tone; this is only the hairline beside the avatar. */
+nana-alert[part="stripe"] {
+  background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  width: 1px;
+}
+
+nana-alert[data-variant="accent"][part="surface"] {
   border-color: var(--accent);
-  border-width: 1.5px;
-  border-radius: 6px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(3px), border(color-mix(in srgb, var(--accent) 19%, transparent) 1px dashed));
-  -nt-decor: decor(anchor(bottom-right), offset(-8px -2px), size(6px 8px), color(var(--accent)), radius(0px), opacity(0.8));
+  border-width: 1px;
 }
 
 nana-alert[part="title"] {
@@ -191,11 +189,10 @@ nana-alert[part="body"] {
 }
 
 nana-stat[part="surface"] {
-  background-color: #141008f2;
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(anchor(top), size(46% 2px), color(var(--accent)), radius(0px));
+  background-color: #1e1709;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-width: 0.8px;
+  border-radius: 0px;
 }
 
 nana-stat[part="value"] {
@@ -216,19 +213,17 @@ nana-stat[part="delta"] {
 }
 
 nana-canvas[part="surface"] {
-  background-color: #080602f5;
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  border-width: 1px;
-  border-radius: 2px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(2px 2px 2px 2px), radius(3px), border(var(--border) 0.8px solid), opacity(0.4));
-  -nt-decor: decor(layer(below), anchor(top-left), offset(4px 4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
-  -nt-decor: decor(layer(below), anchor(bottom-right), offset(-4px -4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
+  background-color: #1e1709;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-width: 0.8px;
+  border-radius: 0px;
 }
 
 nana-progress[part="fill"] {
   background-color: var(--accent);
-  background-image: linear-gradient(90deg, #cc8a00 0%, #ffc547 100%);
-  border-radius: 999px;
+  background-image: none;
+  border-radius: 0px;
+  box-shadow: 0px 0px 6px 0px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 nana-dialogue[part="box"] {

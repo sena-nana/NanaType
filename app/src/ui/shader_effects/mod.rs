@@ -1850,7 +1850,9 @@ mod tests {
         let ui = ui();
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut skin = (*registry.load("nanatype.machine_learning").unwrap().skin).clone();
-        let shader_id = "network".to_owned();
+        // The frame's own shader, made to move for this test.
+        let shader_id = "grid".to_owned();
+        skin.shaders.get_mut(&shader_id).unwrap().animated = true;
         skin.shaders.get_mut(&shader_id).unwrap().active.clear();
         skin.shaders.get_mut(&shader_id).unwrap().cadence = 0.0;
         use nanatype_template::KitComponent;

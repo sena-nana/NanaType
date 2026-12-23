@@ -11,14 +11,13 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: #29262beb;
-  border-color: #d8ba7c77;
-  border-width: 1px;
-  border-radius: 10px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(0px), border(color-mix(in srgb, var(--accent) 25%, transparent) 0.6px solid));
-  -nt-decor: decor(anchor(top-left), offset(3px 3px), size(5px 5px), color(color-mix(in srgb, var(--accent) 80%, transparent)), radius(0px), rotate(45deg));
-  -nt-decor: decor(anchor(bottom-right), offset(-3px -3px), size(5px 5px), color(color-mix(in srgb, var(--accent) 80%, transparent)), radius(0px), rotate(45deg));
-  -nt-decor: decor(anchor(top), offset(0px -8px), text("❧"), text-color(var(--accent)), text-size(13px));
+  background-color: #29262bf2;
+  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  border-width: 0px;
+  border-radius: 2px;
+  box-shadow: 0px 2px 8px 0px #00000052;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
+  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
   padding: 14px 18px;
 }
 
@@ -36,14 +35,13 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: #29262beb;
-  border-color: #d8ba7c77;
-  border-width: 1px;
-  border-radius: 10px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(0px), border(color-mix(in srgb, var(--accent) 25%, transparent) 0.6px solid));
-  -nt-decor: decor(anchor(top-left), offset(3px 3px), size(5px 5px), color(color-mix(in srgb, var(--accent) 80%, transparent)), radius(0px), rotate(45deg));
-  -nt-decor: decor(anchor(bottom-right), offset(-3px -3px), size(5px 5px), color(color-mix(in srgb, var(--accent) 80%, transparent)), radius(0px), rotate(45deg));
-  -nt-decor: decor(anchor(top), offset(0px -8px), text("❧"), text-color(var(--accent)), text-size(13px));
+  background-color: #29262bf2;
+  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  border-width: 0px;
+  border-radius: 2px;
+  box-shadow: 0px 2px 8px 0px #00000052;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
+  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
   padding: 14px 18px;
 }
 
@@ -69,10 +67,9 @@ nana-panel[part="body"] {
 }
 
 nana-card[part="surface"] {
-  background-color: var(--surface-alt);
+  background-color: #3a363d;
   border-width: 0px;
-  border-radius: 0px;
-  -nt-decor: decor(anchor(left), size(1.5px 62%), color(var(--accent)), radius(1.5px));
+  border-radius: 1px;
   padding: 10px 12px;
 }
 
@@ -98,10 +95,10 @@ nana-card[part="body"] {
 }
 
 nana-badge[part="surface"] {
-  background-color: #80602f57;
-  border-width: 0px;
-  border-radius: 10px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(1.5px 1.5px 1.5px 1.5px), radius(999px), border(var(--text-on-accent) 0.6px solid), opacity(0.36));
+  background-color: #00000000;
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  border-width: 0.8px;
+  border-radius: 1px;
 }
 
 nana-badge[part="label"] {
@@ -111,31 +108,28 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #5d5c5feb;
+  background-color: #4d484f;
   border-radius: 0px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
+  -nt-shader: effect("verse") overlay;
 }
 
 nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--accent) 60%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 0%, transparent) 0%, color-mix(in srgb, var(--accent) 60%, transparent) 50%, color-mix(in srgb, var(--accent) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(16px 12px), color(#29262b), radius(2px), text("❧"), text-color(var(--accent)), text-size(10px));
+  -nt-decor: decor(anchor(center), size(24px 22px), text("❧"), text-color(var(--accent)), text-size(12px));
 }
 
 nana-avatar[part="surface"] {
   background-color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-  border-width: 1px;
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  border-width: 0.8px;
   border-radius: 999px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
 }
 
 nana-header[part="surface"] {
   border-radius: 0px;
-  -nt-decor: decor(anchor(bottom-left), size(22px 2px), color(var(--accent)), radius(1px));
+  -nt-decor: decor(anchor(bottom-left), size(100% 0.8px), color(#d8ba7c55), radius(0px));
 }
 
 nana-header[part="title"] {
@@ -158,11 +152,9 @@ nana-header[part="subtitle"] {
 }
 
 nana-list-item[part="surface"] {
-  background-color: var(--surface-alt);
-  border-color: var(--border);
-  border-width: 1px;
-  border-radius: 0px;
-  -nt-decor: decor(anchor(left), size(2px 64%), color(var(--accent)), radius(1px));
+  background-color: #3a363d;
+  border-width: 0px;
+  border-radius: 1px;
 }
 
 nana-list-item[part="title"] {
@@ -187,12 +179,24 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface-alt);
-  border-color: var(--accent);
-  border-width: 1.5px;
-  border-radius: 0px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--accent) 25%, transparent) 0.6px solid));
-  -nt-decor: decor(anchor(top), offset(0px -7px), size(14px 14px), text("❧"), text-color(var(--accent)), text-size(12px));
+  background-color: #29262bf2;
+  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  border-width: 0px;
+  border-radius: 2px;
+  box-shadow: 0px 2px 8px 0px #00000052;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
+  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
+}
+
+/* The frame carries the tone; this is only the hairline beside the avatar. */
+nana-alert[part="stripe"] {
+  background-color: #d8ba7c66;
+  width: 1px;
+}
+
+nana-alert[data-variant="accent"][part="surface"] {
+  border-color: #00000000;
+  border-width: 0px;
 }
 
 nana-alert[part="title"] {
@@ -213,11 +217,9 @@ nana-alert[part="body"] {
 }
 
 nana-stat[part="surface"] {
-  background-color: var(--surface-alt);
-  border-color: var(--border);
-  border-width: 1px;
-  border-radius: 0px;
-  -nt-decor: decor(anchor(top), size(46% 2px), color(var(--accent)), radius(1px));
+  background-color: #3a363d;
+  border-width: 0px;
+  border-radius: 1px;
 }
 
 nana-stat[part="value"] {
@@ -238,13 +240,9 @@ nana-stat[part="delta"] {
 }
 
 nana-canvas[part="surface"] {
-  background-color: #1e1b1feb;
-  border-color: var(--border);
-  border-width: 1px;
-  border-radius: 0px;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(2px 2px 2px 2px), radius(0px), border(var(--border) 0.8px solid), opacity(0.4));
-  -nt-decor: decor(layer(below), anchor(top-left), offset(4px 4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
-  -nt-decor: decor(layer(below), anchor(bottom-right), offset(-4px -4px), size(6px 6px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.25));
+  background-color: #3a363d;
+  border-width: 0px;
+  border-radius: 1px;
 }
 
 nana-progress[part="fill"] {

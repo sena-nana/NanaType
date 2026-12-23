@@ -390,6 +390,17 @@ fn machine_learning_scramble_loads_roundtrips_and_rejects_invalid_timing() {
     }
 }
 
+/// How many shaders `skin` declares for its Skin Kit components, apart from
+/// the artwork of its dialogue and the layouts of that.
+fn component_shaders(skin: &PreparedSkin) -> usize {
+    skin.shaders
+        .keys()
+        .filter(|id| {
+            !(id.as_str() == "artwork" || id.ends_with("_print") || id.starts_with("responsive_"))
+        })
+        .count()
+}
+
 #[test]
 fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     let tmp = tempfile::tempdir().unwrap();
@@ -407,16 +418,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
         let expected_programs = 3
             + usize::from(original.skin.shaders.contains_key("single_line_print"))
-            // What a skin draws on its Skin Kit components.
-            + original
-                .skin
-                .shaders
-                .keys()
-                .filter(|id| {
-                    !matches!(id.as_str(), "artwork" | "single_line_print")
-                        && !id.starts_with("responsive_")
-                })
-                .count();
+            + component_shaders(&original.skin);
         assert_eq!(
             original.skin.shader_programs.len(),
             expected_programs,
@@ -625,7 +627,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         };
         assert_eq!(
             skin.shader_programs.len(),
-            usize::from(animated) + static_prints,
+            usize::from(animated) + static_prints + component_shaders(skin),
             "{name}"
         );
         if let Some(single_line_print) = skin.shaders.get("single_line_print") {

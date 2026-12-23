@@ -243,3 +243,11 @@ xl = 24.0
 radius_sm = 3.0
 radius_md = 6.0
 radius_lg = 10.0
+
+[shaders.engrave]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "engrave.wgsl"
+static_fallback = true

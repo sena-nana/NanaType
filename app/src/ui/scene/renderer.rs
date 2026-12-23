@@ -33,6 +33,7 @@ use nanatype_template::{
 
 use super::super::I18N;
 use super::super::dialogue::Source as DialogueSource;
+use super::super::quote;
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
 use super::super::shader_effects::{
     RuntimeShaderAdmission, RuntimeShaderDecision, enter_scene_shader_admission,
@@ -2027,6 +2028,30 @@ fn render_marquee_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     )
 }
 
+/// The contrast coloured text keeps on the skin's cards, the same as the
+/// skins' own `effects.contrast_guard`.
+const COLORED_TEXT_MIN: f32 = 3.0;
+
+/// The colour a template asks for on one text, moved just far enough to be
+/// read on the skin's cards: the Super Chat tiers are fixed whatever the skin,
+/// and an accent is picked to fill plates, not to write on pale paper. The
+/// other theme colours are the skin's own text colours, and an unknown
+/// backdrop leaves every colour as it is.
+fn colored_text(color: ThemeColor, ds: &nanatype_template::DesignSystem) -> ThemeColor {
+    let wanted = match color {
+        ThemeColor::Rgba(fixed) => fixed,
+        ThemeColor::Accent => ds.palette.accent,
+        _ => return color,
+    };
+    let Some(card) = quote::backdrop(ds.palette.surface_alt, false) else {
+        return color;
+    };
+    match quote::legible(wanted, card, COLORED_TEXT_MIN) {
+        kept if kept == wanted => color,
+        moved => ThemeColor::Rgba(moved),
+    }
+}
+
 #[inline(never)]
 fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let (id, when, layout) = (&node.id, &node.when, &node.layout);
@@ -2061,7 +2086,7 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let ds = ctx.design_system.clone();
     let skin = ctx.input.skin.clone();
     let materials_enabled = ctx.materials_enabled;
-    let color_override = *color;
+    let color_override = color.map(|color| colored_text(color, &ds));
     let size_override = *size;
     let align_override = *align;
     let max_lines = *max_lines;
@@ -3289,6 +3314,35 @@ mod tests {
     use nanatype_template::{SurfaceRole, TEMPLATE_NOW_PLAYING, builtin_templates};
 
     #[test]
+    fn coloured_text_is_moved_only_where_the_card_would_swallow_it() {
+        let gold = Rgba8::rgb(0xe2, 0xb5, 0x2b);
+        let ds = |accent, card| {
+            let mut ds = nanatype_template::DesignSystem::default();
+            ds.palette.accent = accent;
+            ds.palette.surface_alt = card;
+            ds
+        };
+        for pale in [Rgba8::rgb(255, 255, 255), Rgba8::rgb(0x9b, 0xbc, 0x0f)] {
+            for color in [ThemeColor::Rgba(gold), ThemeColor::Accent] {
+                let ThemeColor::Rgba(moved) = colored_text(color, &ds(gold, pale)) else {
+                    panic!("{color:?} stays unreadable");
+                };
+                assert!(moved.contrast(pale) >= COLORED_TEXT_MIN);
+            }
+        }
+        // Readable already, or over a card the stream shows through.
+        for card in [Rgba8::rgb(0x14, 0x25, 0x7e), Rgba8::rgba(255, 255, 255, 40)] {
+            for color in [ThemeColor::Rgba(gold), ThemeColor::Accent] {
+                assert_eq!(colored_text(color, &ds(gold, card)), color);
+            }
+        }
+        assert_eq!(
+            colored_text(ThemeColor::TextMuted, &ds(gold, Rgba8::rgb(255, 255, 255))),
+            ThemeColor::TextMuted
+        );
+    }
+
+    #[test]
     fn now_playing_renders_headlessly_across_skins_with_metadata_and_times() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let np_template = Arc::new(builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
@@ -4248,6 +4302,7 @@ defineMeta({
             .mount_view_root(id, move || render_scene(input.clone()))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 420, 160).unwrap();
+        session.set_gpu_renderers(crate::ui::effects::renderers());
         session.screenshot_rgba().unwrap();
 
         let labels: Vec<String> = session
@@ -4560,6 +4615,7 @@ const state = reactive({ count: 0, label: "Ready" });
             .mount_view_root(id, move || render_scene(input.clone()))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 360, 240).unwrap();
+        session.set_gpu_renderers(crate::ui::effects::renderers());
         session.screenshot_rgba().unwrap();
 
         let find_id = |session: &RuntimeAgentSession, text: &str| {

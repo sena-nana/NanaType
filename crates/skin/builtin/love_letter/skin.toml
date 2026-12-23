@@ -281,11 +281,11 @@ size = 17.0
 
 [design_system.typography.meta]
 color = "#7e5f68"
-font = "accent"
+font = "body"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
-size = 11.0
+size = 12.0
 
 [design_system.typography.body]
 align = "start"
@@ -304,3 +304,11 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 20.0
+
+[shaders.ribbon]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "ribbon.wgsl"
+static_fallback = true

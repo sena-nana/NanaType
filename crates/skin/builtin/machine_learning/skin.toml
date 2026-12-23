@@ -337,3 +337,19 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 17.0
+
+[shaders.grid]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "plot.wgsl"
+static_fallback = true
+
+[shaders.steps]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "plot.wgsl"
+static_fallback = true

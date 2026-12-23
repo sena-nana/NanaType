@@ -267,3 +267,11 @@ xl = 24.0
 radius_sm = 8.0
 radius_md = 16.0
 radius_lg = 26.0
+
+[shaders.slant]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "slant.wgsl"
+static_fallback = true

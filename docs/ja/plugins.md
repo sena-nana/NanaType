@@ -316,6 +316,8 @@ defineParams({
 
 背景、枠線、影、ハードコード色は、現在のスキンの Design System / Skin Kit が所有するため拒否されます。`color` は `var(--accent)`、`var(--text)`、`var(--text-muted)`、`var(--text-on-accent)`、`var(--sc-tier-1)`〜`var(--sc-tier-6)` のみです。意味のあるコンポーネント属性や `Text` の `role` / `color` を優先してください。
 
+`--accent` または `--sc-tier-1..6` を使う `<Text>` は、現在のスキンのカード地色に対するコントラストが 3:1 に満たない場合、読める程度まで自動で濃淡が調整されます。
+
 ### ホストバインディングの名前空間
 
 テンプレートはホストスナップショット、パラメーター、スクリプト出力を直接参照できます。これらは `<template>` 内の名前であり、**`<script setup>` 内の JavaScript グローバル変数ではありません**。

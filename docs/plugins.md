@@ -330,6 +330,8 @@ defineParams({
 
 背景、边框、阴影和硬编码颜色会被拒绝，因为它们属于当前皮肤的 Design System / Skin Kit。`color` 只接受 `var(--accent)`、`var(--text)`、`var(--text-muted)`、`var(--text-on-accent)`、`var(--sc-tier-1)` 至 `var(--sc-tier-6)`；文字角色优先用组件或 `Text` 的 `role`、`color` 语义属性表达。
 
+`<Text>` 使用 `--accent` 或 `--sc-tier-1..6` 时，如果在当前皮肤的卡片底色上对比度不足 3:1，会自动调深或调亮到刚好可读。
+
 ### 宿主绑定命名空间
 
 模板可直接读取宿主快照、参数和脚本导出状态；这些名称在 `<template>` 中有效，**不是 `<script setup>` 内的 JavaScript 全局变量**。

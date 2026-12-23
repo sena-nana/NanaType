@@ -159,7 +159,7 @@ entrance_ms = 140
 transition_ms = 340
 
 [design_system.palette]
-accent = "#a85a00"
+accent = "#ffc93c"
 appearance = "light"
 border = "#7cc4ae"
 surface = "#fff6d6"
@@ -167,7 +167,7 @@ surface_alt = "#fff6d6"
 surface_subtle = "#fff1c4"
 text = "#4a3720"
 text_muted = "#7a6243"
-text_on_accent = "#ffffff"
+text_on_accent = "#0f1014"
 success = "#157347"
 warning = "#8c4f00"
 danger = "#b42318"

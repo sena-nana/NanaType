@@ -1,4 +1,4 @@
-nanatype.love_letter bdaf4dcf6a6c7ab8 00c52a39b5866080 2a00bae45c3ec9c3
+nanatype.love_letter bdaf4dcf6a6c7ab8 00c52a39b5866080 3c22a8c74690ffa4
 nanatype.machine_learning 70af586cc5d099ee f2f344bd202bb75f cb37ec3c73c4e5b6
 nanatype.sonnet d448e445777bdd9e 2dc65d244a3cab3c a724074943457ca3
 nanatype.crayon 79aa18de4b4434f5 c3cf11b573cfdc66 0b12cbce30106998
@@ -7,7 +7,7 @@ nanatype.celestial 71df15d3305ba629 152a6444a8a41f75 d328f4397778bffc
 nanatype.forest ef355527e5443eb8 1e02b17f11024337 b2ced66aaba10564
 nanatype.tidal 54faf815074d86b4 2748baf196c38993 8df8f07063225cb5
 nanatype.lantern 240a87b80a27f49c 3f236abd6eae5c39 485aeec73c8c2ec9
-nanatype.citrus 91e19db2cee28311 ecc386597cd75eeb ab1bc6cf8096b1b5
+nanatype.citrus 91e19db2cee28311 ecc386597cd75eeb f54f567da45a9463
 nanatype.halo d265cca778712526 bc045bc620786364 b551cbfb55c0424d
 nanatype.night ca64ae08686f2900 e6f363071879a566 842006e5c8b8637d
 nanatype.parchment 438e5b7fa16a0b09 2cd8f439dec1a404 92c1ec6b2c4d8bc8

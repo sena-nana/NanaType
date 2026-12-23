@@ -323,3 +323,11 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 18.0
+
+[shaders.petals]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "petals.wgsl"
+static_fallback = true

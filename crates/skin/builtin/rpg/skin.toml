@@ -421,3 +421,11 @@ line_height = 1.3
 opacity = 1.0
 size = 24.0
 shadow = { blur = 0.0, color = "#10206e", dx = 2.0, dy = 2.0 }
+
+[shaders.gauge]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "gauge.wgsl"
+static_fallback = true
