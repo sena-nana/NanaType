@@ -1206,6 +1206,9 @@ pub(super) fn draw_quad(
         work.record_upload(upload.len());
         work.record_draw_call();
     }
+    // The pass still carries the scissor of whatever was drawn before, such as
+    // the picture of an avatar.
+    pass.set_scissor(c.clip);
     let raw = pass.wgpu();
     raw.set_pipeline(pipeline);
     raw.set_bind_group(0, &binding.group, &[]);
