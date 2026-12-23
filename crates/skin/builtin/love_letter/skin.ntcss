@@ -18,7 +18,6 @@ nana-frame[part="surface"] {
   box-shadow: 0px 2px 8px 0px #4e2a332e;
   -nt-material: material("sheet");
   -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
-  -nt-decor: decor(motif(rose), anchor(bottom-right), offset(6px 7px), size(19px 19px), color(#9c2a40), radius(0px), shadow(0px, 1px, 2px, 0px, #4e2a3340, outset));
   padding: 14px 18px;
 }
 
@@ -40,7 +39,6 @@ nana-panel[part="surface"] {
   box-shadow: 0px 2px 8px 0px #4e2a332e;
   -nt-material: material("sheet");
   -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
-  -nt-decor: decor(motif(rose), anchor(bottom-right), offset(6px 7px), size(19px 19px), color(#9c2a40), radius(0px), shadow(0px, 1px, 2px, 0px, #4e2a3340, outset));
   padding: 14px 18px;
 }
 
@@ -107,7 +105,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, #c98f98 90%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, #c98f98 0%, transparent) 0%, color-mix(in srgb, #c98f98 90%, transparent) 50%, color-mix(in srgb, #c98f98 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(motif(rose), anchor(center), size(12px 12px), color(#9c2a40), radius(0px));
 }
 
 nana-avatar[part="surface"] {
@@ -173,12 +170,11 @@ nana-alert[part="surface"] {
   box-shadow: 0px 2px 8px 0px #4e2a332e;
   -nt-material: material("sheet");
   -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
-  -nt-decor: decor(motif(rose), anchor(bottom-right), offset(6px 7px), size(19px 19px), color(#9c2a40), radius(0px), shadow(0px, 1px, 2px, 0px, #4e2a3340, outset));
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #dcb6b8;
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -517,4 +513,17 @@ nana-history[data-event="super_chat"][part="bubble"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(rose), anchor(bottom-right), offset(6px 7px), size(18px 18px), color(#9c2a40), radius(0px), shadow(0px, 1px, 2px, 0px, #4e2a3340, outset));
   -nt-decor: decor(anchor(top), offset(0px -8px), text("❦"), text-color(var(--accent)), text-size(13px));
+}
+
+/* A gift arrives by airmail. */
+template[data-template="nanatype.gift_alert"] nana-alert[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-material: none;
+  -nt-decor: none;
+  -nt-frame: nine-slice("props/airmail.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
 }

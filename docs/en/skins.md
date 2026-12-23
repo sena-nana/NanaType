@@ -106,6 +106,10 @@ A very short history window folds away its title and tightens vertical padding t
 
 ![Built-in skins](../skins-preview.png)
 
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: the goal is a row of moon phases in Celestial and a route across a map in Parchment, and Comic uses focus lines for the countdown. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
+
+![Widgets of the built-in skins](../skins-widgets-preview.webp)
+
 The preview card at the top of the skin library (**Settings › Look & Playback › Skins & components › Whole skin › Change skin**) draws the selected skin live with sample lines (including personalization).
 
 Clicking a skin previews it without switching; **Use** goes back to the page, where applying puts it on stream (copy, export and other actions are in the "⋯" menu at the end of the row); tags and Light / Dark filter the list.

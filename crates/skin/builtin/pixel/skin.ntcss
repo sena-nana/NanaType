@@ -170,7 +170,7 @@ nana-alert[part="surface"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: var(--border);
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -535,4 +535,30 @@ nana-history[data-event="super_chat"][part="event-icon"] {
 
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top), offset(0px -7px), size(14px 14px), text("♥"), text-color(var(--border)), text-size(11px));
+}
+
+/* The goal counts lives. The plate has openings and the bar shows through. */
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"] {
+  background-color: #9bbc0f;
+  background-image: none;
+  -nt-shader: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="track"] {
+  min-height: 20px;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #a9c62a;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/hearts.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-image: linear-gradient(90deg, #306230 0%, #306230 100%);
+  border-radius: 0px;
 }

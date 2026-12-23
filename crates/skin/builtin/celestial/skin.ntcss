@@ -19,7 +19,6 @@ nana-frame[part="surface"] {
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
   -nt-shader: effect("enamel") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
-  -nt-decor: decor(motif(moon), anchor(top), offset(0px -7px), size(15px 15px), color(#e7cc94), radius(0px));
   padding: 14px 18px;
 }
 
@@ -42,7 +41,6 @@ nana-panel[part="surface"] {
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
   -nt-shader: effect("enamel") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
-  -nt-decor: decor(motif(moon), anchor(top), offset(0px -7px), size(15px 15px), color(#e7cc94), radius(0px));
   padding: 14px 18px;
 }
 
@@ -107,7 +105,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--accent) 80%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 0%, transparent) 0%, color-mix(in srgb, var(--accent) 80%, transparent) 50%, color-mix(in srgb, var(--accent) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(motif(moon), anchor(center), size(11px 11px), color(#e7cc94), radius(0px));
 }
 
 nana-avatar[part="surface"] {
@@ -173,8 +170,6 @@ nana-alert[part="surface"] {
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
   -nt-shader: effect("enamel") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
-  -nt-decor: decor(motif(moon), anchor(top), offset(0px -7px), size(15px 15px), color(#e7cc94), radius(0px));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(26% 88%), radius(0px), opacity(0.55));
 }
 
 /* Long names end before the picture on the right. */
@@ -184,7 +179,7 @@ nana-alert[part="content"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #e7cc9466;
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -607,4 +602,30 @@ nana-history[data-event="member"][part="event-icon"] {
 
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(moon), anchor(top), offset(0px -8px), color(#e7cc94), radius(0px));
+}
+
+/* The goal is a month, from new moon to full. The plate has openings and the bar shows through. */
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"] {
+  background-color: #1b1638;
+  background-image: none;
+  -nt-shader: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="track"] {
+  min-height: 20px;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #3a3270;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/moons.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-image: linear-gradient(90deg, #d9b566 0%, #fff0c4 100%);
+  border-radius: 0px;
 }

@@ -18,8 +18,6 @@ nana-frame[part="surface"] {
   border-radius: 16px;
   box-shadow: 3px 4px 0px 0px #ffb3cf;
   -nt-shader: effect("gel") fill;
-  -nt-decor: decor(anchor(top-right), offset(9px -13px), size(30px 30px), text("♥"), text-color(var(--border)), text-size(22px), rotate(14deg));
-  -nt-decor: decor(anchor(top-right), offset(9px -13px), size(30px 30px), text("♥"), text-color(var(--accent)), text-size(17px), rotate(14deg));
 }
 
 nana-frame[part="content"] {
@@ -36,8 +34,6 @@ nana-panel[part="surface"] {
   border-radius: 16px;
   box-shadow: 3px 4px 0px 0px #ffb3cf;
   -nt-shader: effect("gel") fill;
-  -nt-decor: decor(anchor(top-right), offset(9px -13px), size(30px 30px), text("♥"), text-color(var(--border)), text-size(22px), rotate(14deg));
-  -nt-decor: decor(anchor(top-right), offset(9px -13px), size(30px 30px), text("♥"), text-color(var(--accent)), text-size(17px), rotate(14deg));
 }
 
 nana-panel[part="title"] {
@@ -101,7 +97,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 0%, transparent) 0%, color-mix(in srgb, var(--accent) 70%, transparent) 50%, color-mix(in srgb, var(--accent) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(24px 24px), text("♥"), text-color(var(--accent)), text-size(12px));
 }
 
 nana-avatar[part="surface"] {
@@ -169,7 +164,7 @@ nana-alert[part="surface"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #ffb3cf;
+  background-color: #00000000;
   width: 1px;
 }
 

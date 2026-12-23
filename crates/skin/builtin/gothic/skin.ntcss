@@ -21,7 +21,6 @@ nana-frame[part="surface"] {
   -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
   -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 56%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
   -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 56%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(image("rose.png"), anchor(top), offset(0px -10px), size(20px 20px), radius(0px));
   padding: 14px 18px;
 }
 
@@ -46,7 +45,6 @@ nana-panel[part="surface"] {
   -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
   -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 38%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
   -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 38%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(image("rose.png"), anchor(top), offset(0px -10px), size(20px 20px), radius(0px));
   padding: 14px 18px;
 }
 
@@ -114,7 +112,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--border) 60%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 60%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(image("rose.png"), anchor(center), size(13px 13px), radius(0px));
 }
 
 nana-avatar[part="surface"] {
@@ -182,13 +179,11 @@ nana-alert[part="surface"] {
   -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
   -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 56%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
   -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 56%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(image("rose.png"), anchor(top), offset(0px -10px), size(20px 20px), radius(0px));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(30% 80%), radius(0px), opacity(0.4));
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: var(--border);
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -594,4 +589,20 @@ nana-history[data-event="member"][part="event-icon"] {
 
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(image("rose.png"), anchor(top), offset(0px -11px), size(22px 22px), radius(0px));
+}
+
+/* The clock is a gable: the outline alone says cathedral. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: none;
+  -nt-frame: nine-slice("props/gable.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
+}
+
+template[data-template="nanatype.clock"] nana-frame[part="content"] {
+  padding: 10px 0px 0px 0px;
 }

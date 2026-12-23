@@ -165,7 +165,7 @@ nana-alert[part="surface"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: var(--border);
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -477,4 +477,16 @@ nana-history[data-event="member"][part="name-text"] {
 
 nana-history[data-event="member"][part="event-icon"] {
   color: var(--accent);
+}
+
+/* Focus lines belong to the one widget that is running out of time. */
+template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: none;
+  -nt-frame: nine-slice("props/focus.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
 }

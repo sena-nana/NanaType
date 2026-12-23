@@ -191,7 +191,7 @@ nana-alert {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #7d5cff88;
+  background-color: #00000000;
   width: 1px;
 }
 

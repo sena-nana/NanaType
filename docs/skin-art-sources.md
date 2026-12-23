@@ -25,6 +25,14 @@
 
 六套仍是一个 WGSL、零作者参数、零装饰节点，沿用既有资源校验、继承、导入/导出和缓存预算。源图细节见 [skin-ornament-details.png](skin-ornament-details.png)。
 
+## 组件插图
+
+光环、蔷薇哥特、漫画、情书、星月魔法、掌机像素、羊皮纸的 `props/*.webp` 各一张，是原创矢量图，CC0-1.0，无外部素材。由 `scripts/assets/skin-props.py` 绘制并输出两倍尺寸的 WebP，需要 `rsvg-convert` 和 ImageMagick。朱砂华灯同目录的 PNG 不由该脚本生成。
+
+```bash
+python3 scripts/assets/skin-props.py [皮肤 …]
+```
+
 ## 重建
 
 ```powershell

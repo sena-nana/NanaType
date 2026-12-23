@@ -17,7 +17,6 @@ nana-frame[part="surface"] {
   border-radius: 1px;
   box-shadow: 0px 2px 7px 0px #1e1e1e24;
   -nt-shader: effect("paper") fill;
-  -nt-decor: decor(anchor(top-left), offset(-5px -5px), color(var(--accent)), radius(2px), rotate(-6deg), text("印"), text-color(#fbfaf6), text-size(11px), font(name));
   padding: 14px 18px;
 }
 
@@ -38,7 +37,6 @@ nana-panel[part="surface"] {
   border-radius: 1px;
   box-shadow: 0px 2px 7px 0px #1e1e1e24;
   -nt-shader: effect("paper") fill;
-  -nt-decor: decor(anchor(top-left), offset(-5px -5px), color(var(--accent)), radius(2px), rotate(-6deg), text("印"), text-color(#fbfaf6), text-size(11px), font(name));
   padding: 14px 18px;
 }
 
@@ -163,7 +161,7 @@ nana-alert[part="surface"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #1e1e1e40;
+  background-color: #00000000;
   width: 1px;
 }
 

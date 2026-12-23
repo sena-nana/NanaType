@@ -99,7 +99,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--border) 80%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 80%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(motif(citrus-slice), anchor(center), size(13px 13px), color(#f5a51d), radius(0px));
 }
 
 nana-avatar[part="surface"] {
@@ -163,7 +162,6 @@ nana-alert[part="surface"] {
   box-shadow: inset 0px 0px 0px 5px var(--border), 0px 2px 5px 0px #4a372033;
   -nt-shader: effect("wrapper") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(5px), border(#fffdf2 1px solid));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(24% 88%), radius(0px), opacity(0.95));
 }
 
 /* Long names end before the picture on the right. */
@@ -173,7 +171,7 @@ nana-alert[part="content"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: color-mix(in srgb, var(--border) 80%, transparent);
+  background-color: #00000000;
   width: 1px;
 }
 

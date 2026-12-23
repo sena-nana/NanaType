@@ -113,7 +113,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--border) 75%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 75%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(24px 22px), text("❦"), text-color(var(--border)), text-size(11px));
 }
 
 nana-avatar[part="surface"] {
@@ -188,7 +187,7 @@ nana-alert {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #8a5a2b80;
+  background-color: #00000000;
   width: 1px;
 }
 
@@ -551,4 +550,30 @@ nana-history[data-event="member"][part="name-text"] {
 
 nana-history[data-event="member"][part="event-icon"] {
   color: #d9b26a;
+}
+
+/* The goal is the way across a map. The plate has openings and the bar shows through. */
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"] {
+  background-color: #f0dfba;
+  background-image: none;
+  -nt-shader: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="track"] {
+  min-height: 20px;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #dfc795;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/route.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-image: linear-gradient(90deg, #8a3a2b 0%, #a8432f 100%);
+  border-radius: 0px;
 }

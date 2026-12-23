@@ -89,7 +89,6 @@ nana-divider[part="surface"] {
   background-color: color-mix(in srgb, var(--border) 80%, transparent);
   background-image: linear-gradient(90deg, color-mix(in srgb, var(--border) 0%, transparent) 0%, color-mix(in srgb, var(--border) 80%, transparent) 50%, color-mix(in srgb, var(--border) 0%, transparent) 100%);
   border-radius: 0px;
-  -nt-decor: decor(motif(blossom), anchor(center), size(13px 13px), color(#e59a86), radius(0px));
 }
 
 nana-avatar[part="surface"] {
@@ -155,7 +154,7 @@ nana-alert[part="surface"] {
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
 nana-alert[part="stripe"] {
-  background-color: #d9b9a0;
+  background-color: #00000000;
   width: 1px;
 }
 
