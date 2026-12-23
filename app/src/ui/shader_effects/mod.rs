@@ -792,6 +792,9 @@ pub(super) struct Material {
     pub id: u64,
     pub ui: Stage,
     pub source: Source,
+    /// Painted on a template's component, which stays up between lines, rather
+    /// than on the dialogue, which leaves with its line.
+    pub component: bool,
     pub surface: Surface,
     pub full_coverage: bool,
     pub program: Arc<ShaderProgram>,
@@ -804,6 +807,13 @@ pub(super) struct Material {
 }
 
 impl Material {
+    /// Nothing to paint on: the line this belongs to is gone.
+    pub(super) fn lineless(&self) -> bool {
+        !self.component
+            && self.source == Source::Display
+            && self.ui.display.display.with_untracked(|v| v.empty)
+    }
+
     fn new_warming(initial: bool) -> AtomicBool {
         if initial {
             WARMING_COUNT.fetch_add(1, Ordering::Release);
@@ -905,8 +915,7 @@ fn warming(ui: Stage, source: Source) -> bool {
             && if source == Source::Preview {
                 m.ui.display.now == ui.display.now && ui.chrome.live_preview.get()
             } else {
-                m.ui.display.display == ui.display.display
-                    && !ui.display.display.with_untracked(|d| d.empty)
+                m.ui.display.display == ui.display.display && !m.lineless()
             }
     })
 }
@@ -940,6 +949,7 @@ fn color(c: nanatype_model::Rgba8) -> [f32; 4] {
 fn build_shader_view(
     ui: Stage,
     source: Source,
+    component: bool,
     skin: &PreparedSkin,
     id: &str,
     surface: Surface,
@@ -952,6 +962,7 @@ fn build_shader_view(
     build_prepared_shader_view(
         ui,
         source,
+        component,
         program,
         spec,
         slots,
@@ -983,6 +994,7 @@ fn prepare_shader_view(
 fn build_prepared_shader_view(
     ui: Stage,
     source: Source,
+    component: bool,
     program: Arc<ShaderProgram>,
     spec: ShaderSpec,
     slots: Box<[f32; SLOT_FLOATS]>,
@@ -1007,11 +1019,14 @@ fn build_prepared_shader_view(
     let mat_id = MATERIALS.next_id();
     let logical_size = Arc::new(Mutex::new([0.0; 2]));
     let material = Arc::new(Material {
-        warming: Material::new_warming(spec.static_fallback),
+        // A component's first draw says whether it waits for a compile: one that
+        // is never drawn must not keep an idle display awake.
+        warming: Material::new_warming(spec.static_fallback && !component),
         logical_size: logical_size.clone(),
         id: mat_id,
         ui,
         source,
+        component,
         surface,
         full_coverage: target == ShaderTarget::Artwork,
         program,
@@ -1076,6 +1091,7 @@ pub(crate) fn view_with_admission(
                     build_prepared_shader_view(
                         ui,
                         source,
+                        false,
                         program.clone(),
                         spec.clone(),
                         slots.clone(),
@@ -1095,6 +1111,7 @@ pub(crate) fn view_with_admission(
             build_shader_view(
                 ui,
                 source,
+                false,
                 skin,
                 id,
                 surface,
@@ -1116,6 +1133,7 @@ pub(crate) fn view_with_admission(
             build_shader_view(
                 ui,
                 source,
+                false,
                 skin,
                 id,
                 surface,
@@ -1229,6 +1247,7 @@ pub(crate) fn scene_shader_view_with_admission(
                     build_prepared_shader_view(
                         ui,
                         source,
+                        true,
                         program.clone(),
                         spec.clone(),
                         slots.clone(),
@@ -1248,6 +1267,7 @@ pub(crate) fn scene_shader_view_with_admission(
             build_shader_view(
                 ui,
                 source,
+                true,
                 skin,
                 id,
                 surface,
@@ -1269,6 +1289,7 @@ pub(crate) fn scene_shader_view_with_admission(
             build_shader_view(
                 ui,
                 source,
+                true,
                 skin,
                 id,
                 surface,

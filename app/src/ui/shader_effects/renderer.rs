@@ -740,12 +740,12 @@ fn material_of(node: &SceneGpuNode) -> Option<Arc<Material>> {
 }
 
 /// Whether `m` draws anything: frozen programs only with a static fallback,
-/// and the display only while it shows a line (or is still fading out).
+/// and the dialogue only while it shows a line (or is still fading out).
 fn draws(m: &Material, animated: bool, opacity: f32) -> bool {
     if !(animated || m.spec.static_fallback) {
         return false;
     }
-    if m.source == Source::Display && m.ui.display.display.with_untracked(|v| v.empty) {
+    if m.lineless() {
         let moving_until = m.ui.display.track.moving_until();
         return opacity > 0.0
             && moving_until > 0
@@ -849,6 +849,7 @@ impl Renderer {
             self.retire_generation(retired);
         }
         if disabled {
+            m.set_warming(false);
             return true;
         }
         let scale = self.scale_of(&m, &c);
@@ -933,7 +934,11 @@ impl Renderer {
             } else {
                 0
             };
-            let (events, idle) = if !animated {
+            // `wake` asks for no frames on events while the line is gone.
+            let lineless = m.component
+                && m.source == Source::Display
+                && m.ui.display.display.with_untracked(|v| v.empty);
+            let (events, idle) = if !animated || lineless {
                 (REST_EVENTS, REST_IDLE)
             } else {
                 event_values_with_idle(m.ui, m.source, now)

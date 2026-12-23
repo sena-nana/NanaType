@@ -401,6 +401,15 @@ fn rendered_card_pixels(cards: usize, budget: ShaderBudget) -> Vec<u8> {
 }
 
 fn rendered_card_pixels_with_css(cards: usize, budget: ShaderBudget, css: &'static str) -> Vec<u8> {
+    rendered_card_pixels_with_line(cards, budget, css, true)
+}
+
+fn rendered_card_pixels_with_line(
+    cards: usize,
+    budget: ShaderBudget,
+    css: &'static str,
+    line: bool,
+) -> Vec<u8> {
     let skin = shader_skin_with_css(budget, css);
     let ui = Ui::new(
         Arc::new(Settings::default()),
@@ -409,7 +418,7 @@ fn rendered_card_pixels_with_css(cards: usize, budget: ShaderBudget, css: &'stat
     );
     ui.display
         .display
-        .update(|view| Arc::make_mut(view).empty = false);
+        .update(|view| Arc::make_mut(view).empty = !line);
     let id = DocumentId::new(1).unwrap();
     let mut document = RuntimeDocument::new(id);
     let view = render_scene(SceneInput {
@@ -637,6 +646,20 @@ fn template_kit_scene_counts_real_component_instances() {
             has_opaque_red(&rendered_card_pixels(2, two_instances)),
             "two rendered NanaCard surfaces fit when the scene budget admits both"
         );
+    });
+}
+
+/// A goal bar or clock stays on screen between lines, and so does its shader.
+#[test]
+fn component_shaders_draw_while_no_line_shows() {
+    let _guard = budget_test_guard();
+    clock::capture_at(3_000, || {
+        assert!(has_opaque_red(&rendered_card_pixels_with_line(
+            1,
+            ShaderBudget::default(),
+            KIT_STYLE,
+            false
+        )));
     });
 }
 
