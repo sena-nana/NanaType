@@ -121,6 +121,6 @@ definePresets({
   overflow: hidden;
 }
 .sc-card {
-  padding: 12px 18px 16px 18px;
+  padding: 29px 18px 15px 18px;
 }
 </style>

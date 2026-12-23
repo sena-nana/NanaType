@@ -1,34 +1,32 @@
-// Original NanaType plate: stationary reading field and silhouette.
-// Animate the skin's own objects, never a generic edge sweep or the text.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn line(d:f32,w:f32)->f32 { return aa(abs(d)-w); }
-fn disc(p:vec2<f32>,r:f32)->f32 { return aa(length(p)-r); }
-fn ring(p:vec2<f32>,r:f32,w:f32)->f32 { return line(length(p)-r,w); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// Halo: a glazed white porcelain card. Soft light pools at the upper left, the
+// glaze rolls over at the rim and picks up a trace of pearl. Static.
+// Logical pixels throughout; linear, straight alpha out.
+// params0.x: corner radius.
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn segment(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,w:f32)->f32 {
- let v=b-a; return aa(length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),.01),0.,1.))-w);
-}
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return pow(vec3(r,g,b)/255.,vec3(2.2)); }
-fn grain(p:vec2<f32>)->f32 { return fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453); }
-fn decal(p:vec2<f32>,origin:vec2<f32>,extent:vec2<f32>)->vec4<f32> {
- let uv=(p-origin)/extent;
- if(any(uv<vec2(0.)) || any(uv>vec2(1.))) { return vec4(0.); }
- return sample0(uv);
-}
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
- // Portrait/compact instances reuse the original ink and material in logical pixels.
- let portrait=i.params0.x>.5 && i.params0.x<1.5;
- let details=i.params0.y<.5;
- let q=p-s*.5; let b=s*.5-vec2(1.);
- let opening=exp(-i.line_age*3.); let speaker=exp(-i.speaker_age*3.);
-// Clean capsule card: air, soft blue-white and one sky-blue name pill.
-// No orbit, brackets, side rail or autonomous decoration.
- let r=min(30.,min(b.x,b.y));
- let edge=rect(q,b,r);
- var c=mix(rgb(255.,255.,255.),rgb(239.,249.,255.),i.uv.y*.8);
- c=mix(c,rgb(208.,233.,249.),line(edge+1.,.55)*.70);
- return vec4(c,aa(edge));
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size; let v = p - s*.5;
+    let b = s*.5 - vec2(1.); let r = min(i.params0.x, min(b.x, b.y));
+    let q = abs(v) - b + r; let m = max(q, vec2(0.)); let l = length(m);
+    let d = l + min(max(q.x, q.y), 0.) - r;
+    // Way out of the card, eased between the sides so the rim has no mitre.
+    let w = max(q + 9., vec2(.001)); let g = normalize(w)*sign(v);
+    let lit = dot(g, vec2(-.51, -.86));
+    // Body: white under the light, a breath of blue away from it.
+    let fall = clamp(length((p - vec2(s.x*.16, -20.))/vec2(s.x*.95, s.y + 90.)), 0., 1.);
+    var c = mix(vec3(1.), vec3(.880, .938, .985), fall*fall*(3. - 2.*fall));
+    // The glaze curves away over the last few pixels.
+    let t = clamp(1. + d/9., 0., 1.); let roll = t*t;
+    let turn = v.x/s.x*.55 + v.y/s.y*.8 + t*.35;
+    let pearl = .5 + .5*cos(6.2832*(vec3(turn) + vec3(.02, .36, .64)));
+    c = mix(c, c*(vec3(.80) + .20*pearl), roll*.85);
+    c *= 1. - vec3(.17, .09, .035)*roll*clamp(.35 - lit, 0., 1.);
+    // Highlight just inside the lit edge, then the thin foot of the glaze.
+    c = mix(c, vec3(1.), (1. - smoothstep(.4, 2.6, abs(d + 3.)))*clamp(lit, 0., 1.)*.9);
+    c = mix(c, vec3(.60, .80, .94), (1. - smoothstep(.2, 1.2, abs(d + .6)))*(.42 - .22*lit));
+    return vec4(c + (hash(p) - .5)/510., aa(d));
 }

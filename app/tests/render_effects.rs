@@ -36,6 +36,10 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     let mut session = common::session().mount_at(100_000, 796, 236, move || {
         nanatype::ui::scene::display_window(ui)
     });
+    session.set_gpu_renderers(sweep::renderers());
+    common::settle_shaders(|| {
+        session.screenshot_rgba().unwrap();
+    });
     let (_, first) = session.screenshot_rgba().unwrap();
     let layout = session.document().context().world().layout_generation();
     session

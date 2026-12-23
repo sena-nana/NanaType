@@ -1,136 +1,144 @@
-// Original procedural print artwork. All dimensions are logical pixels.
-// No user loops, persistent state or per-frame randomness.
-fn aa(d: f32) -> f32 { return 1. - smoothstep(-0.65, 0.65, d); }
-fn line(d: f32, w: f32) -> f32 { return aa(abs(d) - w); }
-fn disc(p: vec2<f32>, r: f32) -> f32 { return aa(length(p) - r); }
-fn ring(p: vec2<f32>, r: f32, w: f32) -> f32 { return line(length(p) - r, w); }
-fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
-    let q = abs(p) - b + r;
-    return length(max(q, vec2(0.))) + min(max(q.x,q.y),0.) - r;
+// LUNAR ATLAS: a plate of midnight enamel with a great astrolabe centred on its
+// lower right corner. The plate cuts the instrument off there; its outer ring
+// breaks the top edge, and its outermost circles pass faintly behind the text.
+// The star riding the tilted orbit is its own small program (orbit.wgsl);
+// nothing here depends on time.
+// Logical pixels throughout; linear, straight alpha out.
+const LEAF = vec3(.80, .60, .29);
+const PALE = vec3(.90, .86, 1.);
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn line(d: f32, w: f32) -> f32 { return 1. - smoothstep(w - .5, w + .6, abs(d)); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, w: f32) -> f32 {
-    let d = b - a;
-    return aa(length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.))-w);
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p); let f = p - i; let u = f*f*(3. - 2.*f);
+    return mix(mix(hash(i), hash(i + vec2(1.,0.)), u.x),
+        mix(hash(i + vec2(0.,1.)), hash(i + vec2(1.,1.)), u.x), u.y);
 }
-fn ink(r: f32, g: f32, b: f32) -> vec3<f32> { return pow(vec3(r,g,b)/255., vec3(2.2)); }
-fn rotate(p: vec2<f32>, a: f32) -> vec2<f32> {
-    return vec2(cos(a)*p.x-sin(a)*p.y, sin(a)*p.x+cos(a)*p.y);
+// Rounded box: x the distance, yz the way out.
+fn plate(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>, r: f32) -> vec3<f32> {
+    let v = p - c; let q = abs(v) - h + r; let sg = select(vec2(-1.), vec2(1.), v > vec2(0.));
+    if (q.x > 0. && q.y > 0.) { let l = length(q); return vec3(l - r, q*sg/l); }
+    return select(vec3(q.y - r, 0., sg.y), vec3(q.x - r, sg.x, 0.), q.x > q.y);
 }
-// LUNAR ATLAS: an astrolabe centred on the plate's lower-right corner,
-// bleeding off the region; its outermost arcs pass faintly behind the text.
-fn brass(t: f32) -> vec3<f32> {
-    return mix(mix(ink(241.,221.,168.), ink(201.,163.,90.), smoothstep(0.,.5,t)),
-        ink(156.,118.,56.), smoothstep(.5,1.,t));
+// A half-round brass bar: x across it (-1 to 1), g the way out, lit from the
+// upper left like every shadow in the skin.
+fn brass(x: f32, g: vec2<f32>, gold: vec3<f32>) -> vec3<f32> {
+    let t = clamp(x, -1., 1.);
+    let lit = max(dot(g, vec2(-.42, -.70))*t + .578*sqrt(1. - t*t), 0.);
+    let hot = lit*lit*lit*lit;
+    return gold*mix(vec3(.10, .09, .16), vec3(1.05), lit) + vec3(.42, .36, .24)*hot*hot;
 }
+// Four-point star, h tall.
+fn sparkle(q: vec2<f32>, h: f32) -> f32 {
+    let a = sqrt(abs(q)/vec2(h*.62, h));
+    return aa((a.x + a.y - 1.)*h*.5);
+}
+fn turn(p: vec2<f32>, c: f32, s: f32) -> vec2<f32> { return vec2(c*p.x - s*p.y, s*p.x + c*p.y); }
 // Distance to an ellipse outline (first-order estimate, fine for strokes).
 fn ellipse(q: vec2<f32>, ab: vec2<f32>) -> f32 {
-    let k0 = length(q/ab); let k1 = length(q/(ab*ab));
-    return k0*(k0 - 1.)/max(k1, 1e-4);
+    let k = length(q/ab); return k*(k - 1.)/max(length(q/(ab*ab)), 1e-4);
 }
-// Radial ticks hanging inward from radius r0 every `step` radians; every
-// fifth tick is `major` long instead of `len`.
-fn ticks(v: vec2<f32>, r0: f32, len: f32, major: f32, step: f32, w: f32) -> f32 {
-    let r = length(v);
-    let k = atan2(v.y, v.x)/step;
-    let n = round(k);
-    let big = abs(n*.2 - round(n*.2)) < .05;
-    let reach = select(len, major, big);
-    let band = aa(r0 - reach - r)*aa(r - r0);
-    return line((k - n)*step*r, select(w, w*1.5, big))*band;
-}
-fn sparkle(q: vec2<f32>, h: f32) -> f32 {
-    let a = abs(q)/vec2(h*.45, h);
-    return aa((sqrt(a.x) + sqrt(a.y) - 1.)*h*.5);
-}
-fn field(p: vec2<f32>) -> f32 {
-    let cells = vec2(147.,91.); let cell = floor(p/cells); let local = fract(p/cells)*cells;
-    let star = local - vec2(36. + 31.*sin(cell.y*3.), 24. + 17.*cos(cell.x*7.));
-    return disc(star, .9);
-}
-// Narrow, short and portrait layouts: a quiet plate with a corner arc.
-fn responsive_print(i: EffectInput) -> vec4<f32> {
-    let p = i.uv*i.size; let s = i.size;
-    let single = i.params0.w > .5;
-    let margin = select(4., 3., single);
-    let d = rect(p - s*.5, s*.5 - vec2(margin), 12.);
-    var c = mix(ink(27.,22.,56.), ink(42.,30.,82.), clamp((i.uv.x + i.uv.y)*.5, 0., 1.));
-    c = mix(c, ink(244.,238.,255.), field(p)*.35);
-    let v = p - (s - vec2(margin));
-    let inside = aa(d);
-    let r0 = select(54., 34., single);
-    let r1 = select(46., 27., single);
-    c = mix(c, i.accent.rgb, ring(v, r0, .75)*.55*inside);
-    let dash = step(fract(atan2(v.y, v.x)*r1/5.5), .3);
-    c = mix(c, i.accent.rgb, ring(v, r1, .5)*.35*dash*inside);
-    c = mix(c, i.accent.rgb, line(d + .75, .75)*.55);
-    return vec4(c, aa(d));
+// The instrument, v from its centre. rgb, and how much of the plate it hides.
+fn dial(v: vec2<f32>, gold: vec3<f32>, base: vec3<f32>) -> vec4<f32> {
+    let r = length(v); let g = v/max(r, .01);
+    // The outer ring ends in a bead where it stands clear of the plate.
+    let bv = v - vec2(-20., -208.1); let bl = length(bv);
+    if (bl < 5.) { return vec4(brass(bl/4.2, bv/max(bl, .01), gold), aa(bl - 4.)); }
+    if (r > 212.) { return vec4(0.); }
+    // Outer ring and its ticks, one every five degrees.
+    let a = atan2(v.y, v.x);
+    let m = a*11.4591559; let n = round(m); let big = abs(fract(n/6. + .5) - .5) < .01;
+    let across = abs(m - n)*.0872665*r;
+    var c = brass((r - 209.)/1.6, g, gold);
+    var o = aa(abs(r - 209.) - 1.4);
+    let tick = line(across, .3)*aa(select(202., 196., big) - r)*aa(r - 208.);
+    c = mix(c, gold*.85, tick*(1. - o)); o = max(o, tick*.9);
+    // The alidade: a rod from the centre to a bead on the outer scale.
+    let along = clamp(dot(v, vec2(-.9613, -.2756)), 0., 200.);
+    let rv = v - along*vec2(-.9613, -.2756); let rl = length(rv);
+    let end = length(v - vec2(-197., -56.5));
+    let rod = vec4(brass(select(rl/1.5, end/4.2, end < 4.6), select(rv/max(rl, .01), (v - vec2(-197., -56.5))/max(end, .01), end < 4.6), gold),
+        max(aa(rl - 1.2), aa(end - 4.)));
+    if (r > 180.) { return vec4(mix(c, rod.rgb, rod.a), max(o, rod.a)); }
+    // The face: enamel, lit from the centre, sunk below the limb.
+    let lit = smoothstep(176., 20., length(v - vec2(20., 30.)));
+    var f = mix(base*vec3(.86, .98, 1.35), base*vec3(2.0, 2.0, 3.4), lit);
+    f *= 1. - .55*smoothstep(150., 164., r)*(.6 + .4*max(-dot(g, vec2(.51, .86)), 0.));
+    // Etched circles.
+    let etched = gold*.85;
+    f = mix(f, etched, line(r - 132., .3)*.75);
+    f = mix(f, etched, line(r - 98., .2)*.45);
+    // Two silver circles of the heavens, and the orbit the star rides.
+    let silver = vec3(.42, .36, .62);
+    f = mix(f, silver, line(length(v - vec2(-34., -30.)) - 104., .3)*.80);
+    f = mix(f, silver, line(ellipse(turn(v - vec2(-50., -60.), .809, .588), vec2(64., 110.)), .2)*.55);
+    f = mix(f, etched, line(ellipse(turn(v - vec2(-60., -40.), .8829, .4695), vec2(120., 46.)), .3)*.80);
+    // Stars on the face.
+    f = mix(f, LEAF*1.15, max(sparkle(v - vec2(-114., -126.), 7.), sparkle(v - vec2(-140., -66.), 5.)));
+    f = mix(f, PALE, max(sparkle(v - vec2(-62., -144.), 6.), sparkle(v - vec2(-10., -108.), 5.))*.9);
+    // The moon: a gilt crescent, domed, with its own faint light.
+    let mv = v - vec2(-54., -52.); let ml = length(mv);
+    f += vec3(.13, .11, .20)*max(0., 1. - ml/52.);
+    let nv = mv - vec2(13., -9.); let nl = length(nv);
+    let crescent = max(ml - 27., 22.5 - nl);
+    let dome = brass(crescent/7. + 1., mix(mv/max(ml, .01), -nv/max(nl, .01), smoothstep(-2., 2., 49.5 - nl - ml))*.8, gold*1.12);
+    f = mix(f, dome, aa(crescent));
+    // Limb: a turned brass band, cut every three degrees.
+    let fan = g.x*.51 + g.y*.86;
+    var limb = gold*(.34 + .50*fan*fan + .26*max(-fan, 0.))*(.82 + .36*noise(vec2(r*2.2, g.x*3.)));
+    let e = a*19.0985932; let en = round(e);
+    limb = mix(limb, base*.35, line((e - en)*.0523599*r, select(.1, .5, abs(fract(en/5. + .5) - .5) < .01))*aa(r - 174.)*.85);
+    limb = mix(limb, brass(select(165.5 - r, r - 175.5, r > 170.)*.55, g, gold), aa(4.2 - abs(r - 170.5)));
+    f = mix(limb, f, aa(r - 164.));
+    f *= 1. - .35*(1. - smoothstep(0., 4., length(rv - vec2(1.5, 2.5))));
+    return vec4(mix(mix(c, f, aa(r - 177.)), rod.rgb, rod.a), max(max(o, rod.a), aa(r - 177.)));
 }
 fn effect(i: EffectInput) -> vec4<f32> {
-    if (i.params0.y > .5 || i.params0.z > .5) { return responsive_print(i); }
-    let p = i.uv*i.size; let s = i.size; let t = i.phase*6.283185;
-    let gold = ink(201.,163.,90.); let lilac = ink(169.,156.,200.); let pale = ink(231.,204.,148.);
+    let p = i.uv*i.size; let s = i.size; let gold = i.accent.rgb; let base = i.base.rgb;
     let lo = vec2(6., 16.); let hi = s - vec2(20., 12.);
-    let d = rect(p - (lo + hi)*.5, (hi - lo)*.5, 14.);
-    let inside = aa(d);
-    let k = clamp(((p.x - lo.x)/(hi.x - lo.x) + (p.y - lo.y)/(hi.y - lo.y))*.5, 0., 1.);
-    var c = mix(ink(27.,22.,56.), ink(42.,30.,82.), k);
-    c = mix(c, ink(244.,238.,255.), field(p)*.35);
-    // The outermost rings, ticks and a tilted ecliptic: 12%, still.
-    let v = p - hi; let r = length(v);
-    let f = .12*inside;
-    c = mix(c, gold, ring(v, 470., .75)*f);
-    c = mix(c, gold, ticks(v, 470., 8., 16., .0349066, .5)*f);
-    c = mix(c, lilac, ring(v, 380., .75)*f);
-    let dash = step(fract(atan2(v.y, v.x)*290./8.), .25);
-    c = mix(c, gold, ring(v, 290., .75)*dash*f);
-    c = mix(c, lilac, line(ellipse(rotate(v - vec2(-36.4, 19.4), .244346), vec2(420., 150.)), .75)*f);
-    c = mix(c, gold, line(d + .75, .75)*.55);
-    var alpha = aa(d);
-    // The speaker's four-point star, beside the gilt name.
-    c = mix(c, ink(231.,204.,148.), sparkle(p - vec2(47., 49.), 8.));
-    // Shadow under the plate.
-    let sh = .38*(1. - smoothstep(-4., 9., rect(p - (lo + hi)*.5 - vec2(0., 4.), (hi - lo)*.5, 14.)));
-    // The instrument: outer brass ring breaks the top edge.
-    let bt = clamp(((v.x + 210.)/420. + (v.y + 210.)/420.)*.5, 0., 1.);
-    let outer = ring(v, 210., 1.) + ticks(v, 210., 7., 7., .0872665, .5)*.8;
-    c = mix(c, brass(bt), clamp(outer, 0., 1.));
-    alpha = max(alpha, clamp(outer, 0., 1.));
-    c = mix(c, ink(27.,22.,56.), disc(v, 186.)*.55*inside);
-    let face = mix(mix(ink(58.,43.,110.), ink(42.,30.,82.), smoothstep(0., .75, r/176.)),
-        ink(35.,26.,71.), smoothstep(.75, 1., r/176.));
-    let plate = disc(v, 177.25);
-    c = mix(c, face, plate);
-    alpha = max(alpha, plate);
-    let dt = clamp(((v.x + 176.)/352. + (v.y + 176.)/352.)*.5, 0., 1.);
-    c = mix(c, brass(dt), ring(v, 176., 1.25));
-    c = mix(c, gold, ring(v, 168., .5)*.8);
-    c = mix(c, gold, ticks(v, 176., 8., 16., .0523599, .5)*.9);
-    c = mix(c, gold, ring(v, 132., .75)*.75);
-    c = mix(c, gold, ring(v, 98., .5)*.5);
-    let spokes = max(segment(v, vec2(0.), vec2(-162.3, -43.5), .5),
-        max(segment(v, vec2(0.), vec2(-118.8, -118.8), .5), segment(v, vec2(0.), vec2(-43.5, -162.3), .5)));
-    c = mix(c, gold, spokes*.35);
-    c = mix(c, lilac, ring(v - vec2(-34., -30.), 104., .75)*.85*plate);
-    c = mix(c, lilac, line(ellipse(rotate(v - vec2(-50., -60.), .628319), vec2(64., 110.)), .5)*.6*plate);
-    // The orbit precesses and a small star rides it; both stay off the text.
-    let quiet = 1. - aa(rect(p - vec2(395., 137.), vec2(359., 69.), 0.) - 1.);
-    let tilt = .488692 + .10*sin(t);
-    let o = rotate(v - vec2(-60., -40.), tilt);
-    c = mix(c, gold, line(ellipse(o, vec2(120., 46.)), .75)*.8*plate*quiet);
-    let star = rotate(vec2(120.*cos(-t), 46.*sin(-t)), -tilt) + vec2(-60., -40.);
-    c = mix(c, pale, disc(v - star, 2.2)*quiet);
-    c += pale*line(ellipse(o, vec2(120., 46.)), 1.)*pow(max(0., cos(atan2(o.y/46., o.x/120.) + t)), 24.)*.12*quiet*plate;
-    // Alidade, sparkles and the crescent near the centre.
-    c = mix(c, brass(.4), segment(v, vec2(0.), vec2(-197.1, -56.5), 1.));
-    c = mix(c, pale, disc(v - vec2(-197.1, -56.5), 3.2));
-    c = mix(c, pale, sparkle(v - vec2(-114., -126.), 7.));
-    c = mix(c, ink(244.,238.,255.), sparkle(v - vec2(-62., -144.), 5.)*.9);
-    c = mix(c, pale, sparkle(v - vec2(-138., -70.), 4.)*.85);
-    c = mix(c, ink(244.,238.,255.), sparkle(v - vec2(-8., -106.), 4.)*.8);
-    c = mix(c, pale, disc(v - vec2(-54., -52.), 34.)*.1);
-    let moon = disc(v - vec2(-54., -52.), 27.)*(1. - disc(v - vec2(-40., -61.), 23.));
-    c = mix(c, brass(clamp(((v.x + 120.)/120. + (v.y + 108.)/110.)*.5, 0., 1.)), moon);
-    c = mix(c, pale, disc(v, 5.));
+    let mid = (lo + hi)*.5; let half = (hi - lo)*.5;
+    let d = plate(p, mid, half, 14.);
+    let k = (p - lo)/(hi - lo);
+    // Enamel: light pools at the upper left, and the kiln leaves slow clouds.
+    let cloud = noise(p*vec2(.011, .017))*.62 + noise(p*vec2(.034, .041) + 7.)*.38;
+    var c = mix(base*vec3(1.25, 1.35, 1.75), base*vec3(.80, .88, 1.25), smoothstep(0., 1.25, k.x*.55 + k.y*.75));
+    c *= .84 + .34*cloud;
+    // Glaze is thick and glossy along the upper edge.
+    c += vec3(.030, .036, .075)*(1. - smoothstep(4., 14., p.y - lo.y))*smoothstep(2., 5., -d.x)*(1. - k.x*.8);
+    // Low windows shrink the instrument so that its ring still fits.
+    let fit = min(1., (s.y - 18.)/212.);
+    let v = (p - hi)/fit; let r = length(v);
+    // Its outermost circles, engraved across the reading area.
+    let n = round(atan2(v.y, v.x)*28.6478898); let off = abs(atan2(v.y, v.x)*28.6478898 - n)*.0349066*r;
+    let rule = line(off, .1)*aa(r - 470.)*aa(select(462., 454., abs(fract(n/5. + .5) - .5) < .01) - r);
+    c = mix(c, gold, max(line(r - 470., .3), rule)*.13);
+    c = mix(c, vec3(.42, .36, .62), max(line(r - 380., .3), line(ellipse(turn(v - vec2(-36., 19.), .9703, .2420), vec2(420., 150.)), .3))*.15);
+    c = mix(c, gold, line(r - 290., .4)*step(fract(atan2(v.y, v.x)*36.), .25)*.24);
+    // Dust of leaf, only where no line of text runs.
+    let cell = floor(p/19.); let h = hash(cell);
+    let dust = length(p - (cell + .06 + .88*vec2(fract(h*53.), fract(h*17.)))*19.) - .2 - .7*fract(h*31.);
+    let clear = smoothstep(160., 420., p.x)*max(1. - smoothstep(60., 68., p.y), step(s.x - 300., p.x))*step(8., -d.x);
+    c = mix(c, mix(LEAF, PALE, fract(h*7.)), aa(dust)*step(.80, h)*clear*.55);
+    // The speaker's star, beside the gilt name.
+    c = mix(c, LEAF, sparkle(p - vec2(47., 49.), 9.));
+    // The plate's own thin brass edge, and the instrument's shadow on the glaze.
+    c = mix(c, brass((d.x + 1.2)/1.3, d.yz, gold), aa(abs(d.x + 1.2) - 1.));
+    c *= 1. - .60*(1. - smoothstep(-6., 20., length(v - vec2(3., 6.)) - 178.));
+    let o = dial(v, gold, base);
+    // The plate cuts the dial off at the corner; above, the ring stands free.
+    let cut = select(d.x, max(p.x - hi.x, p.y - hi.y), p.y < lo.y + 14. && p.x < hi.x - 14.);
+    let shown = o.a*aa(cut);
+    c = mix(c, o.rgb, shown);
+    // Right and below, the edge runs on over the dial.
+    let rim = aa(abs(d.x + 1.2) - 1.)*step(r, 212.)*step(lo.y + 14., p.y);
+    c = mix(c, brass((d.x + 1.2)/1.3, d.yz, gold), rim);
+    let alpha = max(aa(d.x), shown);
+    let fall = abs(p - vec2(1., 4.) - mid) - half + 14.;
+    let sh = .40*(1. - smoothstep(-4., 8., length(max(fall, vec2(0.))) - 14.));
     let total = alpha + (1. - alpha)*sh;
-    return vec4(c*alpha/max(total, 1e-4), total);
+    return vec4(c*alpha/max(total, 1e-4) + (hash(p) - .5)/510., total);
 }

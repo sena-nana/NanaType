@@ -16,7 +16,7 @@ nana-frame[part="surface"] {
   border-width: 0.8px;
   border-radius: 1px;
   box-shadow: 0px 2px 7px 0px #1e1e1e24;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(var(--text-muted)), radius(0px), opacity(0.08));
+  -nt-shader: effect("paper") fill;
   -nt-decor: decor(anchor(top-left), offset(-5px -5px), color(var(--accent)), radius(2px), rotate(-6deg), text("印"), text-color(#fbfaf6), text-size(11px), font(name));
   padding: 14px 18px;
 }
@@ -37,7 +37,7 @@ nana-panel[part="surface"] {
   border-width: 0.8px;
   border-radius: 1px;
   box-shadow: 0px 2px 7px 0px #1e1e1e24;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(var(--text-muted)), radius(0px), opacity(0.08));
+  -nt-shader: effect("paper") fill;
   -nt-decor: decor(anchor(top-left), offset(-5px -5px), color(var(--accent)), radius(2px), rotate(-6deg), text("印"), text-color(#fbfaf6), text-size(11px), font(name));
   padding: 14px 18px;
 }
@@ -156,7 +156,7 @@ nana-alert[part="surface"] {
   border-width: 0.8px;
   border-radius: 1px;
   box-shadow: 0px 2px 7px 0px #1e1e1e24;
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(var(--text-muted)), radius(0px), opacity(0.08));
+  -nt-shader: effect("paper") fill;
   -nt-decor: decor(anchor(top-left), offset(-5px -5px), color(var(--accent)), radius(2px), rotate(-6deg), text("印"), text-color(#fbfaf6), text-size(11px), font(name));
   -nt-decor: decor(image("bamboo.png"), layer(below), anchor(right), offset(-12px 0px), size(24% 94%), radius(0px), opacity(0.85));
 }
@@ -510,12 +510,17 @@ nana-dialogue[part="continue"] {
   -nt-motion: bob 830ms;
 }
 
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("artwork") artwork;
+}
+
 nana-history[part="panel"] {
   background-color: var(--surface-alt);
   border-color: #1e1e1e1a;
   border-width: 0.8px;
   border-radius: 1px;
   margin: 8px;
+  -nt-shader: effect("page") fill;
 }
 
 nana-history[part="list"] {
@@ -613,7 +618,7 @@ nana-history[data-event="member"][part="event-icon"] {
 }
 
 nana-history[data-event="super_chat"][part="bubble"] {
-  background-color: #fbfaf6;
+  background-color: #fefdfad9;
   border-color: var(--accent);
   border-width: 0px 0px 0px 3px;
 }
@@ -623,7 +628,5 @@ nana-history[data-layer="above"][part="decor"] {
 }
 
 nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(var(--text-muted)), radius(0px), opacity(0.08));
-  -nt-decor: decor(layer(below), anchor(bottom-left), offset(8px -4px), size(40% 3px), color(#1e1e1e), radius(2px), gradient(linear-gradient(90deg, #1e1e1e99 0%, #1e1e1e00 100%)));
-  -nt-decor: decor(image("bamboo.png"), layer(below), anchor(right), offset(-10px 0px), size(24% 92%), radius(0px), opacity(0.18));
+  -nt-decor: decor(image("bamboo.png"), layer(below), anchor(top-right), offset(-46px 2px), size(42px 62px), radius(0px), opacity(0.8));
 }

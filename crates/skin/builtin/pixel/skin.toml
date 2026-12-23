@@ -100,24 +100,20 @@ scale = 1.0
 text_color = "#0f380f"
 
 [shaders.artwork]
-animated = true
-cadence = 0.75
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.compact_print]
-animated = true
-cadence = 0.75
+animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.minimal_print]
 animated = false
@@ -126,26 +122,45 @@ params = [2.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.responsive_print]
-animated = true
-cadence = 0.75
+animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.single_line_print]
 animated = false
 intensity = 1.0
-params = [3.0, 1.0]
+params = [3.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
+
+[shaders.battery]
+animated = true
+cadence = 1.0
+intensity = 1.0
+period_s = 16.0
+source = "battery.wgsl"
+static_fallback = true
+
+[shaders.lcd]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "lcd.wgsl"
+static_fallback = true
+
+[shaders.lcd_log]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "lcd.wgsl"
+static_fallback = true
 
 [design_system.motion]
 entrance = "none"

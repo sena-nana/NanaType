@@ -12,8 +12,15 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-use nanatype::ui::{Ui, dialogue::Source, effects::sweep, shader_effects, surface::Surface};
+use nanatype::ui::{
+    Ui,
+    dialogue::{Source, dialogue_box},
+    effects::sweep,
+    shader_effects,
+    surface::Surface,
+};
 use nanatype_pkg::{DirFiles, ShaderTarget, SkinOrigin};
+use nanatype_style::NanaStyleOp;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() {
@@ -130,6 +137,35 @@ fn bake(
     ui.display
         .display
         .update(|v| Arc::make_mut(v).empty = false);
+    // Programs on ornaments are placed by the dialogue's own layout: draw the
+    // whole region, without a line, and cut the box out of it.
+    if skin
+        .dialogue_declarations()
+        .any(|op| matches!(op, NanaStyleOp::DecorSpec(d) if d.shader.is_some()))
+    {
+        let d = &skin.dialogue;
+        let [vw, vh] = d.region.map(|v| (v + 2. * d.overscan) as u32);
+        let [top, right, _, left] = d.box_.margin.to_trbl();
+        // A plate baked at the region's own size keeps its margins. A box
+        // narrower than the region is centred in it.
+        let whole = d.region.map(|v| v as u32) == [w, h];
+        let spare = (d.region[0] - left - right - w as f32) / 2.;
+        let [x, y] = if whole { [0.; 2] } else { [left + spare, top] }.map(|v| v + d.overscan);
+        let doc = common::mount_doc(1, None, move || dialogue_box(*ui, Source::Display));
+        let mut session = RuntimeAgentSession::new_scaled(doc, vw, vh, scale).unwrap();
+        session.set_gpu_renderers(nanatype::ui::effects::renderers());
+        session.set_clear(Some([0.; 4]));
+        let _ = session.screenshot_rgba().unwrap();
+        common::wait_for_shaders(Duration::from_secs(20));
+        let notices = shader_effects::take_notices();
+        assert!(notices.is_empty(), "{name}: {notices:?}");
+        session.screenshot_png(path).unwrap();
+        let [x, y] = [x, y].map(|v| (v * scale).round() as u32);
+        let [cw, ch] = [w, h].map(|v| (v as f32 * scale).round() as u32);
+        let full = image::open(path).unwrap();
+        full.crop_imm(x, y, cw, ch).save(path).unwrap();
+        return;
+    }
     // Every artwork layer the skin stacks, in order; built-ins
     // bake their one `artwork` program.
     let mut ids: Vec<String> = skin.dialogue_artwork_shaders().into_iter().collect();

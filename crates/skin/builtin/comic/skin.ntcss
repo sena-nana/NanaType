@@ -17,6 +17,7 @@ nana-frame[part="surface"] {
   border-radius: 8px;
   box-shadow: 4px 4px 0px 0px var(--border);
   -nt-contour: comic;
+  -nt-shader: effect("tone") fill;
 }
 
 nana-frame[part="content"] {
@@ -32,6 +33,7 @@ nana-panel[part="surface"] {
   border-radius: 8px;
   box-shadow: 4px 4px 0px 0px var(--border);
   -nt-contour: comic;
+  -nt-shader: effect("tone") fill;
 }
 
 nana-panel[part="title"] {
@@ -158,7 +160,7 @@ nana-alert[part="surface"] {
   border-radius: 8px;
   box-shadow: 4px 4px 0px 0px var(--border);
   -nt-contour: comic;
-  -nt-decor: decor(motif(rays), layer(below), anchor(right), offset(-6px 0px), size(34% 90%), color(#ffb300), radius(0px), opacity(0.45));
+  -nt-shader: effect("alert_tone") fill;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -388,6 +390,10 @@ nana-dialogue[part="continue"] {
   justify-self: flex-end;
   transform: translate(-84px, -50px);
   -nt-motion: pulse 800ms;
+}
+
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("panel") artwork;
 }
 
 nana-history[part="bubble"] {

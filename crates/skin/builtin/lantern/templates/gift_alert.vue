@@ -66,12 +66,14 @@ definePresets({
     <Row class="ga-row" gap="0" align="start" justify="start">
       <NanaCard variant="bare" class="ga-lantern">
         <NanaCard variant="globe" class="back" />
-        <NanaAvatar
-          v-if="param.show_avatar && chat.latest.has_avatar"
-          :src="chat.latest.avatar"
-          :name="chat.latest.user"
-          size="56"
-        />
+        <Col class="ga-hole">
+          <NanaAvatar
+            v-if="param.show_avatar && chat.latest.has_avatar"
+            :src="chat.latest.avatar"
+            :name="chat.latest.user"
+            size="56"
+          />
+        </Col>
       </NanaCard>
       <Col class="ga-text" gap="1" align="start" justify="center">
         <Text role="meta" color="text" max-lines="1">{{ param.title }}</Text>
@@ -110,9 +112,7 @@ definePresets({
 }
 .ga-ribbon {
   position: absolute;
-  top: 24px;
-  left: 58px;
-  right: 0px;
+  inset: 36px 12px 66px 70px;
   height: 92px;
 }
 .ga-row {
@@ -124,7 +124,12 @@ definePresets({
   width: 116px;
   min-width: 116px;
   height: 170px;
-  padding: 40px 30px 0px 30px;
+  padding: 0px;
+}
+.ga-hole {
+  width: 116px;
+  height: 170px;
+  padding: 41px 30px 0px 30px;
 }
 .ga-text {
   width: fill;

@@ -97,7 +97,7 @@ icon = "★"
 badge = true
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
@@ -113,19 +113,19 @@ source = "came.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "panel.wgsl"
 static_fallback = true
 
 [shaders.responsive_compact]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "panel.wgsl"
 static_fallback = true
 
 [shaders.single_line_print]
@@ -133,7 +133,28 @@ animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "panel.wgsl"
+static_fallback = true
+
+[shaders.rose]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "rose.wgsl"
+static_fallback = true
+
+[shaders.velvet]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "velvet.wgsl"
+static_fallback = true
+
+[shaders.nave]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "nave.wgsl"
 static_fallback = true
 
 [design_system.motion]

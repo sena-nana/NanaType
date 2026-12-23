@@ -1,91 +1,85 @@
-// Original NanaType plate: a frosted pink glass panel in spring haze.
-// The canvas is the whole region; the panel is inset so the branch can grow
-// past its top-right corner and a few petals rest outside it. Only the branch
-// sways about its attachment; the glass and the reading field stay still.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// Sakura: a sheet of washi, blushed at two corners, with a cherry branch
+// printed on it in translucent layers and growing out past the top-right edge.
+// Static; falling petals are their own small program (drift.wgsl).
+// params0.x: 0 the full plate, 1 portrait, 2 compact; both leave the branch out.
+// Logical pixels throughout; linear, straight alpha out.
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return pow(vec3(r,g,b)/255.,vec3(2.2)); }
-fn rot(v:vec2<f32>,a:f32)->vec2<f32> { return vec2(cos(a)*v.x-sin(a)*v.y,sin(a)*v.x+cos(a)*v.y); }
-fn tex(uv:vec2<f32>)->vec4<f32> {
- if(any(uv<vec2(0.)) || any(uv>vec2(1.))) { return vec4(0.); }
- return sample0(uv);
+// Value noise in x, its gradient in yz.
+fn noise(p: vec2<f32>) -> vec3<f32> {
+    let i = floor(p); let f = p - i; let u = f*f*(3. - 2.*f); let du = 6.*f*(1. - f);
+    let a = hash(i); let b = hash(i + vec2(1.,0.)) - a; let c = hash(i + vec2(0.,1.)) - a;
+    let d = hash(i + vec2(1.,1.)) - a - b - c;
+    return vec3(a + b*u.x + c*u.y + d*u.x*u.y, du*vec2(b + d*u.y, c + d*u.x));
 }
-// Straight-alpha "over".
-fn over(top:vec4<f32>,base:vec4<f32>)->vec4<f32> {
- let a=top.a+base.a*(1.-top.a);
- return vec4((top.rgb*top.a+base.rgb*base.a*(1.-top.a))/max(a,1e-4),a);
+// Long kozo fibres: contours of a stretched noise, broken into strands.
+fn fibre(p: vec2<f32>, m: mat2x2<f32>, w: f32) -> f32 {
+    let n = noise(m*p);
+    let slope = max(length(n.yz*m), .004);
+    let gap = noise(m*p*2.3 + 17.).x;
+    return (1. - smoothstep(w*.4, w + .7, abs(n.x - .5)/slope))*smoothstep(.45, .72, gap);
 }
-// Five-sided notched petal, about 9 x 14 px before scaling.
-fn petal(p:vec2<f32>,o:vec2<f32>,a:f32,k:f32)->vec2<f32> {
- let q=rot(p-o,-a)/k;
- let body=length(q/vec2(4.6,7.))-1.;
- let notch=length((q-vec2(0.,-7.2))/vec2(2.4,2.6))-1.;
- let d=max(body*5.5,-notch*2.5)*k;
- return vec2(aa(d),aa(abs(d+.5)-.45));
+fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + r; return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
 }
-// Glass panel between lo and hi; mist positions are fractions of the panel.
-fn glass(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,r:f32)->vec4<f32> {
- let mid=(lo+hi)*.5; let half=(hi-lo)*.5; let size=hi-lo;
- let e=rect(p-mid,half,r);
- let u=(p-lo)/size;
- var c=mix(rgb(255.,247.,250.),rgb(255.,240.,245.),clamp(u.y*.85+u.x*.3,0.,1.));
- var a=mix(.92,.86,u.y);
- let mist=rgb(247.,184.,206.);
- let ma=(1.-smoothstep(0.,.55,length((u-vec2(.12,1.))*vec2(size.x/size.y*.35,1.))))*.55;
- let mb=(1.-smoothstep(0.,.45,length((u-vec2(.92,.05))*vec2(size.x/size.y*.35,1.))))*.45;
- let mc=(1.-smoothstep(0.,.35,length((u-vec2(.6,.9))*vec2(size.x/size.y*.35,1.))))*.3;
- c=mix(c,mist,ma); c=mix(c,mist,mb); c=mix(c,rgb(252.,211.,225.),mc);
- a=max(a,.9);
- // Rim: a bright sheen on top, soft below, then a faint pink outer line.
- let sheen=mix(.9,.15,smoothstep(0.,.5,u.y))+.3*smoothstep(.5,1.,u.y);
- c=mix(c,vec3(1.),aa(abs(e+1.25)-.75)*sheen);
- c=mix(c,rgb(231.,163.,188.),aa(abs(e+.25)-.5)*.45);
- // Soft rose shadow under the panel.
- let sh=(1.-smoothstep(-2.,10.,rect(p-mid-vec2(0.,4.),half,r)))*.12;
- let inside=aa(e);
- return vec4(mix(rgb(194.,65.,111.),c,inside),max(inside*a,sh*(1.-inside)));
+// The branch at half its drawn size, hung from a point outside the right edge.
+fn branch(w: vec2<f32>) -> vec4<f32> {
+    let uv = (vec2(762., 248.) + mat2x2(1.9951, .1395, -.1395, 1.9951)*w)/vec2(768., 264.);
+    return sample0(uv)*step(max(abs(uv.x - .5), abs(uv.y - .5)), .5);
 }
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
- // params: x 0 = full plate, 1 = portrait, 2 = compact; y 1 = minimal.
- if(i.params0.x>.5) {
-  return glass(p,vec2(2.),s-vec2(2.,4.),14.);
- }
- let lo=vec2(4.,24.); let hi=vec2(s.x-36.,s.y-6.);
- var out=glass(p,lo,hi,18.);
- // The branch attaches outside the right edge and sways about that point.
- // Outside the glass it holds still, so the silhouette never changes; on the
- // glass it only recolours the panel (alpha stays the glass's), and the sway
- // fades in a few pixels inside the rim and right of the reading field.
- let sdf=rect(p-(lo+hi)*.5,(hi-lo)*.5,18.);
- let inside=aa(sdf);
- let corner=1.-smoothstep(80.,136.,length(p-vec2(s.x+12.,62.)));
- let clear=max(1.-inside,corner);
- let hinge=vec2(s.x+26.,112.);
- let free=smoothstep(5.,26.,-sdf)*smoothstep(s.x-106.,s.x-90.,p.x);
- let angle=(.020*sin(t)+.006*sin(t*2.))*free;
- let w=rot(p-hinge,-angle);
- let base=-4./57.29578;
- let uv=(vec2(762.,248.)+rot(w,-base)*2.)/vec2(768.,264.);
- let sharp=tex(uv);
- // Behind the glass the branch is frosted: a small fixed-tap blur.
- let px=vec2(5.)/vec2(768.,264.);
- let soft=(sharp+tex(uv+vec2(px.x,0.))+tex(uv-vec2(px.x,0.))+tex(uv+vec2(0.,px.y))+tex(uv-vec2(0.,px.y))
-  +tex(uv+px*1.6)+tex(uv-px*1.6)+tex(uv+vec2(px.x,-px.y)*1.6)+tex(uv+vec2(-px.x,px.y)*1.6))/9.;
- let fa=soft.a*.55*inside*(1.-clear);
- let tinted=mix(out.rgb,soft.rgb/max(soft.a,1e-4),fa);
- let on_glass=vec4(mix(tinted,sharp.rgb,sharp.a*clear),out.a);
- let over_all=over(vec4(sharp.rgb,sharp.a*clear),vec4(tinted,out.a));
- out=mix(over_all,on_glass,smoothstep(0.,4.,-sdf));
- // Two to four petals have settled outside the glass only.
- let p1=petal(p,vec2(s.x-20.,136.),.52,1.);
- let p2=petal(p,vec2(s.x-10.,166.),-.7,.8);
- let p3=petal(p,vec2(s.x-26.,188.),1.3,.9);
- let pc=rgb(247.,184.,206.); let pe=rgb(229.,146.,175.);
- out=over(vec4(mix(pc,pe,p1.y),p1.x),out);
- out=over(vec4(mix(pc,pe,p2.y),p2.x*.85),out);
- out=over(vec4(mix(pc,pe,p3.y),p3.x),out);
- return out;
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size; let accent = i.accent.rgb;
+    let full = i.params0.x < .5;
+    let lo = select(vec2(2.), vec2(4., 24.), full);
+    let hi = select(s - vec2(2., 4.), s - vec2(36., 6.), full);
+    let mid = (lo + hi)*.5; let half = (hi - lo)*.5; let r = select(14., 18., full);
+    let edge = rect(p - mid, half, r); let u = (p - lo)/(hi - lo);
+
+    // Pulp, then fibres lying on the sheet: most catch light, a few are bark.
+    let cloud = noise(p*vec2(.017, .023)).x - .5;
+    let pale = fibre(p, mat2x2(.0058, .013, -.0036, .031), .5);
+    let bark = fibre(p + 90., mat2x2(.0074, -.016, .0042, .034), .25);
+    var c = mix(vec3(1., .962, .966), mix(i.base.rgb, accent, .035), clamp(u.y*.8 + u.x*.25, 0., 1.));
+    c *= 1. + .020*cloud + .010*(hash(floor(p*2.)) - .5);
+    // Two washes of dilute pink. Pigment gathers where each one dried.
+    let bleed = cloud*46.;
+    let near = length((p - vec2(lo.x + 60., hi.y + 34.))*vec2(.46, 1.)) + bleed;
+    let far = length((p - vec2(hi.x - 34., lo.y - 20.))*vec2(.52, 1.)) + bleed;
+    let blush = 1. - smoothstep(20., 128., near); let haze = 1. - smoothstep(24., 142., far);
+    let tide = exp(-(near - 104.)*(near - 104.)*.006) + exp(-(far - 118.)*(far - 118.)*.006);
+    c = mix(c, mix(vec3(1., .80, .87), accent, .22), clamp(blush*.50 + haze*.52 + tide*.055, 0., 1.));
+    c = mix(c, vec3(1., .985, .98), pale*.55);
+    c = mix(c, mix(accent, vec3(.42, .30, .22), .5), bark*.10);
+
+    // Cut edge: lit from the upper left, thin pink on the far side.
+    let lit = clamp(.62 - .5*u.y - .2*u.x, 0., 1.);
+    c = mix(c, vec3(1.), (1. - smoothstep(.5, 1.8, abs(edge + 1.6)))*(.25 + lit));
+    c = mix(c, mix(i.border.rgb, accent, .10), aa(abs(edge + .5) - .5)*(.95 - .4*lit));
+    let inside = aa(edge);
+    let fall = rect(p - mid - vec2(1., 4.), half, r);
+    var alpha = inside*.965;
+    let shade = (1. - smoothstep(-3., 9., fall))*.15*(1. - inside);
+    c = mix(mix(accent, vec3(.05, .01, .03), .3), c, inside/max(inside + shade, 1e-4));
+    alpha += shade;
+
+    if (full) {
+        let w = p - vec2(s.x + 26., 112.);
+        let ink = branch(w);
+        // It hovers over the sheet near its stem, so it casts a soft shadow there.
+        let dusk = (branch(w - vec2(2.5, 4.)).a + branch(w - vec2(4.5, 6.5)).a)*.5;
+        let rise = smoothstep(s.x - 250., s.x - 90., p.x);
+        // Paler toward the tip, and only a breath of it where a line may run.
+        let line = smoothstep(66., 88., p.y)*(1. - smoothstep(s.x - 142., s.x - 108., p.x));
+        let depth = mix(1., mix(.42, .98, rise)*(1. - .92*line), inside);
+        c = mix(c, c*vec3(.73, .52, .60), dusk*inside*rise*(1. - ink.a)*depth*.45);
+        // Translucent pigment: the paper's own tone and fibres show through.
+        let pigment = mix(ink.rgb*mix(vec3(1.), c, .55), ink.rgb, rise);
+        let a = ink.a*depth; let o = a + alpha*(1. - a);
+        c = mix(c, pigment, a/max(o, 1e-4)); alpha = o;
+    }
+    return vec4(c + (hash(p) - .5)/510., alpha);
 }

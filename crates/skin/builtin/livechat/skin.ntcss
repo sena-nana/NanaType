@@ -6,17 +6,18 @@
   --surface-subtle: #e5f5fc;
   --border: #cbe0ef;
   --text: #1f2a36;
-  --text-muted: #8aa0b4;
+  --text-muted: #5a6f83;
   --text-on-accent: #0f1014;
 }
 
 nana-frame[part="surface"] {
   background-color: var(--surface);
-  background-image: linear-gradient(180deg, #eaf7fd 0%, #ffffff 26%);
+  background-image: linear-gradient(180deg, #eef8fd 0%, #ffffff 34%, #fafdfe 100%);
   border-color: #d5eaf5;
   border-width: 1px;
   border-radius: 4px 14px 14px;
   box-shadow: 0px 3px 10px 0px #1f2a3626;
+  -nt-shader: effect("frost") fill;
 }
 
 nana-frame[part="content"] {
@@ -27,11 +28,12 @@ nana-frame[part="content"] {
 
 nana-panel[part="surface"] {
   background-color: var(--surface);
-  background-image: linear-gradient(180deg, #eaf7fd 0%, #ffffff 26%);
+  background-image: linear-gradient(180deg, #eef8fd 0%, #ffffff 34%, #fafdfe 100%);
   border-color: #d5eaf5;
   border-width: 1px;
   border-radius: 4px 14px 14px;
   box-shadow: 0px 3px 10px 0px #1f2a3626;
+  -nt-shader: effect("frost") fill;
 }
 
 nana-panel[part="title"] {
@@ -115,7 +117,7 @@ nana-header[part="body"] {
 
 nana-header[part="subtitle"] {
   font-weight: 700;
-  color: #6a8296;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -139,17 +141,18 @@ nana-list-item[part="body"] {
 
 nana-list-item[part="subtitle"] {
   font-weight: 700;
-  color: #6a8296;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
 nana-alert[part="surface"] {
   background-color: var(--surface);
-  background-image: linear-gradient(180deg, #eaf7fd 0%, #ffffff 26%);
+  background-image: linear-gradient(180deg, #eef8fd 0%, #ffffff 34%, #fafdfe 100%);
   border-color: #d5eaf5;
   border-width: 1px;
   border-radius: 4px 14px 14px;
   box-shadow: 0px 3px 10px 0px #1f2a3626;
+  -nt-shader: effect("frost") fill;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -183,6 +186,7 @@ nana-progress[part="fill"] {
 
 nana-dialogue[part="box"] {
   background-color: var(--surface);
+  border-color: var(--border);
   border-width: 0px;
   border-radius: 4px 18px 18px;
   box-shadow: 0px 4px 14px 0px #1f2a3633;
@@ -234,7 +238,8 @@ nana-dialogue[part="content"] {
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
     -nt-decor: decor(anchor(bottom-left), offset(12px -18px), size(32px 32px), radius(22px), border(#ffffff 2px solid), gradient(linear-gradient(135deg, #7ed0ff 0%, #ff9ec4 100%)), shadow(0px, 2px, 6px, 0px, #1f2a3633, outset), text("♪"), text-color(#ffffff), text-size(20px), min-window(200px 180px));
-    -nt-decor: decor(anchor(bottom-right), offset(-14px -22px), size(44px 20px), radius(10px), gradient(linear-gradient(90deg, #f5506f 0%, #ff8a5c 100%)), text("LIVE"), text-color(#ffffff), text-size(10px), min-window(200px 180px));
+    -nt-decor: decor(anchor(bottom-right), offset(-14px -24px), size(44px 20px), radius(10px), gradient(linear-gradient(90deg, #f5506f 0%, #ff8a5c 100%)), text("LIVE"), text-color(#ffffff), text-size(10px), min-window(200px 180px));
+    -nt-decor: decor(shader(effect("typing")), anchor(bottom-right), offset(-64px -27px), size(28px 14px), min-window(200px 180px));
   }
 }
 
@@ -434,6 +439,7 @@ nana-dialogue[part="continue"] {
 nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(-56px -2px), size(42px 42px), radius(22px), border(#ffffff 2px solid), gradient(linear-gradient(135deg, #7ed0ff 0%, #ff9ec4 100%)), shadow(0px, 2px, 6px, 0px, #1f2a3633, outset), text("♪"), text-color(#ffffff), text-size(20px));
   -nt-decor: decor(anchor(top-right), offset(-14px 12px), size(44px 20px), radius(10px), gradient(linear-gradient(90deg, #f5506f 0%, #ff8a5c 100%)), text("LIVE"), text-color(#ffffff), text-size(10px));
+  -nt-decor: decor(shader(effect("typing")), anchor(top-right), offset(-64px 15px), size(28px 14px));
 }
 
 nana-dialogue[part="decor"] {
@@ -442,9 +448,11 @@ nana-dialogue[part="decor"] {
 
 nana-history[part="bubble"] {
   background-color: var(--surface-alt);
-  border-width: 0px;
+  background-image: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #f1f9fd 100%);
+  border-color: #cfe6f2;
+  border-width: 1px;
   border-radius: 4px 14px 14px;
-  box-shadow: 0px 2px 8px 0px #1f2a361f;
+  box-shadow: inset 0px 0px 6px 0px #23ade51f, 0px 2px 8px 0px #1f2a361f;
   padding: 8px 12px;
 }
 
@@ -477,6 +485,7 @@ nana-history[part="avatar"] {
 
 nana-history[data-source="event"][part="bubble"] {
   background-color: #e8f7fd;
+  background-image: none;
   border-radius: 14px;
   box-shadow: none;
 }

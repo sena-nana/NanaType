@@ -10,7 +10,7 @@ motion = "blink"
 period_s = 0.8999999761581421
 
 [dialogue.nameplate]
-offset = [22.0, -22.0]
+offset = [18.0, -26.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -21,7 +21,7 @@ portrait = false
 glyph = "▼"
 
 [dialogue.responsive.rules.layout.nameplate]
-offset = [16.0, 8.0]
+offset = [16.0, 12.0]
 
 [[dialogue.responsive.rules]]
 max_height = 160.0
@@ -32,7 +32,7 @@ portrait = false
 glyph = "▼"
 
 [dialogue.responsive.rules.layout.nameplate]
-offset = [16.0, 8.0]
+offset = [16.0, 12.0]
 
 [[dialogue.responsive.rules]]
 max_height = 140.0
@@ -102,26 +102,20 @@ scale = 1.0
 text_color = "#ffffff"
 
 [shaders.artwork]
-active = ["waiting"]
-animated = true
-cadence = 0.5
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.compact_print]
-active = ["waiting"]
-animated = true
-cadence = 0.5
+animated = false
 intensity = 1.0
 params = [2.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.minimal_print]
 animated = false
@@ -130,18 +124,14 @@ params = [2.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.responsive_print]
-active = ["waiting"]
-animated = true
-cadence = 0.5
+animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.single_line_print]
 animated = false
@@ -150,7 +140,22 @@ params = [3.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
+
+[shaders.crystal]
+active = ["waiting"]
+animated = true
+cadence = 4.0
+intensity = 1.0
+period_s = 16.0
+source = "crystal.wgsl"
+static_fallback = true
+
+[shaders.window]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "window.wgsl"
+static_fallback = true
 
 [design_system.motion]
 entrance = "none"

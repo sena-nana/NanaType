@@ -26,5 +26,11 @@ fn effect(i:EffectInput)->vec4<f32> {
  let line=aa(abs(p.y-y),.55)*.95;
  let air=(1.-smoothstep(y-.5,y+.5,p.y))*.16;
  let glow=exp(-max(p.y-y,0.)*.16)*step(y,p.y)*.17;
- return vec4(foam,max(line,max(air,glow))*side);
+ // Shafts lean away from the light and dissolve on the way down, as in the
+ // dialogue's tank.
+ let u=p.x-p.y*.55;
+ let beam=.5+.27*sin(u*.031)+.23*sin(u*.073+1.9);
+ let shaft=smoothstep(.35,1.,beam)*exp(-max(p.y-y,0.)*.017)*step(y,p.y)*.11;
+ let o=over(vec4(i.accent.rgb,shaft),foam,max(line,max(air,glow)));
+ return vec4(o.rgb,o.a*side);
 }

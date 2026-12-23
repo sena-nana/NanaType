@@ -15,8 +15,7 @@ nana-frame[part="surface"] {
   background-image: linear-gradient(180deg, #0d0d12a8 0%, #050507f0 100%);
   border-width: 0px;
   border-radius: 0px;
-  -nt-decor: decor(anchor(top), offset(0px 5px), size(94% 1px), radius(0px), gradient(linear-gradient(90deg, #ffffff00 0%, #ffffffcc 50%, #ffffff00 100%)), shadow(0px, 1px, 4px, 0px, #000000bf, outset));
-  -nt-decor: decor(anchor(bottom), offset(0px -5px), size(94% 1px), radius(0px), gradient(linear-gradient(90deg, #ffffff00 0%, #ffffffcc 50%, #ffffff00 100%)), shadow(0px, 1px, 4px, 0px, #000000bf, outset));
+  -nt-shader: effect("board") fill;
 }
 
 nana-frame[part="content"] {
@@ -57,7 +56,7 @@ nana-dialogue[part="content"] {
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 24px 56px 72px 20px;
+    padding: 52px 56px 72px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -70,7 +69,7 @@ nana-dialogue[part="content"] {
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 4px;
-    background-color: #3a3d46;
+    background-color: #00000000;
     border-color: #00000000;
     border-width: 0px;
     border-radius: 0px;
@@ -147,7 +146,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 46px 18px 14px;
+    padding: 48px 18px 14px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -161,7 +160,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 2px;
     padding-inline: 8px;
-    background-color: #3a3d46;
+    background-color: #00000000;
     border-color: #00000000;
     border-width: 0px;
     border-radius: 0px;
@@ -169,6 +168,11 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="nameplate-text"] {
     font-size: 17px;
+  }
+
+  nana-dialogue[data-single-line="false"][part="continue"] {
+    font-size: 12px;
+    transform: translate(-8px, -5px);
   }
 
   nana-dialogue[data-single-line="false"][part="decor"] {
@@ -182,13 +186,13 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-width: 240px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 48px 12px;
+    padding: 52px 48px 48px 16px;
   }
 }
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 24px 12px;
+    padding: 52px 48px 24px 16px;
   }
 }
 
@@ -258,6 +262,10 @@ nana-dialogue[part="continue"] {
   -nt-motion: bob 830ms;
 }
 
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("letterbox") artwork;
+}
+
 nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(96px 53px), size(40px 2px), color(#ffffff), radius(0px), shadow(0px, 1px, 5px, 0px, #000000bf, outset), when(speaker));
 }
@@ -268,6 +276,7 @@ nana-history[part="panel"] {
   border-width: 0px;
   border-radius: 0px;
   margin: 0px;
+  -nt-shader: effect("board_log") fill;
 }
 
 nana-history[part="list"] {

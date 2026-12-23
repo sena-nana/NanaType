@@ -17,8 +17,8 @@ nana-frame[part="surface"] {
   border-width: 0.8px;
   border-radius: 2px;
   box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-shader: effect("cotton") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
   -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
   padding: 14px 18px;
 }
@@ -40,8 +40,8 @@ nana-panel[part="surface"] {
   border-width: 0.8px;
   border-radius: 2px;
   box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-shader: effect("cotton") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
   -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
   padding: 14px 18px;
 }
@@ -167,8 +167,8 @@ nana-alert[part="surface"] {
   border-width: 0.8px;
   border-radius: 2px;
   box-shadow: inset 0px 0px 0px 5px var(--surface), 0px 2px 4px 0px #22382b33;
+  -nt-shader: effect("cotton") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(6px 6px 6px 6px), color(#657b64), radius(0px), opacity(0.1));
   -nt-decor: decor(anchor(top), offset(0px -4px), size(52px 10px), color(#a9c199e0), radius(0px), rotate(-2deg), border(#8fab8255 0.5px solid));
   -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(24% 92%), radius(0px), opacity(0.85));
 }
@@ -245,6 +245,14 @@ nana-dialogue[part="content"] {
 @media (orientation: landscape) {
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
     -nt-decor: decor(anchor(bottom-right), offset(-34px -20px), size(70px 34px), color(#fafaf2), radius(1px), border(var(--border) 1.5px solid), shadow(0px, 1px, 3px, 0px, #22382b26, outset), rotate(1.5deg), text("No.07 蕨"), text-color(var(--accent)), text-size(12px), max-fraction(0.12 0.3));
+    -nt-decor: decor(shader(effect("glow")), anchor(top-right), offset(-34px 34px), size(116px 124px));
+  }
+}
+
+/* The specimen shrinks in lower windows; the glow-worms would miss it. */
+@media (max-height: 236px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(anchor(bottom-right), offset(-34px -20px), size(70px 34px), color(#fafaf2), radius(1px), border(var(--border) 1.5px solid), shadow(0px, 1px, 3px, 0px, #22382b26, outset), rotate(1.5deg), text("No.07 蕨"), text-color(var(--accent)), text-size(12px), max-fraction(0.12 0.3));
   }
 }
 
@@ -312,6 +320,10 @@ nana-dialogue[data-single-line="true"][part="continue"] {
 
 nana-dialogue[data-single-line="true"][part="decor"] {
   -nt-shader: effect("single_line_print") artwork;
+}
+
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: none;
 }
 
 @media (max-width: 600px) and (orientation: landscape) {
@@ -432,6 +444,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_compact") artwork;
   }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
 }
 
 nana-dialogue[part="body"] {
@@ -450,6 +466,7 @@ nana-dialogue[part="reply-text"] {
 
 nana-dialogue[part="nameplate-surface"] {
   background-color: #b8cda4d1;
+  background-image: linear-gradient(172deg, #ffffff4d 0%, #ffffff14 38%, #ffffff2e 52%, #a9c09c40 100%);
   border-radius: 1px;
   box-shadow: 0px 1px 3px 0px #22382b1f;
   padding-block: 4px;
@@ -484,6 +501,7 @@ nana-history[part="panel"] {
   border-radius: 2px;
   box-shadow: 2px 3px 0px 0px #22382b20;
   margin: 8px;
+  -nt-shader: effect("board") fill;
 }
 
 nana-history[part="list"] {
@@ -491,8 +509,8 @@ nana-history[part="list"] {
 }
 
 nana-history[part="bubble"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, #f4f5ea 0%, var(--surface-alt) 100%);
+  background-color: #eef0e2d6;
+  background-image: linear-gradient(180deg, #f7f8eee6 0%, #eef0e2cc 100%);
   border-color: #a9b997;
   border-width: 0.8px;
   border-radius: 2px;
@@ -513,7 +531,7 @@ nana-history[part="name-text"] {
 }
 
 nana-history[part="time"] {
-  color: var(--text-muted);
+  color: #3f5545;
 }
 
 nana-history[part="name-surface"] {
@@ -591,9 +609,5 @@ nana-history[data-event="member"][part="event-icon"] {
 
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(leaf), anchor(top), offset(0px -8px), color(#657b64), radius(0px), rotate(-30deg));
-}
-
-nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(motif(paper), layer(below), anchor(top-left), inset(4px 4px 4px 4px), color(#657b64), radius(0px), opacity(0.1));
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-10px 0px), size(22% 84%), radius(0px), opacity(0.16));
+  -nt-decor: decor(image("ornament.png"), anchor(top-right), offset(-46px 4px), size(36px 45px), radius(0px));
 }

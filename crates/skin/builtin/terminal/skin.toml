@@ -93,24 +93,20 @@ scale = 0.72
 text_color = "#ffd27a"
 
 [shaders.artwork]
-animated = true
-cadence = 2.0
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.compact_print]
-animated = true
-cadence = 2.0
+animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.minimal_print]
 animated = false
@@ -119,17 +115,22 @@ params = [2.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
 
 [shaders.responsive_print]
-animated = true
-cadence = 2.0
+animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = []
+
+[shaders.busy]
+animated = true
+cadence = 2.0
+intensity = 1.0
+period_s = 16.0
+source = "busy.wgsl"
+static_fallback = true
 
 [design_system.motion]
 entrance = "none"

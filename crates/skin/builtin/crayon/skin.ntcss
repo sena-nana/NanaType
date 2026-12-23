@@ -5,8 +5,8 @@
   --surface-alt: #fffbef;
   --surface-subtle: #f6eadd;
   --border: #c29477;
-  --text: #51413a;
-  --text-muted: #8b8070;
+  --text: #34251e;
+  --text-muted: #675a4c;
   --text-on-accent: #0f1014;
 }
 
@@ -35,7 +35,7 @@ nana-panel[part="surface"] {
 
 nana-panel[part="title"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
 }
 
@@ -55,7 +55,7 @@ nana-card[part="surface"] {
 
 nana-card[part="title"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
 }
 
@@ -75,7 +75,7 @@ nana-badge[part="surface"] {
 
 nana-badge[part="label"] {
   font-weight: 400;
-  color: #9c5646;
+  color: #8a4231;
   font-size: 13px;
 }
 
@@ -107,15 +107,14 @@ nana-header[part="surface"] {
 
 nana-header[part="title"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
 }
 
 nana-header[part="body"] {
   font-weight: 400;
-  color: #6e6058;
+  color: #54463d;
   font-size: 16.12px;
-  opacity: 0.8;
 }
 
 nana-header[part="subtitle"] {
@@ -131,7 +130,7 @@ nana-list-item[part="surface"] {
 
 nana-list-item[part="title"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
 }
 
@@ -167,7 +166,7 @@ nana-alert[data-variant="accent"][part="surface"] {
 
 nana-alert[part="title"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
 }
 
@@ -187,20 +186,19 @@ nana-stat[part="surface"] {
 
 nana-stat[part="value"] {
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
 }
 
 nana-stat[part="body"] {
   font-weight: 400;
-  color: #6e6058;
+  color: #54463d;
   font-size: 16.12px;
-  opacity: 0.8;
 }
 
 nana-stat[part="label"],
 nana-stat[part="delta"] {
   font-weight: 500;
-  color: #7b7164;
+  color: #675a4c;
 }
 
 nana-canvas[part="surface"] {
@@ -370,7 +368,7 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-inline: 10px;
-    background-color: #a65b49;
+    background-color: #934735;
     border-radius: 10px;
   }
 
@@ -392,7 +390,7 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 4px;
     padding-inline: 10px;
-    background-color: #a65b49;
+    background-color: #934735;
     border-radius: 10px;
   }
 
@@ -421,7 +419,8 @@ nana-dialogue[part="body"] {
 }
 
 nana-dialogue[part="reply-text"] {
-  color: #6e6058;
+  color: #54463d;
+  opacity: 1;
 }
 
 nana-dialogue[part="nameplate-surface"] {
@@ -432,7 +431,7 @@ nana-dialogue[part="nameplate-surface"] {
 nana-dialogue[part="nameplate-text"] {
   font-family: var(--font-name);
   font-weight: 400;
-  color: #a65b49;
+  color: #934735;
   font-size: 20px;
   line-height: 1;
 }
@@ -450,6 +449,7 @@ nana-history[part="panel"] {
   border-width: 0px;
   border-radius: 10px;
   margin: 8px;
+  -nt-shader: effect("wax_page") fill;
 }
 
 nana-history[part="list"] {
@@ -457,27 +457,25 @@ nana-history[part="list"] {
 }
 
 nana-history[part="bubble"] {
-  -nt-frame: nine-slice("bubble.png", 18px, 18px, 18px, 18px) fill scale(1) no-repeat layout-inset;
   background-color: var(--surface-alt);
-  border-color: #7a5c4799;
   border-width: 0px;
-  border-style: solid;
-  border-radius: 7px;
+  border-radius: 4px;
+  box-shadow: 0px 1px 3px 0px #51413a3d;
   -nt-material: material("bubble");
-  padding: 17px 20px;
+  padding: 35px 38px;
 }
 
 nana-history[part="body"] {
   font-family: var(--font-body);
   font-weight: 400;
-  color: #51413a;
+  color: #34251e;
   font-size: 19px;
   line-height: 1.5;
   -nt-material: material("pencil");
 }
 
 nana-history[part="name-text"] {
-  color: #a65b49;
+  color: #934735;
   font-weight: 400;
 }
 
@@ -501,7 +499,7 @@ nana-history[data-source="event"][part="bubble"] {
   border-style: dashed;
   border-radius: 10px;
   padding: 10px 16px;
-  -nt-frame: none;
+  box-shadow: none;
   -nt-material: none;
 }
 
@@ -531,8 +529,4 @@ nana-history[data-event="member"][part="event-icon"] {
 
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(blossom), anchor(top), offset(0px -8px), color(#e59a86), radius(0px));
-}
-
-nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(motif(blossom), layer(below), anchor(right), offset(-10px 0px), size(18% 52%), color(var(--accent)), radius(0px), opacity(0.1));
 }

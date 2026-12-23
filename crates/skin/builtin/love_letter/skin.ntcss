@@ -255,12 +255,12 @@ nana-dialogue[data-phase="exiting"][part="box"] {
 }
 
 nana-dialogue[part="content"] {
-  padding: 58px 120px 30px 48px;
+  padding: 46px 120px 24px 48px;
 }
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 58px 24px 30px;
+    padding: 46px 24px 24px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -316,7 +316,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-width: 600px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 58px 22px 24px;
+    padding: 46px 22px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -378,6 +378,12 @@ nana-dialogue[part="body"] {
   line-height: 1.6;
 }
 
+/* With its own 24px the quote takes one ruled line, 51.2px, and the body keeps
+   to the ruling below it. */
+nana-dialogue[data-flow="row"][part="reply"] {
+  margin: 12px 0px 15.2px;
+}
+
 nana-dialogue[part="reply-text"] {
   color: var(--text-muted);
   font-size: 17px;
@@ -426,12 +432,12 @@ nana-history[part="list"] {
 }
 
 nana-history[part="bubble"] {
-  background-color: var(--surface-alt);
-  border-color: var(--border);
+  background-color: #ffffff80;
+  border-color: #dcb6b8b3;
   border-width: 1px;
   border-style: solid;
   border-radius: 2px;
-  -nt-material: material("sheet");
+  box-shadow: 0px 1px 3px 0px #4e2a331f;
   padding: 14px 20px;
 }
 
@@ -467,7 +473,7 @@ nana-history[data-source="event"][part="bubble"] {
   border-width: 0px 0px 1px;
   border-style: dotted;
   border-radius: 0px;
-  -nt-material: none;
+  box-shadow: none;
 }
 
 nana-history[part="event-badge"] {

@@ -1,50 +1,53 @@
-// Terminal: an amber P3 phosphor screen. A title bar with three status
-// blocks and the four-state busy spinner (a hollow block while waiting);
-// faint static scanlines. Only the spinner moves.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn line(d:f32,w:f32)->f32 { return aa(abs(d)-w); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// Terminal: an amber P3 tube seen up close. The glass is slightly domed, the
+// phosphor sits behind a shadow mask, and lit cells bleed into their
+// neighbours. Static: the busy cell in the status bar is busy.wgsl.
+// Every raster period is a whole number of pixels, so 1x shows no moire.
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn segment(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,w:f32)->f32 {
- let v=b-a; return aa(length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),.01),0.,1.))-w);
+fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + r; return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
 }
-// Mixed in sRGB like the flat design, converted to linear once at the end.
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return vec3(r,g,b)/255.; }
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size;
- // params0.x: 1 portrait (bar at the bottom), 2 compact (no bar);
- // params0.y: 1 minimal (no status blocks).
- let portrait=i.params0.x>.5 && i.params0.x<1.5;
- let compact=i.params0.x>1.5;
- let details=i.params0.y<.5;
- let edge=rect(p-s*.5,s*.5-vec2(.5),select(6.,5.,compact));
- let amber=rgb(255.,176.,0.);
- // Screen: a faint radial lift in the middle of the glass.
- let r=length((i.uv-vec2(.5,.55))/vec2(.6,1.));
- var c=mix(rgb(23.,17.,10.),rgb(13.,10.,5.),smoothstep(0.,.75,r));
- // Static scanlines, 1px in 3.
- c=mix(c,vec3(0.),select(0.,.16,fract(p.y/3.)<.34));
- if(!compact) {
-  let bar=select(aa(p.y-24.),aa(s.y-24.-p.y),portrait);
-  c=mix(c,rgb(26.,19.,8.),bar);
-  c=mix(c,amber,line(p.y-select(24.,s.y-24.,portrait),.5)*.22);
- }
- c=mix(c,amber,line(edge+1.,.75)*.32);
- if(!compact && details) {
-  let y=select(12.,s.y-12.,portrait);
-  c=mix(c,amber,aa(rect(p-vec2(16.,y),vec2(4.),0.)));
-  c=mix(c,amber,line(rect(p-vec2(29.,y),vec2(3.25),0.),.75)*.7);
-  c=mix(c,rgb(168.,133.,54.),aa(rect(p-vec2(42.,y),vec2(4.),0.))*.45);
-  // Busy spinner: | / - \ while typing, a hollow block while waiting.
-  let state=floor(fract(i.phase*8.)*4.);
-  let v=p-vec2(60.,y);
-  var cursor=segment(v,vec2(-3.,-3.),vec2(3.,3.),.75);
-  if(state<1.) { cursor=segment(v,vec2(0.,-4.),vec2(0.,4.),.75); }
-  else if(state<2.) { cursor=segment(v,vec2(-3.,3.),vec2(3.,-3.),.75); }
-  else if(state<3.) { cursor=segment(v,vec2(-4.,0.),vec2(4.,0.),.75); }
-  if(i.waiting>.5) { cursor=line(max(abs(v.x),abs(v.y))-3.5,.75); }
-  c=mix(c,amber,cursor*.9);
- }
- return vec4(pow(c,vec3(2.2)),aa(edge));
+// One lit cell: a crisp shape and the halo it scatters through the glass.
+fn cell(d: f32, k: f32) -> f32 { let h = max(d, 0.); return k*(aa(d) + .12*exp(-h*h*.055)*step(.65, d)); }
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size;
+    // params0.x: 1 portrait (bar at the bottom), 2 compact (no bar).
+    let portrait = i.params0.x > .5 && i.params0.x < 1.5;
+    let compact = i.params0.x > 1.5;
+    let edge = rect(p - s*.5, s*.5 - vec2(.5), select(6., 5., compact));
+    let amber = i.accent.rgb;
+
+    // Resting phosphor: brightest where the dome faces the viewer.
+    let q = (i.uv - vec2(.46, .44))*2.;
+    let dome = clamp(1. - dot(q*q, vec2(.42, .50)) - .30*q.x*q.x*q.y*q.y, 0., 1.);
+    var c = (amber*.0105 + vec3(.0006, .0010, .0016))*(.22 + .95*dome*dome);
+    // Scan pitch 4px, mask pitch 3px and shifted by half on every other line.
+    let scan = cos(p.y*1.5708 - .7854);
+    let mask = cos(p.x*2.0944 + 3.1416*floor(fract(p.y*.125)*2.));
+    c *= 1. + .13*scan + .085*mask + .10*(hash(floor(p)) - .5);
+
+    // The status bar is a row of cells left half lit.
+    if (!compact) {
+        let y = select(p.y, s.y - p.y, portrait);
+        c += amber*(.0095*aa(y - 24.)*(1. + .16*scan + .10*mask));
+        c += amber*(.085*(1. - smoothstep(.3, 1.1, abs(y - 24.))) + .012*exp(-abs(y - 24.)*.28));
+        let v = vec2(p.x, y - 12.);
+        c = mix(c, amber, clamp(cell(rect(v - vec2(16., 0.), vec2(4.), 0.), 1.), 0., 1.));
+        c = mix(c, amber, cell(abs(rect(v - vec2(29., 0.), vec2(3.25), 0.)) - .75, .55));
+        c = mix(c, amber, .20*aa(rect(v - vec2(42., 0.), vec2(4.), 0.)));
+    }
+
+    // The glass: shade where it curves into the frame, a lit lip, and the pale
+    // reflection of a window sliding off the upper left.
+    c *= 1. - .72*smoothstep(-13., -1., edge);
+    let lens = length((p - vec2(s.x*.10, -s.y*.62))/vec2(s.x*.62, s.y*1.30));
+    let sheen = (1. - smoothstep(.93, 1.03, lens))*clamp(1. - i.uv.y*1.5, 0., 1.);
+    c += vec3(.0052, .0046, .0040)*sheen;
+    c += amber*(.13 + .10*smoothstep(.2, 1., 1. - i.uv.y))*(1. - smoothstep(.35, 1.2, abs(edge + 1.1)));
+    c += amber*.010*exp(-(edge + 5.)*(edge + 5.)*.16);
+    return vec4(max(c + (hash(p) - .5)/510., vec3(0.)), aa(edge));
 }

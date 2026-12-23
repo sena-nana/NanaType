@@ -6,18 +6,16 @@
   --surface-subtle: #f1f1f1;
   --border: var(--accent);
   --text: #000000;
-  --text-muted: #888888;
+  --text-muted: #696b70;
   --text-on-accent: #0f1014;
 }
 
 nana-frame[part="surface"] {
   background-color: var(--surface);
   border-color: var(--border);
-  border-width: 3px;
-  border-radius: 20px;
-  box-shadow: 11px 11px 0px 0px var(--accent);
-  -nt-decor: decor(anchor(top-right), size(8px 8px), color(var(--accent)), radius(0px));
-  -nt-decor: decor(anchor(bottom-left), size(48px 3px), color(var(--accent)), radius(0px));
+  border-width: 4px;
+  border-radius: 15px;
+  box-shadow: 8px 8px 0px 0px var(--accent);
 }
 
 nana-frame[part="content"] {
@@ -32,8 +30,6 @@ nana-panel[part="surface"] {
   border-width: 4px;
   border-radius: 15px;
   box-shadow: 8px 8px 0px 0px var(--accent);
-  -nt-decor: decor(anchor(top-right), size(11px 11px), color(var(--accent)), radius(0px));
-  -nt-decor: decor(anchor(bottom-left), size(48px 3px), color(var(--accent)), radius(0px));
 }
 
 nana-panel[part="title"] {
@@ -152,11 +148,16 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface-alt);
-  border-color: var(--accent);
-  border-width: 1.5px;
-  border-radius: 20px;
-  -nt-decor: decor(anchor(top-right), size(12px 12px), color(var(--accent)), radius(0px));
+  background-color: var(--surface);
+  border-color: var(--border);
+  border-width: 4px;
+  border-radius: 15px;
+  box-shadow: 8px 8px 0px 0px var(--accent);
+}
+
+/* The surface already marks its edge; the stripe beside the avatar is spare. */
+nana-alert[part="stripe"] {
+  background-color: #00000000;
 }
 
 nana-alert[part="title"] {
@@ -222,7 +223,7 @@ nana-dialogue[part="box"] {
 }
 
 nana-dialogue[part="content"] {
-  padding: 50px 54px 40px 66px;
+  padding: 55px 59px 45px 71px;
 }
 
 @media (orientation: landscape) {
@@ -418,6 +419,10 @@ nana-dialogue[part="continue"] {
   -nt-motion: none;
 }
 
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("responsive_print") artwork;
+}
+
 nana-history[part="panel"] {
   background-color: var(--surface-alt);
   border-color: var(--border);
@@ -463,7 +468,7 @@ nana-history[part="event-icon"] {
 }
 
 nana-history[data-event="member"][part="bubble"] {
-  background-color: var(--accent);
+  background-color: #666666;
   border-radius: 8px;
   padding: 8px 12px;
 }
@@ -475,7 +480,7 @@ nana-history[data-event="member"][part="event-badge"] {
 }
 
 nana-history[data-event="member"][part="body"] {
-  color: #101620;
+  color: #ffffff;
 }
 
 nana-history[data-event="member"][part="name-text"],

@@ -2,7 +2,9 @@
 // only the plain middle grows, or repeats where it carries a pattern.
 // params0: left, top, right and bottom ends in drawing units. params1.xy: size
 // of the drawing. params1.z: pattern period along x. params1.w: 1 a string of
-// lanterns over a meter, drawn over the meter's own colours.
+// lanterns over a meter, drawn over the meter's own colours; 2 bamboo, stained
+// dark enough to read on; 3 an envelope whose flap is folded shallow, above
+// the first line of text.
 fn axis(x:f32,len:f32,full:f32,a:f32,b:f32)->f32 {
  let k=min(len/max(a+b,1.),1.);
  if(x<a*k) { return x/k; }
@@ -25,8 +27,8 @@ fn tap(uv:vec2<f32>,d:vec2<f32>)->vec4<f32> {
  return vec4((a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)/max(w,.0001),w*.25);
 }
 fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let m=i.params1;
- if(m.w>.5) {
+ var p=i.uv*i.size; var s=i.size; let m=i.params1;
+ if(m.w>.5 && m.w<1.5) {
   let wall=pow((vec3(36.,20.,15.)/255.+.055)/1.055,vec3(2.4));
   let cell=i.size.x/10.; let x=(fract(p.x/cell)-.5)*cell;
   let k=min(cell*.94/m.x,i.size.y/m.y);
@@ -41,5 +43,8 @@ fn effect(i:EffectInput)->vec4<f32> {
   let o=art.a+(1.-bulb)*(1.-art.a);
   return vec4((art.rgb*art.a+base*(1.-bulb)*(1.-art.a))/max(o,.0001),o);
  }
- return tap(place(p,i.size,i.params0,m),1./m.xy);
+ if(m.w>2.5) { p.y+=min(p.y,26.)*.6923; s.y+=18.; }
+ let art=tap(place(p,s,i.params0,m),1./m.xy);
+ let bamboo=m.w>1.5 && m.w<2.5;
+ return vec4(select(art.rgb,art.rgb*vec3(.46,.42,.40),bamboo),art.a);
 }

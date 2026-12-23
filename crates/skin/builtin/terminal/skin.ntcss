@@ -280,7 +280,7 @@ nana-dialogue[part="content"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: none;
+    -nt-decor: decor(shader(effect("busy")), anchor(bottom-left), offset(50px -2px), size(20px 20px));
   }
 }
 
@@ -356,7 +356,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 24px 12px;
+    padding: 32px 48px 24px 12px;
   }
 }
 
@@ -393,6 +393,10 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("minimal_print") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
   }
 }
 
@@ -434,7 +438,9 @@ nana-dialogue[part="continue"] {
   -nt-motion: blink 1000ms;
 }
 
+/* The only moving part is the busy cell; its place is fixed by artwork.wgsl. */
 nana-dialogue[data-layer="above"][part="decor"] {
+  -nt-decor: decor(shader(effect("busy")), anchor(top-left), offset(50px 2px), size(20px 20px));
   -nt-decor: decor(anchor(top), offset(0px 3px), size(160px 18px), text("~/stream"), text-color(var(--text-muted)), text-size(12px));
   -nt-decor: decor(anchor(top-right), offset(-10px 3px), size(48px 18px), opacity(0.7), text("utf-8"), text-color(var(--text-muted)), text-size(12px));
 }
@@ -449,6 +455,7 @@ nana-history[part="panel"] {
   border-width: 1px;
   border-radius: 2px;
   margin: 8px;
+  -nt-shader: effect("scan") fill;
 }
 
 nana-history[part="list"] {
@@ -485,7 +492,7 @@ nana-history[part="avatar"] {
 }
 
 nana-history[part="title"] {
-  background-color: #1a1308;
+  background-color: #2f200a8c;
   height: 36px;
   padding: 14px;
 }
@@ -501,10 +508,12 @@ nana-history[part="reply-text"] {
 }
 
 nana-history[data-source="event"][part="bubble"] {
-  background-color: #1a1308;
-  border-color: var(--accent);
+  background-color: #2f200a8c;
+  border-color: color-mix(in srgb, var(--accent) 80%, transparent);
   border-width: 1px;
   border-radius: 0px;
+  box-shadow: inset 0px 0px 8px 0px color-mix(in srgb, var(--accent) 5%, transparent);
+  padding: 3px 7px;
 }
 
 nana-history[part="event-badge"] {

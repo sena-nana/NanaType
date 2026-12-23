@@ -17,6 +17,7 @@ nana-frame[part="surface"] {
   border-radius: 0px;
   box-shadow: 3px 3px 0px 0px var(--border);
   -nt-contour: pixel;
+  -nt-shader: effect("lcd") fill;
 }
 
 nana-frame[part="content"] {
@@ -34,6 +35,7 @@ nana-panel[part="surface"] {
   border-radius: 0px;
   box-shadow: 3px 3px 0px 0px var(--border);
   -nt-contour: pixel;
+  -nt-shader: effect("lcd") fill;
 }
 
 nana-panel[part="title"] {
@@ -163,6 +165,7 @@ nana-alert[part="surface"] {
   border-radius: 0px;
   box-shadow: 3px 3px 0px 0px var(--border);
   -nt-contour: pixel;
+  -nt-shader: effect("lcd") fill;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -245,7 +248,7 @@ nana-dialogue[part="content"] {
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 24px 56px 72px 20px;
+    padding: 48px 56px 72px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -274,6 +277,10 @@ nana-dialogue[part="content"] {
 
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_print") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("battery")), anchor(bottom-right), offset(-16px -18px), size(28px 12px));
   }
 }
 
@@ -304,6 +311,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   -nt-shader: effect("single_line_print") artwork;
 }
 
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: none;
+}
+
 @media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
     padding: 48px 16px 16px;
@@ -325,13 +336,13 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 
 @media (max-width: 240px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 48px 12px;
+    padding: 48px 48px 48px 16px;
   }
 }
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 24px 12px;
+    padding: 48px 48px 24px 16px;
   }
 }
 
@@ -359,6 +370,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("minimal_print") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
   }
 }
 
@@ -408,6 +423,11 @@ nana-dialogue[part="decor"] {
   -nt-shader: effect("artwork") artwork;
 }
 
+/* The one moving part sits above the text column, beside the corner mark. */
+nana-dialogue[data-layer="above"][part="decor"] {
+  -nt-decor: decor(shader(effect("battery")), anchor(top-right), offset(-32px 16px), size(28px 12px));
+}
+
 nana-history[part="panel"] {
   background-color: #c4d7a0;
   border-color: var(--border);
@@ -415,6 +435,7 @@ nana-history[part="panel"] {
   border-radius: 0px;
   box-shadow: 2px 2px 0px 0px var(--accent);
   -nt-contour: pixel;
+  -nt-shader: effect("lcd_log") fill;
   margin: 8px 8px 10px;
 }
 
@@ -451,7 +472,7 @@ nana-history[part="name-text"] {
 }
 
 nana-history[part="time"] {
-  color: var(--text-muted);
+  color: #265426;
   font-size: 12px;
 }
 

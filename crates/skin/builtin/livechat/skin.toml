@@ -92,7 +92,7 @@ icon = "★"
 badge = true
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
@@ -101,7 +101,7 @@ static_fallback = true
 textures = []
 
 [shaders.compact_print]
-animated = true
+animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 16.0
@@ -119,7 +119,7 @@ static_fallback = true
 textures = []
 
 [shaders.responsive_print]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
@@ -136,6 +136,21 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = []
 
+[shaders.typing]
+active = ["typing"]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "typing.wgsl"
+static_fallback = true
+
+[shaders.frost]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "frost.wgsl"
+static_fallback = true
+
 [design_system.motion]
 entrance = "fade"
 entrance_ms = 140
@@ -149,7 +164,7 @@ surface = "#ffffff"
 surface_alt = "#ffffff"
 surface_subtle = "#e5f5fc"
 text = "#1f2a36"
-text_muted = "#8aa0b4"
+text_muted = "#5a6f83"
 text_on_accent = "#0f1014"
 success = "#157347"
 warning = "#8c4f00"

@@ -618,6 +618,9 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             "night", "rpg", "bubble", "livechat", "terminal", "pixel", "sakura",
         ]
         .contains(&name);
+        // A program for the default size next to the responsive prints. It is
+        // a resting plate everywhere: what moves is a small layer of its own.
+        let default_plate = animated || matches!(name, "parchment" | "ink");
         let static_prints = if name == "echo_glass" {
             0
         } else if skin.shaders.contains_key("single_line_print") {
@@ -627,7 +630,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         };
         assert_eq!(
             skin.shader_programs.len(),
-            usize::from(animated) + static_prints + component_shaders(skin),
+            usize::from(default_plate) + static_prints + component_shaders(skin),
             "{name}"
         );
         if let Some(single_line_print) = skin.shaders.get("single_line_print") {
@@ -638,15 +641,22 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         }
         assert_eq!(
             skin.dialogue_artwork_shaders().contains("artwork"),
-            animated,
+            default_plate,
             "{name}"
         );
-        if animated {
-            assert!(skin.shaders["artwork"].params.is_empty());
-            assert!(skin.shaders["artwork"].textures.len() <= 1);
+        if default_plate {
+            let plate = &skin.shaders["artwork"];
+            assert!(plate.params.is_empty());
+            assert!(plate.textures.len() <= 1);
             assert!(
-                skin.shaders["artwork"].static_fallback,
-                "{name}: animated artwork must bake its own static rest frame"
+                plate.static_fallback && !plate.animated,
+                "{name}: the full plate must rest"
+            );
+        }
+        if animated {
+            assert!(
+                skin.shaders.values().any(|s| s.animated),
+                "{name}: lost its moving layer"
             );
         } else {
             assert!(

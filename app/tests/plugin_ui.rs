@@ -16,6 +16,17 @@ use nanatype_plugins::{
 use nanatype_template::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
+fn wait_for_shaders() {
+    let started = std::time::Instant::now();
+    while nanatype::ui::shader_effects::cache_stats().pending > 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "compiler timed out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn to_scene_value(val: PluginBindingValue) -> BindingValue {
     match val {
         PluginBindingValue::Bool(b) => BindingValue::Bool(b),
@@ -89,7 +100,11 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
     let mut session = common::session()
         .themed(false)
         .mount(320, 180, move || render_scene(input.clone()));
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.set_clear(Some([0.; 4]));
+    // The panel's own program must be up before the picture to compare with.
+    session.screenshot_rgba().unwrap();
+    wait_for_shaders();
     let (_, before) = session.screenshot_rgba().unwrap();
 
     for _ in 0..10 {
@@ -240,7 +255,11 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
     let mut session = common::session()
         .themed(false)
         .mount(320, 180, move || render_scene(input.clone()));
+    session.set_gpu_renderers(nanatype::ui::effects::renderers());
     session.set_clear(Some([0.; 4]));
+    // The panel's own program must be up before the picture to compare with.
+    session.screenshot_rgba().unwrap();
+    wait_for_shaders();
     let (_, before) = session.screenshot_rgba().unwrap();
     let caption = node_id(&mut session, "one").expect("caption");
     let button = node_id(&mut session, "Go one").expect("badge");

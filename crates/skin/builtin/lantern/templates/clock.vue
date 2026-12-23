@@ -53,7 +53,7 @@ defineParams({
     <Col class="clock-stack" gap="0" align="center" justify="start">
       <Text v-if="!param.show_seconds" role="heading" :size="param.time_size" align="center">{{ clock.time }}</Text>
       <Text v-else role="heading" :size="param.time_size" align="center">{{ clock.time_seconds }}</Text>
-      <Text v-if="param.show_date" role="meta" color="text_muted">{{ clock.date }}</Text>
+      <Text v-if="param.show_date" role="meta" color="text">{{ clock.date }}</Text>
       <Text v-if="param.show_session" role="meta" color="text">{{ param.session_label }} {{ clock.session_ms | mm:ss }}</Text>
     </Col>
    </NanaCard>
@@ -83,7 +83,7 @@ defineParams({
 }
 .clock-stack {
   width: fill;
-  height: 150px;
-  padding: 17px 40px 0px 40px;
+  height: 190px;
+  padding: 15px 40px 0px 40px;
 }
 </style>

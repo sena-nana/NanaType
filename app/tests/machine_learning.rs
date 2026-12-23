@@ -394,6 +394,12 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
     });
     session.set_gpu_renderers(sweep::renderers());
     frame(&mut session, ui, 100_000, 0, "clip-initial", CAPTURES);
+    // The plate must not arrive between the two pictures compared below.
+    let started = std::time::Instant::now();
+    while nanatype::ui::shader_effects::cache_stats().pending > 0 {
+        assert!(started.elapsed().as_secs() < 20, "compiler timed out");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let before = frame(&mut session, ui, 100_400, 400, "clip-before", CAPTURES);
     core.handle(
         Cmd::DraftChanged(nanatype_model::Document::plain("11211")),

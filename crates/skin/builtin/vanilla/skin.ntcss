@@ -16,6 +16,7 @@ nana-frame[part="surface"] {
   border-width: 0px 0px 0px 5px;
   border-radius: 0px;
   box-shadow: inset 0px 0px 0px 0.6px color-mix(in srgb, var(--border) 22%, transparent), 0px 2px 8px 0px #24201b1a;
+  -nt-shader: effect("paper") fill;
 }
 
 nana-frame[part="content"] {
@@ -30,6 +31,7 @@ nana-panel[part="surface"] {
   border-width: 0px 0px 0px 5px;
   border-radius: 0px;
   box-shadow: inset 0px 0px 0px 0.6px color-mix(in srgb, var(--border) 22%, transparent), 0px 2px 8px 0px #24201b1a;
+  -nt-shader: effect("paper") fill;
 }
 
 nana-panel[part="title"] {
@@ -142,6 +144,7 @@ nana-alert[part="surface"] {
   border-width: 0px 0px 0px 5px;
   border-radius: 0px;
   box-shadow: inset 0px 0px 0px 0.6px color-mix(in srgb, var(--border) 22%, transparent), 0px 2px 8px 0px #24201b1a;
+  -nt-shader: effect("paper") fill;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -397,6 +400,10 @@ nana-dialogue[part="continue"] {
   -nt-motion: pulse 1000ms;
 }
 
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("responsive_print") artwork;
+}
+
 nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(46px 29px), size(24px 2px), color(var(--accent)), radius(0px), when(speaker));
 }
@@ -408,6 +415,7 @@ nana-history[part="bubble"] {
   border-radius: 0px 2px 2px 0px;
   box-shadow: 0px 2px 8px 0px #24201b14, inset 4px 0px 0px 0px var(--border);
   padding: 8px 12px;
+  -nt-shader: effect("paper") fill;
 }
 
 nana-history[data-source="typewriter"][part="bubble"],
@@ -461,6 +469,7 @@ nana-history[part="event-icon"] {
 nana-history[data-event="member"][part="bubble"] {
   background-color: var(--border);
   box-shadow: inset 4px 0px 0px 0px #c9a86a;
+  -nt-shader: none;
 }
 
 nana-history[data-event="member"][part="event-badge"] {

@@ -117,6 +117,11 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
     assert!(shader_effects::enabled(*ui));
     assert_ne!(frame(1000), frame(3000), "the program should play");
     assert_eq!(shader_effects::cache_stats().frozen, 0);
+    assert_eq!(
+        shader_effects::kept_versions(),
+        [None, None],
+        "a moving picture is new"
+    );
 
     // Motion off: one rest frame per material, reused at any time.
     ui.chrome
@@ -127,7 +132,14 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
     assert_eq!(shader_effects::cache_stats().frozen, 2);
     let compiled = shader_effects::cache_stats().compilations;
     assert_eq!(frame(5000), rest, "a rest frame must not change");
+    let kept = shader_effects::kept_versions();
+    assert!(kept.iter().all(Option::is_some), "a rest frame can be kept");
     assert_eq!(frame(9000), rest);
+    assert_eq!(
+        shader_effects::kept_versions(),
+        kept,
+        "nothing changed, nothing to paint"
+    );
     let stats = shader_effects::cache_stats();
     assert_eq!((stats.frozen, stats.compilations), (2, compiled));
     assert!(

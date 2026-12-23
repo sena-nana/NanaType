@@ -1,101 +1,109 @@
-// Original procedural print artwork. All dimensions are logical pixels.
-// Declared ornament texture; no user loops, persistent state or per-frame randomness.
-fn aa(d: f32) -> f32 { return 1. - smoothstep(-0.65, 0.65, d); }
-fn line(d: f32, w: f32) -> f32 { return aa(abs(d) - w); }
-fn disc(p: vec2<f32>, r: f32) -> f32 { return aa(length(p) - r); }
-fn ring(p: vec2<f32>, r: f32, w: f32) -> f32 { return line(length(p) - r, w); }
+// SODA LABEL: a waxed paper label, cut on the diagonal at the right, on a mint
+// halftone can with cold drops on its wall; a slice of citrus bleeds off the
+// top-right corner with the light behind it. The bubbles under the slice are
+// their own small program (fizz.wgsl); nothing here depends on time.
+// Logical pixels throughout; linear, straight alpha out.
+const MINT_DEEP = vec3(.076, .374, .254);
+const SHADE = vec3(.020, .130, .094);
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
+}
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p); let f = p - i; let u = f*f*(3. - 2.*f);
+    return mix(mix(hash(i), hash(i + vec2(1.,0.)), u.x),
+        mix(hash(i + vec2(0.,1.)), hash(i + vec2(1.,1.)), u.x), u.y);
+}
 fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - b + r;
-    return length(max(q, vec2(0.))) + min(max(q.x,q.y),0.) - r;
+    return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
 }
-fn ink(r: f32, g: f32, b: f32) -> vec3<f32> { return pow(vec3(r,g,b)/255., vec3(2.2)); }
-fn grain(p: vec2<f32>) -> f32 { return fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453); }
-fn rotate(p: vec2<f32>, a: f32) -> vec2<f32> {
-    return vec2(cos(a)*p.x-sin(a)*p.y, sin(a)*p.x+cos(a)*p.y);
-}
-// SODA LABEL: a cream wrapper label, cut on the diagonal at the right, over a
-// mint halftone can; a lemon slice bleeds off the top-right corner.
-// One immutable, declared PNG: SVG master lives beside this program.
-fn decal(p:vec2<f32>, origin:vec2<f32>, extent:vec2<f32>) -> vec4<f32> {
-    let uv=(p-origin)/extent;
-    if(any(uv<vec2(0.)) || any(uv>vec2(1.))) { return vec4(0.); }
-    return sample0(uv);
-}
-fn over(d: vec4<f32>, c: vec3<f32>, k: f32) -> vec4<f32> {
-    let a = k + d.a*(1.-k);
-    return vec4((c*k + d.rgb*d.a*(1.-k))/max(a, 1e-4), a);
-}
-// Halftone on a 30-degree screen; `r` is the dot radius.
+// Halftone on a 30-degree screen.
 fn dots(p: vec2<f32>, cell: f32, r: f32) -> f32 {
-    let q = rotate(p, .5236);
-    return disc(fract(q/cell)*cell-vec2(cell*.5), r);
+    let q = vec2(.8660*p.x - .5*p.y, .5*p.x + .8660*p.y)/cell;
+    return aa(length(fract(q) - .5)*cell - r);
 }
-fn fizz(p:vec2<f32>, s:vec2<f32>, phase:f32, x:f32, r:f32, wobble:f32) -> vec2<f32> {
-    let q=fract(phase);
-    let v=p-vec2(s.x-x+wobble*sin(phase*6.283185), s.y+10.-q*(s.y+20.));
-    let fade=smoothstep(22.,46.,p.y)*(1.-smoothstep(s.y-30.,s.y-12.,p.y));
-    return vec2(disc(v,r)*.25, ring(v,r,.75)*.85)*fade;
-}
-// Compact plate: same label and halftone, no fruit; portrait cuts the bottom.
-fn responsive_print(i: EffectInput) -> vec4<f32> {
-    let p=i.uv*i.size; let s=i.size; let compact=i.params0.z > .5;
-    let single=i.params0.w > .5;
-    let k=clamp(min(s.x,s.y)/160.,.6,1.);
-    let can=rect(p-s*.5, s*.5-vec2(select(4.*k, 3., single)), select(10.*k, 9., single));
-    let mint=ink(124.,196.,174.);
-    var c=vec4(mint, aa(can));
-    c=vec4(mix(c.rgb, ink(79.,164.,138.), dots(p,7.,1.4)*.45), c.a);
-    let box=rect(p-s*.5, s*.5-vec2(select(10.*k, 6., single)), select(4.*k, 5., single));
-    // Landscape: the right edge is cut on the diagonal. Portrait: the bottom
-    // edge is, leaving a strip of can for the fruit decoration.
-    let n=select(vec2(0.2425,.9701), vec2(.9701,.2425), compact);
-    let cut_x=select(s.x-24.*k, s.x-15., single);
-    let cut_at=select(vec2(0., s.y-min(150.,s.y*.3)), vec2(cut_x, 0.), compact);
-    let cut=dot(p-cut_at, n);
-    c=vec4(mix(c.rgb, ink(255.,201.,60.), aa(max(box, cut-6.*k))*step(0.,cut)), c.a);
-    c=vec4(mix(c.rgb, ink(255.,246.,214.), aa(max(box, cut))), c.a);
-    return vec4(c.rgb*(.99+.015*grain(p)), c.a);
+// Condensation: each cell may hold one drop. It darkens where the light goes
+// in, brightens where it comes out, and throws a small shadow.
+fn drops(c: vec3<f32>, p: vec2<f32>, cell: f32, amount: f32) -> vec3<f32> {
+    let k = floor(p/cell); let h = hash(k + 5.); let g = fract(h*37.);
+    let r = cell*mix(.09, .30, g*g);
+    let v = p - (k + .5 + vec2(h - .5, g - .5)*.36)*cell; let l = length(v);
+    let on = step(1. - amount, fract(h*91.));
+    let side = dot(v, vec2(.51, .86))/r;
+    var o = c*(1. - .30*on*(1. - smoothstep(-1., 2., length(v - vec2(.9, 1.5)) - r)));
+    let body = c*(.80 + .20*side) + vec3(.35, .42, .36)*smoothstep(.15, 1.1, side);
+    o = mix(o, body, aa(l - r)*on);
+    return mix(o, vec3(1.), (1. - smoothstep(-.2, .9, length(v + r*vec2(.36, .46)) - r*.16))*on*.9);
 }
 fn effect(i: EffectInput) -> vec4<f32> {
-    if(i.params0.y > .5 || i.params0.z > .5) { return responsive_print(i); }
-    let p=i.uv*i.size; let s=i.size;
+    let p = i.uv*i.size; let s = i.size; let sun = i.accent.rgb;
     // The can sits 14px down, leaving headroom for the tilted sticker.
-    let mid=vec2(s.x*.5, (14.+s.y-6.)*.5);
-    let hb=vec2(s.x*.5-6., (s.y-20.)*.5);
-    let can=rect(p-mid, hb, 14.);
-    let inside=aa(can);
-    let mint=ink(124.,196.,174.);
-    var c=vec4(0.);
-    c=over(c, ink(47.,110.,92.), .25*(1.-smoothstep(-3.,10.,rect(p-mid-vec2(0.,4.), hb, 14.))));
-    c=over(c, mint, inside);
-    let fade=mix(mix(.15,.35,clamp(p.x/s.x/.7,0.,1.)), .75, clamp((p.x/s.x-.7)/.3,0.,1.));
-    c=vec4(mix(c.rgb, ink(79.,164.,138.), dots(p,9.,1.9)*fade), c.a);
-    // The cream label, cut on a fixed diagonal measured from the right edge.
-    let n=vec2(.9207,.3903);
-    let cut=dot(p-vec2(s.x-148.,28.), n);
-    let lmid=vec2(s.x*.5, (28.+s.y-18.)*.5);
-    let lhb=vec2(s.x*.5-22., (s.y-46.)*.5);
-    let label=max(rect(p-lmid, lhb, 8.), cut);
-    let shade=max(rect(p-lmid-vec2(2.,3.), lhb, 8.), cut-2.*n.x-3.*n.y);
-    c=vec4(mix(c.rgb, ink(47.,110.,92.), .3*(1.-smoothstep(-2.,3.,shade))*inside), c.a);
-    let band=aa(max(rect(p-lmid, lhb+vec2(40.,0.), 0.), cut-11.))*step(0.,cut);
-    c=vec4(mix(c.rgb, ink(255.,201.,60.), band), c.a);
-    let paper=mix(ink(255.,249.,228.), ink(255.,246.,214.), clamp((p.y-28.)/(s.y-46.),0.,1.));
-    c=vec4(mix(c.rgb, paper*(.99+.015*grain(p)), aa(label)), c.a);
-    let key=max(rect(p-lmid, lhb-vec2(6.), 6.), cut+9.);
-    c=vec4(mix(c.rgb, mint, line(key,.75)*.7), c.a);
-    // Carbonation rises in the can, right of the cut, behind the fruit.
-    // It never reaches the label, so the reading area stays still.
-    let t=i.phase;
-    let b=fizz(p,s,t,114.,7.,1.6)+fizz(p,s,t+.37,84.,4.5,1.1)+fizz(p,s,t+.71,56.,3.,1.4);
-    let can_only=smoothstep(14.,18.,cut)*aa(can+3.);
-    c=vec4(mix(c.rgb, vec3(1.), clamp(b.x+b.y,0.,1.)*can_only), c.a);
-    // The lemon slice: rotated 200 degrees, scaled 1.2, bled off the corner.
-    let q=rotate(p-vec2(s.x-38.,34.), -3.4907)/1.2+vec2(128.,181.);
-    let fruit=decal(q, vec2(0.), vec2(256.,320.));
-    let qs=rotate(p-vec2(s.x-36.5,37.), -3.4907)/1.2+vec2(128.,181.);
-    let drop=decal(qs, vec2(0.), vec2(256.,320.)).a;
-    c=vec4(mix(c.rgb, ink(74.,55.,32.), .3*drop*inside), c.a);
-    c=vec4(mix(c.rgb, fruit.rgb, fruit.a*inside), c.a);
-    return c;
+    let mid = vec2(s.x*.5, s.y*.5 + 4.); let hb = vec2(s.x*.5 - 6., s.y*.5 - 10.);
+    let can = rect(p - mid, hb, 14.);
+    let k = p/s;
+    // Printed metal: a soft band of light along the top, halftone in the ink.
+    var c = i.border.rgb*(1.10 - .26*k.y);
+    c = mix(c, MINT_DEEP, dots(p, 9., 1.9)*mix(.22, .62, smoothstep(.1, 1., k.x)));
+    // The label: cut on a fixed diagonal measured from the right edge.
+    let cut = dot(p - vec2(s.x - 148., 28.), vec2(.9207, .3903));
+    let lmid = vec2(s.x*.5, s.y*.5 + 5.); let lhb = vec2(s.x*.5 - 22., s.y*.5 - 23.);
+    let label = max(rect(p - lmid, lhb, 8.), cut);
+    // Everything wet stays on the can, right of the cut.
+    if (cut > 8.) {
+        c += vec3(.20, .16, .03)*max(0., 1. - length(p - vec2(s.x - 38., 34.))/230.);
+        c = drops(c, p, 23., .42);
+        c = drops(c, p + 7., 11., .30);
+    }
+    c *= 1. - .34*(1. - smoothstep(-2., 6., max(rect(p - lmid - vec2(1.5, 3.), lhb, 8.), cut - 14.)));
+    // Yellow tape along the cut, folded over the edge of the label.
+    let band = aa(max(abs(p.y - lmid.y) - lhb.y, cut - 11.))*step(0., cut);
+    let fold = (cut - 5.5)/5.5;
+    c = mix(c, sun*(.93 + .12*(1. - fold*fold)) + vec3(.16, .16, .10)*(1. - smoothstep(.1, .5, abs(fold + .35))), band);
+    // Waxed paper: slow creases, a printed stripe you only notice up close, and
+    // two broad reflections leaning with the cut.
+    let lean = p.x + p.y*.424;
+    let crease = noise(vec2(lean*.012, p.y*.016)) - .5;
+    var paper = mix(vec3(1., .950, .780), i.base.rgb, clamp(k.y*1.1, 0., 1.));
+    paper *= 1. + .030*crease + .012*(hash(floor(p*1.5)) - .5);
+    paper *= 1. - .016*smoothstep(-.35, .35, abs(fract(lean/34.) - .5)*4. - 1.);
+    let gx = lean/s.x;
+    let gloss = (1. - smoothstep(.0, .055, abs(gx - .205))) + .6*(1. - smoothstep(.0, .018, abs(gx - .285)));
+    paper = mix(paper, vec3(1., .995, .96), gloss*.34);
+    // The sheet lifts a little at its rim: a lit edge above, a dim one below.
+    let rim = smoothstep(-5., 0., label);
+    paper *= 1. - rim*rim*.10*smoothstep(.2, .9, k.y);
+    paper = mix(paper, vec3(1.), (1. - smoothstep(.2, 1.1, abs(label + 1.)))*.8);
+    let key = max(rect(p - lmid, lhb - 6., 6.), cut + 9.);
+    paper = mix(paper, i.border.rgb, (1. - smoothstep(.25, 1.25, abs(key)))*.72);
+    c = mix(c, paper, aa(label));
+    // The slice, turned 200 degrees and bled off the corner; its shadow is soft.
+    let v = p - vec2(s.x - 38., 34.); let r = length(v);
+    c = mix(c, SHADE, .42*(1. - smoothstep(-6., 9., length(v - vec2(2., 5.)) - 118.)));
+    let t = vec2(-.9397*v.x - .3420*v.y, .3420*v.x - .9397*v.y)/1.2;
+    let uv = (t + vec2(128., 181.))/vec2(256., 320.);
+    let leaf = sample0(uv + vec2(.010, .0125)).a;
+    c = mix(c, SHADE, .40*leaf*step(117., r));
+    let fruit = sample0(uv);
+    // Light comes through the flesh, so it is warmest away from the core; the
+    // leaf only catches it from above.
+    let flesh = 1. - smoothstep(99., 101., r);
+    let ring = smoothstep(16., 88., r);
+    var f = fruit.rgb*mix(vec3(.98), mix(vec3(1.18, 1.16, 1.10), vec3(1.10, .92, .62), ring), flesh);
+    f += vec3(.30, .11, .008)*flesh*ring*(1. - fruit.b)*(.55 + .45*dot(v, vec2(-.51, .86))/100.);
+    // Wet film over the cut face.
+    let film = length((v + vec2(46., -34.))/vec2(1., .62)) - 40.;
+    f = mix(f, vec3(1., .97, .86), flesh*.20*(1. - smoothstep(-26., 4., film))*(.4 + .6*noise(p*vec2(.05, .11))));
+    f += vec3(.55, .40, .16)*(1. - smoothstep(.4, 2.6, abs(r - 115.)))*max(0., dot(v, vec2(-.80, .60))/118.)*.5;
+    c = mix(c, f, fruit.a);
+    // Rolled edge of the can.
+    let up = dot(vec2(clamp((p.x - mid.x)/hb.x, -1., 1.), clamp((p.y - mid.y)/hb.y, -1., 1.)), vec2(-.4, -.7));
+    let roll = 1. - smoothstep(.6, 3.2, abs(can + 1.8));
+    c = mix(c, select(SHADE, vec3(1.), up > 0.), roll*min(abs(up), .7)*.5);
+    let alpha = aa(can);
+    let sh = .30*(1. - smoothstep(-4., 6., rect(p - mid - vec2(0., 3.), hb, 14.)));
+    let total = alpha + (1. - alpha)*sh;
+    return vec4(mix(SHADE*.6, c, alpha/max(total, 1e-4)), total);
 }

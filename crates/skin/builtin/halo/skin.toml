@@ -83,7 +83,7 @@ badge = true
 [shaders.compact_print]
 animated = false
 intensity = 1.0
-params = [2.0]
+params = [30.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
@@ -92,16 +92,7 @@ textures = []
 [shaders.minimal_print]
 animated = false
 intensity = 1.0
-params = [2.0, 1.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = []
-
-[shaders.responsive_print]
-animated = false
-intensity = 1.0
-params = [1.0]
+params = [30.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
@@ -110,11 +101,28 @@ textures = []
 [shaders.single_line_print]
 animated = false
 intensity = 1.0
-params = [3.0]
+params = [30.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = []
+
+[shaders.responsive_print]
+animated = false
+intensity = 1.0
+params = [30.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+textures = []
+
+[shaders.glaze]
+animated = false
+intensity = 1.0
+params = [14.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
 
 [design_system.motion]
 entrance = "fade"

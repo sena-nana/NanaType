@@ -122,6 +122,30 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = []
 
+[shaders.panel]
+animated = false
+intensity = 1.0
+params = [0.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+textures = []
+
+[shaders.alert_tone]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "tone.wgsl"
+static_fallback = true
+
+[shaders.tone]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "tone.wgsl"
+static_fallback = true
+
 [mention]
 fill = "#ededed"
 scale = 0.72

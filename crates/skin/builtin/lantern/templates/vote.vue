@@ -69,11 +69,8 @@ defineParams({
       </NanaCard>
     </template>
     <Row v-if="chat.vote.open" class="full-w" justify="center">
-      <NanaCard variant="bare" class="piece">
-        <NanaCard variant="lintel" class="back" />
-        <Col class="full-w vote-hint" gap="4">
-          <Text role="caption" color="text_muted" max-lines="1">{{ param.hint }}</Text>
-        </Col>
+      <NanaCard variant="notice" class="vote-hint">
+        <Text role="caption" color="text" max-lines="1" ellipsis>{{ param.hint }}</Text>
       </NanaCard>
     </Row>
   </Col>
@@ -114,6 +111,6 @@ defineParams({
   padding: 10px 28px 13px 28px;
 }
 .vote-hint {
-  padding: 13px 26px 8px 26px;
+  padding: 7px 22px 8px 22px;
 }
 </style>

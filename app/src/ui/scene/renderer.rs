@@ -4415,6 +4415,7 @@ const state = reactive({ count: 0, label: "Ready" });
             .mount_view_root(id, move || render_scene(input.clone()))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 320, 120).unwrap();
+        session.set_gpu_renderers(crate::ui::effects::renderers());
         session.screenshot_rgba().unwrap();
 
         // Mutating `state.count` must only invalidate `count`, never `label`.

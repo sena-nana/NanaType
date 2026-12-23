@@ -286,6 +286,15 @@ fn rendered_history_with_css(
     css: &'static str,
     budget: ShaderBudget,
 ) -> Vec<u8> {
+    rendered_history_with_line(rows, css, budget, true)
+}
+
+fn rendered_history_with_line(
+    rows: Arc<Vec<Arc<HistoryRow>>>,
+    css: &'static str,
+    budget: ShaderBudget,
+    line: bool,
+) -> Vec<u8> {
     let skin = shader_skin_with_css(budget, css);
     let ui = Ui::new(
         Arc::new(Settings::default()),
@@ -294,7 +303,7 @@ fn rendered_history_with_css(
     );
     ui.display
         .display
-        .update(|view| Arc::make_mut(view).empty = false);
+        .update(|view| Arc::make_mut(view).empty = !line);
     ui.history.rows_raw.set(rows);
     let id = DocumentId::new(1).unwrap();
     let mut document = RuntimeDocument::new(id);
@@ -658,6 +667,20 @@ fn component_shaders_draw_while_no_line_shows() {
             1,
             ShaderBudget::default(),
             KIT_STYLE,
+            false
+        )));
+    });
+}
+
+/// The message log stays up between lines, and so do its shaders.
+#[test]
+fn history_shaders_draw_while_no_line_shows() {
+    let _guard = budget_test_guard();
+    clock::capture_at(3_000, || {
+        assert!(has_opaque_red(&rendered_history_with_line(
+            rows(1),
+            STYLE,
+            ShaderBudget::default(),
             false
         )));
     });

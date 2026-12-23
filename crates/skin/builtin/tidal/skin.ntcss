@@ -305,6 +305,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   -nt-shader: effect("single_line_print") artwork;
 }
 
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: none;
+}
+
 @media (max-width: 600px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
     padding: 50px 18px 14px;
@@ -326,6 +330,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_compact") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
   }
 }
 
@@ -351,6 +359,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_compact") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
   }
 }
 
@@ -425,6 +437,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_compact") artwork;
   }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
 }
 
 nana-dialogue[part="body"] {
@@ -470,6 +486,24 @@ nana-dialogue[part="decor"] {
   -nt-shader: effect("artwork") artwork;
 }
 
+/* The one moving part. Its place is fixed by medusa.wgsl; only the depth it
+   hangs to follows the window. */
+nana-dialogue[data-layer="above"][part="decor"] {
+  -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 196px));
+}
+
+@media (max-height: 268px) and (orientation: landscape) {
+  nana-dialogue[data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 150px));
+  }
+}
+
+@media (max-height: 222px) and (orientation: landscape) {
+  nana-dialogue[data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 96px));
+  }
+}
+
 nana-history[part="panel"] {
   background-color: #072630f5;
   border-color: var(--border);
@@ -477,6 +511,7 @@ nana-history[part="panel"] {
   border-radius: 20px;
   box-shadow: inset 0px 0px 0px 4px #eef9f626;
   margin: 8px;
+  -nt-shader: effect("deep") fill;
 }
 
 nana-history[part="list"] {
@@ -484,8 +519,8 @@ nana-history[part="list"] {
 }
 
 nana-history[part="bubble"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(160deg, #1d5560 0%, #12434e 40%, var(--surface-alt) 100%);
+  background-color: #0f3a45b8;
+  background-image: linear-gradient(160deg, #1d5560cc 0%, #0f3a45b8 45%, #0a2c37c4 100%);
   border-color: #eef9f690;
   border-width: 1px;
   border-radius: 16px;
@@ -592,5 +627,5 @@ nana-history[data-layer="above"][part="decor"] {
 }
 
 nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-10px 0px), size(22% 88%), radius(0px), opacity(0.14));
+  -nt-decor: decor(image("ornament.png"), layer(below), anchor(top-right), offset(-46px 12px), size(40px 49px), radius(0px), opacity(0.7));
 }

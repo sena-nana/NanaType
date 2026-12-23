@@ -38,7 +38,7 @@ defineParams({
       <Col class="full-w todo-head" gap="4">
         <Row class="full-w" gap="10" align="center">
           <Text class="grow" role="heading" max-lines="1" ellipsis>{{ param.title }}</Text>
-          <Text v-if="param.show_progress" role="heading" color="text_muted">{{ stream.todo_done | int }}/{{ stream.todo_count | int }}</Text>
+          <Text v-if="param.show_progress" role="heading" color="text">{{ stream.todo_done | int }}/{{ stream.todo_count | int }}</Text>
         </Row>
         <NanaProgress v-if="param.show_progress" class="full-w" variant="inlay" :value="stream.todo_progress" thickness="4" />
       </Col>
@@ -55,7 +55,7 @@ defineParams({
           <NanaCard variant="slip" class="back" />
           <Col class="full-w todo-slip" gap="4">
             <Row class="full-w" gap="10" align="center">
-              <Text class="todo-mark" role="body" size="15" color="text_muted" align="center">○</Text>
+              <Text class="todo-mark" role="body" size="15" color="text" align="center">○</Text>
               <Text class="grow" role="body" size="15" max-lines="2" ellipsis>{{ todo.text }}</Text>
             </Row>
           </Col>
@@ -65,7 +65,7 @@ defineParams({
           <Col class="full-w todo-slip" gap="4">
             <Row class="full-w" gap="10" align="center">
               <Text class="todo-mark" role="body" size="15" align="center">✓</Text>
-              <Text class="grow" role="body" size="15" color="text_muted" max-lines="2" ellipsis>{{ todo.text }}</Text>
+              <Text class="grow todo-done" role="body" size="15" color="text" max-lines="2" ellipsis>{{ todo.text }}</Text>
             </Row>
           </Col>
         </NanaCard>
@@ -103,6 +103,9 @@ defineParams({
 }
 .todo-slip {
   padding: 6px 54px 8px 54px;
+}
+.todo-done {
+  opacity: 0.8;
 }
 .todo-mark {
   min-width: 18px;

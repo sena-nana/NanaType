@@ -86,9 +86,9 @@ badge = true
 
 [materials]
 dissolve = { params = [], source = "dissolve.wgsl", textures = [] }
-letter = { params = [0.0, 1.0], source = "paper.wgsl", textures = [] }
-paper = { params = [1.0, 1.0], source = "paper.wgsl", textures = [] }
-sheet = { params = [0.0, 0.0], source = "paper.wgsl", textures = [] }
+letter = { params = [0.0, 1.0], source = "letter.wgsl", textures = [] }
+paper = { params = [1.0, 1.0], source = "letter.wgsl", textures = [] }
+sheet = { params = [0.0, 0.0], source = "letter.wgsl", textures = [] }
 
 [materials.write]
 params = []

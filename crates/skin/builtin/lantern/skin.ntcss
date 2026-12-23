@@ -17,7 +17,7 @@ nana-frame[part="surface"] {
   border-width: 1px;
   border-radius: 3px;
   box-shadow: inset 0px 0px 0px 5.5px #8f2524, 0px 2px 6px 0px #00000059;
-  -nt-shader: effect("rim") fill;
+  -nt-shader: effect("lacquer") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5.5px 5.5px 5.5px 5.5px), radius(0px), border(var(--border) 0.8px solid));
   padding: 14px 18px;
 }
@@ -39,7 +39,7 @@ nana-panel[part="surface"] {
   border-width: 1px;
   border-radius: 3px;
   box-shadow: inset 0px 0px 0px 5.5px #8f2524, 0px 2px 6px 0px #00000059;
-  -nt-shader: effect("rim") fill;
+  -nt-shader: effect("lacquer") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5.5px 5.5px 5.5px 5.5px), radius(0px), border(var(--border) 0.8px solid));
   padding: 14px 18px;
 }
@@ -167,7 +167,7 @@ nana-alert[part="surface"] {
   border-width: 1px;
   border-radius: 3px;
   box-shadow: inset 0px 0px 0px 5.5px #8f2524, 0px 2px 6px 0px #00000059;
-  -nt-shader: effect("rim") fill;
+  -nt-shader: effect("lacquer") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(5.5px 5.5px 5.5px 5.5px), radius(0px), border(var(--border) 0.8px solid));
   -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-14px 0px), size(24% 92%), radius(0px), opacity(0.9));
 }
@@ -269,7 +269,7 @@ nana-card[data-variant="globe"][part="surface"] {
 }
 
 nana-card[data-variant="fan"][part="surface"] {
-  -nt-shader: effect("fan") overlay;
+  -nt-frame: nine-slice("props/fan.png", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
 }
 
 nana-card[data-variant="book"][part="surface"] {
@@ -332,6 +332,16 @@ nana-badge[data-variant="coin"][part="surface"] {
 nana-badge[data-variant="coin"][part="label"] {
   color: #4e1512;
   font-weight: 700;
+}
+
+nana-card[data-variant="notice"][part="surface"] {
+  background-color: var(--surface);
+  background-image: linear-gradient(180deg, #3a1f16 0%, #24140f 45%, #180c09 100%);
+  border-color: var(--border);
+  border-width: 1px;
+  border-radius: 2px;
+  box-shadow: inset 0px 0px 0px 2.5px #8f2524, 0px 2px 5px 0px #00000059;
+  padding: 0px;
 }
 
 nana-card[data-variant="label"][part="surface"] {
@@ -411,7 +421,11 @@ nana-dialogue[data-single-line="true"][part="continue"] {
 }
 
 nana-dialogue[data-single-line="true"][part="decor"] {
-  -nt-shader: effect("single_line_print") artwork;
+  -nt-shader: effect("responsive_compact") artwork;
+}
+
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: none;
 }
 
 @media (max-width: 600px) and (orientation: landscape) {
@@ -511,6 +525,10 @@ nana-dialogue[data-single-line="true"][part="decor"] {
   nana-dialogue[data-single-line="false"][part="decor"] {
     -nt-shader: effect("responsive_compact") artwork;
   }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: none;
+  }
 }
 
 nana-dialogue[part="body"] {
@@ -557,6 +575,20 @@ nana-dialogue[part="decor"] {
   -nt-shader: effect("artwork") artwork;
 }
 
+/* The only moving parts, tied to the pole that artwork.wgsl draws. */
+nana-dialogue[data-layer="above"][part="decor"] {
+  -nt-decor: decor(shader(effect("lamp")), anchor(top-right), offset(-144px 9px), size(48px 90px));
+  -nt-decor: decor(shader(effect("lamp")), anchor(top-right), offset(-36px 9px), size(96px 180px));
+}
+
+/* Lower windows leave less room under the pole. */
+@media (max-height: 236px) and (orientation: landscape) {
+  nana-dialogue[data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("lamp")), anchor(top-right), offset(-150px 9px), size(36px 68px));
+    -nt-decor: decor(shader(effect("lamp")), anchor(top-right), offset(-54px 9px), size(60px 113px));
+  }
+}
+
 nana-history[part="panel"] {
   background-color: #1a0f0efa;
   border-color: var(--accent);
@@ -564,6 +596,7 @@ nana-history[part="panel"] {
   border-radius: 3px;
   box-shadow: inset 0px 0px 0px 4px var(--border), inset 0px 0px 0px 2.5px #1a0f0e;
   margin: 8px;
+  -nt-shader: effect("hall") fill;
 }
 
 nana-history[part="list"] {
@@ -571,11 +604,12 @@ nana-history[part="list"] {
 }
 
 nana-history[part="bubble"] {
-  background-color: var(--surface-alt);
+  background-color: #24140fb8;
+  background-image: linear-gradient(170deg, #3a2016c4 0%, #24140fb8 45%, #170b08c4 100%);
   border-color: color-mix(in srgb, var(--border) 44%, transparent);
   border-width: 1px;
   border-radius: 2px;
-  box-shadow: inset 3px 0px 0px 0px var(--accent);
+  box-shadow: inset 3px 0px 0px 0px var(--accent), inset 0px 1px 0px 0px #ffd9a01f;
   padding: 8px 12px;
 }
 
@@ -669,5 +703,5 @@ nana-history[data-layer="above"][part="decor"] {
 }
 
 nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(right), offset(-10px 0px), size(20% 86%), radius(0px), opacity(0.2));
+  -nt-decor: decor(image("ornament.png"), layer(below), anchor(top-right), offset(-46px 6px), size(44px 55px), radius(0px));
 }

@@ -84,7 +84,7 @@ icon = "★"
 badge = true
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = []
 period_s = 16.0
@@ -111,7 +111,7 @@ static_fallback = true
 textures = []
 
 [shaders.responsive_print]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
@@ -127,6 +127,21 @@ period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = []
+
+[shaders.heart]
+active = ["line:0.6"]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "heart.wgsl"
+static_fallback = true
+
+[shaders.gel]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "gel.wgsl"
+static_fallback = true
 
 [mention]
 fill = "#ffd6e6"

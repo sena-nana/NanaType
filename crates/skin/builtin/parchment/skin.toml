@@ -83,12 +83,21 @@ layout = "notice"
 icon = "★"
 badge = true
 
+[shaders.artwork]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "vellum.wgsl"
+static_fallback = true
+textures = ["ornament.png"]
+
 [shaders.compact_print]
 animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "vellum.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
@@ -97,7 +106,7 @@ animated = false
 intensity = 1.0
 params = [2.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "vellum.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
@@ -106,7 +115,7 @@ animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "vellum.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
@@ -115,7 +124,7 @@ animated = false
 intensity = 1.0
 params = [3.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "vellum.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
@@ -250,4 +259,20 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "engrave.wgsl"
+static_fallback = true
+
+[shaders.hide]
+animated = false
+intensity = 1.0
+params = [9.0]
+period_s = 16.0
+source = "hide.wgsl"
+static_fallback = true
+
+[shaders.page]
+animated = false
+intensity = 1.0
+params = [20.0]
+period_s = 16.0
+source = "hide.wgsl"
 static_fallback = true

@@ -104,12 +104,12 @@ badge = true
 erase = { params = [], source = "erase.wgsl", textures = [] }
 paper = { params = [], source = "paper.wgsl", textures = [] }
 pencil = { params = [], source = "pencil.wgsl", textures = [] }
-responsive_paper = { params = [1.0], source = "paper.wgsl", textures = [] }
+responsive_paper = { params = [], source = "torn.wgsl", textures = [] }
 write = { params = [], source = "write.wgsl", textures = [] }
 
 [materials.bubble]
-params = [1.0]
-source = "paper.wgsl"
+params = []
+source = "torn.wgsl"
 textures = []
 
 [shaders.paper_compact]
@@ -117,7 +117,7 @@ animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 8.0
-source = "paper-background.wgsl"
+source = "drawing.wgsl"
 static_fallback = true
 textures = []
 
@@ -126,7 +126,7 @@ animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 8.0
-source = "paper-background.wgsl"
+source = "drawing.wgsl"
 static_fallback = true
 textures = []
 
@@ -135,7 +135,7 @@ animated = false
 intensity = 1.0
 params = []
 period_s = 8.0
-source = "paper-background.wgsl"
+source = "drawing.wgsl"
 static_fallback = true
 textures = []
 
@@ -151,8 +151,8 @@ border = "#c29477"
 surface = "#fffbef"
 surface_alt = "#fffbef"
 surface_subtle = "#f6eadd"
-text = "#51413a"
-text_muted = "#8b8070"
+text = "#34251e"
+text_muted = "#675a4c"
 text_on_accent = "#0f1014"
 success = "#157347"
 warning = "#8c4f00"
@@ -324,7 +324,7 @@ padding = [0.0, 0.0, 0.0, 0.0]
 radius = 999.0
 
 [design_system.typography.caption]
-color = "#6e6058"
+color = "#54463d"
 font = "body"
 letter_spacing = 0.0
 line_height = 1.35
@@ -332,7 +332,7 @@ opacity = 0.8
 size = 16.12
 
 [design_system.typography.meta]
-color = "#8b8070"
+color = "#675a4c"
 font = "accent"
 letter_spacing = 0.0
 line_height = 1.25
@@ -341,7 +341,7 @@ size = 11.0
 
 [design_system.typography.body]
 align = "start"
-color = "#51413a"
+color = "#34251e"
 font = "body"
 letter_spacing = 0.0
 line_height = 1.45
@@ -351,7 +351,7 @@ size = 26.0
 
 [design_system.typography.heading]
 align = "start"
-color = "#a65b49"
+color = "#934735"
 font = "name"
 letter_spacing = 0.0
 line_height = 1.3
@@ -370,6 +370,14 @@ static_fallback = true
 animated = false
 intensity = 1.0
 params = [1.0]
+period_s = 16.0
+source = "wax.wgsl"
+static_fallback = true
+
+[shaders.wax_page]
+animated = false
+intensity = 1.0
+params = [0.0, 24.0]
 period_s = 16.0
 source = "wax.wgsl"
 static_fallback = true

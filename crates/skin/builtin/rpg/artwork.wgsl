@@ -1,47 +1,53 @@
-// Original NanaType plate: stationary reading field and silhouette.
-// Animate the skin's own objects, never a generic edge sweep or the text.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// RPG: the message window, drawn on the font's own 2px grid. A stepped corner,
+// a silver moulding lit from the upper left, and enamel shaded in flat steps
+// joined by an ordered dither. Static: the page crystal is crystal.wgsl.
+fn rgb(r: f32, g: f32, b: f32) -> vec3<f32> { return pow(vec3(r, g, b)/255., vec3(2.2)); }
+// 4x4 ordered threshold, -.5 to .5.
+fn bayer(c: vec2<f32>) -> f32 {
+    let a = floor(fract(c*.5)*2.); let b = floor(fract(floor(c*.5)*.5)*2.);
+    let lo = a.x*2. + a.y*3. - a.x*a.y*4.; let hi = b.x*2. + b.y*3. - b.x*b.y*4.;
+    return (lo*4. + hi + .5)/16. - .5;
 }
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return pow(vec3(r,g,b)/255.,vec3(2.2)); }
-// The READY crystal: a 5x9 cell pixel gem lit from the left.
-fn crystal(cell:vec2<f32>)->vec4<f32> {
- let x=cell.x; let y=cell.y;
- let hw=select(select(1.,2.,y>2.5 && y<5.5),0.,y<.5 || y>7.5);
- let inside=step(abs(x-2.),hw+.1)*step(-.1,y)*step(y,8.1);
- let left=2.-hw; let right=2.+hw;
- var c=rgb(228.,234.,255.);
- if y>5.5 && abs(x-2.)<.1 { c=rgb(159.,178.,255.); }
- if abs(x-right+1.)<.1 && hw>1.5 { c=rgb(159.,178.,255.); }
- if abs(x-right)<.1 { c=select(rgb(159.,178.,255.),rgb(90.,112.,224.),hw>1.5 || y>5.5); }
- if abs(x-left)<.1 && y<5.5 { c=rgb(255.,255.,255.); }
- if y>7.5 { c=rgb(90.,112.,224.); }
- return vec4(c,inside);
-}
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
- let details=i.params0.y<.5;
- let q=p-s*.5; let h=s*.5;
-// Enamel window: dark rim, white main edge, pale blue inner bevel.
- let outer=rect(q,h,8.);
- var c=rgb(5.,10.,51.);
- c=mix(c,rgb(255.,255.,255.),aa(rect(q,h-2.,6.)));
- c=mix(c,rgb(198.,208.,255.),aa(rect(q,h-6.,3.)));
- let field=aa(rect(q,h-8.,2.));
- let enamel=mix(rgb(42.,63.,184.),rgb(20.,37.,126.),clamp((p.y-8.)/max(s.y-16.,1.),0.,1.));
- c=mix(c,enamel,field);
- c=mix(c,rgb(16.,32.,110.),field*aa(p.y-10.)*.55);
- c=mix(c,rgb(255.,255.,255.),field*(1.-clamp((p.y-10.)/56.,0.,1.))*.14);
- if details {
- // The crystal sits in the bottom-right bezel, right of the text column,
- // and only takes two pixel-grid positions while waiting for the page.
- let bob=select(0.,-4.*step(0.,sin(t*4.)),i.waiting>.5);
- let o=vec2(s.x-38.,s.y-58.+bob);
- let g=crystal(floor((p-o)/4.));
- c=mix(c,g.rgb,g.a*field);
- let sh=aa(rect(p-vec2(s.x-28.,s.y-13.),vec2(10.,1.5),1.5));
- c=mix(c,rgb(5.,10.,51.),sh*.45*field);
- }
- return vec4(c,aa(outer));
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size;
+    // Cells counted from the nearest edges, so both far corners stay whole.
+    let far = p > s*.5;
+    let k = floor(min(p, s - p)*.5);
+    // params0.x: 1 portrait, 2 compact, 3 single line; params0.y: no corner
+    // tooling, where the text runs close to the frame.
+    let cut = select(3., 2., i.params0.x > 1.5);
+    let edge = min(k.x, k.y); let diag = k.x + k.y - cut;
+    let level = min(edge, diag);
+    // Upper and left runs face the light; the lower right ones turn away.
+    let away = select(select(far.y, far.x, k.x < k.y), far.x && far.y, diag < edge);
+
+    // Enamel: nine flat steps, lightest at the top, plus two diagonal gleams.
+    let c = floor(p*.5);
+    let run = 1. - clamp((p.y - 8.)/max(s.y - 16., 1.), 0., 1.);
+    let slant = fract((c.x + c.y - s.x*.36)/max(s.x*.5, 1.))*s.x*.5;
+    let gleam = step(i.params0.x, .5)*step(slant, 26.)*(1. - step(16., slant)*step(slant, 20.))*step(s.x*.36, c.x + c.y);
+    let tone = clamp(floor(run*8. + .5 + bayer(c)*.95 + gleam*.8), 0., 8.)/8.;
+    var o = mix(rgb(15., 27., 100.), rgb(46., 68., 194.), tone);
+    // The moulding throws a one-cell shadow on the enamel, longer at the top.
+    let drop = select(select(5., 6., !away), 5., level > 6.);
+    o = select(o, rgb(10., 19., 78.), level < drop);
+
+    // A stamped bracket in three corners, one shade up from the enamel; the
+    // crystal keeps the fourth.
+    let arm = max(k.x, k.y);
+    let tooled = step(i.params0.y, .5)*select(1., 0., far.x && far.y);
+    let bracket = tooled*step(8., edge)*step(edge, 8.)*step(arm, 15.)*(1. - step(13., arm)*step(arm, 13.));
+    let stud = tooled*step(10., k.x)*step(k.x, 10.)*step(10., k.y)*step(k.y, 10.);
+    o = mix(o, rgb(104., 128., 236.), max(bracket, stud)*.55);
+
+    // Moulding: outline, two cells of silver, a pale inner lip.
+    let along = k.x + k.y;
+    let shine = select(0., 1., !away && !far.x && !far.y && ((along > 11. && along < 21.) || (along > 23. && along < 27.)));
+    let face = select(rgb(240., 244., 255.), rgb(190., 201., 238.), away);
+    let bevel = select(mix(rgb(210., 219., 250.), vec3(1.), shine), rgb(140., 154., 212.), away);
+    o = select(o, select(rgb(150., 166., 240.), rgb(74., 92., 196.), away), level < 4.);
+    o = select(o, bevel, level < 3.);
+    o = select(o, mix(face, vec3(1.), shine), level < 2.);
+    o = select(o, rgb(5., 10., 51.), level < 1.);
+    return vec4(o, select(1., 0., level < 0.));
 }

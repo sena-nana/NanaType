@@ -97,56 +97,56 @@ scale = 0.72
 text_color = "#f2ce8a"
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
+
+[shaders.lamp]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "lamp.wgsl"
+static_fallback = true
 textures = ["ornament.png"]
 
-[shaders.rim]
+[shaders.lacquer]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
-source = "bamboo.wgsl"
+source = "lacquer.wgsl"
+static_fallback = true
+
+[shaders.hall]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "hall.wgsl"
 static_fallback = true
 
 [shaders.ribs]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
 source = "bamboo.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
 [shaders.responsive_compact]
-animated = true
-intensity = 1.0
-params = [1.0, 0.0, 1.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = ["ornament.png"]
-
-[shaders.single_line_print]
 animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
 [design_system.motion]
 entrance = "fade"
@@ -442,15 +442,6 @@ source = "props.wgsl"
 static_fallback = true
 textures = ["props/ribbon.png"]
 
-[shaders.fan]
-animated = false
-intensity = 1.0
-params = [0.0, 0.0, 0.0, 0.0, 320.0, 190.0, 0.0]
-period_s = 16.0
-source = "props.wgsl"
-static_fallback = true
-textures = ["props/fan.png"]
-
 [shaders.book]
 animated = false
 intensity = 1.0
@@ -481,7 +472,7 @@ textures = ["props/lintel.png"]
 [shaders.envelope]
 animated = false
 intensity = 1.0
-params = [30.0, 44.0, 30.0, 26.0, 380.0, 92.0, 0.0]
+params = [30.0, 44.0, 30.0, 26.0, 380.0, 92.0, 0.0, 3.0]
 period_s = 16.0
 source = "props.wgsl"
 static_fallback = true
@@ -490,7 +481,7 @@ textures = ["props/envelope.png"]
 [shaders.slip]
 animated = false
 intensity = 1.0
-params = [50.0, 10.0, 50.0, 10.0, 340.0, 34.0, 0.0]
+params = [50.0, 10.0, 50.0, 10.0, 340.0, 34.0, 0.0, 2.0]
 period_s = 16.0
 source = "props.wgsl"
 static_fallback = true

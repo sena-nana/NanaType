@@ -117,6 +117,13 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = []
 
+[shaders.paper]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "paper.wgsl"
+static_fallback = true
+
 [design_system.motion]
 entrance = "fade"
 entrance_ms = 140

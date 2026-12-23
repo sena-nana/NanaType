@@ -1,91 +1,93 @@
-// Original NanaType plate: stationary reading field and silhouette.
-// Animate the skin's own objects, never a generic edge sweep or the text.
-// Black-and-white print: an inked panel whose line thickens toward the
-// bottom right, a sharp tail, screen tone in two corners, a hard offset
-// shadow and speed lines beside the panel.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// Comic: a newsprint panel in two plates. The ink line swells toward the lower
+// right, the yellow plate sits a pixel off the black one, and both screens run
+// at 45 degrees with dots that grow with the tone. The reading area is bare
+// paper. Static. Logical pixels throughout; linear, straight alpha out.
+// params0.x: 0 main panel, 1 portrait, 2 compact, 3 single line.
+// params0.y: 1 leaves the screens out.
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return pow(vec3(r,g,b)/255.,vec3(2.2)); }
-fn tri(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,c:vec2<f32>)->f32 {
- let e0=b-a; let e1=c-b; let e2=a-c;
- let v0=p-a; let v1=p-b; let v2=p-c;
- let pq0=v0-e0*clamp(dot(v0,e0)/dot(e0,e0),0.,1.);
- let pq1=v1-e1*clamp(dot(v1,e1)/dot(e1,e1),0.,1.);
- let pq2=v2-e2*clamp(dot(v2,e2)/dot(e2,e2),0.,1.);
- let sg=sign(e0.x*e2.y-e0.y*e2.x);
- let d=min(min(vec2(dot(pq0,pq0),sg*(v0.x*e0.y-v0.y*e0.x)),vec2(dot(pq1,pq1),sg*(v1.x*e1.y-v1.y*e1.x))),vec2(dot(pq2,pq2),sg*(v2.x*e2.y-v2.y*e2.x)));
- return -sqrt(d.x)*sign(d.y);
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p); let f = p - i; let u = f*f*(3. - 2.*f);
+    return mix(mix(hash(i), hash(i + vec2(1.,0.)), u.x),
+        mix(hash(i + vec2(0.,1.)), hash(i + vec2(1.,1.)), u.x), u.y);
 }
-// Panel silhouette with gently bowed edges, plus the tail when it has one.
-fn panel(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,tail:bool)->f32 {
- let c=(lo+hi)*.5; let h=max((hi-lo)*.5,vec2(4.)); let q=p-c;
- let bow=1.8*(1.-pow(clamp(q.x/h.x,-1.,1.),2.))*smoothstep(.5,1.,abs(q.y)/h.y)
-  +1.2*(1.-pow(clamp(q.y/h.y,-1.,1.),2.))*smoothstep(.7,1.,abs(q.x)/h.x);
- let r=min(9.,min(h.x,h.y)-2.);
- var d=rect(q,h-vec2(2.),r)-bow;
- if tail {
-  let t=tri(p,vec2(lo.x+92.,hi.y-6.),vec2(lo.x+152.,hi.y-6.),vec2(lo.x+76.,hi.y+26.));
-  d=min(d,t);
- }
- return d;
+fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + r; return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
 }
-fn tone(p:vec2<f32>,o:vec2<f32>,r:f32,k:f32)->f32 {
- let f=clamp(1.-length(p-o)/r,0.,1.);
- let rp=vec2(p.x+p.y,p.y-p.x)*.70710678/7.;
- let cell=(fract(rp)-vec2(.5))*7.;
- return aa(length(cell)-1.8*sqrt(f)*k)*step(.04,f);
+// Signed distance to the line a-b; negative on its left.
+fn side(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let e = normalize(b - a); return (p.x - a.x)*e.y - (p.y - a.y)*e.x;
 }
-fn speed(p:vec2<f32>,a:vec2<f32>,len:f32,dy:f32,w:f32)->f32 {
- // A tapered ink stroke from a (thick end) toward the right.
- let x=(p.x-a.x)/len;
- let y=p.y-a.y-dy*x;
- return aa(abs(y)-w*(1.-x))*step(0.,x)*step(x,1.);
+// Panel with gently bowed edges, plus the tail when it has one.
+fn panel(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, tail: bool) -> f32 {
+    let h = max((hi - lo)*.5, vec2(4.)); let q = p - (lo + hi)*.5;
+    let k = clamp(q/h, vec2(-1.), vec2(1.)); let e = 1. - k*k; let n = abs(q)/h;
+    let bow = 1.8*e.x*smoothstep(.5, 1., n.y) + 1.2*e.y*smoothstep(.7, 1., n.x);
+    let d = rect(q, h - vec2(2.), min(9., min(h.x, h.y) - 2.)) - bow;
+    // Two edges meeting at the tip; the mouth opens inside the panel so no
+    // line crosses it.
+    let tip = vec2(lo.x + 78., hi.y + 26.);
+    let t = max(max(side(p, tip, vec2(lo.x + 94., hi.y - 4.)), side(p, vec2(lo.x + 150., hi.y - 4.), tip)), hi.y - 24. - p.y);
+    return select(d, min(d, t), tail);
 }
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size;
- let main=i.params0.x<.5;
- let portrait=i.params0.x>.5 && i.params0.x<1.5;
- let single=i.params0.x>2.5;
- let details=i.params0.y<.5 && (main || portrait);
- let ink=rgb(17.,17.,17.);
- var lo=select(vec2(3.),vec2(4.,2.),main);
- var hi=select(s-vec2(9.),vec2(s.x-64.,s.y-36.),main);
- var off=select(vec2(6.),vec2(8.),main);
- if single {
-  lo=vec2(2.,2.);
-  hi=s-vec2(6.,6.);
-  off=vec2(4.,4.);
- }
- let d=panel(p,lo,hi,main);
- let ds=panel(p-off,lo,hi,main);
- // Line weight: thin on the top-left, heavy toward the bottom-right.
- let c0=(lo+hi)*.5; let dv=(p-c0)/max((hi-lo)*.5,vec2(1.));
- let n=select(vec2(0.,1.),normalize(dv),dot(dv,dv)>.0001);
- let w=select(2.4,2.0,single)+select(3.6,2.2,single)*clamp(dot(n,vec2(.6,.8)),0.,1.);
- let inside=aa(d);
- var col=vec3(1.);
- var a=max(inside,aa(ds));
- if details {
-  let t1=tone(p,lo-vec2(6.),96.,1.);
-  let t2=tone(p,hi+vec2(4.,6.),150.,1.);
-  col=mix(col,ink,max(t1,t2)*.7);
- }
- col=mix(col,ink,1.-aa(d+w));
- col=mix(ink,col,inside);
- if main {
-  let x0=s.x-50.;
-  var sp=speed(p,vec2(x0,22.),34.,-6.,2.4);
-  sp=max(sp,speed(p,vec2(x0+2.,40.),22.,-3.5,1.6));
-  sp=max(sp,speed(p,vec2(x0,57.),40.,-4.,2.6));
-  sp=max(sp,speed(p,vec2(x0+4.,75.),18.,-.5,1.3));
-  sp=max(sp,speed(p,vec2(x0,93.),36.,3.,2.2));
-  sp=max(sp,speed(p,vec2(x0+2.,111.),24.,4.,1.8));
-  sp=max(sp,speed(p,vec2(x0,128.),32.,8.,2.4));
-  sp=sp*(1.-a);
-  col=mix(col,ink,sp);
-  a=max(a,sp);
- }
- return vec4(col,a);
+// Halftone at 45 degrees: a dot whose area follows the tone.
+fn screen(p: vec2<f32>, tone: f32) -> f32 {
+    let q = vec2(p.x + p.y, p.y - p.x)*.70710678/6.;
+    let r = 3.6*sqrt(clamp(tone, 0., 1.));
+    return aa(length(fract(q) - .5)*6. - r)*smoothstep(.35, .9, r);
+}
+// A brush flick, thick end at a, that splits as it dries.
+fn flick(p: vec2<f32>, a: vec2<f32>, len: f32, dy: f32, w: f32) -> f32 {
+    let x = (p.x - a.x)/len; let y = p.y - a.y - dy*x;
+    let dry = smoothstep(.45, .9, x)*step(abs(y + .25*w), .28)*.6;
+    return aa(abs(y) - w*(1. - x)*(1. - .35*x))*step(0., x)*step(x, 1.)*(1. - dry);
+}
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size; let kind = i.params0.x;
+    let main = kind < .5; let single = kind > 2.5;
+    var lo = vec2(3.); var hi = s - vec2(9.); var off = vec2(6.);
+    if (main) { lo = vec2(4., 2.); hi = s - vec2(64., 36.); off = vec2(8.); }
+    if (single) { lo = vec2(2.); hi = s - vec2(6.); off = vec2(4.); }
+    let ink = i.border.rgb; let yellow = i.accent.rgb;
+    // The pen wanders a little along the edge.
+    let hand = noise(p*.045) - .5;
+    let d = panel(p, lo, hi, main) + .5*hand;
+    let drop = panel(p - off, lo, hi, main);
+    let v = (p - (lo + hi)*.5)/(hi - lo);
+    let heavy = clamp(dot(v/max(length(v), .01), vec2(.6, .8)), 0., 1.);
+    let w = select(2.4, 2., single) + select(3.2, 1.8, single)*heavy + 1.1*hand;
+    // Newsprint: warm, with a few fibres.
+    let pulp = noise(p*vec2(.12, .7)) + noise(p*vec2(.9, .33)) - 1.;
+    var c = vec3(1., .993, .975)*(1. + .012*pulp);
+    if (i.params0.y < .5) {
+        let far = max(hi - p, vec2(0.)); let near = max(p - lo, vec2(0.));
+        // Tone gathers in the lower right corner, along the two edges.
+        let t = max(0., 1. - length(far/vec2(150., 104.)));
+        let u = max(0., 1. - length(near/vec2(40., 74.)));
+        c = mix(c, yellow, screen(p + vec2(1.5, 1.1), t*1.05));
+        c = mix(c, ink, max(screen(p, (t - .42)*.85), screen(p, u*.42)));
+    }
+    c = mix(ink, c, aa(d + w));
+    // The yellow plate shows past the ink on the lit side.
+    let slip = aa(panel(p + vec2(1.5, 1.3), lo, hi, main));
+    let shape = max(aa(d), aa(drop));
+    var a = max(shape, slip);
+    c = mix(yellow, mix(ink, c, aa(d)), shape/max(a, .001));
+    if (main) {
+        let x = s.x - 50.; let y = (hi.y - lo.y)/150.;
+        var f = flick(p, vec2(x, 20.*y), 38., -9., 2.5);
+        f = max(f, flick(p, vec2(x + 3., 39.*y), 21., -3.6, 1.5));
+        f = max(f, flick(p, vec2(x, 56.*y), 45., -5., 2.8));
+        f = max(f, flick(p, vec2(x + 5., 75.*y), 17., -.6, 1.3));
+        f = max(f, flick(p, vec2(x, 92.*y), 42., 3., 2.5));
+        f = max(f, flick(p, vec2(x + 3., 111.*y), 24., 3.8, 1.7));
+        f = max(f, flick(p, vec2(x, 129.*y), 36., 9., 2.6));
+        f *= 1. - a;
+        c = mix(c, ink, f/max(a + f, .001)); a += f;
+    }
+    return vec4(c, a);
 }

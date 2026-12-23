@@ -93,43 +93,40 @@ super_chat = { price_color = "border" }
 badge = true
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 
-[shaders.limb]
+[shaders.enamel]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
-source = "scale.wgsl"
+source = "enamel.wgsl"
 static_fallback = true
 
 [shaders.rule]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
 source = "scale.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
 
 [shaders.responsive_compact]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
 
 [shaders.single_line_print]
@@ -137,7 +134,21 @@ animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
+static_fallback = true
+
+[shaders.orbit]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "orbit.wgsl"
+static_fallback = true
+
+[shaders.night]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "night.wgsl"
 static_fallback = true
 
 [design_system.motion]

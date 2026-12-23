@@ -127,12 +127,21 @@ fill = "#f4e6e1"
 scale = 0.72
 text_color = "#8e241f"
 
+[shaders.artwork]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "scroll.wgsl"
+static_fallback = true
+textures = []
+
 [shaders.compact_print]
 animated = false
 intensity = 1.0
 params = [2.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "scroll.wgsl"
 static_fallback = true
 textures = []
 
@@ -141,7 +150,7 @@ animated = false
 intensity = 1.0
 params = [2.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "scroll.wgsl"
 static_fallback = true
 textures = []
 
@@ -150,7 +159,7 @@ animated = false
 intensity = 1.0
 params = [1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "scroll.wgsl"
 static_fallback = true
 textures = []
 
@@ -159,7 +168,7 @@ animated = false
 intensity = 1.0
 params = [3.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "scroll.wgsl"
 static_fallback = true
 textures = []
 
@@ -365,4 +374,20 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "brush.wgsl"
+static_fallback = true
+
+[shaders.paper]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "xuan.wgsl"
+static_fallback = true
+
+[shaders.page]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "xuan.wgsl"
 static_fallback = true

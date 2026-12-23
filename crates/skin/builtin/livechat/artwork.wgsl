@@ -1,50 +1,39 @@
-// Original NanaType plate: stationary reading field and silhouette.
-// Animate the skin's own objects, never a generic edge sweep or the text.
-fn aa(d:f32)->f32 { return 1.-smoothstep(-.65,.65,d); }
-fn line(d:f32,w:f32)->f32 { return aa(abs(d)-w); }
-fn disc(p:vec2<f32>,r:f32)->f32 { return aa(length(p)-r); }
-fn ring(p:vec2<f32>,r:f32,w:f32)->f32 { return line(length(p)-r,w); }
-fn rect(p:vec2<f32>,b:vec2<f32>,r:f32)->f32 {
- let q=abs(p)-b+r; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+// A frosted white card with a thin breath of blue light round its edge and one
+// hairline under the header that joins the name and the on-air badge. Static;
+// the typing dots are their own program (typing.wgsl).
+// params0.x: 0 the full card, 1 portrait with the header at the foot, 2
+// compact, 3 single line; params0.y: no header at all.
+// Logical pixels throughout; linear, straight alpha out.
+fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2(.1031, .1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x);
 }
-fn segment(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,w:f32)->f32 {
- let v=b-a; return aa(length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),.01),0.,1.))-w);
-}
-fn rgb(r:f32,g:f32,b:f32)->vec3<f32> { return pow(vec3(r,g,b)/255.,vec3(2.2)); }
-fn grain(p:vec2<f32>)->f32 { return fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453); }
-fn decal(p:vec2<f32>,origin:vec2<f32>,extent:vec2<f32>)->vec4<f32> {
- let uv=(p-origin)/extent;
- if(any(uv<vec2(0.)) || any(uv>vec2(1.))) { return vec4(0.); }
- return sample0(uv);
-}
-fn effect(i:EffectInput)->vec4<f32> {
- let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
- // Portrait/compact instances reuse the original ink and material in logical pixels.
- let portrait=i.params0.x>.5 && i.params0.x<1.5;
- let single_line=i.params0.x>2.5;
- let details=i.params0.y<.5;
- let q=p-s*.5; let b=s*.5-vec2(1.);
- let opening=exp(-i.line_age*3.); let speaker=exp(-i.speaker_age*3.);
-// Broadcast card: a shared cyan header rail joins avatar, name and on-air badge.
- let edge=rect(q,b,17.);
- var c=rgb(255.,255.,255.);
- if single_line {
-  c=mix(c,rgb(240.,250.,254.),smoothstep(.2,1.,i.uv.y));
-  c=mix(c,rgb(203.,224.,239.),line(edge+1.,.65)*.95);
-  return vec4(c,aa(edge));
- }
- c=mix(c,rgb(224.,243.,250.),line(edge+1.,.6)*.9);
- c=mix(c,rgb(238.,249.,252.),select(aa(p.y-37.),aa(s.y-58.-p.y),portrait));
- let rail_y=select(38.,s.y-58.,portrait);
- let rail=segment(p,vec2(20.,rail_y),vec2(s.x-20.,rail_y),.45);
- c=mix(c,rgb(35.,173.,229.),rail*.23);
- if details {
- // Keep status below LIVE, clear of an unframed long name's ellipsis.
- let typing=1.-step(.999,i.reveal);
- let d0=disc(p-vec2(s.x-47.,select(35.,s.y-14.,portrait)-typing*1.6*max(0.,sin(t*4.))),1.5);
- let d1=disc(p-vec2(s.x-40.,select(35.,s.y-14.,portrait)-typing*1.6*max(0.,sin(t*4.-1.2))),1.5);
- let d2=disc(p-vec2(s.x-33.,select(35.,s.y-14.,portrait)-typing*1.6*max(0.,sin(t*4.-2.4))),1.5);
- c=mix(c,rgb(35.,151.,185.),max(d0,max(d1,d2))*.72);
- }
- return vec4(c,aa(edge));
+fn effect(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size; let accent = i.accent.rgb;
+    let full = i.params0.x < .5; let portrait = i.params0.x > .5 && i.params0.x < 1.5;
+    // The full card points its upper left corner at the avatar.
+    let r = select(17., select(17., 3.5, p.x < s.x*.5 && p.y < s.y*.5), full);
+    let b = s*.5 - vec2(.5); let q = abs(p - s*.5) - b + r;
+    let edge = length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
+    let in = max(-edge, 0.);
+
+    // Milk glass: white in the middle, blue where the light grazes the rim,
+    // a little more of it along the top left.
+    let lean = clamp(1. - i.uv.y*.55 - i.uv.x*.30, .30, 1.);
+    var tint = .012 + .20*exp(-in*.34)*lean + .055*exp(-in*.075)*lean;
+    if (i.params0.y < .5 && i.params0.x < 2.5) {
+        let y = select(p.y, s.y - 20. - p.y, portrait); let foot = 38.;
+        // The header is a paler pool that ends at the hairline.
+        tint += .050*(1. - smoothstep(foot - .6, foot + .6, y))*mix(.75, 1., clamp(y/foot, 0., 1.));
+        let ends = smoothstep(14., 60., p.x)*smoothstep(14., 60., s.x - p.x);
+        tint += (1. - smoothstep(.1, .95, abs(y - foot)))*.16*ends;
+    }
+    tint += (hash(floor(p*2.)) - .5)*.009;
+    var c = mix(vec3(1.), accent, clamp(tint, 0., 1.));
+    // Cut edge: a white bevel inside a pale line.
+    c = mix(c, vec3(1.), (1. - smoothstep(.2, 1.2, abs(in - 1.7)))*.85*lean);
+    c = mix(c, mix(i.border.rgb, accent, .10), 1. - smoothstep(.35, 1.25, in));
+    return vec4(c + (hash(p) - .5)/510., aa(edge));
 }

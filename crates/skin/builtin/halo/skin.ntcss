@@ -19,6 +19,7 @@ nana-frame[part="surface"] {
   border-width: 1px;
   border-radius: 14px;
   box-shadow: 0px 2px 8px 0px #1b2f4b24;
+  -nt-shader: effect("glaze") fill;
   -nt-decor: decor(anchor(top-left), offset(22px 0px), size(44px 4px), color(var(--accent)), radius(0px), polygon(0% 0%, 100% 0%, 92% 100%, 8% 100%));
   -nt-decor: decor(anchor(top-left), offset(70px 0px), size(12px 4px), color(#8fd0ff), radius(0px), polygon(0% 0%, 100% 0%, 72% 100%, 28% 100%));
 }
@@ -40,6 +41,7 @@ nana-panel[part="surface"] {
   border-width: 1px;
   border-radius: 14px;
   box-shadow: 0px 2px 8px 0px #1b2f4b24;
+  -nt-shader: effect("glaze") fill;
   -nt-decor: decor(anchor(top-left), offset(22px 0px), size(44px 4px), color(var(--accent)), radius(0px), polygon(0% 0%, 100% 0%, 92% 100%, 8% 100%));
   -nt-decor: decor(anchor(top-left), offset(70px 0px), size(12px 4px), color(#8fd0ff), radius(0px), polygon(0% 0%, 100% 0%, 72% 100%, 28% 100%));
 }
@@ -168,6 +170,7 @@ nana-alert[part="surface"] {
   border-width: 1px;
   border-radius: 14px;
   box-shadow: 0px 2px 8px 0px #1b2f4b24;
+  -nt-shader: effect("glaze") fill;
   -nt-decor: decor(anchor(top-left), offset(22px 0px), size(44px 4px), color(var(--accent)), radius(0px), polygon(0% 0%, 100% 0%, 92% 100%, 8% 100%));
   -nt-decor: decor(anchor(top-left), offset(70px 0px), size(12px 4px), color(#8fd0ff), radius(0px), polygon(0% 0%, 100% 0%, 72% 100%, 28% 100%));
   padding: 8px 12px;
@@ -282,10 +285,6 @@ nana-dialogue[part="content"] {
     justify-self: flex-start;
     transform: translate(12px, -8px);
   }
-
-  nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_print") artwork;
-  }
 }
 
 nana-dialogue[data-single-line="true"][part="content"] {
@@ -394,11 +393,11 @@ nana-dialogue[part="reply-text"] {
 
 nana-dialogue[part="nameplate-surface"] {
   background-color: var(--accent);
-  background-image: linear-gradient(90deg, #087fd1 0%, #249fdf 100%);
+  background-image: linear-gradient(170deg, #1580d6 0%, #0876d0 38%, #0669bd 100%);
   border-color: var(--border);
   border-width: 0.8px;
   border-radius: 999px;
-  box-shadow: 0px 2px 6px 0px color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: 0px 2px 6px 0px color-mix(in srgb, var(--accent) 24%, transparent), inset 0px 1px 0px 0px #ffffff66, inset 0px -1px 2px 0px #04447d66;
   padding-block: 5px;
   padding-inline: 16px;
 }
@@ -416,6 +415,10 @@ nana-dialogue[part="continue"] {
   justify-self: flex-end;
   transform: translate(-14px, -8px);
   -nt-motion: bob 830ms;
+}
+
+nana-dialogue[part="decor"] {
+  -nt-shader: effect("responsive_print") artwork;
 }
 
 nana-history[part="row"] {
@@ -438,7 +441,7 @@ nana-history[part="bubble"] {
   border-color: #cbe0ef;
   border-width: 1px;
   border-radius: 18px;
-  box-shadow: 0px 3px 10px 0px #1b2f4b1a, inset 0px 1px 0px 0px #b7def580;
+  box-shadow: 0px 3px 10px 0px #1b2f4b1a, inset 1px 1px 1px 0px #ffffff, inset -1px -2px 5px 0px #cdd6f58c;
   padding: 8px 12px;
 }
 
@@ -460,15 +463,16 @@ nana-history[part="name-text"] {
 }
 
 nana-history[part="time"] {
-  color: #8aa0b4;
+  color: var(--text-muted);
 }
 
 nana-history[part="name-surface"] {
   background-color: var(--name);
-  background-image: linear-gradient(90deg, #087fd1 0%, #249fdf 100%);
+  background-image: linear-gradient(170deg, #1580d6 0%, #0876d0 38%, #0669bd 100%);
   border-color: var(--border);
   border-width: 0.8px;
   border-radius: 999px;
+  box-shadow: inset 0px 1px 0px 0px #ffffff66, inset 0px -1px 2px 0px #04447d66;
   padding: 2px 9px;
 }
 
@@ -484,7 +488,7 @@ nana-history[data-source="event"][part="bubble"] {
   background-color: #ffffff;
   background-image: linear-gradient(160deg, #ffffff 0%, #e3f2fd 100%);
   border-color: var(--border);
-  box-shadow: 0px 2px 8px 0px color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: 0px 2px 8px 0px color-mix(in srgb, var(--accent) 15%, transparent), inset 1px 1px 1px 0px #ffffff, inset -1px -2px 5px 0px #cdd6f58c;
 }
 
 nana-history[part="event-badge"] {
@@ -504,7 +508,8 @@ nana-history[data-event="gift"][part="bubble"] {
 
 nana-history[data-event="member"][part="bubble"] {
   background-color: var(--accent);
-  background-image: linear-gradient(90deg, #087fd1 0%, #249fdf 100%);
+  background-image: linear-gradient(170deg, #1580d6 0%, #0876d0 38%, #0669bd 100%);
+  box-shadow: 0px 2px 8px 0px color-mix(in srgb, var(--accent) 24%, transparent), inset 0px 1px 1px 0px #ffffff59, inset 0px -2px 5px 0px #04447d59;
 }
 
 nana-history[data-event="member"][part="event-badge"] {

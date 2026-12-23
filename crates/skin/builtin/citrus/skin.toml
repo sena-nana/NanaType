@@ -102,56 +102,64 @@ scale = 0.72
 text_color = "#2f6e5c"
 
 [shaders.artwork]
-animated = true
+animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
+[shaders.fizz]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "fizz.wgsl"
+static_fallback = true
+
 [shaders.wrapper]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
-source = "stripe.wgsl"
+source = "wrapper.wgsl"
+static_fallback = true
+
+[shaders.crate]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "crate.wgsl"
 static_fallback = true
 
 [shaders.straw]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "stripe.wgsl"
+source = "straw.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
 [shaders.responsive_compact]
-animated = true
+animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
 [shaders.single_line_print]
 animated = false
 intensity = 1.0
 params = [1.0, 0.0, 1.0, 1.0]
 period_s = 16.0
-source = "artwork.wgsl"
+source = "plate.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
 [design_system.motion]
 entrance = "fade"

@@ -99,7 +99,7 @@ surface = "#ffffff"
 surface_alt = "#fafbfd"
 surface_subtle = "#f1f1f1"
 text = "#202124"
-text_muted = "#888888"
+text_muted = "#5b5e64"
 text_on_accent = "#0f1014"
 success = "#157347"
 warning = "#8c4f00"
@@ -159,7 +159,7 @@ padding = [0.0, 0.0, 0.0, 0.0]
 radius = 0.0
 
 [design_system.typography.caption]
-color = "#888888"
+color = "#5b5e64"
 font = "body"
 letter_spacing = 0.0
 line_height = 1.35
@@ -167,7 +167,7 @@ opacity = 0.8
 size = 16.74
 
 [design_system.typography.meta]
-color = "#888888"
+color = "#5b5e64"
 font = "accent"
 letter_spacing = 0.0
 line_height = 1.25

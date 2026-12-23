@@ -1377,7 +1377,7 @@ mod tests {
             )
         });
         assert!(!policy.any_clock_ticks());
-        assert!(matches!(policy.demand, FrameDemand::At(at) if at == clock::instant(10_667)));
+        assert!(matches!(policy.demand, FrameDemand::At(at) if at == clock::instant(11_000)));
     }
 
     #[test]

@@ -10,7 +10,28 @@ use std::{collections::HashSet, sync::Arc};
 
 /// The display showing `markup`, its frames at 100 s plus each offset (ms).
 fn frames(markup: &str, offsets: &[u64]) -> Vec<Vec<u8>> {
-    let skin = common::skin("nanatype.vanilla");
+    // On a plain page: paper grain has grey levels of its own.
+    let skin = Arc::new(common::styled_skin(
+        include_str!("../../crates/skin/builtin/vanilla/skin.toml"),
+        concat!(
+            include_str!("../../crates/skin/builtin/vanilla/skin.ntcss"),
+            "\nnana-dialogue[part=\"decor\"] { -nt-shader: none; }\n"
+        ),
+        &[
+            (
+                "artwork.wgsl",
+                include_bytes!("../../crates/skin/builtin/vanilla/artwork.wgsl"),
+            ),
+            (
+                "paper.wgsl",
+                include_bytes!("../../crates/skin/builtin/vanilla/paper.wgsl"),
+            ),
+            (
+                "still.png",
+                include_bytes!("../../crates/skin/builtin/vanilla/still.png"),
+            ),
+        ],
+    ));
     let settings = Settings::default();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
     let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
