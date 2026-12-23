@@ -496,3 +496,58 @@ template[data-template="test.part-style/widget"][part="decor"] {
         "below decor must be covered by the opaque overlay shader"
     );
 }
+
+/// A skin draws one widget as its own object and leaves the others alone.
+#[test]
+fn a_widget_is_addressed_through_its_template() {
+    let skin = simple_skin(
+        r#"
+nana-frame[part="surface"],
+nana-progress[part="surface"],
+nana-progress[part="fill"] {
+  background: #0000ff;
+  border-width: 0px;
+  border-radius: 0px;
+}
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  background: #ff0000;
+}
+template[data-template="nanatype.clock"] nana-progress[part="track"] {
+  min-height: 20px;
+}
+template[data-template="nanatype.clock"] nana-progress[part="surface"],
+template[data-template="nanatype.clock"] nana-progress[part="fill"] {
+  background: #00ff00;
+}
+"#,
+    );
+    let render = |id: &str| {
+        let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::EnUs);
+        let mut view = (*template(
+            r#"
+<template>
+  <NanaFrame width="160px" height="80px">
+    <NanaProgress width="100px" :value="1" thickness="4" />
+  </NanaFrame>
+</template>
+"#,
+        ))
+        .clone();
+        view.id = id.into();
+        let mut session = mount(ui, skin.clone(), Arc::new(view), (200, 120), false);
+        pixels(&mut session)
+    };
+    let clock = render("nanatype.clock");
+    assert!(
+        count(&clock, [0xff, 0x00, 0x00]) > 1_000,
+        "the clock takes its own surface"
+    );
+    let meter = count(&clock, [0x00, 0xff, 0x00]);
+    assert!(
+        meter > 100 * 15,
+        "min-height must raise a 4px meter to 20px, got {meter} pixels"
+    );
+    let other = render("nanatype.countdown");
+    assert_eq!(count(&other, [0xff, 0x00, 0x00]), 0);
+    assert_eq!(count(&other, [0x00, 0xff, 0x00]), 0);
+}

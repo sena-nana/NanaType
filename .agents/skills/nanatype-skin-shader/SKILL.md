@@ -124,6 +124,8 @@ nana-progress[part="fill"] {
 - 同一规则块里可写多条 `-nt-shader`，按顺序叠加；后面胜出的规则会整体替换前面的列表。
 - 组件里的动画要直接挂在 `surface` 或 `root` 的 `-nt-shader` 上；写在 `decor(shader(...))` 里的不会为组件申请动画帧。
 - 列表里的每一行都是一个实例，会计入 pass 上限。重复项用 CSS 和贴图，着色器留给外框。
+- 绘制顺序是背景 → `layer(below)` 装饰 → `fill` 着色器。不透明的 `fill` 会盖住下层插图：内部只输出与 `i.base` 的差异，或降低 alpha。
+- 只改某个组件时加模板前缀：`template[data-template="nanatype.clock"] nana-frame[part="surface"]`。
 - 位移、缩放、透明度这类整体运动优先用 `-nt-motion`、`transition` 或 decor 的 `motion(...)`。
 - 组件着色器在没有台词时照常绘制；历史记录部件上的着色器也一直绘制；对话框上的只在有台词时绘制，所以它的底层样式要能独立成立。
 

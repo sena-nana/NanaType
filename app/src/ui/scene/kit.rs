@@ -2395,6 +2395,15 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             KitDensity::Normal => 6.0,
             KitDensity::Roomy => 8.0,
         })
+        // A skin whose meter is a drawing (a row of moons, panes of glass)
+        // needs its own height, whatever hairline the template asked for.
+        .max(
+            track_patch
+                .layout
+                .min_height
+                .and_then(length_px)
+                .unwrap_or(0.0),
+        )
         .max(2.0);
     let nl = props.layout.clone();
     let compute_frac = |reader: &KitPropReader, static_val: f32, static_max: Option<f32>| {

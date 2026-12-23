@@ -94,6 +94,20 @@ whole property family with its own ordered list (or `none`), so source order
 inside one block is preserved without letting earlier rules leak through the
 cascade.
 
+组件都是所在模板 `root` 的后代，因此可以只给某一个模板里的组件换外观：
+
+```css
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  background: transparent;
+  -nt-frame: nine-slice("props/gable.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
+}
+template[data-template="nanatype.goal_bar"] nana-progress[part="track"] {
+  min-height: 20px;
+}
+```
+
+`nana-progress[part="track"]` 的 `min-height` 是进度条的最小粗细，会盖过模板写的更小的 `thickness`，用来放下画出来的刻度。
+
 标准属性直接使用 NanaUI CSS 能力。NanaUI e85ee26 的 `parse_stylesheet` 不接受 `::part(...)`，因此 contract v1 使用公开 `part` 属性选择器。NanaType 扩展属性使用 `-nt-` 命名空间：声明先由 NanaUI 解析、归一化并通过 `expand_vars` 展开变量，再交给 `nanatype-style` 的宿主属性解析器生成类型化操作。
 
 | 扩展属性 | 输出 |

@@ -133,6 +133,9 @@ PartNode {
   States inherit from ancestors in the same component/template contract.
   Nested components have separate state scopes and are addressed with
   combinators.
+- Every component is a descendant of its template's implicit `root`, so
+  `template[data-template="nanatype.clock"] nana-frame[part="surface"]`
+  styles that component in one template only.
 - Interaction pseudo-classes supported by NanaUI map to host-owned state bits
   such as `hover`, `active`, `focus`, `focus-visible`, and `selected`.
 - Classes, ids, private node names, and undocumented attributes are not public

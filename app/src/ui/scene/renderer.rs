@@ -1052,6 +1052,15 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
             template_parts.insert(binding.path.clone(), export.name.clone());
         }
     }
+    // Components sit inside the template's root, so a skin can address them as
+    // `template[data-template="nanatype.clock"] nana-frame`.
+    let style_parents = input
+        .skin
+        .part_registry
+        .template_contract(&template_id)
+        .map(|contract| PartNode::new(contract.part("root")))
+        .into_iter()
+        .collect::<Vec<_>>();
     let mut ctx = RenderCtx {
         scene: input.stage.scene,
         chrome,
@@ -1063,7 +1072,7 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         item: None,
         key_suffix: None,
         slot_text: None,
-        style_parents: Arc::new(Vec::new()),
+        style_parents: Arc::new(style_parents),
         part_path: Arc::new(vec![NodeStep::Root]),
         part_ancestors: Arc::new(Vec::new()),
         template_parts: Arc::new(template_parts),
