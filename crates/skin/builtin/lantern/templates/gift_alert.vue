@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "礼物感谢弹窗（灯笼绸带）", "zh-TW": "禮物感謝彈窗（燈籠綢帶）", "en-US": "Thank-you alert (lantern ribbon)", "ja-JP": "ギフトお礼アラート（灯籠と飾り布）" },
+  name: { "zh-CN": "礼物感谢弹窗（朱砂华灯）", "zh-TW": "禮物感謝彈窗（朱砂華燈）", "en-US": "Thank-you alert (Lantern)", "ja-JP": "ギフトお礼アラート（ランタン）" },
   description: {
     "zh-CN": "收到付费礼物、上舰或醒目留言后弹出几秒的感谢卡片",
     "zh-TW": "收到付費禮物、上艦或醒目留言後彈出幾秒的感謝卡片",
@@ -8,7 +8,7 @@ defineMeta({
     "ja-JP": "有料ギフト・メンバー加入・スーパーチャットの後に数秒表示されます",
   },
   overrides: "nanatype.gift_alert",
-  default_size: [470, 170],
+  default_size: [440, 104],
   overscan: 12,
   fit: "scale",
 });
@@ -61,84 +61,66 @@ definePresets({
 </script>
 
 <template>
-  <Col v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')" class="fill">
-    <NanaCard variant="ribbon" class="ga-ribbon" />
-    <Row class="ga-row" gap="0" align="start" justify="start">
-      <NanaCard variant="bare" class="ga-lantern">
-        <NanaCard variant="globe" class="back" />
-        <Col class="ga-hole">
-          <NanaAvatar
-            v-if="param.show_avatar && chat.latest.has_avatar"
-            :src="chat.latest.avatar"
-            :name="chat.latest.user"
-            size="56"
-          />
-        </Col>
-      </NanaCard>
-      <Col class="ga-text" gap="1" align="start" justify="center">
-        <Text role="meta" color="text" max-lines="1">{{ param.title }}</Text>
-        <Row class="full-w" gap="10" align="center" justify="start">
-          <Text class="ga-user" role="heading" max-lines="1" ellipsis>{{ chat.latest.user }}</Text>
-          <NanaBadge variant="coin" :text="chat.latest.amount" />
-        </Row>
+  <NanaFrame
+    v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')"
+    class="card"
+  >
+    <Row class="stack" gap="0" align="center" justify="start">
+      <Col v-if="param.show_avatar && chat.latest.has_avatar" class="lantern">
+        <NanaCard variant="globe" class="globe" />
+        <NanaAvatar class="face" :src="chat.latest.avatar" :name="chat.latest.user" size="50" />
+      </Col>
+      <Col class="who" gap="2" align="start" justify="center">
+        <Text role="meta" color="text_muted" max-lines="1">{{ param.title }}</Text>
+        <Text class="full-w" role="heading" size="20" max-lines="1" ellipsis>{{ chat.latest.user }}</Text>
         <Text
           v-if="param.show_message && chat.latest.has_text"
           class="full-w"
           role="caption"
-          color="text"
           max-lines="1"
           ellipsis
         >{{ chat.latest.text }}</Text>
       </Col>
+      <Text class="amount" role="heading" color="border" size="26" max-lines="1">{{ chat.latest.amount }}</Text>
     </Row>
-  </Col>
+  </NanaFrame>
 </template>
 
 <style scoped>
-.back {
-  position: absolute;
-  inset: 0px;
-}
-.fill {
+.card {
   width: fill;
   height: fill;
+  padding: 10px 26px 10px 18px;
+}
+.stack {
+  width: fill;
+  height: fill;
+}
+.who {
+  flex-grow: 1;
+  flex-shrink: 1;
 }
 .full-w {
   width: fill;
 }
-.grow {
-  flex-grow: 1;
-  flex-shrink: 1;
+.amount {
+  flex-shrink: 0;
 }
-.ga-ribbon {
+.face {
   position: absolute;
-  inset: 36px 12px 66px 70px;
-  height: 92px;
+  top: 17px;
+  left: 15px;
 }
-.ga-row {
-  width: fill;
-  height: 170px;
-  padding: 0px 62px 0px 0px;
+.lantern {
+  width: 100px;
+  height: 84px;
+  flex-shrink: 0;
 }
-.ga-lantern {
-  width: 116px;
-  min-width: 116px;
-  height: 170px;
-  padding: 0px;
-}
-.ga-hole {
-  width: 116px;
-  height: 170px;
-  padding: 41px 30px 0px 30px;
-}
-.ga-text {
-  width: fill;
-  flex-grow: 1;
-  height: 92px;
-  margin: 24px 0px 0px 0px;
-  padding: 0px 0px 0px 14px;
-}
-.ga-user {
-  flex-shrink: 1;
+.globe {
+  position: absolute;
+  top: -13px;
+  left: -14px;
+  width: 108px;
+  height: 110px;
 }
 </style>

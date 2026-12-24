@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Draw the few widget pictures the built-in skins need, as WebP.
 
-No motif is shared between two skins: see docs/skin-art-direction.md. Original vector art, CC0-1.0. Halo, Sakura,
-Forest, Gothic and Citrus are drawn by skin-props-art/build.cjs. Development tool
-only: needs `rsvg-convert` and ImageMagick.
+No motif is shared between two skins: see docs/skin-art-direction.md. Original vector art, CC0-1.0. The other
+skins' pictures are drawn by skin-props-art/build.cjs. Development tool only: needs `rsvg-convert` and ImageMagick.
 
     python3 scripts/assets/skin-props.py [skin ...]
 """
@@ -49,22 +48,6 @@ def meter(n, hole, wall, ink, w, over=lambda i, x, y: ""):
     size = f'x="-1" y="-1" width="{width + 2}" height="{height + 2}"'
     return (*METER, f'<mask id="holes" maskUnits="userSpaceOnUse" {size}><rect {size} fill="#fff"/>{holes}</mask>'
             f'<rect {size} fill="{wall}" mask="url(#holes)"/>' + "".join(path(hole(*c), stroke=ink, w=w) + over(*c) for c in cells))
-
-
-def comic():
-    """Focus lines, the way a page says that time is running out."""
-    rnd = random.Random(2)
-    box = "M7 8L312 6L311 170L8 172Z"
-    rays = ""
-    for i in range(84):
-        a = 360 * (i + rnd.random() * .7) / 84
-        # The lines stop on an ellipse, clear of the digits and the bar.
-        k = rnd.uniform(1, 1.16)
-        x, y = 160 + 142 * k * math.cos(math.radians(a)), 92 + 76 * k * math.sin(math.radians(a))
-        (x1, y1), (x2, y2) = polar(160, 92, 230, math.degrees(math.atan2(y - 92, x - 160)) - .8), polar(160, 92, 230, math.degrees(math.atan2(y - 92, x - 160)) + .8)
-        rays += path(poly([(x, y), (x1, y1), (x2, y2)]), "#111")
-    return "focus", (320, 180, f'<clipPath id="page"><path d="{box}"/></clipPath>' + path(box, "#111", extra='transform="translate(4 4)"') + path(box, "#fff")
-                     + f'<g clip-path="url(#page)">{rays}</g>' + path(box, stroke="#111", w=3))
 
 
 def love_letter():
@@ -147,7 +130,7 @@ def pixel():
                            lambda i, x, y: path(cells(ink, x, y), "#0f380f", extra='shape-rendering="crispEdges"'))
 
 
-SKINS = {f.__name__: f for f in (comic, love_letter, ink, celestial, tidal, pixel)}
+SKINS = {f.__name__: f for f in (love_letter, ink, celestial, tidal, pixel)}
 
 
 def draw(skin, name, w, h, body):

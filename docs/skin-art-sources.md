@@ -27,13 +27,13 @@
 
 ## 组件插图
 
-漫画、情书、水墨、星月魔法、潮汐水族馆、掌机像素的 `props/*.webp` 是原创矢量图，CC0-1.0，无外部素材；例外是水墨的 `sprig.webp`，它截取自同目录的 `bamboo.png`，沿用该图的授权（见 `ink/ART-LICENSE.txt`）。由 `scripts/assets/skin-props.py` 绘制并输出两倍尺寸的 WebP，需要 `rsvg-convert` 和 ImageMagick。朱砂华灯同目录的 PNG 不由该脚本生成。
+情书、水墨、星月魔法、潮汐水族馆的 `props/*.webp`，以及掌机像素的 `hearts.webp`，是原创矢量图，CC0-1.0，无外部素材；例外是水墨的 `sprig.webp`，它截取自同目录的 `bamboo.png`，沿用该图的授权（见 `ink/ART-LICENSE.txt`）。由 `scripts/assets/skin-props.py` 绘制并输出两倍尺寸的 WebP，需要 `rsvg-convert` 和 ImageMagick。朱砂华灯的灯笼图由 `scripts/assets/lantern-props.py` 绘制。
 
 ```bash
 python3 scripts/assets/skin-props.py [皮肤 …]
 ```
 
-光环、樱花、森林精灵、蔷薇哥特、柠檬汽水的 `props/*.webp` 同为原创矢量图，CC0-1.0，由 `scripts/assets/skin-props-art/` 里的 `art.js` 绘制，另需 `cwebp`。森林的蕨叶取自本仓库的 `fern.webp`，樱花的 `mist.webp` 是同目录 `ornament.png` 的模糊版本。`*_order.webp` 记录花瓣或羽片脱落的次序，必须无损。
+光环、樱花、森林精灵、蔷薇哥特、柠檬汽水的 `props/*.webp` 同为原创矢量图，CC0-1.0，由 `scripts/assets/skin-props-art/` 里的 `art.js` 绘制，另需 `cwebp`。森林的蕨叶取自本仓库的 `fern.webp`，樱花的 `mist.webp` 是同目录 `ornament.png` 的模糊版本。气泡、漫画、RPG 窗口、终端、掌机像素的其余 `props/*.webp` 由同目录的 `pages.js` 绘制；漫画的拟声字用系统里的 Hiragino Sans 排成图形。`*_order.webp` 记录花瓣或羽片脱落的次序，必须无损。
 
 ```bash
 node scripts/assets/skin-props-art/build.cjs [皮肤 | 皮肤/图名 …]

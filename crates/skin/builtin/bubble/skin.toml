@@ -382,3 +382,33 @@ params = []
 period_s = 16.0
 source = "jelly.wgsl"
 static_fallback = true
+
+[shaders.thread]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "thread.wgsl"
+static_fallback = true
+textures = ["props/thread.webp"]
+
+[shaders.voice]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "voice.wgsl"
+static_fallback = true
+
+[shaders.reply]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "reply.wgsl"
+static_fallback = true
+
+[shaders.typing]
+animated = true
+cadence = 6.0
+intensity = 1.0
+period_s = 16.0
+source = "typing.wgsl"
+static_fallback = true

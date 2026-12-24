@@ -231,16 +231,17 @@ nana-dialogue[part="box"] {
   border-color: var(--border);
   border-width: 1.5px;
   border-radius: 6px;
-  box-shadow: 0px 3px 8px 0px #00000059;
+  box-shadow: 10px -9px 0px 0px #160c02, 10px -9px 0px 1.2px #7a4e00, 0px 3px 8px 0px #00000059;
 }
 
-/* The phosphor glows while the screen prints and is dark as the line leaves. */
+/* The phosphor glows while the screen prints and is dark as the line leaves;
+   the window behind stays put. */
 nana-dialogue[data-phase="typing"][part="box"] {
-  box-shadow: 0px 0px 14px 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow: 10px -9px 0px 0px #160c02, 10px -9px 0px 1.2px #7a4e00, 0px 0px 14px 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 
 nana-dialogue[data-phase="exiting"][part="box"] {
-  box-shadow: none;
+  box-shadow: 10px -9px 0px 0px #160c02, 10px -9px 0px 1.2px #7a4e00, 0px 0px 0px 0px #00000000;
 }
 
 nana-dialogue[part="content"] {
@@ -544,4 +545,56 @@ nana-history[data-event="member"][part="event-icon"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(8px 1px), size(30px 9px), text("● ● ●"), text-color(color-mix(in srgb, var(--accent) 53.3%, transparent)), text-size(6px));
   -nt-decor: decor(anchor(bottom-right), offset(-8px -2px), size(6px 8px), color(var(--accent)), radius(0px), opacity(0.8));
+}
+
+/* Widgets are running programs: a title bar, and the window behind. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  background-color: #0d0a05;
+  box-shadow: 10px -8px 0px 0px #160c02, 10px -8px 0px 1.2px #7a4e00;
+}
+
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/spectrum.webp"), layer(below), anchor(right), offset(-14px -8px), size(144px 28px), radius(0px), opacity(0.3));
+}
+
+nana-card[data-variant="bar"][part="surface"] {
+  background-color: #241501;
+  border-width: 0px;
+  border-radius: 2px;
+  -nt-decor: decor(anchor(bottom), size(100% 1px), color(#8a5800), radius(0px));
+  -nt-decor: decor(anchor(left), offset(8px 0px), size(8px 8px), color(#ffb000), radius(0px));
+  -nt-decor: decor(anchor(left), offset(21px 0px), size(8px 8px), radius(0px), border(#a86c00 1px solid));
+}
+
+nana-card[data-variant="block"][part="surface"] {
+  background-color: var(--accent);
+  border-width: 0px;
+}
+
+nana-card[data-variant="scope"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/scope.webp"), anchor(center), size(84px 84px), radius(0px));
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 0px;
+  -nt-decor: decor(image("props/finder.webp"), layer(above), anchor(center), size(74px 74px), radius(0px));
+}
+
+nana-progress[data-variant="mem"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("mem") overlay;
+}
+
+nana-progress[data-variant="mem"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+  box-shadow: none;
 }

@@ -83,14 +83,14 @@ A very short history window folds away its title and tightens vertical padding t
 | `nanatype.night` | Night | classic | A neon tube sign: aubergine-black ground, magenta tubes and clips, the name a lit-up stretch of tubing; the tubes flicker twice on a new line |
 | `nanatype.parchment` | Parchment | classic, elegant | Vellum, a double pressed rule, acanthus scrolls in the corners, a leather name tab with an inlaid gold line, serif type; widgets are cut from the same sheet with nothing added |
 | `nanatype.adv` | ADV Classic | game | A 1280-wide cinema letterbox: transparent at the top fading to deep black, a thin white rule, the name in white serif with a short underline |
-| `nanatype.rpg` | RPG Window | game, retro | A royal-blue enamel window with a triple bevel, a separate little nameplate window and pixel type; a crystal bounces while waiting |
+| `nanatype.rpg` | RPG Window | game, retro | A royal-blue enamel window with a triple bevel, a separate little nameplate window and pixel type; a crystal bounces while waiting; the countdown is a large crystal going dark from the top |
 | `nanatype.vanilla` | Vanilla | streaming, minimal | Swiss editorial layout: warm white square-cornered paper, a dark vanilla-pod rule and a column-style name |
-| `nanatype.bubble` | Bubble | streaming, cute | Candy sticker: pale pink ground, a thick deep-plum outline, an offset pink shadow, a candy capsule nameplate and a bouncy heart |
+| `nanatype.bubble` | Bubble | streaming, cute | Candy sticker: pale pink ground, a thick deep-plum outline, an offset pink shadow, a candy capsule nameplate and a bouncy heart; the widgets are a chat, and the countdown fills with incoming messages |
 | `nanatype.subtitle` | Subtitle | streaming, minimal | Frameless, centered white text with a heavy outline; the name is gold outlined text with no plate |
 | `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge |
-| `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box |
-| `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor |
-| `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type |
+| `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box; the widgets are slanted panels with sound words breaking out |
+| `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor; the widgets are programs with a window behind, and the countdown frees memory cell by cell |
+| `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type; the clock shows falling blocks and the countdown a trail of blocks that gets shorter |
 | `nanatype.sakura` | Sakura | cute | Pink frosted glass that thickens towards the text, with no tail; a blossoming branch lies over the top-right rim, a few petals fall outside the box, and a small blossom leads into the name; the countdown is a flower losing its petals |
 | `nanatype.ink` | Ink Wash | elegant | Blank raw xuan paper with pale far hills and a single dry-brush stroke along the bottom, ink bamboo growing past the edge, a vermilion seal and regular-script type |
 | `nanatype.echo_vanilla` | Echo-Live Vanilla | streaming, minimal | Recreates the original Echo-Live: white ground, a gray rule at the top, a top-right triangle, a name tab sticking out on the left, a menu bar at the bottom |
@@ -101,12 +101,12 @@ A very short history window folds away its title and tightens vertical padding t
 | `nanatype.celestial` | Celestial | streaming, elegant | A starry ground with a great disc rising from the bottom-right corner: a magic circle behind, gold star trails in front, turning slowly in opposite directions |
 | `nanatype.forest` | Forest Sprite | streaming, cute | A plant notebook: a slim sage-green mount, a washi-tape nameplate and a fern frond reaching over the top edge; the goal is a ruler that grows grass |
 | `nanatype.tidal` | Tidal Aquarium | streaming, elegant | A tank seen from the side: jellyfish drifting in the distance, light on the floor and a pearl nameplate |
-| `nanatype.lantern` | Vermilion Lantern | streaming, elegant | Black lacquer in a gilded vermilion frame; two lanterns hang from the crossbeam outside the frame, their warm light reflected in the lacquer |
+| `nanatype.lantern` | Vermilion Lantern | streaming, elegant | Black lacquer with a flat vermilion edge and gilt lines; two lanterns hang outside the frame; the widgets use only lozenges, circles and rays, and the countdown is a round window going dark pane by pane |
 | `nanatype.citrus` | Citrus Soda | streaming, cute | A slant-cut soda label on mint halftone, a lemon slice bleeding off the corner and a tilted sticker nameplate; the countdown is a glass of soda going down |
 
 ![Built-in skins](../skins-preview.png)
 
-Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment and Citrus Soda bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment, Citrus Soda, Bubble, Comic, RPG Window, Terminal and Pocket Pixel bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
 
 ![Widgets of the built-in skins](../skins-widgets-preview.webp)
 

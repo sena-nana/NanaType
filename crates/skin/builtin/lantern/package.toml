@@ -4,7 +4,7 @@ catalogue_order = 8
 
 schema = 6
 id = "nanatype.lantern"
-version = "1.1.2"
+version = "1.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -20,6 +20,6 @@ ja-JP = "朱の華灯"
 zh-CN = "朱砂华灯"
 
 [description]
-en-US = "Black lacquer, cinnabar and gilt; two lanterns hang over the top"
-ja-JP = "黒漆に朱と金。上の梁から二つの灯籠が下がる"
-zh-CN = "黑漆朱框描金，横梁垂下两盏灯笼"
+en-US = "Black lacquer, flat cinnabar edges and gilt lines; two lanterns hang over the top"
+ja-JP = "黒漆に平塗りの朱の縁と金の線。上から二つの灯籠が下がる"
+zh-CN = "黑漆、平涂朱边与金线，上方垂下两盏灯笼"

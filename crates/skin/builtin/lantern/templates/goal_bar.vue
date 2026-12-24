@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "目标进度条（灯串）", "zh-TW": "目標進度條（燈串）", "en-US": "Goal bar (lantern string)", "ja-JP": "目標バー（灯籠飾り）" },
+  name: { "zh-CN": "目标进度条（朱砂华灯）", "zh-TW": "目標進度條（朱砂華燈）", "en-US": "Goal bar (Lantern)", "ja-JP": "目標バー（ランタン）" },
   description: {
     "zh-CN": "显示本场营收、上舰数或弹幕数距离目标还有多远",
     "zh-TW": "顯示本場營收、上艦數或彈幕數距離目標還有多遠",
@@ -8,7 +8,7 @@ defineMeta({
     "ja-JP": "今回の配信の収益・メンバー数・コメント数の目標達成度を表示します",
   },
   overrides: "nanatype.goal_bar",
-  default_size: [480, 128],
+  default_size: [460, 84],
   overscan: 10,
   fit: "scale",
 });
@@ -47,71 +47,82 @@ defineParams({
 </script>
 
 <template>
-  <Col class="fill">
-    <NanaCard variant="eave" class="back" />
-    <Col class="goal-stack" gap="2" justify="center">
+  <NanaFrame class="goal-card">
+    <Col class="goal-stack" gap="6" justify="center">
       <Row class="full-w" gap="10" align="center" justify="space_between">
-        <Text class="grow" role="heading" max-lines="1" ellipsis>{{ param.title }}</Text>
-        <Text v-if="param.show_numbers && param.metric == 'revenue'" role="heading" color="text_muted">¥{{ chat.revenue_total | int }} / ¥{{ param.goal | int }}</Text>
-        <Text v-if="param.show_numbers && param.metric == 'superchat'" role="heading" color="text_muted">¥{{ chat.superchat_total | int }} / ¥{{ param.goal | int }}</Text>
-        <Text v-if="param.show_numbers && param.metric == 'members'" role="heading" color="text_muted">{{ chat.member_count }} / {{ param.goal | int }}</Text>
-        <Text v-if="param.show_numbers && param.metric == 'messages'" role="heading" color="text_muted">{{ chat.message_count }} / {{ param.goal | int }}</Text>
+        <Text class="goal-title" role="heading" max-lines="1" ellipsis>{{ param.title }}</Text>
+        <Text
+          v-if="param.show_numbers && param.metric == 'revenue'"
+          role="heading"
+          color="text_muted"
+        >¥{{ chat.revenue_total | int }} / ¥{{ param.goal | int }}</Text>
+        <Text
+          v-if="param.show_numbers && param.metric == 'superchat'"
+          role="heading"
+          color="text_muted"
+        >¥{{ chat.superchat_total | int }} / ¥{{ param.goal | int }}</Text>
+        <Text
+          v-if="param.show_numbers && param.metric == 'members'"
+          role="heading"
+          color="text_muted"
+        >{{ chat.member_count }} / {{ param.goal | int }}</Text>
+        <Text
+          v-if="param.show_numbers && param.metric == 'messages'"
+          role="heading"
+          color="text_muted"
+        >{{ chat.message_count }} / {{ param.goal | int }}</Text>
       </Row>
       <NanaProgress
+        variant="lanterns"
         v-if="param.metric == 'revenue'"
         class="full-w"
-        variant="lanterns"
         :value="chat.revenue_total"
         :max-bind="param.goal"
-        thickness="46"
+        thickness="28"
       />
       <NanaProgress
+        variant="lanterns"
         v-if="param.metric == 'superchat'"
         class="full-w"
-        variant="lanterns"
         :value="chat.superchat_total"
         :max-bind="param.goal"
-        thickness="46"
+        thickness="28"
       />
       <NanaProgress
+        variant="lanterns"
         v-if="param.metric == 'members'"
         class="full-w"
-        variant="lanterns"
         :value="chat.member_count"
         :max-bind="param.goal"
-        thickness="46"
+        thickness="28"
       />
       <NanaProgress
+        variant="lanterns"
         v-if="param.metric == 'messages'"
         class="full-w"
-        variant="lanterns"
         :value="chat.message_count"
         :max-bind="param.goal"
-        thickness="46"
+        thickness="28"
       />
     </Col>
-  </Col>
+  </NanaFrame>
 </template>
 
 <style scoped>
-.back {
-  position: absolute;
-  inset: 0px;
-}
-.fill {
+.goal-card {
   width: fill;
   height: fill;
-}
-.full-w {
-  width: fill;
-}
-.grow {
-  flex-grow: 1;
-  flex-shrink: 1;
+  padding: 10px 22px 8px 22px;
 }
 .goal-stack {
   width: fill;
   height: fill;
-  padding: 42px 46px 6px 46px;
+}
+.goal-title {
+  flex-grow: 1;
+  flex-shrink: 1;
+}
+.full-w {
+  width: fill;
 }
 </style>

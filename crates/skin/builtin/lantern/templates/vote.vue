@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "弹幕投票（木牌）", "zh-TW": "彈幕投票（木牌）", "en-US": "Chat vote (plaques)", "ja-JP": "コメント投票（木札）" },
+  name: { "zh-CN": "弹幕投票（朱砂华灯）", "zh-TW": "彈幕投票（朱砂華燈）", "en-US": "Chat vote (Lantern)", "ja-JP": "コメント投票（ランタン）" },
   description: {
     "zh-CN": "观众发送序号投票，实时显示各选项票数与占比",
     "zh-TW": "觀眾傳送序號投票，即時顯示各選項票數與占比",

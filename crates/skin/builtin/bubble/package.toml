@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 16
 
 schema = 6
 id = "nanatype.bubble"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -20,6 +20,6 @@ ja-JP = "バブル"
 zh-CN = "气泡"
 
 [description]
-en-US = "Candy sticker bubble: pastel pink, thick plum outline, a pink offset shadow, a candy name pill and a heart sticker"
-ja-JP = "キャンディシール風の吹き出し。淡いピンクにプラムの太い縁、ピンクのずらし影、キャンディ名札とハートのシール"
-zh-CN = "糖果贴纸气泡：浅粉底、深梅粗描边、粉色错位阴影、糖果胶囊名牌与爱心贴纸"
+en-US = "Candy sticker bubble: pastel pink, thick plum outline, a pink offset shadow, a candy name pill and a heart sticker; widgets read as a chat"
+ja-JP = "キャンディシール風の吹き出し。淡いピンクにプラムの太い縁、ピンクのずらし影、キャンディ名札とハートのシール。コンポーネントはチャット風"
+zh-CN = "糖果贴纸气泡：浅粉底、深梅粗描边、粉色错位阴影、糖果胶囊名牌与爱心贴纸，组件是一段聊天"

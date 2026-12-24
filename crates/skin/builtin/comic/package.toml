@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 19
 
 schema = 6
 id = "nanatype.comic"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "コミック"
 zh-CN = "漫画"
 
 [description]
-en-US = "Black-and-white print with one process yellow: inked panel, corner screen tone, speed lines and a tilted caption tag"
-ja-JP = "白黒印刷と特色イエロー一色。強弱のある墨線、隅のスクリーントーン、集中線、傾いたキャプション名札"
-zh-CN = "黑白印刷加一个印刷黄：粗细变化的墨线、角落网点、速度线与倾斜的黄色说明框"
+en-US = "Black-and-white print with one process yellow: inked panel, corner screen tone, speed lines and a tilted caption tag; widgets are slanted panels"
+ja-JP = "白黒印刷と特色イエロー一色。強弱のある墨線、隅のスクリーントーン、集中線、傾いたキャプション名札。コンポーネントは斜めのコマ"
+zh-CN = "黑白印刷加一个印刷黄：粗细变化的墨线、角落网点、速度线与倾斜的黄色说明框，组件是斜切的分镜格"

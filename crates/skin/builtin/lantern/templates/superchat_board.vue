@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "醒目留言板（红包）", "zh-TW": "醒目留言板（紅包）", "en-US": "Super Chat board (red envelopes)", "ja-JP": "スーパーチャットボード（紅包）" },
+  name: { "zh-CN": "醒目留言板（朱砂华灯）", "zh-TW": "醒目留言板（朱砂華燈）", "en-US": "Super Chat board (Lantern)", "ja-JP": "スーパーチャットボード（ランタン）" },
   description: {
     "zh-CN": "置顶显示直播间的醒目留言，按金额配色，到期自动消失",
     "zh-TW": "置頂顯示直播間的醒目留言，依金額配色，到期自動消失",

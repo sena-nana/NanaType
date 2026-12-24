@@ -136,6 +136,16 @@ fn ensure_builtin_fonts() {
     });
 }
 
+/// The skin with its fonts resolved to registered families, as the app draws it.
+fn with_app_fonts(skin: &PreparedSkin) -> PreparedSkin {
+    let family = |spec: &nanatype_skin::FontSpec| {
+        nanatype_skin::font_family(nanatype_skin::builtin_font(spec.file.as_deref()?)?)
+    };
+    let fonts = &skin.fonts;
+    let families = [&fonts.body, &fonts.name, &fonts.accent].map(family);
+    nanatype::skin_theme::prepare(skin, &Default::default(), &families, Locale::ZhCn.tag())
+}
+
 fn realistic_media(cover_url: String, cover_bytes: &[u8]) -> MediaSceneState {
     MediaSceneState {
         has_track: true,
@@ -2268,7 +2278,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             continue;
         }
         let loaded = registry.load(&entry.id).unwrap();
-        let skin = loaded.skin.clone();
+        let skin = Arc::new(with_app_fonts(&loaded.skin));
         assert_eq!(
             skin.meta.schema, SKIN_SCHEMA,
             "{}: expected schema 6",
@@ -2467,7 +2477,7 @@ fn skin_decor_never_paints_over_template_text() {
         }
         let loaded = registry.load(&entry.id).unwrap();
         // Animated surface shaders would differ between the two passes.
-        let skin = Arc::new(without_surface_shaders(&loaded.skin));
+        let skin = Arc::new(without_surface_shaders(&with_app_fonts(&loaded.skin)));
         let bare = Arc::new(without_foreground_decor(&skin));
         let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         for tmpl_id in builtins.keys() {

@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "正在播放（手卷）", "zh-TW": "現正播放（手卷）", "en-US": "Now Playing (scroll)", "ja-JP": "再生中（巻物）" },
+  name: { "zh-CN": "正在播放（朱砂华灯）", "zh-TW": "現正播放（朱砂華燈）", "en-US": "Now Playing (Lantern)", "ja-JP": "再生中（ランタン）" },
   description: {
     "zh-CN": "展示专辑封面、曲目信息、进度条与当前歌词",
     "zh-TW": "顯示專輯封面、曲目資訊、進度條與目前歌詞",
@@ -8,7 +8,7 @@ defineMeta({
     "ja-JP": "アルバムアート・曲情報・進行バー・現在の歌詞を表示",
   },
   overrides: "nanatype.now_playing",
-  default_size: [540, 132],
+  default_size: [460, 128],
   overscan: 8,
   fit: "scale",
   supports_vertical: false,
@@ -66,24 +66,25 @@ definePresets({
 </script>
 
 <template>
-  <Col v-if="media.has_track" class="fill">
-    <NanaCard variant="scroll" class="back" />
-    <Row class="np-row" gap="14" align="center" justify="start">
-      <Image
-        v-if="param.show_cover && media.has_cover && param.cover_shape != 'circle'"
-        class="np-cover"
-        :src="media.cover"
-        fit="cover"
-        radius="4"
-      />
-      <Image
-        v-if="param.show_cover && media.has_cover && param.cover_shape == 'circle'"
-        class="np-cover"
-        :src="media.cover"
-        fit="cover"
-        radius="999"
-      />
-      <Col class="np-info" gap="3" align="start" justify="center">
+  <NanaFrame v-if="media.has_track" class="card">
+    <Row class="stack" gap="30" align="center" justify="start">
+      <NanaCard v-if="param.show_cover && media.has_cover" variant="cover" class="cover">
+        <Image
+          v-if="param.cover_shape != 'circle'"
+          class="np-cover"
+          :src="media.cover"
+          fit="cover"
+          radius="0"
+        />
+        <Image
+          v-else
+          class="np-cover"
+          :src="media.cover"
+          fit="cover"
+          radius="999"
+        />
+      </NanaCard>
+      <Col class="np-info" gap="4" align="start" justify="center">
         <Text class="full-w" role="heading" align="start" max-lines="1" ellipsis>{{ media.title }}</Text>
         <Text class="full-w" role="caption" align="start" max-lines="1" ellipsis>{{ media.artist }}</Text>
         <Text
@@ -95,44 +96,56 @@ definePresets({
           max-lines="1"
           ellipsis
         >{{ lyrics.current }}</Text>
-        <Row v-if="param.show_progress && !param.compact" class="full-w" gap="8" align="center" justify="start">
+        <Row
+          v-if="param.show_progress && !param.compact"
+          class="np-progress-row"
+          gap="8"
+          align="center"
+          justify="start"
+        >
           <Text role="meta" max-lines="1">{{ media.position_ms | mm:ss }}</Text>
-          <NanaProgress class="grow" :value="media.progress" thickness="4" />
+          <NanaProgress class="flex-1" :value="media.progress" thickness="4" />
           <Text role="meta" max-lines="1">{{ media.duration_ms | mm:ss }}</Text>
         </Row>
       </Col>
     </Row>
-  </Col>
+  </NanaFrame>
 </template>
 
 <style scoped>
-.back {
-  position: absolute;
-  inset: 0px;
+.card {
+  width: fill;
+  height: fill;
+  padding: 8px 24px 8px 18px;
 }
-.fill {
+.stack {
   width: fill;
   height: fill;
 }
-.full-w {
-  width: fill;
-}
-.grow {
-  flex-grow: 1;
-  flex-shrink: 1;
-}
-.np-row {
-  width: fill;
-  height: fill;
-  padding: 18px 76px;
+.cover {
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  padding: 2px;
 }
 .np-cover {
-  width: 84px;
-  height: 84px;
+  width: 88px;
+  height: 88px;
   overflow: hidden;
 }
 .np-info {
   width: fill;
+  flex-grow: 1;
+  flex-shrink: 1;
+}
+.np-progress-row {
+  width: fill;
+  margin: 4px 0px 0px 0px;
+}
+.full-w {
+  width: fill;
+}
+.flex-1 {
   flex-grow: 1;
 }
 </style>

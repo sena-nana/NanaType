@@ -331,3 +331,50 @@ params = []
 period_s = 16.0
 source = "benday.wgsl"
 static_fallback = true
+
+[shaders.pane]
+animated = false
+intensity = 1.0
+params = [6.0]
+period_s = 16.0
+source = "pane.wgsl"
+static_fallback = true
+
+[shaders.pane_clock]
+animated = false
+intensity = 1.0
+params = [14.0, 104.0, 32.0]
+period_s = 16.0
+source = "pane.wgsl"
+static_fallback = true
+
+[shaders.pane_gift]
+animated = false
+intensity = 1.0
+params = [16.0, 126.0, 30.0]
+period_s = 16.0
+source = "pane.wgsl"
+static_fallback = true
+
+[shaders.pane_song]
+animated = false
+intensity = 1.0
+params = [4.0, 0.0, 0.0, 1.0, 14.0]
+period_s = 16.0
+source = "pane.wgsl"
+static_fallback = true
+
+[shaders.focus]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "focus.wgsl"
+static_fallback = true
+textures = ["props/rumble.webp"]
+
+[shaders.rush]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "rush.wgsl"
+static_fallback = true

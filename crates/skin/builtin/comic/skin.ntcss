@@ -10,14 +10,13 @@
   --text-on-accent: #0f1014;
 }
 
+/* A frame is one panel of the page; the program cuts it on the slant. */
 nana-frame[part="surface"] {
-  background-color: var(--surface);
-  border-color: var(--border);
-  border-width: 3px;
-  border-radius: 8px;
-  box-shadow: 4px 4px 0px 0px var(--border);
-  -nt-contour: comic;
-  -nt-shader: effect("tone") fill;
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("pane") fill;
 }
 
 nana-frame[part="content"] {
@@ -480,13 +479,58 @@ nana-history[data-event="member"][part="event-icon"] {
 }
 
 /* Focus lines belong to the one widget that is running out of time. */
-template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
-  background-color: #00000000;
-  background-image: none;
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-shader: effect("pane_clock") fill;
+  -nt-decor: decor(image("props/tick.webp"), layer(above), anchor(right), offset(6px -8px), size(41% 94%), radius(0px));
+}
+
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"] {
+  -nt-shader: effect("pane_gift") fill;
+}
+
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  -nt-shader: effect("pane_song") fill;
+}
+
+nana-badge[data-variant="price"][part="surface"] {
+  background-color: #ffffff;
+  border-width: 3px;
+  box-shadow: 3px 3px 0px 0px var(--border);
+  padding: 4px 12px;
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
   border-width: 0px;
-  border-radius: 0px;
+}
+
+nana-card[data-variant="slash"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/slash.webp"), anchor(center), size(14px 40px), radius(0px));
+}
+
+nana-card[data-variant="shot"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/shot.webp"), layer(above), anchor(top-left), size(100% 100%), radius(0px));
+}
+
+nana-progress[data-variant="focus"][part="surface"] {
+  background-color: #00000000;
   box-shadow: none;
-  -nt-shader: none;
-  -nt-decor: none;
-  -nt-frame: nine-slice("props/focus.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
+  -nt-shader: effect("focus") overlay;
+}
+
+nana-progress[data-variant="focus"][part="fill"] {
+  background-color: #00000000;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  box-shadow: none;
+  -nt-shader: effect("rush") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
 }

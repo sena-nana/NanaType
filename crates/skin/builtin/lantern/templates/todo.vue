@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "待办清单（竹简）", "zh-TW": "待辦清單（竹簡）", "en-US": "To-do list (bamboo slips)", "ja-JP": "やることリスト（竹簡）" },
+  name: { "zh-CN": "待办清单（朱砂华灯）", "zh-TW": "待辦清單（朱砂華燈）", "en-US": "To-do list (Lantern)", "ja-JP": "やることリスト（ランタン）" },
   description: {
     "zh-CN": "显示本场直播的目标清单与完成进度",
     "zh-TW": "顯示本場直播的目標清單與完成進度",

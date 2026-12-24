@@ -23,13 +23,6 @@ fn tri(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
     let d = min(min(vec2(dot(pq0, pq0), sg*(v0.x*e0.y - v0.y*e0.x)), vec2(dot(pq1, pq1), sg*(v1.x*e1.y - v1.y*e1.x))), vec2(dot(pq2, pq2), sg*(v2.x*e2.y - v2.y*e2.x)));
     return -sqrt(d.x)*sign(d.y);
 }
-// A pocket of air: lit rim below, a dark one above, a spark at the upper left.
-fn air(c: vec3<f32>, v: vec2<f32>, r: f32, pink: vec3<f32>) -> vec3<f32> {
-    let d = length(v); let ring = 1. - smoothstep(.3, 1.3, abs(d - r + .6));
-    let low = clamp(.5 + .5*(v.x*.5 + v.y*.86)/r, 0., 1.);
-    var o = mix(c, mix(pink, vec3(1.), low), ring*mix(.45, .9, low));
-    return mix(o, vec3(1.), aa(length(v + r*.34) - r*.18)*.9);
-}
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size;
     let full = i.params0.x < .5; let single = i.params0.x > 2.5;
@@ -70,9 +63,6 @@ fn effect(i: EffectInput) -> vec4<f32> {
     c = mix(c, vec3(1.), (1. - smoothstep(-1.2, 1.6, g))*sqrt(run)*fall*.92*step(slab, -ink));
     if (full) {
         c = mix(c, vec3(1.), aa(length(p - vec2(lo.x + 11.5, lo.y + 106.)) - 2.2)*.9);
-        c = air(c, p - vec2(s.x - 62., s.y*.5 + 2.), 4.2, pink);
-        c = air(c, p - vec2(s.x - 53., s.y*.5 - 12.), 2.4, pink);
-        c = air(c, p - vec2(s.x - 57., s.y*.5 + 19.), 1.8, pink);
     }
     // Plum outline, a touch lighter where the lamp grazes it.
     let graze = clamp(.75 - u.x*.35 - u.y, 0., 1.);

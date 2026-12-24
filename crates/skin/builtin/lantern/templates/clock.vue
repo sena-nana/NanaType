@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "时钟（折扇）", "zh-TW": "時鐘（摺扇）", "en-US": "Clock (folding fan)", "ja-JP": "時計（扇子）" },
+  name: { "zh-CN": "时钟（朱砂华灯）", "zh-TW": "時鐘（朱砂華燈）", "en-US": "Clock (Lantern)", "ja-JP": "時計（ランタン）" },
   description: {
     "zh-CN": "显示当前时间、日期和本场直播时长",
     "zh-TW": "顯示目前時間、日期和本場直播時長",
@@ -8,7 +8,7 @@ defineMeta({
     "ja-JP": "現在時刻・日付・配信時間を表示",
   },
   overrides: "nanatype.clock",
-  default_size: [320, 190],
+  default_size: [300, 130],
   overscan: 10,
   fit: "scale",
 });
@@ -47,43 +47,26 @@ defineParams({
 </script>
 
 <template>
-  <Col class="fill" align="center" justify="center">
-   <NanaCard variant="bare" class="fan">
-    <NanaCard variant="fan" class="back" />
-    <Col class="clock-stack" gap="0" align="center" justify="start">
-      <Text v-if="!param.show_seconds" role="heading" :size="param.time_size" align="center">{{ clock.time }}</Text>
-      <Text v-else role="heading" :size="param.time_size" align="center">{{ clock.time_seconds }}</Text>
-      <Text v-if="param.show_date" role="meta" color="text">{{ clock.date }}</Text>
-      <Text v-if="param.show_session" role="meta" color="text">{{ param.session_label }} {{ clock.session_ms | mm:ss }}</Text>
+  <NanaFrame class="card">
+    <Col class="stack" gap="4" align="start" justify="center">
+      <Text v-if="!param.show_seconds" role="heading" :size="param.time_size" max-lines="1">{{ clock.time }}</Text>
+      <Text v-else role="heading" :size="param.time_size" max-lines="1">{{ clock.time_seconds }}</Text>
+      <Row gap="14" align="center" justify="start">
+        <Text v-if="param.show_date" role="meta" color="text_muted">{{ clock.date }}</Text>
+        <Text v-if="param.show_session" role="meta" color="border">{{ param.session_label }} {{ clock.session_ms | mm:ss }}</Text>
+      </Row>
     </Col>
-   </NanaCard>
-  </Col>
+  </NanaFrame>
 </template>
 
 <style scoped>
-.fan {
-  width: 320px;
-  height: 190px;
-  padding: 0px;
-}
-.back {
-  position: absolute;
-  inset: 0px;
-}
-.fill {
+.card {
   width: fill;
   height: fill;
+  padding: 12px 24px;
 }
-.full-w {
+.stack {
   width: fill;
-}
-.grow {
-  flex-grow: 1;
-  flex-shrink: 1;
-}
-.clock-stack {
-  width: fill;
-  height: 190px;
-  padding: 15px 40px 0px 40px;
+  height: fill;
 }
 </style>

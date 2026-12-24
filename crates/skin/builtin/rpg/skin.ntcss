@@ -506,3 +506,69 @@ nana-history[data-event="member"][part="bubble"] {
   background-color: #7e1425;
   background-image: linear-gradient(180deg, #b82a3f 0%, #7e1425 100%);
 }
+
+/* Widgets are menu windows: a small window holds the picture. */
+nana-card[data-variant="window"][part="surface"] {
+  background-color: #14257e;
+  background-image: linear-gradient(180deg, #2f46c4 0%, #1b2f98 45%, #14257e 100%);
+  border-width: 0px;
+  box-shadow: 0px -2px 0px 0px #050a33, 0px 2px 0px 0px #050a33, -2px 0px 0px 0px #050a33, 2px 0px 0px 0px #050a33;
+  -nt-shader: effect("window") fill;
+}
+
+nana-badge[data-variant="window"][part="surface"] {
+  background-color: #14257e;
+  border-width: 0px;
+  box-shadow: 0px -2px 0px 0px #050a33, 0px 2px 0px 0px #050a33, -2px 0px 0px 0px #050a33, 2px 0px 0px 0px #050a33;
+  -nt-shader: effect("window") fill;
+  padding: 5px 12px;
+}
+
+nana-card[data-variant="night"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/night.webp"), anchor(center), size(90px 84px), radius(0px));
+}
+
+nana-card[data-variant="coin"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/coin.webp"), anchor(center), size(30px 30px), radius(0px));
+}
+
+nana-card[data-variant="cursor"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/cursor.webp"), anchor(center), size(14px 14px), radius(0px));
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  box-shadow: 0px 0px 0px 2px #050a33, 0px 0px 0px 4px #1b2f98, 0px 0px 0px 6px #8f9ce8, 0px 0px 0px 8px #050a33;
+}
+
+nana-progress[data-variant="gem"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("gem") overlay;
+}
+
+nana-progress[data-variant="gem"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+  box-shadow: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("xp") overlay;
+  -nt-decor: decor(image("props/shard.webp"), layer(above), anchor(right), offset(-2px 0px), size(19px 40px), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+  box-shadow: none;
+}

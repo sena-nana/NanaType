@@ -401,7 +401,7 @@ size = 12.0
 
 [design_system.typography.meta]
 color = "#c6d0ff"
-font = "accent"
+font = "body"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
@@ -433,4 +433,19 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "gauge.wgsl"
+static_fallback = true
+
+[shaders.gem]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "gem.wgsl"
+static_fallback = true
+textures = ["props/gem.webp"]
+
+[shaders.xp]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "xp.wgsl"
 static_fallback = true

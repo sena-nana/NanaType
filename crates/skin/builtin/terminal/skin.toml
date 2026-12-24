@@ -58,7 +58,7 @@ visible = false
 contrast_guard = 3.0
 
 [fonts]
-accent = { families = ["Cascadia Mono", "Consolas", "Segoe UI Symbol"], weight = 400 }
+accent = { families = ["Cascadia Mono", "Consolas", "Menlo", "Segoe UI Symbol"], weight = 400 }
 body = { families = ["Cascadia Mono", "Consolas", "Sarasa Mono SC", "NSimSun", "Menlo"], weight = 400 }
 name = { families = ["Cascadia Mono", "Consolas", "Sarasa Mono SC", "NSimSun", "Menlo"], weight = 700 }
 
@@ -345,4 +345,11 @@ intensity = 1.0
 params = [1.0]
 period_s = 16.0
 source = "tube.wgsl"
+static_fallback = true
+
+[shaders.mem]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "mem.wgsl"
 static_fallback = true

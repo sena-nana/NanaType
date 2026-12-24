@@ -1,6 +1,6 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "点歌队列（经折）", "zh-TW": "點歌佇列（經摺）", "en-US": "Song requests (concertina book)", "ja-JP": "リクエスト曲（折本）" },
+  name: { "zh-CN": "点歌队列（朱砂华灯）", "zh-TW": "點歌佇列（朱砂華燈）", "en-US": "Song requests (Lantern)", "ja-JP": "リクエスト曲（ランタン）" },
   description: {
     "zh-CN": "显示正在播放的点歌和排队中的歌曲",
     "zh-TW": "顯示正在播放的點歌和排隊中的歌曲",

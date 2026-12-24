@@ -522,3 +522,108 @@ nana-history[data-event="super_chat"][part="bubble"] {
   background-color: #fff9d6;
   background-image: linear-gradient(180deg, #fffff6 0%, #fff9d6 35%, #fff3c2 72%, #ffe599 100%);
 }
+
+/* Widgets are messages: pale ones came in, pink ones are the reply. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  border-width: 3px;
+  border-radius: 22px;
+  box-shadow: 5px 6px 0px 0px #ffb3cf;
+}
+
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/tail_down.webp"), layer(above), anchor(bottom-left), offset(24px 25px), size(60px 30px), radius(0px));
+}
+
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/tail_left.webp"), layer(above), anchor(left), offset(-16px 4px), size(24px 30px), radius(0px));
+}
+
+nana-card[data-variant="typing"][part="surface"] {
+  background-color: #ff7bab;
+  background-image: linear-gradient(180deg, #ffa9c9 0%, #ff7bab 40%, #f2588f 62%);
+  border-color: var(--border);
+  border-width: 2.6px;
+  border-radius: 17px;
+  box-shadow: 0px 0px 0px 3px #ffffff;
+  -nt-decor: decor(image("props/tail_reply.webp"), layer(above), anchor(bottom-right), offset(16px 12px), size(34px 28px), radius(0px));
+  -nt-shader: effect("typing") overlay;
+}
+
+nana-badge[data-variant="reply"][part="surface"] {
+  background-color: #ff7bab;
+  background-image: linear-gradient(180deg, #ffa9c9 0%, #ff7bab 40%, #f2588f 62%);
+  border-color: var(--border);
+  border-width: 2.6px;
+  border-radius: 20px;
+  box-shadow: 0px 0px 0px 3px #ffffff;
+  -nt-decor: decor(image("props/tail_reply.webp"), layer(above), anchor(bottom-right), offset(16px 12px), size(34px 28px), radius(0px));
+}
+
+nana-badge[data-variant="mine"][part="surface"] {
+  background-color: #ff7bab;
+  background-image: linear-gradient(180deg, #ffa9c9 0%, #ff7bab 40%, #f2588f 62%);
+  border-color: var(--border);
+  border-width: 2.6px;
+  box-shadow: none;
+  padding: 4px 16px;
+}
+
+nana-badge[data-variant="reply"][part="surface"] {
+  padding: 8px 18px 4px 18px;
+}
+
+nana-card[data-variant="sticker"][part="surface"] {
+  background-color: #ffffff;
+  border-color: var(--border);
+  border-width: 3px;
+  border-radius: 20px;
+  box-shadow: 0px 0px 0px 4px #ffffff, 0px 3px 6px 3px #7a2e5940;
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 3px;
+  box-shadow: 0px 0px 0px 4px #ffffff, 0px 3px 6px 3px #7a2e5940;
+  -nt-decor: decor(image("props/heart.webp"), layer(above), anchor(bottom-right), offset(4px 2px), size(32px 32px), radius(0px));
+}
+
+nana-progress[data-variant="chat"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("thread") overlay;
+}
+
+nana-progress[data-variant="chat"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+template[data-template="nanatype.now_playing"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("voice") overlay;
+}
+
+template[data-template="nanatype.now_playing"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("reply") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
