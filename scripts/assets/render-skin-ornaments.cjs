@@ -4,7 +4,7 @@ const path = require('node:path');
 const sharp = require('sharp');
 (async () => {
   const names = process.argv.slice(2);
-  for (const name of names.length ? names : ['gothic', 'celestial', 'forest', 'tidal', 'lantern', 'citrus']) {
+  for (const name of names.length ? names : ['gothic', 'celestial', 'forest', 'lantern', 'citrus']) {
     const dir = path.join(__dirname, '..', '..', 'crates', 'skin', 'builtin', name);
     const svg = await fs.readFile(path.join(dir, 'ornament.svg'));
     const meta = await sharp(svg).metadata();

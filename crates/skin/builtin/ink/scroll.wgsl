@@ -53,6 +53,15 @@ fn stroke(p: vec2<f32>, a: vec2<f32>, len: f32, w: f32) -> f32 {
     let bleed = (1. - smoothstep(0., w*(.25 + 1.5*creep*creep), d))*(1. - smoothstep(.0, .34, u))*.34;
     return max(laid, bleed);
 }
+// Two ranges far off, in one pale wash. x the way in from the right edge, y the
+// height above the foot; each is densest along its skyline.
+fn far(x: f32, y: f32, soak: f32) -> f32 {
+    let u = vec3(x - 72., x - 296., x - 392.)/vec3(74., 66., 50.);
+    let v = vec3(x - 22., x - 152., x - 246.)/vec3(56., 58., 52.);
+    let k = vec2(dot(exp(-u*u), vec3(112., 98., 50.)) + 3.*sin(x*.047), dot(exp(-v*v), vec3(52., 72., 42.)) + 2.*sin(x*.069 + 2.)) + vec2(38., -30.)*(soak - .5);
+    let w = smoothstep(vec2(-2.2), vec2(2.2), k - y)*clamp(vec2(y)/max(k, vec2(8.)), vec2(0.), vec2(1.));
+    return (.15*w.x + .25*w.y)*(.80 + .40*soak);
+}
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size; let kind = i.params0.x;
     let edge = rect(p - s*.5, s*.5 - vec2(.5), 2.);
@@ -65,18 +74,13 @@ fn effect(i: EffectInput) -> vec4<f32> {
     c = mix(c, vec3(.58, .53, .43), hairs*.22);
     // Cut edge: a soft grey line that lifts the sheet off the picture.
     c *= 1. - .13*(1. - smoothstep(.1, 1.4, abs(edge + .6)));
+    if (kind < .5) { c = mix(c, vec3(.033, .040, .043), far(s.x - p.x, s.y - p.y, cloud)); }
     if (i.params0.y < .5) {
-        var a = vec2(20., s.y - 14.); var len = s.x*.53; var w = 6.8;
+        var a = vec2(28., s.y - 18.); var len = s.x*.53; var w = 6.8;
         if (kind > .5) { a = vec2(s.x*.36, s.y - 13.); len = s.x*.64 - 20.; w = 4.6; }
         if (kind > 1.5) { a = vec2(15., s.y - 9.); len = min(s.x*.47, 260.) - 15.; w = 3.7; }
         if (kind > 2.5) { a = vec2(14., s.y - 4.5); len = clamp(s.x*.38, 48., 220.); w = 1.5; }
         c = mix(c, INK, stroke(p, a, len, w));
-        // A pale wash grounds the bamboo on the full sheet.
-        if (kind < .5) {
-            let g = (p - vec2(s.x - 92., s.y - 9.))/vec2(118., 15.);
-            let mist = max(0., 1. - length(g) - .55*(cloud - .5));
-            c = mix(c, vec3(.30, .30, .31), .24*mist*smoothstep(0., .22, mist));
-        }
     }
     return vec4(c, aa(edge));
 }

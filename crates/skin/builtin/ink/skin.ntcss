@@ -88,9 +88,13 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #1e1e1e14;
-  border-radius: 1px;
-  -nt-shader: effect("brush") overlay;
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-decor: decor(layer(below), anchor(left), size(100% 1px), color(#1e1e1e40), radius(0px));
+}
+
+nana-progress[part="track"] {
+  min-height: 10px;
 }
 
 nana-divider[part="surface"] {
@@ -215,9 +219,10 @@ nana-canvas[part="surface"] {
 }
 
 nana-progress[part="fill"] {
-  background-color: var(--accent);
-  background-image: linear-gradient(90deg, #161616 0%, #3a3733 100%);
-  border-radius: 1px;
+  background-color: #00000000;
+  background-image: none;
+  border-radius: 0px;
+  -nt-shader: effect("brush") overlay;
 }
 
 nana-dialogue[part="box"] {
@@ -627,4 +632,31 @@ nana-history[data-layer="above"][part="decor"] {
 
 nana-history[data-layer="below"][part="decor"] {
   -nt-decor: decor(image("bamboo.png"), layer(below), anchor(top-right), offset(-46px 2px), size(42px 62px), radius(0px), opacity(0.8));
+}
+
+/* Room round the sheet for the bamboo to grow past its edges. */
+@media (min-width: 601px) and (min-height: 161px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][part="box"] {
+    margin: 22px 16px 20px 4px;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(contour(seal), anchor(top-left), offset(36px 22px), size(22px 22px), color(var(--accent)), radius(2px), text("印"), text-color(#fbfaf6), text-size(15px), when(speaker));
+    -nt-decor: decor(image("bamboo.png"), anchor(bottom-right), offset(0px 0px), size(153px 225px), radius(0px), opacity(0.95), aspect-ratio(0.6807), max-fraction(0.3 1));
+  }
+}
+
+template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/sprig.webp"), layer(below), anchor(top-right), offset(8px -8px), size(34.4% 47%), radius(0px));
+}
+
+/* The amount is the seal, pressed over the top edge. */
+nana-badge[data-variant="chop"][part="surface"] {
+  background-color: var(--accent);
+  background-image: none;
+  border-width: 0px;
+  border-radius: 3px;
+  box-shadow: inset 0px 0px 0px 2px #b0302a, inset 0px 0px 0px 2.8px #fbfaf680;
+  -nt-shader: none;
+  -nt-decor: none;
 }

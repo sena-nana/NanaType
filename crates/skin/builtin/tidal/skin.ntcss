@@ -10,73 +10,52 @@
   --text-on-accent: #0f1014;
 }
 
-nana-frame[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #17535e 0%, #0e3a44 38%, #07262f 100%);
-  border-color: color-mix(in srgb, var(--border) 75%, transparent);
-  border-width: 1px;
-  border-radius: 12px;
-  box-shadow: inset 0px 0px 0px 2px #eef9f61f, 0px 2px 6px 0px #001e2940;
-  -nt-shader: effect("waterline") fill;
+/* A slice of the tank: the surface of the water is the upper edge. */
+nana-frame[part="surface"],
+nana-panel[part="surface"],
+nana-alert[part="surface"] {
+  background-color: #0e414d;
+  border-width: 0px;
+  border-radius: 0px 0px 14px 14px;
+  -nt-material: material("tank");
+}
+
+nana-frame[part="surface"],
+nana-panel[part="surface"],
+nana-frame,
+nana-panel {
   padding: 14px 18px;
 }
 
-nana-frame {
-  padding: 14px 18px;
-}
-
-nana-frame[part="content"] {
+nana-frame[part="content"],
+nana-panel[part="body"],
+nana-card[part="body"],
+nana-list-item[part="body"],
+nana-alert[part="body"] {
   font-weight: 500;
   font-size: 26px;
   line-height: 1.45;
 }
 
-nana-panel[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #17535e 0%, #0e3a44 38%, #07262f 100%);
-  border-color: color-mix(in srgb, var(--border) 75%, transparent);
-  border-width: 1px;
-  border-radius: 12px;
-  box-shadow: inset 0px 0px 0px 2px #eef9f61f, 0px 2px 6px 0px #001e2940;
-  -nt-shader: effect("waterline") fill;
-  padding: 14px 18px;
-}
-
-nana-panel {
-  padding: 14px 18px;
-}
-
-nana-panel[part="title"] {
+nana-panel[part="title"],
+nana-card[part="title"],
+nana-header[part="title"],
+nana-list-item[part="title"],
+nana-alert[part="title"] {
   font-weight: 600;
   color: var(--text);
   font-size: 19px;
 }
 
-nana-panel[part="body"] {
-  font-weight: 500;
-  font-size: 26px;
-  line-height: 1.45;
-}
-
-nana-card[part="surface"] {
+nana-card[part="surface"],
+nana-list-item[part="surface"],
+nana-stat[part="surface"] {
   background-color: #2b7d8840;
   background-image: linear-gradient(180deg, #4fa9ad3d 0%, #1d556033 100%);
   border-color: #a5eee844;
   border-width: 0.8px;
   border-radius: 10px;
   box-shadow: inset 0px 1px 0px 0px #eef9f633;
-}
-
-nana-card[part="title"] {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 19px;
-}
-
-nana-card[part="body"] {
-  font-weight: 500;
-  font-size: 26px;
-  line-height: 1.45;
 }
 
 nana-badge[part="surface"] {
@@ -94,10 +73,9 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #06222a;
+  background-color: #041f2799;
   border-radius: 999px;
-  box-shadow: 0px 0px 0px 0.8px #a5eee855;
-  -nt-shader: effect("bubbles") overlay;
+  box-shadow: 0px 0px 0px 1px #a5eee84d;
 }
 
 nana-divider[part="surface"] {
@@ -119,55 +97,11 @@ nana-header[part="surface"] {
   -nt-decor: decor(anchor(bottom-left), size(100% 0.8px), gradient(linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent) 0%, color-mix(in srgb, var(--accent) 0%, transparent) 100%)), radius(0px));
 }
 
-nana-header[part="title"] {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 19px;
-}
-
-nana-header[part="body"] {
+nana-header[part="body"],
+nana-stat[part="body"] {
   font-weight: 500;
   font-size: 14px;
   opacity: 0.8;
-}
-
-nana-header[part="subtitle"] {
-  font-weight: 500;
-}
-
-nana-list-item[part="surface"] {
-  background-color: #2b7d8840;
-  background-image: linear-gradient(180deg, #4fa9ad3d 0%, #1d556033 100%);
-  border-color: #a5eee844;
-  border-width: 0.8px;
-  border-radius: 10px;
-  box-shadow: inset 0px 1px 0px 0px #eef9f633;
-}
-
-nana-list-item[part="title"] {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 19px;
-}
-
-nana-list-item[part="body"] {
-  font-weight: 500;
-  font-size: 26px;
-  line-height: 1.45;
-}
-
-nana-list-item[part="subtitle"] {
-  font-weight: 500;
-}
-
-nana-alert[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #17535e 0%, #0e3a44 38%, #07262f 100%);
-  border-color: color-mix(in srgb, var(--border) 75%, transparent);
-  border-width: 1px;
-  border-radius: 12px;
-  box-shadow: inset 0px 0px 0px 2px #eef9f61f, 0px 2px 6px 0px #001e2940;
-  -nt-shader: effect("waterline") fill;
 }
 
 /* Long names end before the picture on the right. */
@@ -181,38 +115,13 @@ nana-alert[part="stripe"] {
   width: 1px;
 }
 
-nana-alert[part="title"] {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 19px;
-}
-
-nana-alert[part="body"] {
-  font-weight: 500;
-  font-size: 26px;
-  line-height: 1.45;
-}
-
-nana-stat[part="surface"] {
-  background-color: #2b7d8840;
-  background-image: linear-gradient(180deg, #4fa9ad3d 0%, #1d556033 100%);
-  border-color: #a5eee844;
-  border-width: 0.8px;
-  border-radius: 10px;
-  box-shadow: inset 0px 1px 0px 0px #eef9f633;
-}
-
 nana-stat[part="value"] {
   font-weight: 600;
   color: var(--text);
 }
 
-nana-stat[part="body"] {
-  font-weight: 500;
-  font-size: 14px;
-  opacity: 0.8;
-}
-
+nana-header[part="subtitle"],
+nana-list-item[part="subtitle"],
 nana-stat[part="label"],
 nana-stat[part="delta"] {
   font-weight: 500;
@@ -226,8 +135,8 @@ nana-canvas[part="surface"] {
 }
 
 nana-progress[part="fill"] {
-  background-color: var(--accent);
-  background-image: linear-gradient(90deg, #2c9c98 0%, #79d4ce 100%);
+  background-color: #74d6ce;
+  background-image: linear-gradient(180deg, #e2fffb 0%, #c6f7f1 18%, #74d6ce 36%, #3a9a9b 100%);
   border-radius: 999px;
 }
 
@@ -239,12 +148,12 @@ nana-dialogue[part="box"] {
 }
 
 nana-dialogue[part="content"] {
-  padding: 72px 170px 30px 40px;
+  padding: 82px 236px 22px 40px;
 }
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 24px 56px 164px 20px;
+    padding: 48px 56px 164px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
@@ -265,15 +174,6 @@ nana-dialogue[part="content"] {
     font-size: 16px;
     justify-self: flex-start;
     transform: translate(12px, -8px);
-  }
-
-  nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_artwork") artwork;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(contour(rounded), anchor(bottom-left), offset(12px -24px), size(112px 112px), color(#226774), radius(999px), opacity(0.9), aspect-ratio(1), max-fraction(0.32 0.18), min-window(240px 360px));
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
   }
 }
 
@@ -300,12 +200,18 @@ nana-dialogue[data-single-line="true"][part="continue"] {
   transform: translate(-10px, 0px);
 }
 
-nana-dialogue[data-single-line="true"][part="decor"] {
-  -nt-shader: effect("single_line_print") artwork;
-}
+/* Small windows: the pearl becomes a plain tag. */
+@media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape), (max-height: 240px) and (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
+    background-color: var(--accent);
+    background-image: none;
+    border-width: 0px;
+    padding-inline: 10px;
+  }
 
-nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
-  -nt-decor: none;
+  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
+    color: #072630;
+  }
 }
 
 @media (max-width: 600px) and (orientation: landscape) {
@@ -315,24 +221,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 2px;
-    padding-inline: 10px;
-    background-color: var(--accent);
-    background-image: none;
-    border-color: #00000000;
-    border-width: 0px;
     border-radius: 13px;
-  }
-
-  nana-dialogue[data-single-line="false"][part="nameplate-text"] {
-    color: #072630;
-  }
-
-  nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: none;
   }
 }
 
@@ -343,46 +232,23 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
     padding-block: 1px;
-    padding-inline: 10px;
-    background-color: var(--accent);
-    background-image: none;
-    border-color: #00000000;
-    border-width: 0px;
     border-radius: 13px;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-text"] {
-    color: #072630;
     font-size: 17px;
-  }
-
-  nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: none;
   }
 }
 
 @media (max-width: 240px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 84px 12px;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
+    padding: 48px 48px 84px 12px;
   }
 }
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 92px 12px;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(contour(rounded), anchor(bottom-left), offset(12px -18px), size(56px 56px), color(#226774), radius(999px), opacity(0.9), aspect-ratio(1), max-fraction(0.32 0.18), min-window(240px 280px));
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(56px 70px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18), min-window(160px 260px));
+    padding: 48px 48px 92px 12px;
   }
 }
 
@@ -392,21 +258,11 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
-    padding-inline: 10px;
-    background-color: var(--accent);
-    background-image: none;
-    border-color: #00000000;
-    border-width: 0px;
     border-radius: 10px;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-text"] {
-    color: #072630;
     font-size: 18px;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: none;
   }
 }
 
@@ -431,14 +287,6 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
     height: 200px;
     bottom: 0px;
     left: -80px;
-  }
-
-  nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
-  }
-
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: none;
   }
 }
 
@@ -481,36 +329,42 @@ nana-dialogue[part="continue"] {
   -nt-motion: none;
 }
 
+/* The water with its surface on top; a tall tank has room for two jellyfish. */
 nana-dialogue[part="decor"] {
-  -nt-shader: effect("artwork") artwork;
+  -nt-shader: effect("responsive_artwork") artwork;
 }
 
-/* The one moving part. Its place is fixed by medusa.wgsl; only the depth it
-   hangs to follows the window. */
 nana-dialogue[data-layer="above"][part="decor"] {
-  -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 196px));
+  -nt-decor: decor(shader(effect("surface")), anchor(top), offset(0px -12px), size(100% 64px), radius(0px));
 }
 
-@media (max-height: 268px) and (orientation: landscape) {
-  nana-dialogue[data-layer="above"][part="decor"] {
-    -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 150px));
+@media (orientation: portrait) {
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("surface")), anchor(top), offset(0px -12px), size(100% 64px), radius(0px));
+    -nt-decor: decor(shader(effect("drift_near")), anchor(bottom-right), size(230px 172px), radius(0px), min-window(240px 360px));
   }
 }
 
-@media (max-height: 222px) and (orientation: landscape) {
-  nana-dialogue[data-layer="above"][part="decor"] {
-    -nt-decor: decor(shader(effect("medusa")), anchor(top-right), offset(-8px 40px), size(160px 96px));
+/* From the back: the water, the light on the floor, the jellyfish and the
+   surface. All of it lies under the text. */
+@media (min-width: 601px) and (min-height: 161px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("artwork") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(shader(effect("floor")), anchor(bottom), offset(0px -6px), size(100% 64px), radius(0px));
+    -nt-decor: decor(shader(effect("drift")), anchor(bottom-right), offset(-4px -6px), size(510px 172px), radius(0px));
+    -nt-decor: decor(shader(effect("surface")), anchor(top), offset(0px 10px), size(100% 64px), radius(0px));
   }
 }
 
 nana-history[part="panel"] {
-  background-color: #072630f5;
-  border-color: var(--border);
-  border-width: 1px;
-  border-radius: 20px;
-  box-shadow: inset 0px 0px 0px 4px #eef9f626;
+  background-color: #0e414d;
+  border-width: 0px;
+  border-radius: 0px 0px 14px 14px;
   margin: 8px;
-  -nt-shader: effect("deep") fill;
+  -nt-material: material("tank");
 }
 
 nana-history[part="list"] {
@@ -619,12 +473,35 @@ nana-history[data-event="member"][part="event-icon"] {
   color: #1d7a80;
 }
 
-nana-history[data-layer="above"][part="decor"] {
-  -nt-decor: decor(motif(jellyfish), anchor(top), offset(0px -9px), size(18px 18px), color(var(--accent)), radius(0px));
-  -nt-decor: decor(anchor(bottom-left), offset(10px -4px), size(6px 6px), radius(999px), border(color-mix(in srgb, var(--accent) 60%, transparent) 1px solid));
-  -nt-decor: decor(anchor(bottom-left), offset(18px -6px), size(4px 4px), radius(999px), border(color-mix(in srgb, var(--accent) 46.7%, transparent) 1px solid));
+nana-history[data-layer="below"][part="decor"] {
+  -nt-decor: decor(image("props/bubbles.webp"), layer(below), anchor(top-right), offset(-40px 8px), size(18px 44px), radius(0px), opacity(0.7));
 }
 
-nana-history[data-layer="below"][part="decor"] {
-  -nt-decor: decor(image("ornament.png"), layer(below), anchor(top-right), offset(-46px 12px), size(40px 49px), radius(0px), opacity(0.7));
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/bubbles.webp"), layer(below), anchor(top-right), offset(-24px 16px), size(12% 74%), radius(0px));
+}
+
+/* Too low for a waterline: a glass tube. */
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #0b3540;
+  background-image: linear-gradient(180deg, #1b626e 0%, #0b3540 100%);
+  border-radius: 999px;
+  box-shadow: inset 0px 0px 0px 1px #a5eee840, inset 0px 1px 0px 0px #d8fffa;
+  -nt-material: none;
+}
+
+nana-card[data-variant="drift"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("drift_near") overlay;
+}
+
+/* The giver floats up to the surface in a bubble. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 0px;
+  box-shadow: 0px 0px 0px 1.5px #d6faf5d0, 0px 0px 0px 5px #a5eee826, 0px 0px 0px 5.75px #d6faf580;
+  -nt-decor: decor(image("props/bubble.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
 }

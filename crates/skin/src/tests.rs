@@ -416,9 +416,8 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
         assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
-        let expected_programs = 3
-            + usize::from(original.skin.shaders.contains_key("single_line_print"))
-            + component_shaders(&original.skin);
+        // Every declared shader compiles, whichever print variants a skin has.
+        let expected_programs = original.skin.shaders.len();
         assert_eq!(
             original.skin.shader_programs.len(),
             expected_programs,
@@ -426,11 +425,22 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         );
         assert!(original.skin.shaders["artwork"].params.is_empty());
         let artwork = original.skin.dialogue_artwork_shaders();
-        for id in ["artwork", "responsive_artwork", "responsive_compact"] {
+        // Celestial and Tidal draw compact windows with the responsive print.
+        let one_print = matches!(name, "celestial" | "tidal");
+        for id in ["artwork", "responsive_artwork"] {
             assert!(artwork.contains(id), "{name}: {id}");
         }
+        assert_eq!(
+            artwork.contains("responsive_compact"),
+            !one_print,
+            "{name}: responsive_compact"
+        );
         assert!(original.skin.shaders["artwork"].static_fallback);
-        assert_eq!(original.skin.shaders["responsive_artwork"].params, [1., 1.]);
+        let responsive: &[f32] = if one_print { &[1.] } else { &[1., 1.] };
+        assert_eq!(
+            original.skin.shaders["responsive_artwork"].params, responsive,
+            "{name}"
+        );
         // Gothic draws its glass procedurally; the others sample one ornament.
         assert!(original.skin.shaders["artwork"].textures.len() <= 1);
         let file = tmp.path().join(format!("{name}.ntpkg"));

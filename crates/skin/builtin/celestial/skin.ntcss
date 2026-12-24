@@ -12,12 +12,12 @@
 
 nana-frame[part="surface"] {
   background-color: #1b1638f2;
-  background-image: linear-gradient(160deg, #2a1f5cf2 0%, #1b1638f2 45%, #130f2af2 100%);
+  background-image: linear-gradient(155deg, #2a2062 0%, #1a1440 55%, #120e2a 100%);
   border-color: var(--border);
   border-width: 1.2px;
   border-radius: 8px;
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
-  -nt-shader: effect("enamel") fill;
+  -nt-shader: effect("stars") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
   padding: 14px 18px;
 }
@@ -34,12 +34,12 @@ nana-frame[part="content"] {
 
 nana-panel[part="surface"] {
   background-color: #1b1638f2;
-  background-image: linear-gradient(160deg, #2a1f5cf2 0%, #1b1638f2 45%, #130f2af2 100%);
+  background-image: linear-gradient(155deg, #2a2062 0%, #1a1440 55%, #120e2a 100%);
   border-color: var(--border);
   border-width: 1.2px;
   border-radius: 8px;
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
-  -nt-shader: effect("enamel") fill;
+  -nt-shader: effect("stars") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
   padding: 14px 18px;
 }
@@ -94,11 +94,10 @@ nana-badge[part="label"] {
   font-size: 14px;
 }
 
+/* A star trail: the way ahead is a hairline, and the star draws the rest. */
 nana-progress[part="surface"] {
-  background-color: #413a68;
-  border-radius: 1px;
-  box-shadow: 0px 0px 0px 0.6px #e7cc9466;
-  -nt-shader: effect("rule") overlay;
+  background-color: #00000000;
+  -nt-decor: decor(layer(below), anchor(left), size(100% 1px), color(#e7cc9455), radius(0px));
 }
 
 nana-divider[part="surface"] {
@@ -163,12 +162,12 @@ nana-list-item[part="subtitle"] {
 
 nana-alert[part="surface"] {
   background-color: #1b1638f2;
-  background-image: linear-gradient(160deg, #2a1f5cf2 0%, #1b1638f2 45%, #130f2af2 100%);
+  background-image: linear-gradient(155deg, #2a2062 0%, #1a1440 55%, #120e2a 100%);
   border-color: var(--border);
   border-width: 1.2px;
   border-radius: 8px;
   box-shadow: 0px 0px 10px 0px color-mix(in srgb, var(--accent) 22%, transparent);
-  -nt-shader: effect("enamel") fill;
+  -nt-shader: effect("stars") fill;
   -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
 }
 
@@ -227,10 +226,13 @@ nana-canvas[part="surface"] {
   border-radius: 4px;
 }
 
+nana-progress[part="track"] {
+  min-height: 12px;
+}
+
 nana-progress[part="fill"] {
-  background-color: var(--accent);
-  background-image: linear-gradient(90deg, var(--accent) 0%, #f3dca6 100%);
-  border-radius: 1px;
+  background-color: #00000000;
+  -nt-shader: effect("trail") overlay;
 }
 
 nana-dialogue[part="box"] {
@@ -241,12 +243,12 @@ nana-dialogue[part="box"] {
 }
 
 nana-dialogue[part="content"] {
-  padding: 72px 170px 28px 40px;
+  padding: 72px 256px 28px 40px;
 }
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 24px 56px 164px 20px;
+    padding: 48px 56px 164px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
@@ -274,7 +276,7 @@ nana-dialogue[part="content"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
+    -nt-decor: decor(shader(effect("dial")), anchor(bottom-right), offset(-4px -4px), size(150px 145px), radius(0px), aspect-ratio(1.0345), max-fraction(0.6 0.3));
   }
 }
 
@@ -330,7 +332,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
+    -nt-shader: effect("responsive_artwork") artwork;
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
@@ -356,7 +358,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
+    -nt-shader: effect("responsive_artwork") artwork;
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
@@ -366,17 +368,17 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-width: 240px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 84px 12px;
+    padding: 48px 48px 84px 12px;
   }
 }
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 92px 12px;
+    padding: 48px 48px 92px 12px;
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(56px 70px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18), min-window(160px 260px));
+    -nt-decor: decor(shader(effect("dial")), anchor(bottom-right), offset(-4px -4px), size(84px 81px), radius(0px), aspect-ratio(1.0345), min-window(160px 260px));
   }
 }
 
@@ -426,7 +428,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][part="decor"] {
-    -nt-shader: effect("responsive_compact") artwork;
+    -nt-shader: effect("responsive_artwork") artwork;
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
@@ -467,7 +469,7 @@ nana-dialogue[part="continue"] {
   color: var(--accent);
   align-self: flex-end;
   justify-self: flex-end;
-  transform: translate(-184px, -22px);
+  transform: translate(-264px, -22px);
   -nt-motion: none;
 }
 
@@ -475,16 +477,10 @@ nana-dialogue[part="decor"] {
   -nt-shader: effect("artwork") artwork;
 }
 
-/* The one moving part. Its place is fixed by the dial in artwork.wgsl. */
+/* The one moving part. It ends on the plate's lower right corner and stands
+   clear of its top edge; lower windows shrink it. */
 nana-dialogue[data-layer="above"][part="decor"] {
-  -nt-decor: decor(shader(effect("orbit")), anchor(bottom-right), offset(-20px -12px), size(178px 120px));
-}
-
-/* Lower windows shrink the dial; its orbit stays empty there. */
-@media (max-height: 249px) and (orientation: landscape) {
-  nana-dialogue[data-layer="above"][part="decor"] {
-    -nt-decor: none;
-  }
+  -nt-decor: decor(shader(effect("dial")), anchor(bottom-right), offset(-20px -12px), size(240px 232px), radius(0px), aspect-ratio(1.0345), max-fraction(0.4 0.95));
 }
 
 nana-history[part="panel"] {
@@ -626,6 +622,29 @@ template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
 }
 
 template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: var(--accent);
+  -nt-shader: none;
   background-image: linear-gradient(90deg, #d9b566 0%, #fff0c4 100%);
   border-radius: 0px;
+}
+
+/* A short constellation, its brightest star out on the frame. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(3px), border(#e7cc9466 0.7px solid));
+  -nt-decor: decor(image("props/asterism.webp"), anchor(top-right), offset(-14px -10px), size(36.7% 80%), radius(0px));
+}
+
+nana-card[data-variant="dial"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("dial") overlay;
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 0px;
+  box-shadow: none;
+  -nt-decor: decor(image("props/bezel.webp"), layer(below), anchor(center), size(92px 92px), radius(0px));
 }

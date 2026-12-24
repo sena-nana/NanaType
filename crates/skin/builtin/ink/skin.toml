@@ -1,5 +1,5 @@
 [dialogue]
-region = [780.0, 204.0]
+region = [800.0, 226.0]
 
 [dialogue.continue]
 bob_px = 3.0
@@ -8,7 +8,7 @@ motion = "bob"
 offset = [-22.0, -14.0]
 
 [dialogue.nameplate]
-offset = [66.0, 13.0]
+offset = [66.0, 21.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0

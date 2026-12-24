@@ -79,12 +79,12 @@ A very short history window folds away its title and tightens vertical padding t
 | `nanatype.crayon` | Crayon | cute, elegant | Off-white drawing paper, soft crayon colors and little flower doodles, dark colored-pencil text; static GPU material |
 | `nanatype.halo` | Halo | classic, minimal | The default. A pared-back, rounded blue-and-white card with a light shadow and a sky-blue capsule nameplate; no top-right animation |
 | `nanatype.sonnet` | Sonnet | elegant, minimal | Transparent verse subtitles in WenKai for Chinese and a script face for Latin; each glyph glints gold with spark filaments, and the whole line turns to light dust together |
-| `nanatype.love_letter` | Love Letter | cute, elegant | Ivory laid stationery with ruled lines and chain marks, a burgundy wax seal and a script "From" signature; WenKai strokes are written in stroke order, staggered, and the line melts away together; see the [Love Letter notes](../love-letter.md) |
+| `nanatype.love_letter` | Love Letter | cute, elegant | Ivory deckle-edged stationery with ruled lines and chain marks, a burgundy wax seal and a script "From" signature; WenKai strokes are written in stroke order, staggered, and the line melts away together; see the [Love Letter notes](../love-letter.md) |
 | `nanatype.night` | Night | classic | A neon tube sign: aubergine-black ground, magenta tubes and clips, the name a lit-up stretch of tubing; the tubes flicker twice on a new line |
 | `nanatype.parchment` | Parchment | classic, elegant | Vellum, a double pressed rule, acanthus scrolls in the corners, a leather name tab with an inlaid gold line, serif type |
 | `nanatype.adv` | ADV Classic | game | A 1280-wide cinema letterbox: transparent at the top fading to deep black, a thin white rule, the name in white serif with a short underline |
 | `nanatype.rpg` | RPG Window | game, retro | A royal-blue enamel window with a triple bevel, a separate little nameplate window and pixel type; a crystal bounces while waiting |
-| `nanatype.vanilla` | Vanilla | streaming, minimal | Swiss editorial layout: warm white square-cornered paper, a dark vanilla-pod rule, a column-style name and registration crosses |
+| `nanatype.vanilla` | Vanilla | streaming, minimal | Swiss editorial layout: warm white square-cornered paper, a dark vanilla-pod rule and a column-style name |
 | `nanatype.bubble` | Bubble | streaming, cute | Candy sticker: pale pink ground, a thick deep-plum outline, an offset pink shadow, a candy capsule nameplate and a bouncy heart |
 | `nanatype.subtitle` | Subtitle | streaming, minimal | Frameless, centered white text with a heavy outline; the name is gold outlined text with no plate |
 | `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge |
@@ -92,21 +92,21 @@ A very short history window folds away its title and tightens vertical padding t
 | `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor |
 | `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type |
 | `nanatype.sakura` | Sakura | cute | Translucent pink frosted glass with no tail; a blossoming branch reaches past the top-right corner, a few petals fall outside the box, and a small blossom leads into the name |
-| `nanatype.ink` | Ink Wash | elegant | Blank raw xuan paper with a single dry-brush stroke along the bottom, ink bamboo bleeding past the frame, a vermilion seal and regular-script type |
+| `nanatype.ink` | Ink Wash | elegant | Blank raw xuan paper with pale far hills and a single dry-brush stroke along the bottom, ink bamboo growing past the edge, a vermilion seal and regular-script type |
 | `nanatype.echo_vanilla` | Echo-Live Vanilla | streaming, minimal | Recreates the original Echo-Live: white ground, a gray rule at the top, a top-right triangle, a name tab sticking out on the left, a menu bar at the bottom |
 | `nanatype.echo_glass` | Echo-Live Glass | streaming | Recreates Echo-Live Glass: a black gradient rising from the bottom, white text with a black outline, the menu bar on the right |
 | `nanatype.echo_bubble` | Echo-Live Bubble | streaming, cute | Recreates Echo-Live Bubble: a white rounded box, a thick gray border and a hard bottom-right drop shadow |
 | `nanatype.echo_void` | Echo-Live Void | streaming, minimal | Recreates Echo-Live Void: fully transparent, just black text and a gray menu bar |
 | `nanatype.gothic` | Rose Gothic | streaming, elegant | A cathedral facade: two pointed stained-glass windows, a rose window in the gable, pewter-silver tracery and a burgundy reading panel |
-| `nanatype.celestial` | Celestial | streaming, elegant | A brass astrolabe bleeding from a center at the bottom-right corner, a crescent moon and faint star arcs passing behind the text |
+| `nanatype.celestial` | Celestial | streaming, elegant | A starry ground with a great disc rising from the bottom-right corner: a magic circle behind, gold star trails in front, turning slowly in opposite directions |
 | `nanatype.forest` | Forest Sprite | streaming, cute | Specimen paper on a sage-green mount, a washi-tape nameplate, a fern frond reaching over the top edge and a specimen label |
-| `nanatype.tidal` | Tidal Aquarium | streaming, elegant | An undulating waterline as the top edge, a jellyfish bell rising above the surface and a pearl nameplate floating on the waterline |
+| `nanatype.tidal` | Tidal Aquarium | streaming, elegant | A tank seen from the side: jellyfish drifting in the distance, light on the floor and a pearl nameplate |
 | `nanatype.lantern` | Vermilion Lantern | streaming, elegant | Black lacquer in a gilded vermilion frame; two lanterns hang from the crossbeam outside the frame, their warm light reflected in the lacquer |
 | `nanatype.citrus` | Citrus Soda | streaming, cute | A slant-cut soda label on mint halftone, a lemon slice bleeding off the corner and a tilted sticker nameplate |
 
 ![Built-in skins](../skins-preview.png)
 
-Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: the goal is a row of moon phases in Celestial and a route across a map in Parchment, and Comic uses focus lines for the countdown. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: the goal is a route across a map in Parchment, and Comic uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night and Vanilla bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
 
 ![Widgets of the built-in skins](../skins-widgets-preview.webp)
 
@@ -1061,6 +1061,10 @@ color = "text"
 size = 18.0
 line_height = 1.3
 stroke = { color = "#000000", width = 1.5 }   # text outline
+
+[design_system.typography.custom.script]   # a role of your own: role="custom:script" in a template
+font = "accent"
+color = "accent"
 ```
 
 ### Unified style layer (`skin.ntcss`)

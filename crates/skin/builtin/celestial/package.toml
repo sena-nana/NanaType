@@ -1,5 +1,5 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 5
 
 schema = 6
@@ -20,6 +20,6 @@ ja-JP = "星月の魔法"
 zh-CN = "星月魔法"
 
 [description]
-en-US = "A brass astrolabe rising from the corner, a crescent moon and faint star charts"
-ja-JP = "隅から昇る真鍮のアストロラーベ、三日月とかすかな星図"
-zh-CN = "右下出血的黄铜星盘、新月与淡淡的星图弧线；完整程序版画"
+en-US = "A great disc of star trails turning over a magic circle, cut by the corner of a starry plate"
+ja-JP = "星空の隅から現れる大きな円盤。魔法陣の上を金の星の軌跡がめぐる"
+zh-CN = "星点底上露出一角的大圆盘：魔法阵作底纹，金色星轨在前，缓缓反向转动"

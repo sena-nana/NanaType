@@ -63,12 +63,12 @@ base = "nanatype.halo"           # 可选，只继承配置
 | `nanatype.crayon` | 蜡笔画 | cute, elegant | 米白画纸、柔彩蜡笔与小花涂鸦，深色彩铅文字；静态 GPU 材质 |
 | `nanatype.halo` | 光环 | classic, minimal | 默认。精简蓝白圆润卡片、轻阴影、天蓝胶囊名牌，无右上角动效 |
 | `nanatype.sonnet` | 十四行诗 | elegant, minimal | 透明诗句字幕，中文文楷与英文花体；逐字金光、星火光丝，整段同步化为光尘 |
-| `nanatype.love_letter` | 情书 | cute, elegant | 象牙罗纹信笺、横格与链纹、酒红火漆，From 花体署名；文楷按笔顺错峰书写，整段同步消融，见[情书说明](love-letter.md) |
+| `nanatype.love_letter` | 情书 | cute, elegant | 象牙毛边信笺、横格与链纹、酒红火漆，From 花体署名；文楷按笔顺错峰书写，整段同步消融，见[情书说明](love-letter.md) |
 | `nanatype.night` | 夜色 | classic | 霓虹灯管招牌：茄紫黑底、品红灯管与卡扣，姓名是点亮的一段字；换句时灯管闪两下 |
 | `nanatype.parchment` | 羊皮纸 | classic, elegant | 犊皮纸、双压线框、四角卷草，内压金线的皮签名牌，宋体 |
 | `nanatype.adv` | ADV 经典 | game | 1280 宽电影遮幅：上方透明渐入深黑、白色细线，宋体白名带短下划线 |
 | `nanatype.rpg` | RPG 窗口 | game, retro | 皇家蓝搪瓷窗、三层倒角、独立名牌小窗与像素字，等待时水晶跳动 |
-| `nanatype.vanilla` | 香草 | streaming, minimal | 瑞士编辑版式：暖白直角纸面、香草荚深棕竖线、栏目式姓名与对位十字 |
+| `nanatype.vanilla` | 香草 | streaming, minimal | 瑞士编辑版式：暖白直角纸面、香草荚深棕竖线、栏目式姓名 |
 | `nanatype.bubble` | 气泡 | streaming, cute | 糖果贴纸：浅粉底、深梅粗描边、粉色错位阴影、糖果胶囊名牌与弹性爱心 |
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 无框，居中粗描边白字；姓名为金色描边字，不加底板 |
 | `nanatype.livechat` | 直播弹幕 | streaming | 圆形头像、纯文字姓名、圆角评论气泡与 LIVE 标识 |
@@ -76,21 +76,21 @@ base = "nanatype.halo"           # 可选，只继承配置
 | `nanatype.terminal` | 终端 | retro, minimal | 琥珀荧光屏、标题栏路径与忙碌符号、极淡扫描线、空心光标 |
 | `nanatype.pixel` | 掌机像素 | game, retro | 四阶绿色、阶梯框与像素凹槽、像素字 |
 | `nanatype.sakura` | 樱花 | cute | 半透明粉色毛玻璃、无尾巴，花枝越出右上角、框外几片落瓣，小樱花引出姓名 |
-| `nanatype.ink` | 水墨 | elegant | 生宣留白、底边一笔干笔，墨竹出血越框，朱印落款与楷体 |
+| `nanatype.ink` | 水墨 | elegant | 生宣留白、淡墨远山、底边一笔干笔，墨竹越过纸边，朱印落款与楷体 |
 | `nanatype.echo_vanilla` | Echo-Live 原版 | streaming, minimal | 还原 Echo-Live 原版：白底、顶部灰线、右上角三角、名字左凸、底部菜单栏 |
 | `nanatype.echo_glass` | Echo-Live 玻璃 | streaming | 还原 Echo-Live 玻璃：自下而上黑色渐变、黑边白字、菜单栏靠右 |
 | `nanatype.echo_bubble` | Echo-Live 气泡 | streaming, cute | 还原 Echo-Live 气泡：白色圆角框、灰色粗边、右下硬投影 |
 | `nanatype.echo_void` | Echo-Live 虚空 | streaming, minimal | 还原 Echo-Live 虚空：完全透明，只有黑字和灰色菜单栏 |
 | `nanatype.gothic` | 蔷薇哥特 | streaming, elegant | 教堂立面：两扇彩窗尖窗、山墙玫瑰窗、锡银窗棂与酒红阅读面 |
-| `nanatype.celestial` | 星月魔法 | streaming, elegant | 以右下角为圆心出血的黄铜星盘、新月与穿过正文背后的淡星弧 |
+| `nanatype.celestial` | 星月魔法 | streaming, elegant | 星点底，右下角升起一只大圆盘，只露出左上一角：魔法阵作底纹，金色星轨在前，缓缓反向转动 |
 | `nanatype.forest` | 森林精灵 | streaming, cute | 鼠尾草绿衬卡上的标本纸、纸胶带名牌、越出上沿的蕨叶与标本签 |
-| `nanatype.tidal` | 潮汐水族馆 | streaming, elegant | 起伏水线为上沿，水母伞体浮出水面，珍珠名牌漂在水线上 |
+| `nanatype.tidal` | 潮汐水族馆 | streaming, elegant | 侧看的一缸水：远处漂着几只水母，池底有光斑，配珍珠名牌 |
 | `nanatype.lantern` | 朱砂华灯 | streaming, elegant | 黑漆朱框描金，横梁垂下两盏灯笼悬在框外，暖光映在漆面上 |
 | `nanatype.citrus` | 柠檬汽水 | streaming, cute | 薄荷网点上的斜切汽水标签、从角上出血的柠檬片与倾斜贴纸名牌 |
 
 ![内置皮肤一览](skins-preview.png)
 
-直播间组件沿用各款的材质、轮廓和进度条，不贴重复的图案；少数皮肤把主题落在一个最合适的组件上，例如星月魔法的目标条是月相、羊皮纸的是地图路线、漫画的倒计时用集中线。`字幕` 与 `Echo-Live 虚空` 只提供对话与历史，ADV 只提供时钟、字幕、歌词等少数组件。
+直播间组件沿用各款的材质、轮廓和进度条，不贴重复的图案；少数皮肤把主题落在一个最合适的组件上，例如羊皮纸的目标条是地图路线、漫画的倒计时用集中线。朱砂华灯、星月魔法、潮汐水族馆、情书、水墨、夜色、香草自带部分组件的模板，换上皮肤后自动使用，参数与内置模板相同。`字幕` 与 `Echo-Live 虚空` 只提供对话与历史，ADV 只提供时钟、字幕、歌词等少数组件。
 
 ![内置皮肤的组件](skins-widgets-preview.webp)
 
@@ -855,6 +855,10 @@ line_height = 1.3
 letter_spacing = 0.0
 opacity = 1.0
 stroke = { color = "#000000", width = 1.5 }   # 文字描边
+
+[design_system.typography.custom.script]   # 自己起名的角色，模板里写 role="custom:script"
+font = "accent"
+color = "accent"
 
 [design_system.spacing]
 xs = 4.0

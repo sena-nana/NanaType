@@ -1,5 +1,7 @@
 // The same tube bent round a component, 6px inside its edge, with its light on
 // the component's own colour. Glow and glass only; the middle stays clear.
+// params0.x: 1 fills it with argon, which burns violet; params0.y: 1 leaves the
+// upper left run free for a label.
 fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2(.1031, .1030));
@@ -19,18 +21,20 @@ fn plate(p: vec2<f32>, b: vec2<f32>, r: f32) -> vec3<f32> {
 }
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size;
+    let accent = mix(i.accent.rgb, vec3(.275, .165, 1.), i.params0.x);
+    let hook = mix(48., s.x*.66, i.params0.y);
     let ring = plate(p - s*.5, s*.5 - vec2(6.), 9.);
     let r = 1.8; let d = abs(ring.x);
     let tooth = hash(floor(p*1.4));
     var o = vec4(vec3(.55, .42, .80), .012*tooth);
     let pool = 16./(d*d + 16.);
-    o = over(o, i.accent.rgb, (.27*pool + .020/(1. + d*d*.002))*(.89 + .22*tooth));
+    o = over(o, accent, (.27*pool + .020/(1. + d*d*.002))*(.89 + .22*tooth));
     // Two saddles, on opposite runs.
-    let k = min(length(max(abs(p - vec2(48., 6.)) - vec2(1.4, 1.8), vec2(0.))),
+    let k = min(length(max(abs(p - vec2(hook, 6.)) - vec2(1.4, 1.8), vec2(0.))),
         length(max(abs(p - vec2(s.x - 48., s.y - 6.)) - vec2(1.4, 1.8), vec2(0.))));
     o = over(o, vec3(.004, .002, .007), .5*exp(-k*k*.10));
     let t = d/r;
-    var gas = mix(i.accent.rgb*mix(1.05, .45, smoothstep(.4, 1., t)), vec3(1., .80, .92), .92*exp(-t*t*5.5));
+    var gas = mix(accent*mix(1.05, .45, smoothstep(.4, 1., t)), mix(vec3(1., .80, .92), vec3(.86, .82, 1.), i.params0.x), .92*exp(-t*t*5.5));
     let lean = ring.x/r - .66*dot(ring.yz, vec2(-.51, -.86));
     gas = mix(gas, vec3(1., .93, .98), .6*exp(-lean*lean*20.));
     o = over(o, gas, aa(d - r + .2));

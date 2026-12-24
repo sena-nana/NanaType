@@ -558,3 +558,37 @@ nana-history[data-event="member"][part="name-text"],
 nana-history[data-event="member"][part="event-icon"] {
   color: #ffffff;
 }
+
+/* Signs with a name: the tube stops for it and goes on behind. Counting and
+   music burn argon, people burn neon. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"] {
+  -nt-shader: effect("tube_label") fill;
+}
+
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"] {
+  box-shadow: 0px 0px 14px 0px #8f6cff4d;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(11px), border(#8f6cff 2px solid), shadow(0px, 0px, 7px, 0px, color-mix(in srgb, #8f6cff 48%, transparent), outset), shadow(0px, 0px, 8px, 0px, color-mix(in srgb, #8f6cff 45%, transparent), inset));
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5.6px 5.6px 5.6px 5.6px), radius(10.4px), border(#e9e2ff 0.8px solid));
+  -nt-shader: effect("tube_violet_label") fill;
+}
+
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  box-shadow: 0px 0px 14px 0px #8f6cff4d;
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(11px), border(#8f6cff 2px solid), shadow(0px, 0px, 7px, 0px, color-mix(in srgb, #8f6cff 48%, transparent), outset), shadow(0px, 0px, 8px, 0px, color-mix(in srgb, #8f6cff 45%, transparent), inset));
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5.6px 5.6px 5.6px 5.6px), radius(10.4px), border(#e9e2ff 0.8px solid));
+  -nt-shader: effect("tube_violet") fill;
+}
+
+nana-badge[data-variant="gap"][part="surface"] {
+  background-color: #00000000;
+  background-image: linear-gradient(180deg, #1f133000 0%, #1f1330 24%, #1e122f 72%, #1e122f00 100%);
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  padding: 0px 9px;
+  -nt-shader: none;
+  -nt-decor: decor(anchor(left), offset(-2px -2px), size(7px 4px), gradient(linear-gradient(180deg, #d9d2e2 0%, #6b6076 55%, #2c2434 100%)), radius(1px));
+  -nt-decor: decor(anchor(right), offset(2px -2px), size(7px 4px), gradient(linear-gradient(180deg, #d9d2e2 0%, #6b6076 55%, #2c2434 100%)), radius(1px));
+}
