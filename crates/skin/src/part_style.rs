@@ -315,8 +315,12 @@ impl StylePatch {
         out.max_width = px(layout.max_width).or(out.max_width);
         out.min_height = px(layout.min_height).or(out.min_height);
         out.max_height = px(layout.max_height).or(out.max_height);
-        out.padding = layout_padding(layout).or(out.padding);
-        out.margin = layout_margin(layout).or(out.margin);
+        if let Some(padding) = layout_padding(layout) {
+            out.padding = padding.into();
+        }
+        if let Some(margin) = layout_margin(layout) {
+            out.margin = margin.into();
+        }
         out.flex_grow = layout.flex_grow.or(out.flex_grow);
         out.flex_shrink = layout.flex_shrink.or(out.flex_shrink);
         out.clip |=
@@ -327,7 +331,9 @@ impl StylePatch {
         ) {
             out.position = PositionMode::Absolute;
         }
-        out.inset = layout_inset(layout).or(out.inset);
+        if let Some(inset) = layout_inset(layout) {
+            out.inset = inset.into();
+        }
         if let Some(z_index) = layout.z_index.and_then(|value| i16::try_from(value).ok()) {
             out.z_index = z_index;
         }

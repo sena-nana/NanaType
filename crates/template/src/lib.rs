@@ -32,9 +32,10 @@ pub use skin_kit::{
 pub use style::{
     Anchor, Appearance, BorderStyleSpec, ContourPreset, DecorLayer, DecorMotionKind,
     DecorMotionSpec, DecorSpec, DecorWhen, Edge, Edges, FileKind, FontRole, GradientKind,
-    GradientSpec, Len, MAX_DECOR, MAX_SHADOWS, MAX_STOPS, MotifPreset, NineSlice, ShadowSpec,
-    ShapeSpec, TextAlign, TextShadowSpec, TextStrokeSpec, check_borders, check_corners,
-    check_decor, check_gradient, check_shadows, check_shape, in_range,
+    GradientSpec, InsetSide, Insets, Len, MAX_DECOR, MAX_SHADOWS, MAX_STOPS, MotifPreset,
+    NineSlice, ShadowSpec, ShapeSpec, Sides, Spacing, TextAlign, TextShadowSpec, TextStrokeSpec,
+    check_borders, check_corners, check_decor, check_gradient, check_shadows, check_shape,
+    in_range,
 };
 pub use template::{
     AxisAlign, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent, KitPropValue,

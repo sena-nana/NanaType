@@ -16,7 +16,7 @@ use nana_ui_css::{CompileContext, CompiledDecls, VarScope};
 use nanatype_model::Rgba8;
 
 use crate::design_system::ThemeColor;
-use crate::style::Edges;
+use crate::style::{Edges, InsetSide, Insets, Spacing};
 use crate::template::{AxisAlign, JustifyContent, NodeLayout, PositionMode, SizeSpec};
 use nanatype_pkg::SkinDiagnostic;
 
@@ -75,8 +75,8 @@ pub struct ScopedStyleRule {
     pub max_width: Option<f32>,
     pub min_height: Option<f32>,
     pub max_height: Option<f32>,
-    pub padding: Option<Edges>,
-    pub margin: Option<Edges>,
+    pub padding: Spacing,
+    pub margin: Spacing,
     pub gap: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
@@ -84,7 +84,7 @@ pub struct ScopedStyleRule {
     pub justify_content: Option<JustifyContent>,
     pub clip: Option<bool>,
     pub position: Option<PositionMode>,
-    pub inset: Option<Edges>,
+    pub inset: Insets,
     pub z_index: Option<i16>,
     pub opacity: Option<f32>,
     pub border_radius: Option<f32>,
@@ -111,12 +111,8 @@ impl ScopedStyleRule {
         if other.max_height.is_some() {
             self.max_height = other.max_height;
         }
-        if let Some(p) = other.padding {
-            self.padding = Some(p);
-        }
-        if let Some(m) = other.margin {
-            self.margin = Some(m);
-        }
+        self.padding = other.padding.or(self.padding);
+        self.margin = other.margin.or(self.margin);
         if other.gap.is_some() {
             self.gap = other.gap;
         }
@@ -138,9 +134,7 @@ impl ScopedStyleRule {
         if other.position.is_some() {
             self.position = other.position;
         }
-        if let Some(ins) = other.inset {
-            self.inset = Some(ins);
-        }
+        self.inset = other.inset.or(self.inset);
         if other.z_index.is_some() {
             self.z_index = other.z_index;
         }
@@ -174,12 +168,8 @@ impl ScopedStyleRule {
         if let Some(v) = self.max_height {
             layout.max_height = Some(v);
         }
-        if let Some(p) = self.padding {
-            layout.padding = Some(p);
-        }
-        if let Some(m) = self.margin {
-            layout.margin = Some(m);
-        }
+        layout.padding = self.padding.or(layout.padding);
+        layout.margin = self.margin.or(layout.margin);
         if let Some(g) = self.flex_grow {
             layout.flex_grow = Some(g);
         }
@@ -192,9 +182,7 @@ impl ScopedStyleRule {
         if let Some(pos) = self.position {
             layout.position = pos;
         }
-        if let Some(ins) = self.inset {
-            layout.inset = Some(ins);
-        }
+        layout.inset = self.inset.or(layout.inset);
         if let Some(z) = self.z_index {
             layout.z_index = z;
         }
@@ -619,8 +607,8 @@ fn apply_lowered_property(
         "max-width" => rule.max_width = Some(non_negative_px(layout.max_width, invalid)?),
         "min-height" => rule.min_height = Some(non_negative_px(layout.min_height, invalid)?),
         "max-height" => rule.max_height = Some(non_negative_px(layout.max_height, invalid)?),
-        "padding" | "padding-left" | "padding-top" | "padding-right" | "padding-bottom" => {
-            rule.padding = Some(px_edges(
+        "padding" => {
+            rule.padding = px_edges(
                 layout.padding,
                 [
                     layout.padding_top,
@@ -630,10 +618,19 @@ fn apply_lowered_property(
                 ],
                 false,
                 invalid,
-            )?);
+            )?
+            .into();
         }
-        "margin" | "margin-left" | "margin-top" | "margin-right" | "margin-bottom" => {
-            rule.margin = Some(px_edges(
+        "padding-top" => rule.padding.top = Some(px_side(layout.padding_top, false, invalid)?),
+        "padding-right" => {
+            rule.padding.right = Some(px_side(layout.padding_right, false, invalid)?)
+        }
+        "padding-bottom" => {
+            rule.padding.bottom = Some(px_side(layout.padding_bottom, false, invalid)?)
+        }
+        "padding-left" => rule.padding.left = Some(px_side(layout.padding_left, false, invalid)?),
+        "margin" => {
+            rule.margin = px_edges(
                 layout.margin,
                 [
                     layout.margin_top,
@@ -643,8 +640,13 @@ fn apply_lowered_property(
                 ],
                 true,
                 invalid,
-            )?);
+            )?
+            .into();
         }
+        "margin-top" => rule.margin.top = Some(px_side(layout.margin_top, true, invalid)?),
+        "margin-right" => rule.margin.right = Some(px_side(layout.margin_right, true, invalid)?),
+        "margin-bottom" => rule.margin.bottom = Some(px_side(layout.margin_bottom, true, invalid)?),
+        "margin-left" => rule.margin.left = Some(px_side(layout.margin_left, true, invalid)?),
         "gap" => {
             if layout.row_gap.is_some() || layout.column_gap.is_some() {
                 return Err(invalid("two-axis gap is not supported"));
@@ -691,19 +693,18 @@ fn apply_lowered_property(
                 _ => return Err(invalid("expected `relative`, `static`, or `absolute`")),
             });
         }
-        "inset" | "top" | "right" | "bottom" | "left" => {
-            rule.inset = Some(px_edges(
-                None,
-                [
-                    layout.offset_top,
-                    layout.offset_right,
-                    layout.offset_bottom,
-                    layout.offset_left,
-                ],
-                true,
-                invalid,
-            )?);
+        "inset" => {
+            rule.inset = Insets {
+                top: Some(inset_side(layout.offset_top, invalid)?),
+                right: Some(inset_side(layout.offset_right, invalid)?),
+                bottom: Some(inset_side(layout.offset_bottom, invalid)?),
+                left: Some(inset_side(layout.offset_left, invalid)?),
+            };
         }
+        "top" => rule.inset.top = Some(inset_side(layout.offset_top, invalid)?),
+        "right" => rule.inset.right = Some(inset_side(layout.offset_right, invalid)?),
+        "bottom" => rule.inset.bottom = Some(inset_side(layout.offset_bottom, invalid)?),
+        "left" => rule.inset.left = Some(inset_side(layout.offset_left, invalid)?),
         "z-index" => {
             let value = layout
                 .z_index
@@ -770,22 +771,38 @@ fn non_negative_number(
         .ok_or_else(|| invalid("expected a non-negative number"))
 }
 
+/// A written inset side. The CSS lowering reports `auto` as no length.
+fn inset_side(
+    value: Option<LengthSpec>,
+    invalid: impl Fn(&str) -> String,
+) -> Result<InsetSide, String> {
+    match value {
+        None => Ok(InsetSide::Auto),
+        Some(LengthSpec::Px(value)) if value.is_finite() => Ok(InsetSide::Px(value)),
+        _ => Err(invalid("expected pixel lengths")),
+    }
+}
+
+fn px_side(
+    value: Option<LengthSpec>,
+    allow_negative: bool,
+    invalid: impl Fn(&str) -> String,
+) -> Result<f32, String> {
+    match value {
+        Some(LengthSpec::Px(value)) if value.is_finite() && (allow_negative || value >= 0.0) => {
+            Ok(value)
+        }
+        _ => Err(invalid("expected pixel lengths")),
+    }
+}
+
 fn px_edges(
     uniform: Option<LengthSpec>,
     sides: [Option<LengthSpec>; 4],
     allow_negative: bool,
     invalid: impl Fn(&str) -> String,
 ) -> Result<Edges, String> {
-    let px = |value: Option<LengthSpec>| -> Result<f32, String> {
-        match value {
-            Some(LengthSpec::Px(value))
-                if value.is_finite() && (allow_negative || value >= 0.0) =>
-            {
-                Ok(value)
-            }
-            _ => Err(invalid("expected pixel lengths")),
-        }
-    };
+    let px = |value| px_side(value, allow_negative, &invalid);
     let fallback = match uniform {
         Some(value) => px(Some(value))?,
         None => 0.0,
@@ -878,12 +895,145 @@ mod tests {
     fn padding_accepts_css_three_value_shorthand_and_width_requires_a_unit() {
         let sheet = parse_style(".panel { padding: 1px 2px 3px; width: 12px; }").unwrap();
         let rule = &sheet.classes["panel"];
-        assert_eq!(rule.padding, Some(Edges::trbl(1.0, 2.0, 3.0, 2.0)));
+        assert_eq!(rule.padding, Edges::trbl(1.0, 2.0, 3.0, 2.0).into());
         assert_eq!(rule.width, Some(SizeSpec::Px(12.0)));
 
         let errors = parse_style(".panel { width: 10; }").unwrap_err();
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains("invalid `width` value `10`"));
+    }
+
+    #[test]
+    fn inset_sides_written_separately_are_all_kept() {
+        let sheet = parse_style(".panel { left: 40px; top: 20px; }").unwrap();
+        assert_eq!(
+            sheet.classes["panel"].inset,
+            Insets {
+                left: Some(InsetSide::Px(40.0)),
+                top: Some(InsetSide::Px(20.0)),
+                ..Insets::default()
+            }
+        );
+    }
+
+    #[test]
+    fn later_inset_declarations_win_side_by_side() {
+        let px = |top, right, bottom, left| Insets::from(Edges::trbl(top, right, bottom, left));
+        for (css, expected) in [
+            ("inset: 1px 2px 3px 4px; left: 9px;", px(1.0, 2.0, 3.0, 9.0)),
+            ("left: 9px; inset: 1px 2px 3px 4px;", px(1.0, 2.0, 3.0, 4.0)),
+            (
+                "left: 9px; left: 0;",
+                Insets {
+                    left: Some(InsetSide::Px(0.0)),
+                    ..Insets::default()
+                },
+            ),
+            (
+                "inset: 1px 2px 3px 4px; right: auto;",
+                Insets {
+                    right: Some(InsetSide::Auto),
+                    ..px(1.0, 2.0, 3.0, 4.0)
+                },
+            ),
+        ] {
+            let sheet = parse_style(&format!(".panel {{ {css} }}")).unwrap();
+            assert_eq!(sheet.classes["panel"].inset, expected, "{css}");
+        }
+    }
+
+    #[test]
+    fn merged_classes_keep_the_inset_sides_the_later_one_did_not_write() {
+        let sheet = parse_style(
+            ".pin { left: 40px; top: 20px; }
+             .move { top: 0; bottom: 5px; }
+             .free { left: auto; }
+             .split { left: 1px; }
+             .split { top: 2px; }",
+        )
+        .unwrap();
+        let px = |value| Some(InsetSide::Px(value));
+        assert_eq!(
+            sheet.resolve_classes(Some("pin move")).inset,
+            Insets {
+                top: px(0.0),
+                right: None,
+                bottom: px(5.0),
+                left: px(40.0),
+            }
+        );
+        assert_eq!(
+            sheet.resolve_classes(Some("pin free")).inset,
+            Insets {
+                top: px(20.0),
+                left: Some(InsetSide::Auto),
+                ..Insets::default()
+            }
+        );
+        assert_eq!(
+            sheet.resolve_classes(Some("split")).inset,
+            Insets {
+                top: px(2.0),
+                left: px(1.0),
+                ..Insets::default()
+            }
+        );
+    }
+
+    #[test]
+    fn later_spacing_declarations_win_side_by_side() {
+        for (values, expected) in [
+            (
+                [("", "8px"), ("-left", "20px")],
+                Edges::trbl(8.0, 8.0, 8.0, 20.0).into(),
+            ),
+            (
+                [("-left", "20px"), ("", "1px 2px")],
+                Edges::vh(1.0, 2.0).into(),
+            ),
+            (
+                [("-top", "0"), ("-right", "3px")],
+                Spacing {
+                    top: Some(0.0),
+                    right: Some(3.0),
+                    ..Spacing::default()
+                },
+            ),
+        ] {
+            for property in ["padding", "margin"] {
+                let css = values.map(|(side, value)| format!("{property}{side}: {value};"));
+                let sheet = parse_style(&format!(".panel {{ {} }}", css.concat())).unwrap();
+                let rule = &sheet.classes["panel"];
+                let actual = if property == "padding" {
+                    rule.padding
+                } else {
+                    rule.margin
+                };
+                assert_eq!(actual, expected, "{css:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn merged_classes_keep_the_spacing_sides_the_later_one_did_not_write() {
+        let sheet = parse_style(
+            ".base { padding: 8px; margin: 8px; }
+             .shift { padding-left: 20px; margin-top: -4px; }
+             .split { padding-top: 1px; }
+             .split { padding-bottom: 2px; }",
+        )
+        .unwrap();
+        let merged = sheet.resolve_classes(Some("base shift"));
+        assert_eq!(merged.padding, Edges::trbl(8.0, 8.0, 8.0, 20.0).into());
+        assert_eq!(merged.margin, Edges::trbl(-4.0, 8.0, 8.0, 8.0).into());
+        assert_eq!(
+            sheet.resolve_classes(Some("split")).padding,
+            Spacing {
+                top: Some(1.0),
+                bottom: Some(2.0),
+                ..Spacing::default()
+            }
+        );
     }
 
     #[test]

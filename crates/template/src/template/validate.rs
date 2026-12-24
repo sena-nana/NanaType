@@ -585,19 +585,19 @@ fn validate_layout(field: &str, l: &NodeLayout, out: &mut Vec<SkinDiagnostic>) {
             ));
         }
     }
-    if l.padding.is_some_and(|p| !p.all_in_range(0.0, 1024.0)) {
+    if !l.padding.all_in_range(0.0, 1024.0) {
         out.push(SkinDiagnostic::error(
             format!("{field}.padding"),
             "must be 0–1024",
         ));
     }
-    if l.margin.is_some_and(|m| !m.all_in_range(-1024.0, 1024.0)) {
+    if !l.margin.all_in_range(-1024.0, 1024.0) {
         out.push(SkinDiagnostic::error(
             format!("{field}.margin"),
             "must be -1024–1024",
         ));
     }
-    if l.inset.is_some_and(|i| !i.all_in_range(-4096.0, 4096.0)) {
+    if !l.inset.all_in_range(-4096.0, 4096.0) {
         out.push(SkinDiagnostic::error(
             format!("{field}.inset"),
             "must be -4096–4096",

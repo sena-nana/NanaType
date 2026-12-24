@@ -244,6 +244,121 @@ impl Edges {
     }
 }
 
+/// Box sides that are written independently. A side nobody wrote is `None`,
+/// which is not the same as `0`: it keeps whatever applies without it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sides<T> {
+    pub top: Option<T>,
+    pub right: Option<T>,
+    pub bottom: Option<T>,
+    pub left: Option<T>,
+}
+
+/// `margin` or `padding` of a node, in pixels.
+pub type Spacing = Sides<f32>;
+
+/// `top` / `right` / `bottom` / `left` of an absolutely positioned node.
+/// An unwritten side leaves the box unpinned there.
+pub type Insets = Sides<InsetSide>;
+
+/// One written side of [`Insets`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum InsetSide {
+    /// `auto`: the side does not pin the box, and overrides an earlier length.
+    Auto,
+    Px(f32),
+}
+
+impl InsetSide {
+    pub const fn px(self) -> Option<f32> {
+        match self {
+            Self::Auto => None,
+            Self::Px(v) => Some(v),
+        }
+    }
+}
+
+impl<T> Default for Sides<T> {
+    fn default() -> Self {
+        Self {
+            top: None,
+            right: None,
+            bottom: None,
+            left: None,
+        }
+    }
+}
+
+impl<T> Sides<T> {
+    pub fn sides(self) -> [Option<T>; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    pub const fn is_unset(&self) -> bool {
+        self.top.is_none() && self.right.is_none() && self.bottom.is_none() && self.left.is_none()
+    }
+
+    /// These sides, with the ones nobody wrote taken from `base`.
+    pub fn or(self, base: Self) -> Self {
+        Self {
+            top: self.top.or(base.top),
+            right: self.right.or(base.right),
+            bottom: self.bottom.or(base.bottom),
+            left: self.left.or(base.left),
+        }
+    }
+}
+
+impl Spacing {
+    pub fn unwrap_or(self, base: Edges) -> Edges {
+        Edges {
+            top: self.top.unwrap_or(base.top),
+            right: self.right.unwrap_or(base.right),
+            bottom: self.bottom.unwrap_or(base.bottom),
+            left: self.left.unwrap_or(base.left),
+        }
+    }
+
+    pub fn all_in_range(self, lo: f32, hi: f32) -> bool {
+        self.sides()
+            .into_iter()
+            .flatten()
+            .all(|v| in_range(v, lo, hi))
+    }
+}
+
+impl Insets {
+    pub fn all_in_range(self, lo: f32, hi: f32) -> bool {
+        self.sides()
+            .into_iter()
+            .flatten()
+            .filter_map(InsetSide::px)
+            .all(|v| in_range(v, lo, hi))
+    }
+}
+
+impl From<Edges> for Spacing {
+    fn from(edges: Edges) -> Self {
+        Self {
+            top: Some(edges.top),
+            right: Some(edges.right),
+            bottom: Some(edges.bottom),
+            left: Some(edges.left),
+        }
+    }
+}
+
+impl From<Edges> for Insets {
+    fn from(edges: Edges) -> Self {
+        Self {
+            top: Some(InsetSide::Px(edges.top)),
+            right: Some(InsetSide::Px(edges.right)),
+            bottom: Some(InsetSide::Px(edges.bottom)),
+            left: Some(InsetSide::Px(edges.left)),
+        }
+    }
+}
+
 impl Serialize for Edges {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.to_trbl().serialize(serializer)

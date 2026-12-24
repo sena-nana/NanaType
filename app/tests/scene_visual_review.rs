@@ -648,7 +648,7 @@ fn render_all_scenes_for_visual_review() {
                 layout: NodeLayout {
                     width: Some(SizeSpec::Fill),
                     height: Some(SizeSpec::Fill),
-                    padding: Some(nanatype_template::Edges::all(16.0)),
+                    padding: nanatype_template::Edges::all(16.0).into(),
                     ..NodeLayout::default()
                 },
                 kind: TemplateNodeKind::Box {
@@ -673,7 +673,7 @@ fn render_all_scenes_for_visual_review() {
                                         layout: NodeLayout {
                                             width: Some(SizeSpec::Fill),
                                             height: Some(SizeSpec::Auto),
-                                            padding: Some(nanatype_template::Edges::vh(12.0, 8.0)),
+                                            padding: nanatype_template::Edges::vh(12.0, 8.0).into(),
                                             ..NodeLayout::default()
                                         },
                                         kind: TemplateNodeKind::Box {
@@ -1638,7 +1638,7 @@ fn render_all_scenes_for_visual_review() {
                     layout: NodeLayout {
                         width: Some(SizeSpec::Fill),
                         height: Some(SizeSpec::Fill),
-                        padding: Some(nanatype_template::Edges::vh(20.0, 16.0)),
+                        padding: nanatype_template::Edges::vh(20.0, 16.0).into(),
                         ..NodeLayout::default()
                     },
                     kind: TemplateNodeKind::Box {

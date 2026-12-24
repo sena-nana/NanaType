@@ -10,7 +10,7 @@ use crate::bindings::{BindingNamespace, BindingPath, TextPart, TextTemplate};
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
 use crate::params::{ParamGroup, ParamSpec, PresetSpec};
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::style::{Anchor, Edges, FileKind, TextAlign};
+use crate::style::{Anchor, FileKind, Insets, Spacing, TextAlign};
 use nanatype_pkg::Localized;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,12 +200,12 @@ pub struct NodeLayout {
     pub max_height: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
-    pub padding: Option<Edges>,
-    pub margin: Option<Edges>,
+    pub padding: Spacing,
+    pub margin: Spacing,
     pub position: PositionMode,
     pub anchor: Option<Anchor>,
     pub offset: Option<[f32; 2]>,
-    pub inset: Option<Edges>,
+    pub inset: Insets,
     pub z_index: i16,
     pub opacity: f32,
     pub rotate: f32,
@@ -223,12 +223,12 @@ impl Default for NodeLayout {
             max_height: None,
             flex_grow: None,
             flex_shrink: None,
-            padding: None,
-            margin: None,
+            padding: Spacing::default(),
+            margin: Spacing::default(),
             position: PositionMode::Flow,
             anchor: None,
             offset: None,
-            inset: None,
+            inset: Insets::default(),
             z_index: 0,
             opacity: 1.0,
             rotate: 0.0,
@@ -516,8 +516,6 @@ impl Default for TemplateSpec {
                 layout: NodeLayout {
                     width: Some(SizeSpec::Fill),
                     height: Some(SizeSpec::Fill),
-                    padding: None,
-                    margin: None,
                     ..NodeLayout::default()
                 },
                 kind: TemplateNodeKind::Box {

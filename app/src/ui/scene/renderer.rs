@@ -26,9 +26,9 @@ use nanatype_skin::{LoadedStyle, PreparedSkin};
 use nanatype_style::{CompiledSkinStyle, ContractId, PartId, PartNode, PartTree, StyleResolveEnv};
 use nanatype_template::{
     AxisAlign, BindingNamespace, Condition, DecorSpec, DesignSystem, ImageFit, ImageSource,
-    JustifyContent, KitComponent, KitDensity, KitPropValue, ListDirection, NodeLayout, NodeStep,
-    PositionMode, SizeSpec, SurfaceSpec, TemplateFit, TemplateNode, TemplateNodeKind, TemplateSpec,
-    TextStyleSpec, ThemeColor,
+    InsetSide, JustifyContent, KitComponent, KitDensity, KitPropValue, ListDirection, NodeLayout,
+    NodeStep, PositionMode, SizeSpec, SurfaceSpec, TemplateFit, TemplateNode, TemplateNodeKind,
+    TemplateSpec, TextStyleSpec, ThemeColor,
 };
 
 use super::super::I18N;
@@ -1172,25 +1172,31 @@ pub(crate) fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
     if let Some(v) = nl.flex_shrink {
         l.flex_shrink = Some(v);
     }
-    if let Some(p) = nl.padding {
-        l.padding_left = Some(LengthSpec::Px(p.left));
-        l.padding_top = Some(LengthSpec::Px(p.top));
-        l.padding_right = Some(LengthSpec::Px(p.right));
-        l.padding_bottom = Some(LengthSpec::Px(p.bottom));
-    }
-    if let Some(m) = nl.margin {
-        l.margin_left = Some(LengthSpec::Px(m.left));
-        l.margin_top = Some(LengthSpec::Px(m.top));
-        l.margin_right = Some(LengthSpec::Px(m.right));
-        l.margin_bottom = Some(LengthSpec::Px(m.bottom));
+    for (slot, side) in [
+        (&mut l.padding_top, nl.padding.top),
+        (&mut l.padding_right, nl.padding.right),
+        (&mut l.padding_bottom, nl.padding.bottom),
+        (&mut l.padding_left, nl.padding.left),
+        (&mut l.margin_top, nl.margin.top),
+        (&mut l.margin_right, nl.margin.right),
+        (&mut l.margin_bottom, nl.margin.bottom),
+        (&mut l.margin_left, nl.margin.left),
+    ] {
+        if let Some(v) = side {
+            *slot = Some(LengthSpec::Px(v));
+        }
     }
     if nl.position == PositionMode::Absolute {
         l.position = PositionSpec::Absolute;
-        if let Some(ins) = nl.inset {
-            l.offset_top = Some(LengthSpec::Px(ins.top));
-            l.offset_right = Some(LengthSpec::Px(ins.right));
-            l.offset_bottom = Some(LengthSpec::Px(ins.bottom));
-            l.offset_left = Some(LengthSpec::Px(ins.left));
+        if !nl.inset.is_unset() {
+            let [top, right, bottom, left] = nl
+                .inset
+                .sides()
+                .map(|side| side.and_then(InsetSide::px).map(LengthSpec::Px));
+            l.offset_top = top;
+            l.offset_right = right;
+            l.offset_bottom = bottom;
+            l.offset_left = left;
         } else if let Some(anchor) = nl.anchor {
             use nanatype_template::Anchor;
             let [ox, oy] = nl.offset.unwrap_or([0.0, 0.0]);
@@ -1890,9 +1896,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         None
     };
     let init_surface = build_surface_now(init_accent);
-    let default_padding = surface_spec_opt
-        .filter(|_| layout.padding.is_none())
-        .map(|s| s.padding.to_ltrb());
+    let surface_padding = surface_spec_opt.map(|s| layout.padding.unwrap_or(s.padding).to_ltrb());
     let views: Vec<AnyView> = render_children(children, ctx);
 
     render_surface_with_layers_by(
@@ -1903,7 +1907,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             l.min_height = Some(LengthSpec::Px(0.0));
             l.position = PositionSpec::Relative;
             apply_node_layout(l, layout);
-            if let Some([left, top, right, bottom]) = default_padding {
+            if let Some([left, top, right, bottom]) = surface_padding {
                 l.padding_left = Some(LengthSpec::Px(left));
                 l.padding_top = Some(LengthSpec::Px(top));
                 l.padding_right = Some(LengthSpec::Px(right));
@@ -3859,6 +3863,61 @@ mod tests {
             "Anchor::Center 220x100 inside 480x180 should be centered around (130, 40), got {:?}",
             rt_box
         );
+    }
+
+    #[test]
+    fn unwritten_spacing_sides_keep_what_the_box_had() {
+        use nana_ui_core::{LayoutStyle, LengthSpec};
+        use nanatype_template::{NodeLayout, Spacing};
+
+        let mut layout = LayoutStyle {
+            padding_top: Some(LengthSpec::Px(12.0)),
+            padding_left: Some(LengthSpec::Px(16.0)),
+            ..LayoutStyle::default()
+        };
+        super::apply_node_layout(
+            &mut layout,
+            &NodeLayout {
+                padding: Spacing {
+                    left: Some(0.0),
+                    ..Spacing::default()
+                },
+                margin: Spacing {
+                    bottom: Some(-4.0),
+                    ..Spacing::default()
+                },
+                ..NodeLayout::default()
+            },
+        );
+        assert_eq!(layout.padding_top, Some(LengthSpec::Px(12.0)));
+        assert_eq!(layout.padding_left, Some(LengthSpec::Px(0.0)));
+        assert_eq!(layout.margin_bottom, Some(LengthSpec::Px(-4.0)));
+        assert_eq!(layout.margin_top, None);
+    }
+
+    #[test]
+    fn unwritten_inset_sides_leave_the_box_unpinned() {
+        use nana_ui_core::{LayoutStyle, LengthSpec};
+        use nanatype_template::{InsetSide, Insets, NodeLayout, PositionMode};
+
+        let mut layout = LayoutStyle::default();
+        super::apply_node_layout(
+            &mut layout,
+            &NodeLayout {
+                position: PositionMode::Absolute,
+                inset: Insets {
+                    top: Some(InsetSide::Auto),
+                    right: Some(InsetSide::Px(10.0)),
+                    bottom: Some(InsetSide::Px(0.0)),
+                    left: None,
+                },
+                ..NodeLayout::default()
+            },
+        );
+        assert_eq!(layout.offset_top, None);
+        assert_eq!(layout.offset_right, Some(LengthSpec::Px(10.0)));
+        assert_eq!(layout.offset_bottom, Some(LengthSpec::Px(0.0)));
+        assert_eq!(layout.offset_left, None);
     }
 
     #[test]

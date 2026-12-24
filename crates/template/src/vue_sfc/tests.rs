@@ -153,7 +153,7 @@ definePresets({
     // CSS padding: `12px 16px` => [left=16, top=12, right=16, bottom=12]
     assert_eq!(
         spec.root.layout().padding,
-        Some(crate::Edges::vh(12.0, 16.0))
+        crate::Edges::vh(12.0, 16.0).into()
     );
     assert_eq!(spec.root.layout().width, Some(SizeSpec::Fill));
 
@@ -486,12 +486,12 @@ fn style_compiler_accepts_layout_tokens_and_rejects_hardcoded_colors_and_complex
             flex_grow: Some(1.0),
             flex_shrink: Some(0.0),
             // CSS padding: 8 12 10 14 => [left=14, top=8, right=12, bottom=10]
-            padding: Some(crate::Edges::trbl(8.0, 12.0, 10.0, 14.0)),
-            margin: Some(crate::Edges::all(4.0)),
+            padding: crate::Edges::trbl(8.0, 12.0, 10.0, 14.0).into(),
+            margin: crate::Edges::all(4.0).into(),
             position: PositionMode::Absolute,
             anchor: None,
             offset: None,
-            inset: Some(crate::Edges::trbl(1.0, 2.0, 3.0, 4.0)),
+            inset: crate::Edges::trbl(1.0, 2.0, 3.0, 4.0).into(),
             z_index: 5,
             opacity: 0.9,
             rotate: 0.0,

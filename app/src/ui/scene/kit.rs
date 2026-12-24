@@ -1061,8 +1061,11 @@ pub fn apply_kit_layout_safety(
     min_h: Option<f32>,
     max_h: Option<f32>,
 ) {
-    let [mut pad_l, mut pad_t, mut pad_r, mut pad_b] =
-        nl.padding.map(|p| p.to_ltrb()).unwrap_or(default_padding);
+    let [left, top, right, bottom] = default_padding;
+    let [mut pad_l, mut pad_t, mut pad_r, mut pad_b] = nl
+        .padding
+        .unwrap_or(nanatype_template::Edges::ltrb(left, top, right, bottom))
+        .to_ltrb();
     if let Some(SizeSpec::Px(w)) = nl.width {
         let w = w.max(0.0);
         let horiz = pad_l + pad_r;
@@ -1479,7 +1482,7 @@ fn current_component_style(
 }
 
 /// The node layout of a component root: the skin's rules over the template's,
-/// except for a padding the template wrote. That one is measured for the
+/// except for the padding sides the template wrote. Those are measured for the
 /// template's own content; the skin's padding is the default for the rest.
 fn component_root_node_layout(
     nl: &NodeLayout,
@@ -1516,9 +1519,9 @@ fn apply_component_root_layout(
         resolved.min_height,
         resolved.max_height,
     );
-    // Re-apply merged padding when `nl.padding` was None/Some, preserving the
+    // Re-apply merged padding when `nl.padding` has written sides, preserving the
     // box-size clamp above so fixed-size boxes never overflow.
-    if nl.padding.is_some() {
+    if !nl.padding.is_unset() {
         clear_decor(layout, clearance);
         if let Some(SizeSpec::Px(w)) = nl.width {
             let w = w.max(0.0);
@@ -2855,7 +2858,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     let has_custom_bounds = nl.width.is_some()
         || nl.height.is_some()
         || nl.position != nanatype_template::PositionMode::Flow
-        || nl.margin.is_some();
+        || !nl.margin.is_unset();
 
     let avatar_reactive = ctx.component_root_needs_reactive_style(KitComponent::NanaAvatar, props);
     let avatar_style = avatar_reactive.then(|| {
@@ -4266,25 +4269,35 @@ nana-badge[part="label"] {
 
     #[test]
     fn a_template_padding_outranks_the_skin_and_the_skin_fills_in_for_none() {
+        use nanatype_template::{Edges, Spacing};
+
         let mut skin_rule = StylePatch::default();
         skin_rule.layout.padding_left = Some(LengthSpec::Px(16.0));
         skin_rule.layout.padding_top = Some(LengthSpec::Px(12.0));
         skin_rule.layout.padding_right = Some(LengthSpec::Px(16.0));
         skin_rule.layout.padding_bottom = Some(LengthSpec::Px(12.0));
         let padding = |nl: &NodeLayout| {
-            component_root_node_layout(nl, &StylePatch::default(), &skin_rule)
-                .padding
-                .map(|edges| edges.to_ltrb())
+            component_root_node_layout(nl, &StylePatch::default(), &skin_rule).padding
         };
         assert_eq!(
             padding(&NodeLayout::default()),
-            Some([16.0, 12.0, 16.0, 12.0])
+            Edges::vh(12.0, 16.0).into()
         );
-        let template = NodeLayout {
-            padding: Some(nanatype_template::Edges::all(24.0)),
+        let template = |padding| NodeLayout {
+            padding,
             ..NodeLayout::default()
         };
-        assert_eq!(padding(&template), Some([24.0; 4]));
+        assert_eq!(
+            padding(&template(Edges::all(24.0).into())),
+            Edges::all(24.0).into()
+        );
+        assert_eq!(
+            padding(&template(Spacing {
+                left: Some(24.0),
+                ..Spacing::default()
+            })),
+            Edges::trbl(12.0, 16.0, 12.0, 24.0).into()
+        );
     }
 
     #[test]
@@ -4960,7 +4973,7 @@ nana-stat[part="value"] {
                         layout: NodeLayout {
                             width: Some(SizeSpec::Px(100.0)),
                             height: Some(SizeSpec::Px(50.0)),
-                            padding: Some(nanatype_template::Edges::ZERO),
+                            padding: nanatype_template::Edges::ZERO.into(),
                             ..Default::default()
                         },
                         canvas_signal: Some(sig),
