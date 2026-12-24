@@ -2429,11 +2429,24 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             let track_surf = surface_from_spec(ctx, &resolved.surface);
             let fill_spec = progress_fill_spec(ctx, props.variant.as_deref(), &fill_patch);
             let fill_surf = surface_from_spec(ctx, &fill_spec);
+            let mut fill_layers =
+                shader_overlay_views(ctx, &fill_spec.shader_effects, &fill_surf, false);
+            fill_layers.extend(shader_overlay_views(
+                ctx,
+                &fill_spec.shader_effects,
+                &fill_surf,
+                true,
+            ));
+            let fill_shaded = !fill_layers.is_empty();
             let density = props.density;
             let mut fill_el = widget(fill_surf.stack(Stack::column(0.0)).with_layout(move |l| {
                 l.height = Some(LengthSpec::Fill);
                 l.width = Some(LengthSpec::Percent(frac * 100.0));
-            }));
+                if fill_shaded {
+                    l.position = PositionSpec::Relative;
+                }
+            }))
+            .children(fill_layers);
             let fill_dynamic = ctx.part_needs_reactive_style(
                 KitComponent::NanaProgress,
                 "fill",
