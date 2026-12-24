@@ -1,5 +1,5 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 23
 
 schema = 6
@@ -16,6 +16,6 @@ ja-JP = "水墨"
 zh-CN = "水墨"
 
 [description]
-en-US = "White rice paper with one dry-brush stroke, ink bamboo bleeding off the edge and a red seal, in a brush-script face"
-ja-JP = "白い宣紙に一筆の渇筆、紙端からはみ出す墨竹と朱の落款、楷書体で"
-zh-CN = "生宣留白、底边一笔干笔，墨竹出血，朱印落款，配楷书"
+en-US = "White rice paper with pale far hills, one dry-brush stroke, ink bamboo growing past the edge and a red seal, in a brush-script face"
+ja-JP = "白い宣紙に淡墨の遠山と一筆の渇筆、紙端を越えて伸びる墨竹と朱の落款、楷書体で"
+zh-CN = "生宣留白，淡墨远山，底边一笔干笔，墨竹越过纸边，朱印落款，配楷书"

@@ -13,11 +13,10 @@
 nana-frame[part="surface"] {
   background-color: var(--surface);
   border-color: var(--border);
-  border-width: 0.8px;
+  border-width: 0px;
   border-radius: 1px;
-  box-shadow: 0px 2px 8px 0px #4e2a332e;
+  box-shadow: 0px 3px 6px -3px #4e2a3345;
   -nt-material: material("sheet");
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
   padding: 14px 18px;
 }
 
@@ -34,11 +33,10 @@ nana-frame[part="content"] {
 nana-panel[part="surface"] {
   background-color: var(--surface);
   border-color: var(--border);
-  border-width: 0.8px;
+  border-width: 0px;
   border-radius: 1px;
-  box-shadow: 0px 2px 8px 0px #4e2a332e;
+  box-shadow: 0px 3px 6px -3px #4e2a3345;
   -nt-material: material("sheet");
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
   padding: 14px 18px;
 }
 
@@ -96,9 +94,13 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #efdcd9;
+  background-color: #00000000;
   border-radius: 0px;
-  -nt-shader: effect("ribbon") overlay;
+  -nt-decor: decor(layer(below), anchor(left), size(100% 1px), color(#c98f9890), radius(0px));
+}
+
+nana-progress[part="track"] {
+  min-height: 8px;
 }
 
 nana-divider[part="surface"] {
@@ -165,11 +167,10 @@ nana-list-item[part="subtitle"] {
 nana-alert[part="surface"] {
   background-color: var(--surface);
   border-color: var(--border);
-  border-width: 0.8px;
+  border-width: 0px;
   border-radius: 1px;
-  box-shadow: 0px 2px 8px 0px #4e2a332e;
+  box-shadow: 0px 3px 6px -3px #4e2a3345;
   -nt-material: material("sheet");
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4.5px 4.5px 4.5px 4.5px), radius(0px), border(#c98f98 0.6px solid));
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -225,17 +226,18 @@ nana-canvas[part="surface"] {
 }
 
 nana-progress[part="fill"] {
-  background-color: var(--accent);
-  background-image: linear-gradient(90deg, var(--accent) 0%, #a83a54 100%);
+  background-color: #00000000;
+  background-image: none;
   border-radius: 0px;
+  -nt-shader: effect("pen") overlay;
 }
 
 nana-dialogue[part="box"] {
   background-color: var(--surface);
   border-color: var(--border);
-  border-width: 1px;
+  border-width: 0px;
   border-radius: 2px;
-  box-shadow: 0px 3px 8px 0px #4e2a3324;
+  box-shadow: 0px 5px 9px -6px #4e2a3355;
   -nt-material: material("paper");
   margin: 6px 6px 8px;
   transition: transform 320ms ease-out;
@@ -260,7 +262,7 @@ nana-dialogue[part="content"] {
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
-    -nt-material: material("letter");
+    -nt-material: material("paper");
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
@@ -282,7 +284,7 @@ nana-dialogue[data-single-line="true"][part="content"] {
 }
 
 nana-dialogue[data-single-line="true"][part="box"] {
-  -nt-material: material("letter");
+  -nt-material: material("paper");
   margin: 0px;
 }
 
@@ -316,7 +318,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
-    -nt-material: material("letter");
+    -nt-material: material("paper");
     margin: 2px;
   }
 
@@ -340,7 +342,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
 
 @media (max-height: 160px) {
   nana-dialogue[data-single-line="false"][part="box"] {
-    -nt-material: material("letter");
+    -nt-material: material("paper");
     margin: 0px;
   }
 }
@@ -412,6 +414,14 @@ nana-dialogue[part="continue"] {
 
 nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(40px 12px), size(64px 44px), text("From"), text-color(var(--accent)), text-size(38px), when(speaker));
+}
+
+@media (min-width: 601px) and (min-height: 201px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
+    -nt-decor: decor(anchor(top-left), offset(40px 12px), size(64px 44px), text("From"), text-color(var(--accent)), text-size(38px), when(speaker));
+    -nt-decor: decor(image("props/flourish.webp"), anchor(top-left), offset(40px 41px), size(258px 12px), radius(0px), when(speaker));
+    -nt-decor: decor(shader(effect("seal")), anchor(bottom-right), offset(-40px 0px), size(110px 110px), radius(0px));
+  }
 }
 
 nana-history[part="panel"] {
@@ -515,15 +525,48 @@ nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top), offset(0px -8px), text("❦"), text-color(var(--accent)), text-size(13px));
 }
 
-/* A gift arrives by airmail. */
-template[data-template="nanatype.gift_alert"] nana-alert[part="surface"] {
-  background-color: #00000000;
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/clip.webp"), layer(above), anchor(top-right), offset(-30px -9px), size(6.7% 43%), radius(0px));
+}
+
+template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
+  -nt-material: material("folded");
+  box-shadow: none;
+}
+
+/* A gift comes in an envelope, already open, with the letter showing. */
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"] {
+  background-color: #f6ead5;
+  background-image: none;
+  box-shadow: none;
+  -nt-material: material("envelope");
+  -nt-decor: decor(image("props/flap.webp"), layer(below), anchor(top), offset(0px -11px), size(100% 19px), radius(0px));
+}
+
+nana-badge[data-variant="stamp"][part="surface"],
+nana-badge[data-variant="ring"][part="surface"] {
+  background-color: #fffdf6;
   background-image: none;
   border-width: 0px;
   border-radius: 0px;
   box-shadow: none;
-  -nt-shader: none;
+  -nt-material: material("stamp");
+  -nt-decor: decor(image("props/postmark.webp"), layer(below), anchor(left), offset(-84px 0px), size(94px 64px), radius(0px), opacity(0.48));
+}
+
+nana-badge[data-variant="ring"][part="surface"] {
+  background-color: #00000000;
   -nt-material: none;
-  -nt-decor: none;
-  -nt-frame: nine-slice("props/airmail.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
+  -nt-decor: decor(image("props/ring.webp"), layer(below), anchor(top-left), inset(-3px -4px -3px -4px), radius(0px));
+}
+
+/* A print with a white margin, taped over the edge of the page. */
+nana-card[data-variant="photo"][part="surface"] {
+  background-color: #fffdf7;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-material: none;
+  box-shadow: 0px 1px 4px 0px #4327304d;
+  -nt-decor: decor(image("props/tape.webp"), layer(above), anchor(top), offset(0px -13px), size(69% 30%), radius(0px));
 }

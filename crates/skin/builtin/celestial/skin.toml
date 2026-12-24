@@ -5,10 +5,10 @@ region = [920.0, 230.0]
 [dialogue.continue]
 bob_px = 3.0
 glyph = "· · ·"
-offset = [-184.0, -22.0]
+offset = [-264.0, -22.0]
 
 [dialogue.nameplate]
-offset = [56.0, 34.0]
+offset = [38.0, 32.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -99,49 +99,42 @@ period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 
-[shaders.enamel]
+[shaders.stars]
 animated = false
 intensity = 1.0
+params = [2.0]
 period_s = 16.0
-source = "enamel.wgsl"
-static_fallback = true
-
-[shaders.rule]
-animated = false
-intensity = 1.0
-period_s = 16.0
-source = "scale.wgsl"
+source = "artwork.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
 animated = false
 intensity = 1.0
-params = [1.0, 1.0]
+params = [1.0]
 period_s = 16.0
-source = "plate.wgsl"
-static_fallback = true
-
-[shaders.responsive_compact]
-animated = false
-intensity = 1.0
-params = [1.0, 0.0, 1.0]
-period_s = 16.0
-source = "plate.wgsl"
+source = "artwork.wgsl"
 static_fallback = true
 
 [shaders.single_line_print]
 animated = false
 intensity = 1.0
-params = [1.0, 0.0, 1.0, 1.0]
+params = [1.0, 0.0, 0.0, 1.0]
 period_s = 16.0
-source = "plate.wgsl"
+source = "artwork.wgsl"
 static_fallback = true
 
-[shaders.orbit]
+[shaders.dial]
 animated = true
 intensity = 1.0
+period_s = 120.0
+source = "dial.wgsl"
+static_fallback = true
+
+[shaders.trail]
+animated = false
+intensity = 1.0
 period_s = 16.0
-source = "orbit.wgsl"
+source = "trail.wgsl"
 static_fallback = true
 
 [shaders.night]

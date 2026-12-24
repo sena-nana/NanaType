@@ -9,7 +9,7 @@ offset = [-26.0, -20.0]
 period_s = 1.0
 
 [dialogue.nameplate]
-offset = [78.0, 18.0]
+offset = [46.0, 18.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -17,7 +17,7 @@ max_width = 600.0
 portrait = false
 
 [dialogue.responsive.rules.layout.nameplate]
-offset = [44.0, 9.0]
+offset = [18.0, 9.0]
 
 [[dialogue.responsive.rules]]
 max_height = 160.0
@@ -25,7 +25,7 @@ max_width = 8192.0
 portrait = false
 
 [dialogue.responsive.rules.layout.nameplate]
-offset = [44.0, 9.0]
+offset = [18.0, 9.0]
 
 [[dialogue.responsive.rules]]
 max_height = 140.0

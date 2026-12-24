@@ -15,8 +15,8 @@ fn effect(i: EffectInput) -> vec4<f32> {
     let cloud = noise(p*vec2(.013, .021));
     let fibre = noise(mat2x2(.06, .31, -.02, .93)*p);
     let laid = .5 + .5*cos(p.y*1.5708);
-    let chain = 1. - smoothstep(.3, 1.6, abs(fract((p.x - 5.)/58.) - .5)*58.);
-    let gutter = exp(-max(p.x - 5., 0.)*.23)*step(5., p.x);
+    let chain = 1. - smoothstep(.3, 1.6, abs(fract(p.x/58.) - .5)*58.);
+    let gutter = exp(-p.x*.23);
     let a = .018*cloud + .016*fibre + .008*laid + .012*chain + .15*gutter;
     return vec4(i.border.rgb, a);
 }

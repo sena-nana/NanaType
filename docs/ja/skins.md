@@ -58,12 +58,12 @@ base = "nanatype.halo"           # 任意。設定だけを継承
 | `nanatype.crayon` | クレヨン | cute, elegant | オフホワイトの画用紙、柔らかな色のクレヨンと小花の落書き、濃い色鉛筆の文字。静的な GPU マテリアル |
 | `nanatype.halo` | ハロー | classic, minimal | 既定。すっきりした青と白の丸いカード、淡い影、空色のカプセル型名前欄。右上のアニメーションなし |
 | `nanatype.sonnet` | ソネット | elegant, minimal | 透明な詩句字幕、中国語は文楷・英語は花文字。一文字ずつの金の光と火花の光糸、段落全体が同時に光の塵になる |
-| `nanatype.love_letter` | ラブレター | cute, elegant | アイボリーの畝目の便箋に罫線と鎖線、ワインレッドの封蝋、花文字の From 署名。文楷を筆順どおりに時間差で書き、段落全体が同時に溶けて消える。[ラブレターの説明](../love-letter.md)を参照 |
+| `nanatype.love_letter` | ラブレター | cute, elegant | アイボリーの耳付き便箋に罫線と鎖線、ワインレッドの封蝋、花文字の From 署名。文楷を筆順どおりに時間差で書き、段落全体が同時に溶けて消える。[ラブレターの説明](../love-letter.md)を参照 |
 | `nanatype.night` | 夜色 | classic | ネオン管の看板。ナス紫がかった黒地にマゼンタのネオン管と留め具、名前は点灯した一区切りの文字。台詞が替わるとネオン管が二度またたく |
 | `nanatype.parchment` | 羊皮紙 | classic, elegant | 子牛皮紙、二重の押し線の枠、四隅の唐草、内側に金線を押した革札の名前欄、明朝体 |
 | `nanatype.adv` | ADVクラシック | game | 幅 1280 の映画のレターボックス。上から透明→黒へ溶け、白い細線、明朝の白い名前に短い下線 |
 | `nanatype.rpg` | RPGウィンドウ | game, retro | ロイヤルブルーの琺瑯ウィンドウ、三重の面取り、独立した名前欄の小窓とピクセルフォント。待機中はクリスタルが跳ねる |
-| `nanatype.vanilla` | バニラ | streaming, minimal | スイス式エディトリアルレイアウト。暖かい白の直角の紙面、バニラビーンズの焦げ茶の縦線、欄見出し風の名前とトンボ |
+| `nanatype.vanilla` | バニラ | streaming, minimal | スイス式エディトリアルレイアウト。暖かい白の直角の紙面、バニラビーンズの焦げ茶の縦線、欄見出し風の名前 |
 | `nanatype.bubble` | バブル | streaming, cute | キャンディシール。淡いピンクの地、濃いプラムの太い縁取り、ずらしたピンクの影、キャンディ型の名前欄と弾むハート |
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 枠なし。中央揃えで太い縁取りの白文字。名前は金色の縁取り文字で、下地なし |
 | `nanatype.livechat` | ライブチャット | streaming | 丸いアバター、テキストだけの名前、角丸のコメント吹き出しと LIVE マーク |
@@ -71,21 +71,21 @@ base = "nanatype.halo"           # 任意。設定だけを継承
 | `nanatype.terminal` | ターミナル | retro, minimal | 琥珀色の蛍光スクリーン、タイトルバーのパスとビジー記号、ごく淡い走査線、中抜きのカーソル |
 | `nanatype.pixel` | ポケットピクセル | game, retro | 四階調のグリーン、階段状の枠とピクセルの溝、ピクセルフォント |
 | `nanatype.sakura` | さくら | cute | 半透明ピンクのすりガラス、しっぽなし。花枝が右上からはみ出し、枠の外に花びらが数枚舞い、小さな桜が名前を導く |
-| `nanatype.ink` | 水墨 | elegant | 生宣紙の余白、下辺にかすれた一筆、墨竹が枠を越えてはみ出し、朱印の落款と楷書体 |
+| `nanatype.ink` | 水墨 | elegant | 生宣紙の余白に淡墨の遠山、下辺にかすれた一筆、墨竹が紙端を越えて伸び、朱印の落款と楷書体 |
 | `nanatype.echo_vanilla` | Echo-Live オリジナル | streaming, minimal | Echo-Live オリジナルを再現。白地、上部の灰色の線、右上の三角、左に張り出した名前、下部のメニューバー |
 | `nanatype.echo_glass` | Echo-Live ガラス | streaming | Echo-Live ガラスを再現。下から上への黒のグラデーション、黒縁の白文字、右寄せのメニューバー |
 | `nanatype.echo_bubble` | Echo-Live バブル | streaming, cute | Echo-Live バブルを再現。白い角丸の枠、灰色の太い縁、右下のハードシャドウ |
 | `nanatype.echo_void` | Echo-Live ヴォイド | streaming, minimal | Echo-Live ヴォイドを再現。完全に透明で、黒い文字と灰色のメニューバーだけ |
 | `nanatype.gothic` | 薔薇ゴシック | streaming, elegant | 聖堂のファサード。二枚のステンドグラスの尖頭窓、切妻の薔薇窓、錫銀の窓枠とワインレッドの読書面 |
-| `nanatype.celestial` | 星月の魔法 | streaming, elegant | 右下隅を中心にはみ出す真鍮のアストロラーベ、三日月、本文の背後を横切る淡い星の弧 |
+| `nanatype.celestial` | 星月の魔法 | streaming, elegant | 星の散る地の右下隅から大きな円盤がのぞく。奥に魔法陣、手前に金の星の軌跡があり、ゆっくり逆向きに回る |
 | `nanatype.forest` | 森の妖精 | streaming, cute | セージグリーンの台紙に貼った標本紙、マスキングテープの名前欄、上端からはみ出すシダの葉と標本ラベル |
-| `nanatype.tidal` | 潮のアクアリウム | streaming, elegant | 波打つ水面が上端になり、クラゲの傘が水面から浮かび、真珠の名前欄が水線に浮かぶ |
+| `nanatype.tidal` | 潮のアクアリウム | streaming, elegant | 横から見た水槽。遠くを漂うクラゲ、水底の光、真珠の名札 |
 | `nanatype.lantern` | 朱の華灯 | streaming, elegant | 黒漆に朱の枠と金の描線。横木から吊るされた二つの提灯が枠の外に下がり、暖かな光が漆面に映る |
 | `nanatype.citrus` | シトラスソーダ | streaming, cute | ミントの網点の上に斜めにカットしたソーダのラベル、角からはみ出すレモンの輪切りと傾いたステッカーの名前欄 |
 
 ![内蔵スキン一覧](../skins-preview.png)
 
-配信用コンポーネントは、同じ飾りを繰り返さず、各スキンの素材・輪郭・進捗バーで表現します。一部のスキンだけが、最も合う一つのコンポーネントにテーマを託します。たとえば「星月の魔法」の目標バーは月の満ち欠け、羊皮紙は地図の道のり、コミックのカウントダウンは集中線です。「字幕」と「Echo-Live Void」は会話と履歴のみ、ADV は時計・字幕・歌詞など一部のコンポーネントのみに対応します。
+配信用コンポーネントは、同じ飾りを繰り返さず、各スキンの素材・輪郭・進捗バーで表現します。一部のスキンだけが、最も合う一つのコンポーネントにテーマを託します。たとえば羊皮紙の目標バーは地図の道のり、コミックのカウントダウンは集中線です。朱の華灯、星月の魔法、潮のアクアリウム、ラブレター、水墨、夜色、バニラは一部のコンポーネントに専用テンプレートを備え、スキンを選ぶと自動で使われます。パラメーターは内蔵テンプレートと同じです。「字幕」と「Echo-Live Void」は会話と履歴のみ、ADV は時計・字幕・歌詞など一部のコンポーネントのみに対応します。
 
 ![内蔵スキンのコンポーネント](../skins-widgets-preview.webp)
 
@@ -831,6 +831,10 @@ color = "text"
 size = 18.0
 line_height = 1.3
 stroke = { color = "#000000", width = 1.5 }   # 文字の縁取り
+
+[design_system.typography.custom.script]   # 独自のロール。テンプレートでは role="custom:script"
+font = "accent"
+color = "accent"
 ```
 
 ### 統一スタイル層（`skin.ntcss`）

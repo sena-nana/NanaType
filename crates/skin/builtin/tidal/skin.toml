@@ -8,7 +8,7 @@ glyph = "· · ·"
 offset = [-184.0, -20.0]
 
 [dialogue.nameplate]
-offset = [40.0, 28.0]
+offset = [38.0, 46.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -65,6 +65,9 @@ visible = false
 [dialogue.reveal]
 entrance = { kind = "fade", ms = 140 }
 
+[materials]
+tank = { params = [], source = "tank.wgsl", textures = [] }
+
 [mention]
 fill = "#1b4950"
 scale = 0.72
@@ -92,68 +95,45 @@ badge = true
 [shaders.artwork]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
 source = "artwork.wgsl"
-static_fallback = true
-textures = ["ornament.png"]
-
-[shaders.waterline]
-animated = false
-intensity = 1.0
-params = []
-period_s = 16.0
-source = "water.wgsl"
-static_fallback = true
-
-[shaders.bubbles]
-animated = false
-intensity = 1.0
-params = [1.0]
-period_s = 16.0
-source = "water.wgsl"
 static_fallback = true
 
 [shaders.responsive_artwork]
 animated = false
 intensity = 1.0
-params = [1.0, 1.0]
+params = [1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
-[shaders.responsive_compact]
-animated = false
-intensity = 1.0
-params = [1.0, 0.0, 1.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = ["ornament.png"]
-
-[shaders.single_line_print]
-animated = false
-intensity = 1.0
-params = [1.0, 0.0, 1.0, 1.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = ["ornament.png"]
-
-[shaders.medusa]
+[shaders.surface]
 animated = true
 intensity = 1.0
 period_s = 16.0
-source = "medusa.wgsl"
+source = "surface.wgsl"
 static_fallback = true
-textures = ["ornament.png"]
 
-[shaders.deep]
-animated = false
+[shaders.floor]
+animated = true
 intensity = 1.0
 period_s = 16.0
-source = "deep.wgsl"
+source = "floor.wgsl"
+static_fallback = true
+
+[shaders.drift]
+animated = true
+intensity = 1.0
+period_s = 16.0
+source = "drift.wgsl"
+static_fallback = true
+
+[shaders.drift_near]
+animated = true
+intensity = 1.0
+params = [304.0]
+period_s = 16.0
+source = "drift.wgsl"
 static_fallback = true
 
 [design_system.motion]
@@ -238,50 +218,6 @@ color = "#072630f5"
 radius = 20.0
 shadows = [{ blur = 0.0, color = "#eef9f626", dx = 0.0, dy = 0.0, inset = true, spread = 4.0 }]
 
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-inset = [6.0, 6.0, 6.0, 6.0]
-size = [16.0, 16.0]
-border_color = "#79d4ce50"
-border_width = 0.8
-border_style = "solid"
-layer = "below"
-radius = 12.0
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top"
-offset = [0.0, -9.0]
-size = [18.0, 18.0]
-layer = "above"
-motif = "jellyfish"
-color = "#79d4ce"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_left"
-offset = [10.0, -4.0]
-size = [6.0, 6.0]
-radius = 999.0
-border_color = "#79d4ce99"
-border_width = 1.0
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_left"
-offset = [18.0, -6.0]
-size = [4.0, 4.0]
-radius = 999.0
-border_color = "#79d4ce77"
-border_width = 1.0
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["22%", "88%"]
-opacity = 0.14
-layer = "below"
-image = "ornament.png"
-
 [design_system.surfaces.pill]
 border_color = "#79d4ce"
 border_style = "solid"
@@ -304,50 +240,6 @@ border_width = 1.0
 color = "#0e3a44"
 padding = [14.0, 18.0, 14.0, 18.0]
 radius = 18.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-inset = [6.0, 6.0, 6.0, 6.0]
-size = [16.0, 16.0]
-border_color = "#79d4ce50"
-border_width = 0.8
-border_style = "solid"
-layer = "below"
-radius = 12.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top"
-offset = [0.0, -9.0]
-size = [18.0, 18.0]
-layer = "above"
-motif = "jellyfish"
-color = "#79d4ce"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-offset = [10.0, -4.0]
-size = [6.0, 6.0]
-radius = 999.0
-border_color = "#79d4ce99"
-border_width = 1.0
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-offset = [18.0, -6.0]
-size = [4.0, 4.0]
-radius = 999.0
-border_color = "#79d4ce77"
-border_width = 1.0
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["22%", "88%"]
-opacity = 0.14
-layer = "below"
-image = "ornament.png"
 
 [design_system.surfaces.track]
 border_color = "#00000000"

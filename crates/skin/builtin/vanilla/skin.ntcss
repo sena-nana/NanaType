@@ -215,7 +215,7 @@ nana-dialogue[part="content"] {
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 24px 56px 72px 20px;
+    padding: 44px 56px 72px 20px;
   }
 
   nana-dialogue[data-single-line="false"][part="box"] {
@@ -314,19 +314,19 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(anchor(top-left), offset(18px 20px), size(18px 2px), color(var(--accent)), radius(0px), when(speaker));
+    -nt-decor: none;
   }
 }
 
 @media (max-width: 240px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 48px 12px;
+    padding: 40px 48px 48px 12px;
   }
 }
 
 @media (max-height: 480px) and (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
-    padding: 16px 48px 24px 12px;
+    padding: 40px 48px 24px 12px;
   }
 }
 
@@ -405,7 +405,7 @@ nana-dialogue[part="decor"] {
 }
 
 nana-dialogue[data-layer="above"][part="decor"] {
-  -nt-decor: decor(anchor(top-left), offset(46px 29px), size(24px 2px), color(var(--accent)), radius(0px), when(speaker));
+  -nt-decor: none;
 }
 
 nana-history[part="bubble"] {
@@ -487,4 +487,9 @@ nana-history[data-event="member"][part="name-text"] {
 
 nana-history[data-event="member"][part="event-icon"] {
   color: #c9a86a;
+}
+
+/* Pictures lie flush against the spine. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 0px;
 }

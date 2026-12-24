@@ -25,12 +25,10 @@ fn effect(i: EffectInput) -> vec4<f32> {
     o = over(o, vec3(.060, .085, .340), .20*cloud);
     o = over(o, vec3(.10, .10, .40), .26*max(0., 1. - r/(s.x*.8)));
     o = over(o, vec3(.002, .002, .008), .55*smoothstep(.35, 1., i.uv.y));
-    // Dial: hairlines and a graduated limb, fading before the first message.
+    // Dial: hairlines only, fading before the first message.
     let near = 1. - smoothstep(70., 175., r);
-    let m = atan2(v.y, v.x)*28.6478898; let n = round(m); let big = abs(fract(n*.2 + .5) - .5) < .01;
-    let tick = line((m - n)*.0349066*r, select(.0, .25, big))*step(select(148., 142., big), r)*step(r, 154.);
     let arcs = max(max(line(r - 154., .3), line(r - 136., .05)*.6), max(line(r - 92., .3)*.8, line(length(v - vec2(-26., 20.)) - 66., .05)*.7));
-    o = over(o, gold, max(arcs, tick*.8)*(.12 + .36*near)*(1. - smoothstep(56., 92., p.y)));
+    o = over(o, gold, arcs*(.12 + .36*near)*(1. - smoothstep(56., 92., p.y)));
     // Stars keep to the heading, above the names and the hours.
     let cell = floor(p/26.); let h = hash(cell + 3.);
     let l = length(p - (cell + .15 + .7*vec2(h, fract(h*17.)))*26.);

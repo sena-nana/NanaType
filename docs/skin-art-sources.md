@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 羊皮纸 | [Armagh 装帧样式](https://armaghrobinsonlibrary.co.uk/decorative-bookbinding-styles/)、[Huntington 装帧记录](https://hdl.huntington.org/digital/collection/p15150coll7/id/77524/)、[V&A Leman Binding](https://www.vam.ac.uk/blog/caring-for-our-collections/the-leman-binding) | 双压线、角部叶簇和连续茎；不使用照片 |
 | 蔷薇哥特 | [The Met Ornamental Window](https://www.metmuseum.org/art/collection/search/466633)（Public Domain） | 十二瓣花窗、中心蔷薇、卷草和尖拱 |
-| 星月魔法 | [The Met Astrolabe](https://www.metmuseum.org/art/collection/search/923639)（Public Domain） | 同心刻度、星图、轨道和悬挂环，保留月相配色 |
+| 星月魔法 | [The Met Astrolabe](https://www.metmuseum.org/art/collection/search/923639)（Public Domain） | 早期版本的同心刻度与星图；现在的圆盘改为魔法阵与星轨，不再使用刻度 |
 | 森林精灵 | [Haeckel Filicinae](https://commons.wikimedia.org/wiki/File:Haeckel_Filicinae.jpg)、[Smithsonian Maidenhair Fern](https://www.si.edu/object/maidenhair-fern%3Achndm_1939-85-71)（CC0） | 羽状小叶、叶脉、收尖叶片和卷芽，作风格化装饰 |
-| 潮汐水族馆 | [Haeckel Discomedusae](https://commons.wikimedia.org/wiki/File:Haeckel_Discomedusae_18.jpg)、[Smithsonian 水母图版](https://library.si.edu/image-gallery/108984) | 薄透伞膜、放射管、伞缘垂片和错落触须 |
+| 潮汐水族馆 | [Haeckel Discomedusae](https://commons.wikimedia.org/wiki/File:Haeckel_Discomedusae_18.jpg)、[Smithsonian 水母图版](https://library.si.edu/image-gallery/108984) | 薄透伞膜、放射管、伞缘垂片和错落触须；现由着色器绘制，不再使用插图 |
 | 朱砂华灯 | [The Met Lantern](https://www.metmuseum.org/art/collection/search/51039)（Public Domain） | 朱砂灯体、金骨架、梅花、珠结和流苏，不复刻原器形 |
 | 柠檬汽水 | [USDA Meyer 柠檬图](https://commons.wikimedia.org/wiki/File:Pomological_Watercolor_POM00006424_(cropped).jpg) | 果肉汁囊、果皮孔、叶脉和包装风格，不采用原水彩 |
 
@@ -27,7 +27,7 @@
 
 ## 组件插图
 
-光环、蔷薇哥特、漫画、情书、星月魔法、掌机像素、羊皮纸的 `props/*.webp` 各一张，是原创矢量图，CC0-1.0，无外部素材。由 `scripts/assets/skin-props.py` 绘制并输出两倍尺寸的 WebP，需要 `rsvg-convert` 和 ImageMagick。朱砂华灯同目录的 PNG 不由该脚本生成。
+光环、蔷薇哥特、漫画、情书、水墨、星月魔法、潮汐水族馆、掌机像素、羊皮纸的 `props/*.webp` 是原创矢量图，CC0-1.0，无外部素材；例外是水墨的 `sprig.webp`，它截取自同目录的 `bamboo.png`，沿用该图的授权（见 `ink/ART-LICENSE.txt`）。由 `scripts/assets/skin-props.py` 绘制并输出两倍尺寸的 WebP，需要 `rsvg-convert` 和 ImageMagick。朱砂华灯同目录的 PNG 不由该脚本生成。
 
 ```bash
 python3 scripts/assets/skin-props.py [皮肤 …]

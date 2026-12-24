@@ -175,30 +175,6 @@ def forest():
     d.save('forest')
 
 
-def tidal():
-    d = Drawing()
-    d.path('M43 124 C45 71 80 36 126 37 C175 35 211 76 214 123 C199 113 199 138 181 127 C165 113 163 139 145 128 C126 115 123 141 105 128 C86 114 83 139 66 127 C55 118 52 132 43 124Z','url(#bell)','#A4E6DE',1.7)
-    d.path('M50 111 C62 68 87 49 123 47 C160 43 190 71 205 109',stroke='#EEF9F6',width=.8,opacity=.6)
-    for j in range(9):
-        x=51+j*19
-        d.path(f'M126 46 C{110+(x-126)*.18:.1f} 64 {x} 82 {x} 120',stroke='#B9EEE4',width=.7,opacity=.52)
-    # Radial canals, four translucent gonads and a scalloped marginal fringe.
-    for x,y in [(110,83),(141,84),(112,104),(142,104)]:
-        d.path(f'M{x-8} {y} C{x-12} {y-13} {x+9} {y-16} {x+9} {y-3} C{x+13} {y+10} {x-8} {y+13} {x-8} {y}Z','none','#B9EEE4',1.2,.64)
-    for j in range(21):
-        x=47+j*8
-        d.path(f'M{x} 126 q-3 8 1 12',stroke='#91DED6',width=.65,opacity=.7)
-    for j in range(12):
-        x=54+j*13; length=91+34*sin(j*1.8)
-        d.path(f'M{x} 131 C{x-24} 170 {x+25} 185 {x-8} {131+length:.1f} C{x-22} {157+length:.1f} {x+19} {151+length:.1f} {x+7} {168+length:.1f}',stroke='#88D6D0',width=.7,opacity=.55)
-    for x,flip in [(103,1),(146,-1)]:
-        d.path(f'M{x} 129 C{x-18*flip} 160 {x+27*flip} 183 {x+2*flip} 215 C{x-22*flip} 247 {x+11*flip} 276 {x-9*flip} 296',stroke='#B2EADF',width=7,opacity=.13)
-        d.path(f'M{x} 129 C{x-18*flip} 160 {x+27*flip} 183 {x+2*flip} 215 C{x-22*flip} 247 {x+11*flip} 276 {x-9*flip} 296',stroke='#D4F5E9',width=1.1,opacity=.75)
-        for y in range(154,267,14):
-            d.path(f'M{x} {y} q{-15*flip} 4 {-4*flip} 12 q{17*flip} 5 {3*flip} 13',stroke='#B2EADF',width=.85,opacity=.65)
-    d.save('tidal')
-
-
 def lantern():
     d = Drawing()
     d.path('M128 5 V37',stroke='#B83B38',width=1.9)
@@ -280,5 +256,5 @@ def citrus():
     d.save('citrus')
 
 
-for build in [gothic,celestial,forest,tidal,lantern,citrus]:
+for build in [gothic,celestial,forest,lantern,citrus]:
     build()
