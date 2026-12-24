@@ -65,7 +65,31 @@ intensity = 1.0
 static_fallback = true
 params = []
 textures = []
+
+[shaders.level]
+source = "level.wgsl"
+animated = false
+intensity = 1.0
+static_fallback = true
+
+[shaders.half]
+source = "half.wgsl"
+animated = false
+intensity = 1.0
+static_fallback = true
 "#,
+            ),
+        ));
+        files.push((
+            "level.wgsl",
+            leak(
+                "fn effect(i: EffectInput) -> vec4<f32> { return vec4(1., 0., 0., 1. - step(i.progress, i.uv.x)); }",
+            ),
+        ));
+        files.push((
+            "half.wgsl",
+            leak(
+                "fn effect(i: EffectInput) -> vec4<f32> { return vec4(0., 0., 1., step(i.uv.x, .5)); }",
             ),
         ));
         files.push((
@@ -550,4 +574,52 @@ template[data-template="nanatype.clock"] nana-progress[part="fill"] {
     let other = render("nanatype.countdown");
     assert_eq!(count(&other, [0xff, 0x00, 0x00]), 0);
     assert_eq!(count(&other, [0x00, 0xff, 0x00]), 0);
+}
+
+/// A program on a meter's track reads how far the meter has come, and one on a
+/// part that paints nothing owns that part's outline.
+#[test]
+fn a_program_reads_the_meter_and_owns_an_unpainted_part() {
+    let render = |value: f32| {
+        let skin = material_skin(
+            r#"
+nana-frame[part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("half") fill;
+}
+nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("level") overlay;
+}
+nana-progress[part="fill"] {
+  background-color: #00000000;
+}
+"#,
+        );
+        let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::EnUs);
+        let view = template(&format!(
+            r#"
+<template>
+  <NanaFrame width="160px" height="80px">
+    <NanaProgress width="100px" :value="{value}" thickness="20" />
+  </NanaFrame>
+</template>
+"#
+        ));
+        let mut session = mount(ui, skin, view, (200, 120), true);
+        pixels(&mut session)
+    };
+    let red = |value| count(&render(value), [0xff, 0x00, 0x00]) as f32;
+    let full = red(1.);
+    assert!(full > 1_500., "the track's program must draw, got {full}");
+    let quarter = red(0.25) / full;
+    assert!((0.2..0.3).contains(&quarter), "a quarter drew {quarter}");
+    assert_eq!(red(0.), 0.);
+    let frame = count(&render(0.), [0x00, 0x00, 0xff]);
+    assert!(
+        (5_000..7_500).contains(&frame),
+        "the program covers half of an unpainted frame, got {frame}"
+    );
 }

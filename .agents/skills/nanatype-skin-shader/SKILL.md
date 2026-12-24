@@ -123,6 +123,7 @@ nana-progress[part="fill"] {
 
 - 同一规则块里可写多条 `-nt-shader`，按顺序叠加；后面胜出的规则会整体替换前面的列表。
 - 组件里的动画要直接挂在 `surface` 或 `root` 的 `-nt-shader` 上；写在 `decor(shader(...))` 里的不会为组件申请动画帧。
+- 组件底板要做斜切、缺角等异形时，把 `background-color` 设为完全透明、`border-width` 设为 0 再挂 `fill`，轮廓由程序的 alpha 决定。挂在 `nana-progress[part="surface"]` 上的程序可读 `i.progress`（0–1）。
 - 列表里的每一行都是一个实例，会计入 pass 上限。重复项用 CSS 和贴图，着色器留给外框。
 - 绘制顺序是背景 → `layer(below)` 装饰 → `fill` 着色器。不透明的 `fill` 会盖住下层插图：内部只输出与 `i.base` 的差异，或降低 alpha。
 - 只改某个组件时加模板前缀：`template[data-template="nanatype.clock"] nana-frame[part="surface"]`。

@@ -77,11 +77,11 @@ A very short history window folds away its title and tightens vertical padding t
 |---|---|---|---|
 | `nanatype.machine_learning` | Machine Learning | minimal, game | Graphite ground, cool white text and a faint violet node network; characters compute rapidly before locking in, and whole lines dissolve as random glyph noise |
 | `nanatype.crayon` | Crayon | cute, elegant | Off-white drawing paper, soft crayon colors and little flower doodles, dark colored-pencil text; static GPU material |
-| `nanatype.halo` | Halo | classic, minimal | The default. A pared-back, rounded blue-and-white card with a light shadow and a sky-blue capsule nameplate; no top-right animation |
+| `nanatype.halo` | Halo | classic, minimal | The default. A frosted white capsule with two sky-blue ones glowing through it from behind; the countdown is a capsule running empty |
 | `nanatype.sonnet` | Sonnet | elegant, minimal | Transparent verse subtitles in WenKai for Chinese and a script face for Latin; each glyph glints gold with spark filaments, and the whole line turns to light dust together |
 | `nanatype.love_letter` | Love Letter | cute, elegant | Ivory deckle-edged stationery with ruled lines and chain marks, a burgundy wax seal and a script "From" signature; WenKai strokes are written in stroke order, staggered, and the line melts away together; see the [Love Letter notes](../love-letter.md) |
 | `nanatype.night` | Night | classic | A neon tube sign: aubergine-black ground, magenta tubes and clips, the name a lit-up stretch of tubing; the tubes flicker twice on a new line |
-| `nanatype.parchment` | Parchment | classic, elegant | Vellum, a double pressed rule, acanthus scrolls in the corners, a leather name tab with an inlaid gold line, serif type |
+| `nanatype.parchment` | Parchment | classic, elegant | Vellum, a double pressed rule, acanthus scrolls in the corners, a leather name tab with an inlaid gold line, serif type; widgets are cut from the same sheet with nothing added |
 | `nanatype.adv` | ADV Classic | game | A 1280-wide cinema letterbox: transparent at the top fading to deep black, a thin white rule, the name in white serif with a short underline |
 | `nanatype.rpg` | RPG Window | game, retro | A royal-blue enamel window with a triple bevel, a separate little nameplate window and pixel type; a crystal bounces while waiting |
 | `nanatype.vanilla` | Vanilla | streaming, minimal | Swiss editorial layout: warm white square-cornered paper, a dark vanilla-pod rule and a column-style name |
@@ -91,22 +91,22 @@ A very short history window folds away its title and tightens vertical padding t
 | `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box |
 | `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor |
 | `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type |
-| `nanatype.sakura` | Sakura | cute | Translucent pink frosted glass with no tail; a blossoming branch reaches past the top-right corner, a few petals fall outside the box, and a small blossom leads into the name |
+| `nanatype.sakura` | Sakura | cute | Pink frosted glass that thickens towards the text, with no tail; a blossoming branch lies over the top-right rim, a few petals fall outside the box, and a small blossom leads into the name; the countdown is a flower losing its petals |
 | `nanatype.ink` | Ink Wash | elegant | Blank raw xuan paper with pale far hills and a single dry-brush stroke along the bottom, ink bamboo growing past the edge, a vermilion seal and regular-script type |
 | `nanatype.echo_vanilla` | Echo-Live Vanilla | streaming, minimal | Recreates the original Echo-Live: white ground, a gray rule at the top, a top-right triangle, a name tab sticking out on the left, a menu bar at the bottom |
 | `nanatype.echo_glass` | Echo-Live Glass | streaming | Recreates Echo-Live Glass: a black gradient rising from the bottom, white text with a black outline, the menu bar on the right |
 | `nanatype.echo_bubble` | Echo-Live Bubble | streaming, cute | Recreates Echo-Live Bubble: a white rounded box, a thick gray border and a hard bottom-right drop shadow |
 | `nanatype.echo_void` | Echo-Live Void | streaming, minimal | Recreates Echo-Live Void: fully transparent, just black text and a gray menu bar |
-| `nanatype.gothic` | Rose Gothic | streaming, elegant | A cathedral facade: two pointed stained-glass windows, a rose window in the gable, pewter-silver tracery and a burgundy reading panel |
+| `nanatype.gothic` | Rose Gothic | streaming, elegant | Broken glass and a Gothic rose: a dark pane with cut corners, red and violet facets, and a glass rose with its briar breaking out of the top-right corner; its petals come away as the countdown runs |
 | `nanatype.celestial` | Celestial | streaming, elegant | A starry ground with a great disc rising from the bottom-right corner: a magic circle behind, gold star trails in front, turning slowly in opposite directions |
-| `nanatype.forest` | Forest Sprite | streaming, cute | Specimen paper on a sage-green mount, a washi-tape nameplate, a fern frond reaching over the top edge and a specimen label |
+| `nanatype.forest` | Forest Sprite | streaming, cute | A plant notebook: a slim sage-green mount, a washi-tape nameplate and a fern frond reaching over the top edge; the goal is a ruler that grows grass |
 | `nanatype.tidal` | Tidal Aquarium | streaming, elegant | A tank seen from the side: jellyfish drifting in the distance, light on the floor and a pearl nameplate |
 | `nanatype.lantern` | Vermilion Lantern | streaming, elegant | Black lacquer in a gilded vermilion frame; two lanterns hang from the crossbeam outside the frame, their warm light reflected in the lacquer |
-| `nanatype.citrus` | Citrus Soda | streaming, cute | A slant-cut soda label on mint halftone, a lemon slice bleeding off the corner and a tilted sticker nameplate |
+| `nanatype.citrus` | Citrus Soda | streaming, cute | A slant-cut soda label on mint halftone, a lemon slice bleeding off the corner and a tilted sticker nameplate; the countdown is a glass of soda going down |
 
 ![Built-in skins](../skins-preview.png)
 
-Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: the goal is a route across a map in Parchment, and Comic uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night and Vanilla bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment and Citrus Soda bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
 
 ![Widgets of the built-in skins](../skins-widgets-preview.webp)
 
@@ -436,7 +436,7 @@ nana-dialogue[data-layer="above"][part="decor"] {
 
 A WGSL file implements only `fn effect(input: EffectInput) -> vec4<f32>`, plus any pure helper functions. It returns non-premultiplied linear RGBA; the host clamps the color range, multiplies in the coverage mask and intensity, then premultiplies and hands it to the output pipeline for color conversion. Body text, names and quotes are always drawn above these effects; effects cannot read the frame or change text.
 
-`EffectInput` contains `uv: vec2<f32>` (local 0–1), `size: vec2<f32>` (logical pixels), `phase: f32` (loop phase 0–1) and `seed: f32` (a fixed seed); `line_age` / `speaker_age` are the seconds since the corresponding event, `reveal` is the typing progress of the current page, and `waiting` is 0 or 1; `base`, `accent`, `border` and `text` are linear `vec4<f32>` theme colors; `params0` / `params1` hold four parameters each, with unsupplied values at zero.
+`EffectInput` contains `uv: vec2<f32>` (local 0–1), `size: vec2<f32>` (logical pixels), `phase: f32` (loop phase 0–1) and `seed: f32` (a fixed seed); `line_age` / `speaker_age` are the seconds since the corresponding event, `reveal` is the typing progress of the current page, and `waiting` is 0 or 1; `base`, `accent`, `border` and `text` are linear `vec4<f32>` theme colors; `params0` / `params1` hold four parameters each, with unsupplied values at zero; `progress` is how far a meter has come (0–1). It is set only for shaders on `nana-progress[part="surface"]`, is zero everywhere else, and redraws in steps of 1/400.
 
 The host provides `sample0(uv)`, `sample1(uv)`, `particles(uv, phase, seed)` and `param(i)`.
 
@@ -444,7 +444,7 @@ Sampling only touches declared images, UVs are clamped to the image edge, and an
 
 Programs can combine phase, trigonometry and the fixed seed into light streaks, caustics, star rings, bubbles and brief responses to events.
 
-The shader interface is ABI 2: ABI 1 plus `param(i)` and its bindings. Like the `fx_` prefix, `param` is reserved by the host, and a custom function with that name is rejected.
+The shader interface is ABI 4: `param(i)` and its bindings date from ABI 2, `EffectInput.progress` from ABI 4. Like the `fx_` prefix, `param` is reserved by the host, and a custom function with that name is rejected.
 
 ```toml
 [shaders.art]
@@ -505,7 +505,7 @@ A complete author example is [aurora/skin.toml](../examples/aurora/skin.toml) wi
 
 Each of the six new built-in themes uses one WGSL, one transparent decoration texture, zero custom parameters and zero decoration nodes; composition and static fallbacks are in the [design notes](../skin-art-direction.md), and art references and vector sources are in the [source log](../skin-art-sources.md).
 
-`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in the order of their `-nt-shader` declarations; when a single program exceeds the node limit, split it into a back layer and a front layer. Set the complete static fallback with `-nt-frame` on `box`; run `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-skin --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames.
+`target = "artwork"` is for full artwork: the program draws its own transparent outline, material, border and decorations, and the host provides the display-box rectangle as the canvas without using the original box's coverage mask. Multiple artwork instances stack in the order of their `-nt-shader` declarations; when a single program exceeds the node limit, split it into a back layer and a front layer. Set the complete static fallback with `-nt-frame` on `box`; run `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` to re-bake the built-in images, or `-- --package <dir> [--preset <preset>] [--out <png>] [--at <ms>] [--scale <factor>]` to bake one package (stacking all its artwork layers in order; `--at` renders another moment of the 16-second loop to check motion; `--scale` renders at a high-DPI factor to check line widths and antialiasing). `cargo run -p nanatype-skin --example check_package -- <dir or .ntpkg>` validates a package the way the app does and lists each shader's IR and expansion cost, reporting when limits are exceeded. Both the fallback and the WGSL are drawn before body text, quotes and names; third-party programs without a declared static fallback submit no user code when motion is off; responsive prints with `static_fallback = true` freeze the clock to keep their full material and decorations and stop requesting animation frames. A `fill` shader on a widget part tints what that part paints; when the part paints nothing (transparent background, no border), the alpha the program returns is the outline, which allows slants, cut corners and other shapes a rounded rectangle cannot make.
 
 ## Content color reference (design_system.palette)
 

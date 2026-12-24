@@ -1357,6 +1357,50 @@ fn shader_overlay_views(
     surf: &Surface,
     border_layer: bool,
 ) -> Vec<AnyView> {
+    shader_overlay_views_at(ctx, effects, surf, border_layer, 0.0)
+}
+
+/// Steps a meter's drawing moves in: finer than a pixel on any meter in use,
+/// and coarse enough that a long countdown rebuilds its picture rarely.
+const METER_STEPS: f32 = 400.0;
+
+/// The shader layers of a meter's track. A program that reads `progress` is
+/// rebuilt as the meter moves; every other one is built once.
+fn meter_shader_views(
+    ctx: &KitContext,
+    effects: &[nanatype_pkg::ShaderEffect],
+    surf: &Surface,
+    border_layer: bool,
+    frac: f32,
+    live: Option<Arc<dyn Fn() -> f32 + Send + Sync>>,
+) -> Vec<AnyView> {
+    let step = |frac: f32| (frac * METER_STEPS).round() as u32;
+    let at = |step: u32| step as f32 / METER_STEPS;
+    let reads_progress = effects.iter().any(|fx| {
+        ctx.skin
+            .shader_programs
+            .get(&fx.shader)
+            .is_some_and(|program| program.inputs() & nanatype_wgsl::INPUT_PROGRESS != 0)
+    });
+    let Some(live) = live.filter(|_| reads_progress) else {
+        return shader_overlay_views_at(ctx, effects, surf, border_layer, at(step(frac)));
+    };
+    let (ctx, effects, surf) = (ctx.clone(), effects.to_vec(), surf.clone());
+    vec![
+        dynamic(computed(move || step(live())), move |step: &u32| {
+            shader_overlay_views_at(&ctx, &effects, &surf, border_layer, at(*step))
+        })
+        .into_any(),
+    ]
+}
+
+fn shader_overlay_views_at(
+    ctx: &KitContext,
+    effects: &[nanatype_pkg::ShaderEffect],
+    surf: &Surface,
+    border_layer: bool,
+    progress: f32,
+) -> Vec<AnyView> {
     let Some(stage) = ctx.stage else {
         return Vec::new();
     };
@@ -1397,6 +1441,9 @@ fn shader_overlay_views(
                     coverage.css_decor.clear();
                     coverage
                 }
+                // A part that paints nothing leaves its outline to the program,
+                // as a decoration does; otherwise the program tints the paint.
+                nanatype_pkg::ShaderTarget::Fill => surf.clone().program_coverage(),
                 _ => surf.clone(),
             };
             shader_effects::scene_shader_view_with_admission(
@@ -1409,6 +1456,7 @@ fn shader_overlay_views(
                 [None, None],
                 &[],
                 ctx.shader_admission.as_deref(),
+                progress,
             )
         })
         .collect()
@@ -2427,6 +2475,25 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         }
     };
 
+    let live_frac = props
+        .reactive
+        .clone()
+        .filter(|reader| reader.has_dynamic(&["progress", "value", "max", "max_bind", "max-bind"]))
+        .map(|reader| -> Arc<dyn Fn() -> f32 + Send + Sync> {
+            let static_max = props.max;
+            Arc::new(move || compute_frac(&reader, raw_val, static_max))
+        });
+    let track_shaders = |surf: &Surface, above: bool| {
+        meter_shader_views(
+            ctx,
+            &resolved.surface.shader_effects,
+            surf,
+            above,
+            frac,
+            live_frac.clone(),
+        )
+    };
+
     match props.progress_variant {
         ProgressVariant::Bar => {
             let track_surf = surface_from_spec(ctx, &resolved.surface);
@@ -2496,10 +2563,8 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             let track_radius = resolved.surface.radius;
             let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
             let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
-            let below_shaders =
-                shader_overlay_views(ctx, &resolved.surface.shader_effects, &track_surf, false);
-            let above_shaders =
-                shader_overlay_views(ctx, &resolved.surface.shader_effects, &track_surf, true);
+            let below_shaders = track_shaders(&track_surf, false);
+            let above_shaders = track_shaders(&track_surf, true);
             let has_overlay = !below_decor.is_empty()
                 || !above_decor.is_empty()
                 || !below_shaders.is_empty()
@@ -2701,10 +2766,8 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             }
             let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
             let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
-            let below_shaders =
-                shader_overlay_views(ctx, &resolved.surface.shader_effects, &ring_surf, false);
-            let above_shaders =
-                shader_overlay_views(ctx, &resolved.surface.shader_effects, &ring_surf, true);
+            let below_shaders = track_shaders(&ring_surf, false);
+            let above_shaders = track_shaders(&ring_surf, true);
             let mut children = Vec::new();
             children.extend(below_decor);
             children.extend(below_shaders);

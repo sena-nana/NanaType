@@ -92,15 +92,6 @@ fill = "#f8d3e1"
 scale = 0.72
 text_color = "#8e2a55"
 
-[shaders.artwork]
-animated = false
-intensity = 1.0
-params = []
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = ["ornament.png"]
-
 [shaders.compact_print]
 animated = false
 intensity = 1.0
@@ -133,13 +124,6 @@ animated = true
 intensity = 1.0
 period_s = 16.0
 source = "drift.wgsl"
-static_fallback = true
-
-[shaders.washi]
-animated = false
-intensity = 1.0
-period_s = 16.0
-source = "washi.wgsl"
 static_fallback = true
 
 [design_system.motion]
@@ -338,10 +322,26 @@ line_height = 1.3
 opacity = 1.0
 size = 18.0
 
+[shaders.artwork]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+textures = ["ornament.png", "props/mist.webp"]
+
+[shaders.bloom]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "bloom.wgsl"
+static_fallback = true
+textures = ["props/petal.webp", "props/stamens.webp"]
+
 [shaders.petals]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
 source = "petals.wgsl"
 static_fallback = true
+textures = ["props/petal.webp"]

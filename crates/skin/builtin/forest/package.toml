@@ -1,5 +1,5 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 6
 
 schema = 6
@@ -20,6 +20,6 @@ ja-JP = "森の妖精"
 zh-CN = "森林精灵"
 
 [description]
-en-US = "A herbarium sheet on a sage mount, a washi-tape name label and a pressed fern crossing the card edge"
-ja-JP = "セージ色の台紙に標本紙、マスキングテープの名札、台紙からはみ出す押し葉のシダ"
-zh-CN = "鼠尾草绿衬卡上的标本纸，纸胶带名牌，蕨叶越出卡片上沿"
+en-US = "A plant notebook page on a slim sage mount, a washi-tape name label and a pressed fern crossing the card edge"
+ja-JP = "細いセージ色の台紙に植物ノートの紙、マスキングテープの名札、台紙からはみ出す押し葉のシダ"
+zh-CN = "窄边鼠尾草绿衬卡上的植物笔记，纸胶带名牌，压平的蕨叶越出卡片上沿"

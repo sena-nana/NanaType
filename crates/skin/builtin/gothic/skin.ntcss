@@ -11,16 +11,10 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #211823 0%, var(--surface) 46%, #120d15 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
-  border-radius: 4px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff1f, 0px 2px 6px 0px #00000066;
-  -nt-shader: effect("velvet") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
-  -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 56%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 56%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("slab") fill;
   padding: 14px 18px;
 }
 
@@ -35,16 +29,10 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: #17111af5;
-  background-image: linear-gradient(180deg, #211823f5 0%, #17111af5 30%, #120d15f5 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
-  border-radius: 4px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff1f, 0px 2px 6px 0px #00000066;
-  -nt-shader: effect("velvet") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
-  -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 38%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 38%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("slab") fill;
   padding: 14px 18px;
 }
 
@@ -105,7 +93,6 @@ nana-progress[part="surface"] {
   border-color: color-mix(in srgb, var(--border) 60%, transparent);
   border-width: 0.6px;
   border-radius: 1px;
-  -nt-shader: effect("came") overlay;
 }
 
 nana-divider[part="surface"] {
@@ -169,16 +156,10 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface-alt);
-  background-image: linear-gradient(180deg, var(--surface-alt) 0%, var(--surface) 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
-  border-radius: 4px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff1f, inset 0px 0px 26px 0px color-mix(in srgb, var(--accent) 34%, transparent);
-  -nt-shader: effect("velvet") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 4px 4px 4px), radius(1px), border(color-mix(in srgb, var(--border) 34%, transparent) 0.8px solid));
-  -nt-decor: decor(anchor(left), offset(3px 0px), size(3px 56%), gradient(linear-gradient(180deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
-  -nt-decor: decor(anchor(right), offset(-3px 0px), size(3px 56%), gradient(linear-gradient(0deg, #a3203f 0%, #a3203f 27%, #3454b4 27%, #3454b4 52%, #c9912f 52%, #c9912f 75%, #2e8a5c 75%, #2e8a5c 100%)), radius(1px), border(#0c080e 0.5px solid));
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("slab") fill;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -246,7 +227,7 @@ nana-dialogue[part="box"] {
 }
 
 nana-dialogue[part="content"] {
-  padding: 84px 108px 28px;
+  padding: 64px 250px 40px 38px;
 }
 
 @media (orientation: portrait) {
@@ -278,8 +259,7 @@ nana-dialogue[part="content"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("rose.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
-    -nt-decor: decor(image("tracery.png"), anchor(bottom-right), offset(-16px -14px), size(92px 115px), radius(0px), aspect-ratio(0.8), max-fraction(0.32 0.15), min-window(260px 500px));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(bottom-right), offset(4px 4px), size(132px 132px), radius(0px), aspect-ratio(1), max-fraction(0.4 0.22));
   }
 }
 
@@ -323,7 +303,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(shader(effect("rose")), anchor(top), offset(0px 7.5px), size(19px 19px), radius(999px));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(top-right), offset(2px -2px), size(52px 52px), radius(0px), aspect-ratio(1), max-fraction(0.2 0.46), min-window(180px 90px));
   }
 }
 
@@ -346,7 +326,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(shader(effect("rose")), anchor(top), offset(0px 7.5px), size(19px 19px), radius(999px));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(top-right), offset(2px -2px), size(52px 52px), radius(0px), aspect-ratio(1), max-fraction(0.2 0.46), min-window(180px 90px));
   }
 }
 
@@ -356,7 +336,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("rose.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(bottom-right), offset(4px 4px), size(132px 132px), radius(0px), aspect-ratio(1), max-fraction(0.4 0.22));
   }
 }
 
@@ -366,8 +346,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("rose.png"), anchor(bottom-left), offset(12px -12px), size(56px 70px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18), min-window(160px 260px));
-    -nt-decor: decor(image("tracery.png"), anchor(bottom-right), offset(-16px -14px), size(46px 57.5px), radius(0px), aspect-ratio(0.8), max-fraction(0.32 0.15), min-window(260px 280px));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(bottom-right), offset(4px 4px), size(72px 72px), radius(0px), aspect-ratio(1), max-fraction(0.4 0.22));
   }
 }
 
@@ -424,7 +403,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(shader(effect("rose")), anchor(top), offset(0px 7.5px), size(19px 19px), radius(999px));
+    -nt-decor: decor(image("props/rose_small.webp"), anchor(top-right), offset(2px -2px), size(52px 52px), radius(0px), aspect-ratio(1), max-fraction(0.2 0.46), min-window(180px 90px));
   }
 }
 
@@ -449,7 +428,7 @@ nana-dialogue[part="nameplate-surface"] {
   border-radius: 2px;
   padding-block: 3px;
   padding-inline: 14px;
-  -nt-contour: terminal;
+  -nt-contour: slant;
 }
 
 nana-dialogue[part="nameplate-text"] {
@@ -465,17 +444,12 @@ nana-dialogue[part="continue"] {
   font-size: 12px;
   align-self: flex-end;
   justify-self: flex-end;
-  transform: translate(-110px, -26px);
+  transform: translate(-250px, -30px);
   -nt-motion: none;
 }
 
 nana-dialogue[part="decor"] {
   -nt-shader: effect("artwork") artwork;
-}
-
-/* The one moving part, over its socket in the still front. */
-nana-dialogue[data-layer="above"][part="decor"] {
-  -nt-decor: decor(shader(effect("rose")), anchor(top), offset(0px 16px), size(44px 44px), radius(999px));
 }
 
 nana-history[part="panel"] {
@@ -484,7 +458,7 @@ nana-history[part="panel"] {
   border-width: 1px;
   border-radius: 3px;
   margin: 8px;
-  -nt-shader: effect("nave") fill;
+  -nt-shader: effect("slab") fill;
 }
 
 nana-history[part="list"] {
@@ -588,21 +562,58 @@ nana-history[data-event="member"][part="event-icon"] {
 }
 
 nana-history[data-layer="above"][part="decor"] {
-  -nt-decor: decor(image("rose.png"), anchor(top), offset(0px -11px), size(22px 22px), radius(0px));
+  -nt-decor: decor(image("props/rose_small.webp"), anchor(top), offset(0px -11px), size(22px 22px), radius(0px));
 }
 
-/* The clock is a gable: the outline alone says cathedral. */
 template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-shader: effect("slab_clock") fill;
+  -nt-decor: decor(image("props/clock.webp"), anchor(right), offset(9px 0px), size(74% 113.8%), radius(0px));
+}
+
+template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
+  -nt-shader: effect("slab_timer") fill;
+}
+
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"] {
+  -nt-shader: effect("slab_gift") fill;
+}
+
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"] {
+  -nt-shader: effect("slab_song") fill;
+  -nt-decor: decor(image("props/shards.webp"), anchor(top-right), offset(-2px -8px), size(10% 36%), radius(0px));
+}
+
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  -nt-shader: effect("slab_strip") fill;
+}
+
+nana-progress[data-variant="bloom"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("bloom") overlay;
+  -nt-decor: decor(image("props/stem.webp"), layer(below), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-progress[data-variant="bloom"][part="fill"] {
   background-color: #00000000;
   background-image: none;
+}
+
+/* The giver's face looks out of the rose. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
   border-width: 0px;
   border-radius: 0px;
   box-shadow: none;
-  -nt-shader: none;
-  -nt-decor: none;
-  -nt-frame: nine-slice("props/gable.webp", 1px, 1px, 1px, 1px) fill scale(1) no-repeat no-layout-inset;
+  -nt-decor: decor(image("props/bezel.webp"), layer(above), anchor(center), size(100px 100px), radius(0px));
 }
 
-template[data-template="nanatype.clock"] nana-frame[part="content"] {
-  padding: 10px 0px 0px 0px;
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("panes") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
 }

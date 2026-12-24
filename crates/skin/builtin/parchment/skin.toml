@@ -104,7 +104,7 @@ textures = ["ornament.png"]
 [shaders.minimal_print]
 animated = false
 intensity = 1.0
-params = [2.0, 1.0]
+params = [2.0]
 period_s = 16.0
 source = "vellum.wgsl"
 static_fallback = true
@@ -261,13 +261,14 @@ period_s = 16.0
 source = "engrave.wgsl"
 static_fallback = true
 
-[shaders.hide]
+[shaders.sheet]
 animated = false
 intensity = 1.0
-params = [9.0]
+params = [0.0, 1.5]
 period_s = 16.0
-source = "hide.wgsl"
+source = "vellum.wgsl"
 static_fallback = true
+textures = ["ornament.png"]
 
 [shaders.page]
 animated = false

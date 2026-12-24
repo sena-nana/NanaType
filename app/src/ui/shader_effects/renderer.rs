@@ -160,6 +160,7 @@ fn effect_uniforms(
     values[36..40].copy_from_slice(&[draw_width, draw_height, opacity * m.spec.intensity, 0.]);
     values[40..44].copy_from_slice(&[cos, sin, width, height]);
     values[44..48].copy_from_slice(&idle);
+    values[47] = m.progress;
     f32_bytes(&values)
 }
 

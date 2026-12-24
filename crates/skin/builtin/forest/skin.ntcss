@@ -241,14 +241,6 @@ nana-dialogue[part="content"] {
 @media (orientation: landscape) {
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
     -nt-decor: decor(anchor(bottom-right), offset(-34px -20px), size(70px 34px), color(#fafaf2), radius(1px), border(var(--border) 1.5px solid), shadow(0px, 1px, 3px, 0px, #22382b26, outset), rotate(1.5deg), text("No.07 蕨"), text-color(var(--accent)), text-size(12px), max-fraction(0.12 0.3));
-    -nt-decor: decor(shader(effect("glow")), anchor(top-right), offset(-34px 34px), size(116px 124px));
-  }
-}
-
-/* The specimen shrinks in lower windows; the glow-worms would miss it. */
-@media (max-height: 236px) and (orientation: landscape) {
-  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(anchor(bottom-right), offset(-34px -20px), size(70px 34px), color(#fafaf2), radius(1px), border(var(--border) 1.5px solid), shadow(0px, 1px, 3px, 0px, #22382b26, outset), rotate(1.5deg), text("No.07 蕨"), text-color(var(--accent)), text-size(12px), max-fraction(0.12 0.3));
   }
 }
 
@@ -282,7 +274,7 @@ nana-dialogue[part="content"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18));
+    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(112px 140px), radius(0px), aspect-ratio(0.8), max-fraction(0.32 0.18));
   }
 }
 
@@ -384,7 +376,7 @@ nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
   }
 
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
-    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(56px 70px), radius(0px), motion(float, 16s, 1.5, 0), aspect-ratio(0.8), max-fraction(0.32 0.18), min-window(160px 260px));
+    -nt-decor: decor(image("ornament.png"), anchor(bottom-left), offset(12px -12px), size(56px 70px), radius(0px), aspect-ratio(0.8), max-fraction(0.32 0.18), min-window(160px 260px));
   }
 }
 
@@ -606,4 +598,50 @@ nana-history[data-event="member"][part="event-icon"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(leaf), anchor(top), offset(0px -8px), color(#657b64), radius(0px), rotate(-30deg));
   -nt-decor: decor(image("ornament.png"), anchor(top-right), offset(-46px 4px), size(36px 45px), radius(0px));
+}
+
+
+/* Two foxtails taped to the sheet. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
+  -nt-decor: decor(image("props/grass.webp"), anchor(bottom-right), offset(8px 5px), size(128px 148px), radius(0px));
+}
+
+nana-progress[data-variant="frond"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("frond") overlay;
+  -nt-decor: decor(image("props/tape.webp"), anchor(bottom-right), offset(-28px -10px), size(56px 23px), radius(0px));
+}
+
+nana-progress[data-variant="frond"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+/* A photograph over a pressed fern, held by a strip of tape. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  background-color: #fbfbf3;
+  border-color: #fbfbf3;
+  border-width: 4px;
+  border-radius: 0px;
+  box-shadow: 0px 0px 0px 0.8px #8fa07f, 0px 1px 3px 1px #22382b33;
+  -nt-decor: decor(image("props/pressed.webp"), layer(below), anchor(center), size(120px 120px), radius(0px));
+  -nt-decor: decor(image("props/tape.webp"), anchor(top), offset(0px -10px), size(40px 16px), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("ruler") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(0px), border(color-mix(in srgb, var(--border) 45%, transparent) 0.6px solid));
+  -nt-decor: decor(image("props/tuft.webp"), layer(below), anchor(right), offset(-18px 6px), size(100px 50px), radius(0px));
 }

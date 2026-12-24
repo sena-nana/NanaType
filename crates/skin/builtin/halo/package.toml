@@ -1,5 +1,5 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 10
 
 schema = 6
@@ -8,6 +8,7 @@ version = "2.1.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
+preview = "preview.png"
 tags = [
     "classic",
     "minimal",
@@ -19,6 +20,6 @@ ja-JP = "ハロー"
 zh-CN = "光环"
 
 [description]
-en-US = "A soft white card with a sky-blue gradient name pill; clean and versatile"
-ja-JP = "やわらかな白いカードに空色グラデーションの名札。すっきり万能"
-zh-CN = "柔光白卡片配天蓝渐变名牌，清爽百搭"
+en-US = "Frosted white capsules with sky-blue ones glowing through from behind"
+ja-JP = "すりガラスの白いカプセル。後ろの空色のカプセルがほのかに透ける"
+zh-CN = "磨砂白胶囊，背后的天蓝胶囊隔着玻璃透出柔光"

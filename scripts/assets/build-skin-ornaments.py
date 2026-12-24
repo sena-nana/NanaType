@@ -46,50 +46,6 @@ class Drawing:
         (ROOT / name / "ornament.svg").write_text(svg, encoding="utf-8")
 
 
-def gothic():
-    d = Drawing(512)
-    d.group("translate(128 160)")
-    for r, w, color in [(94, 2.2, '#C7AB76'), (89, .8, '#E7CC94'), (84, 2.7, '#9D7A4D')]:
-        d.circle(0, 0, r, stroke=color, width=w)
-    for n in range(12):
-        d.group(f"rotate({n*30})")
-        d.path('M0 -20 C-15 -34 -25 -54 0 -80 C25 -54 15 -34 0 -20Z', 'url(#wine)', '#D9BB80', 1.7)
-        d.path('M0 -29 C-10 -43 -14 -55 0 -69 C14 -55 10 -43 0 -29Z', 'none', '#E7CC94', .7, .68)
-        d.path('M0 -22 L0 -76', stroke='#D9BB80', width=.65, opacity=.48)
-        d.circle(0, -86, 2, '#E7CC94')
-        d.path('M0 -101 C-10 -111 -8 -118 0 -123 C8 -118 10 -111 0 -101Z', 'none', '#C7AB76', 1.2)
-        d.end()
-    d.circle(0, 0, 23, '#512035', 'url(#gold)', 2)
-    for n in range(5):
-        d.group(f'rotate({n*72})')
-        d.path('M0 3 C-21 -2 -21 -18 -6 -18 C3 -19 10 -9 0 3Z', '#A84360', '#E1B48D', .85)
-        d.end()
-    d.path('M-8 0 C-9 -10 7 -11 8 -2 C10 6 -1 10 -5 4 C-9 -1 -2 -6 2 -3', stroke='#F0D4B0', width=1)
-    d.end()
-    for flip, y in [(1, 15), (-1, 305)]:
-        d.group(f'translate(128 {y}) scale(1 {flip})')
-        d.path('M0 0 L0 16 M-3 18 L0 23 L3 18 L0 13Z', '#C7AB76', '#C7AB76', .7)
-        d.path('M-6 27 C-25 10 -43 18 -39 32 C-35 43 -20 37 -27 28 M6 27 C25 10 43 18 39 32 C35 43 20 37 27 28', stroke='#C7AB76', width=1.5)
-        d.end()
-    # Second atlas half: real pointed heads, inset mullions and quatrefoils.
-    d.group('translate(256 0)')
-    for x, y, scale in [(82, 39, 1.), (174, 64, .78)]:
-        d.group(f'translate({x} {y}) scale({scale})')
-        d.path('M-43 231 V82 Q-43 32 0 0 Q43 32 43 82 V231Z', 'none', 'url(#gold)', 2.1)
-        d.path('M-35 224 V84 Q-35 42 0 12 Q35 42 35 84 V224Z', 'none', '#C7AB76', .8)
-        d.path('M0 108 V223 M-34 223 V148 Q-34 123 -17 108 Q0 123 0 148 M0 148 Q0 123 17 108 Q34 123 34 148 V223 M-34 223 H34', stroke='#C7AB76', width=1.1)
-        d.group('translate(0 78)')
-        for n in range(4):
-            d.group(f'rotate({n*90})')
-            d.path('M0 0 C-16 -8 -10 -29 0 -25 C10 -29 16 -8 0 0Z', stroke='#C7AB76', width=1.1)
-            d.end()
-        d.end()
-        d.path('M-38 103 H38 M-35 209 H35', stroke='#C7AB76', width=.65, opacity=.6)
-        d.end()
-    d.end()
-    d.save('gothic')
-
-
 def celestial():
     d = Drawing()
     d.group('translate(128 160)')
@@ -256,5 +212,5 @@ def citrus():
     d.save('citrus')
 
 
-for build in [gothic,celestial,forest,lantern,citrus]:
+for build in [celestial,forest,lantern,citrus]:
     build()

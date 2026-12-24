@@ -1,5 +1,5 @@
 [dialogue]
-region = [760.0, 200.0]
+region = [760.0, 226.0]
 
 [dialogue.continue]
 bob_px = 3.0
@@ -7,7 +7,7 @@ glyph = "▼"
 motion = "bob"
 
 [dialogue.nameplate]
-offset = [24.0, -15.0]
+offset = [50.0, 6.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -79,50 +79,6 @@ super_chat = { price_color = "badge" }
 [history.event.member]
 icon = "★"
 badge = true
-
-[shaders.compact_print]
-animated = false
-intensity = 1.0
-params = [30.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = []
-
-[shaders.minimal_print]
-animated = false
-intensity = 1.0
-params = [30.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = []
-
-[shaders.single_line_print]
-animated = false
-intensity = 1.0
-params = [30.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = []
-
-[shaders.responsive_print]
-animated = false
-intensity = 1.0
-params = [30.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-textures = []
-
-[shaders.glaze]
-animated = false
-intensity = 1.0
-params = [14.0]
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
 
 [design_system.motion]
 entrance = "fade"
@@ -282,4 +238,51 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "slant.wgsl"
+static_fallback = true
+
+[shaders.artwork]
+animated = false
+intensity = 1.0
+params = [64.0, 1.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+
+[shaders.compact_print]
+animated = false
+intensity = 1.0
+params = [30.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+
+[shaders.minimal_print]
+animated = false
+intensity = 1.0
+params = [30.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+
+[shaders.single_line_print]
+animated = false
+intensity = 1.0
+params = [30.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+
+[shaders.responsive_print]
+animated = false
+intensity = 1.0
+params = [30.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+
+[shaders.pill]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "pill.wgsl"
 static_fallback = true

@@ -13,13 +13,12 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(170deg, #ffffff 0%, #f1f8fe 100%);
-  border-color: #bfe0f7;
-  border-width: 1px;
-  border-radius: 14px;
-  box-shadow: 0px 2px 8px 0px #1b2f4b24;
-  -nt-shader: effect("glaze") fill;
+  background-color: #00000000;
+  background-image: linear-gradient(175deg, #fffffffa 0%, #eaf5fff5 100%);
+  border-color: #ffffff;
+  border-width: 1.4px;
+  border-radius: 36px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffcc, 0px 5px 14px 0px #2f77b538;
 }
 
 nana-frame {
@@ -33,15 +32,12 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(170deg, #ffffff 0%, #f1f8fe 100%);
-  border-color: #bfe0f7;
-  border-width: 1px;
-  border-radius: 14px;
-  box-shadow: 0px 2px 8px 0px #1b2f4b24;
-  -nt-shader: effect("glaze") fill;
-  -nt-decor: decor(anchor(top-left), offset(22px 0px), size(44px 4px), color(var(--accent)), radius(0px), polygon(0% 0%, 100% 0%, 92% 100%, 8% 100%));
-  -nt-decor: decor(anchor(top-left), offset(70px 0px), size(12px 4px), color(#8fd0ff), radius(0px), polygon(0% 0%, 100% 0%, 72% 100%, 28% 100%));
+  background-color: #00000000;
+  background-image: linear-gradient(175deg, #fffffffa 0%, #eaf5fff5 100%);
+  border-color: #ffffff;
+  border-width: 1.4px;
+  border-radius: 24px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffcc, 0px 5px 14px 0px #2f77b538;
 }
 
 nana-panel {
@@ -98,7 +94,7 @@ nana-badge[part="label"] {
 
 nana-progress[part="surface"] {
   background-color: #d6e8f6;
-  border-radius: 2px;
+  border-radius: 999px;
   -nt-shader: effect("slant") overlay;
 }
 
@@ -162,13 +158,12 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(170deg, #ffffff 0%, #f1f8fe 100%);
-  border-color: #bfe0f7;
-  border-width: 1px;
-  border-radius: 14px;
-  box-shadow: 0px 2px 8px 0px #1b2f4b24;
-  -nt-shader: effect("glaze") fill;
+  background-color: #00000000;
+  background-image: linear-gradient(175deg, #fffffffa 0%, #eaf5fff5 100%);
+  border-color: #ffffff;
+  border-width: 1.4px;
+  border-radius: 999px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffcc, 0px 5px 14px 0px #2f77b538;
   padding: 8px 12px;
 }
 
@@ -231,31 +226,24 @@ nana-canvas[part="surface"] {
 nana-progress[part="fill"] {
   background-color: var(--accent);
   background-image: linear-gradient(90deg, var(--accent) 0%, #3fa9f5 100%);
-  border-radius: 2px;
+  border-radius: 999px;
 }
 
 nana-dialogue[part="box"] {
-  -nt-frame: nine-slice("still.png", 34px, 34px, 34px, 34px) fill scale(1) no-repeat no-layout-inset;
   background-color: var(--surface);
   background-image: linear-gradient(160deg, #fffffff7 0%, var(--surface-alt) 100%);
   border-color: #ffffff;
-  border-width: 1px;
-  border-radius: 30px;
-  box-shadow: 0px 5px 18px 0px #2388c922;
-  -nt-contour: rounded;
+  border-width: 0px;
+  border-radius: 48px;
 }
 
 nana-dialogue[part="content"] {
-  padding: 26px 24px 14px 28px;
+  padding: 46px 62px 30px 46px;
 }
 
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][part="content"] {
     padding: 24px 56px 72px 20px;
-  }
-
-  nana-dialogue[data-single-line="false"][part="box"] {
-    -nt-frame: none;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-surface"] {
@@ -281,6 +269,10 @@ nana-dialogue[part="content"] {
     justify-self: flex-start;
     transform: translate(12px, -8px);
   }
+
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("responsive_print") artwork;
+  }
 }
 
 nana-dialogue[data-single-line="true"][part="content"] {
@@ -290,7 +282,6 @@ nana-dialogue[data-single-line="true"][part="content"] {
 nana-dialogue[data-single-line="true"][part="box"] {
   border-radius: 26px;
   margin: 0px;
-  -nt-frame: none;
 }
 
 nana-dialogue[data-single-line="true"][part="nameplate-text"] {
@@ -319,10 +310,6 @@ nana-dialogue[data-single-line="true"][part="decor"] {
 @media (max-width: 600px) and (orientation: landscape), (max-height: 160px) and (orientation: landscape) {
   nana-dialogue[data-single-line="false"][part="content"] {
     padding: 40px 16px 16px;
-  }
-
-  nana-dialogue[data-single-line="false"][part="box"] {
-    -nt-frame: none;
   }
 
   nana-dialogue[data-single-line="false"][part="nameplate-text"] {
@@ -409,12 +396,12 @@ nana-dialogue[part="continue"] {
   color: var(--accent);
   align-self: flex-end;
   justify-self: flex-end;
-  transform: translate(-14px, -8px);
+  transform: translate(-60px, -32px);
   -nt-motion: bob 830ms;
 }
 
 nana-dialogue[part="decor"] {
-  -nt-shader: effect("responsive_print") artwork;
+  -nt-shader: effect("artwork") artwork;
 }
 
 nana-history[part="row"] {
@@ -519,7 +506,56 @@ nana-history[data-event="member"][part="event-icon"] {
   color: #ffffff;
 }
 
-/* The time wears the halo; no other widget does. */
 template[data-template="nanatype.clock"] nana-frame[part="surface"] {
-  -nt-decor: decor(image("props/ring.webp"), anchor(top), offset(0px 7px), size(120px 26px), radius(0px));
+  border-radius: 56px;
+}
+
+template[data-template="nanatype.countdown"] nana-frame[part="surface"] {
+  border-radius: 64px;
+}
+
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"] {
+  border-radius: 52px;
+}
+
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  border-radius: 999px;
+}
+
+/* The blue capsule behind the glass: crisp past the rim, a glow through it. */
+nana-card[data-variant="capsule-top"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-decor: decor(image("props/capsule_top.webp"), layer(below), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="capsule-corner"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-decor: decor(image("props/capsule_corner.webp"), layer(below), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-progress[data-variant="pill"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("pill") overlay;
+}
+
+nana-progress[data-variant="pill"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+/* A capsule in a capsule. */
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #dff0ff;
+  box-shadow: 0px 0px 0px 1.2px #ffffff, inset 0px 0px 6px 0px #ffffffb3;
+  -nt-shader: none;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-image: linear-gradient(120deg, #8dd0ff 0%, #1f86dc 100%);
+  box-shadow: inset 0px 0px 0px 1.2px #ffffffd9, inset 0px 0px 6px 0px #ffffff99;
 }

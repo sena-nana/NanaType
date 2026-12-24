@@ -11,14 +11,10 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #fffced 0%, #fff3c9 100%);
-  border-color: #fffdf2;
-  border-width: 1px;
+  background-color: #00000000;
+  border-width: 0px;
   border-radius: 10px;
-  box-shadow: inset 0px 0px 0px 5px var(--border), 0px 2px 5px 0px #4a372033;
-  -nt-shader: effect("wrapper") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(5px), border(#fffdf2 1px solid));
+  -nt-shader: effect("label") fill;
 }
 
 nana-frame[part="content"] {
@@ -28,14 +24,10 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #fffced 0%, #fff3c9 100%);
-  border-color: #fffdf2;
-  border-width: 1px;
+  background-color: #00000000;
+  border-width: 0px;
   border-radius: 10px;
-  box-shadow: inset 0px 0px 0px 5px var(--border), 0px 2px 5px 0px #4a372033;
-  -nt-shader: effect("wrapper") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(5px), border(#fffdf2 1px solid));
+  -nt-shader: effect("label") fill;
 }
 
 nana-panel[part="title"] {
@@ -154,14 +146,10 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #fffced 0%, #fff3c9 100%);
-  border-color: #fffdf2;
-  border-width: 1px;
+  background-color: #00000000;
+  border-width: 0px;
   border-radius: 10px;
-  box-shadow: inset 0px 0px 0px 5px var(--border), 0px 2px 5px 0px #4a372033;
-  -nt-shader: effect("wrapper") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(5px 5px 5px 5px), radius(5px), border(#fffdf2 1px solid));
+  -nt-shader: effect("label") fill;
 }
 
 /* Long names end before the picture on the right. */
@@ -578,4 +566,39 @@ nana-history[data-event="member"][part="event-icon"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(leaf), anchor(top), offset(0px -8px), color(#5fae8f), radius(0px), rotate(-20deg));
   -nt-decor: decor(image("ornament.png"), anchor(top-right), offset(-46px 5px), size(37px 46px), radius(0px));
+}
+
+/* A slice hung over the corner like a dial. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/slice.webp"), anchor(right), offset(6px -14px), size(42% 100%), radius(0px));
+}
+
+nana-progress[data-variant="glass"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("glass") overlay;
+}
+
+nana-progress[data-variant="glass"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+/* The giver's face is printed on a bottle cap. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  background-color: #fff6d6;
+  border-width: 0px;
+  border-radius: 999px;
+  box-shadow: none;
+  -nt-decor: decor(image("props/cap.webp"), layer(below), anchor(center), offset(0px 2px), size(96px 100px), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  -nt-shader: effect("soda") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
 }

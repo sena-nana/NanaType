@@ -11,13 +11,12 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: #fff3f7;
-  background-image: linear-gradient(180deg, #fffafcf5 0%, #fde6eef5 100%);
+  background-color: #00000000;
+  background-image: linear-gradient(102deg, #fff9fbf5 0%, #fff0f5f0 50%, #ffe6eee6 100%);
   border-color: #ffffff;
-  border-width: 1.5px;
-  border-radius: 14px;
-  box-shadow: 0px 0px 0px 0.8px #f0bccd, 0px 3px 10px 0px #c2416f24;
-  -nt-shader: effect("washi") fill;
+  border-width: 1.3px;
+  border-radius: 20px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffb3, 0px 4px 12px 0px #b0607f29;
 }
 
 nana-frame[part="content"] {
@@ -27,13 +26,12 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: #fff3f7;
-  background-image: linear-gradient(180deg, #fffafcf5 0%, #fde6eef5 100%);
+  background-color: #00000000;
+  background-image: linear-gradient(102deg, #fff9fbf5 0%, #fff0f5f0 50%, #ffe6eee6 100%);
   border-color: #ffffff;
-  border-width: 1.5px;
-  border-radius: 14px;
-  box-shadow: 0px 0px 0px 0.8px #f0bccd, 0px 3px 10px 0px #c2416f24;
-  -nt-shader: effect("washi") fill;
+  border-width: 1.3px;
+  border-radius: 20px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffb3, 0px 4px 12px 0px #b0607f29;
 }
 
 nana-panel[part="title"] {
@@ -87,7 +85,6 @@ nana-badge[part="label"] {
 nana-progress[part="surface"] {
   background-color: #f6d6e1;
   border-radius: 999px;
-  -nt-shader: effect("petals") overlay;
 }
 
 nana-divider[part="surface"] {
@@ -148,13 +145,12 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: #fff3f7;
-  background-image: linear-gradient(180deg, #fffafcf5 0%, #fde6eef5 100%);
+  background-color: #00000000;
+  background-image: linear-gradient(102deg, #fff9fbf5 0%, #fff0f5f0 50%, #ffe6eee6 100%);
   border-color: #ffffff;
-  border-width: 1.5px;
-  border-radius: 14px;
-  box-shadow: 0px 0px 0px 0.8px #f0bccd, 0px 3px 10px 0px #c2416f24;
-  -nt-shader: effect("washi") fill;
+  border-width: 1.3px;
+  border-radius: 20px;
+  box-shadow: inset 0px 0px 13px 0px #ffffffb3, 0px 4px 12px 0px #b0607f29;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -515,4 +511,38 @@ nana-history[data-event="member"][part="name-text"] {
 
 nana-history[data-event="member"][part="event-icon"] {
   color: #ffe3ee;
+}
+
+/* A sprig over the corner, in front of the rim. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"] {
+  -nt-decor: decor(image("props/twig.webp"), anchor(top-right), offset(9px -9px), size(51% 54%), radius(0px));
+}
+
+nana-progress[data-variant="bloom"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("bloom") overlay;
+}
+
+nana-progress[data-variant="bloom"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+/* The giver's face is the heart of a blossom. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 2.5px;
+  box-shadow: none;
+  -nt-decor: decor(image("props/flower.webp"), layer(below), anchor(center), offset(0px 2px), size(98px 98px), radius(0px));
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("petals") overlay;
+}
+
+template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
 }

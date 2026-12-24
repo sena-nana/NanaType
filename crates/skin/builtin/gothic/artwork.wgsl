@@ -1,126 +1,73 @@
-// CATHEDRAL FRONT: stained-glass lancets, a gable for the rose window, cast
-// pewter over oxblood velvet. The rose's glass is its own small program
-// (rose.wgsl); nothing here depends on time.
+// Gothic: a sheet of smoked wine-red glass with cut corners, leaded into a few
+// facets, and a rose put together from the pieces of a broken window. Its
+// stem is the lead came, grown thorns. Static.
+// sample0: the rose with loose shards; sample1: the briar.
 // Logical pixels throughout; linear, straight alpha out.
-const RUBY = vec3(.450, .012, .070);
-const SAPPHIRE = vec3(.026, .074, .400);
-const EMERALD = vec3(.024, .263, .145);
-const AMBER = vec3(.702, .330, .038);
-const LEAD = vec3(.0065, .0033, .0078);
+fn lin(c: vec3<f32>) -> vec3<f32> { return pow(c/255., vec3(2.2)); }
 fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2(.1031, .1030));
     q += dot(q, q.yx + 33.33);
     return fract((q.x + q.y) * q.x);
 }
-fn noise(p: vec2<f32>) -> f32 {
-    let i = floor(p); let f = p - i; let u = f*f*(3. - 2.*f);
-    return mix(mix(hash(i), hash(i + vec2(1.,0.)), u.x),
-        mix(hash(i + vec2(0.,1.)), hash(i + vec2(1.,1.)), u.x), u.y);
+// Signed distance to the line from "a" to "b", positive to its right.
+fn side(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let d = normalize(b - a); return dot(p - a, vec2(d.y, -d.x));
 }
-// A half-round pewter bar: x across it (-1 to 1), g the way out. Lit from the
-// upper left like every shadow in the skin.
-fn pewter(x: f32, g: vec2<f32>) -> vec3<f32> {
-    let t = clamp(x, -1., 1.);
-    let lit = max(dot(g, vec2(-.42, -.70))*t + .578*sqrt(1. - t*t), 0.);
-    let hot = lit*lit*lit*lit;
-    return mix(vec3(.050, .050, .075), vec3(.56, .56, .60), lit) + vec3(.42, .40, .36)*hot*hot;
+// A box with each corner cut by its own amount: upper left and right, lower
+// right and left.
+fn slab(v: vec2<f32>, h: vec2<f32>, cut: vec4<f32>) -> f32 {
+    let q = abs(v) - h;
+    let c = select(select(cut.x, cut.y, v.x > 0.), select(cut.w, cut.z, v.x > 0.), v.y > 0.);
+    return max(max(q.x, q.y), (q.x + q.y + c)*.7071);
 }
-// Chamfered box: x the distance, yz the way out.
-fn plate(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>, cut: f32) -> vec3<f32> {
-    let v = p - c; let q = abs(v) - h; let sg = select(vec2(-1.), vec2(1.), v > vec2(0.));
-    var o = select(vec3(q.y, 0., sg.y), vec3(q.x, sg.x, 0.), q.x > q.y);
-    let e = (q.x + q.y + cut)*.7071;
-    if (e > o.x) { o = vec3(e, sg*.7071); }
-    return o;
+// Smoked wine glass, darkest across the middle.
+fn glass(u: vec2<f32>) -> vec3<f32> {
+    let t = (u.x + u.y)*.5;
+    return mix(mix(lin(vec3(38., 17., 27.)), lin(vec3(23., 11., 18.)), smoothstep(0., .55, t)),
+        lin(vec3(46., 13., 27.)), smoothstep(.55, 1., t));
 }
-// Pointed arch on axis cx: two arcs of radius r centred c past the axis.
-fn arch(q: vec2<f32>, cx: f32, hw: f32, spring: f32, c: f32, r: f32) -> vec3<f32> {
-    let x = abs(q.x - cx); let sx = select(-1., 1., q.x > cx);
-    if (q.y >= spring) { return vec3(x - hw, sx, 0.); }
-    let v = vec2(x + c, q.y - spring); let l = length(v);
-    return vec3(l - r, v.x*sx/l, v.y/l);
+// A pane laid into it: its colour where "d" is inside, a lead line along it.
+fn pane(c: vec3<f32>, d: f32, tint: vec3<f32>, a: f32) -> vec3<f32> { return mix(c, tint, aa(d)*a); }
+fn lead(c: vec3<f32>, d: f32) -> vec3<f32> {
+    let k = mix(c, vec3(.30, .24, .32), (1. - smoothstep(.2, 1., abs(d - 1.4)))*.30);
+    return mix(k, vec3(.0012, .0006, .002), aa(abs(d) - .9));
 }
-fn jewel(n: i32) -> vec3<f32> {
-    if (n == 0) { return RUBY; }
-    if (n == 1) { return SAPPHIRE; }
-    if (n == 2) { return EMERALD; }
-    return AMBER;
+// The rim: black lead with a line of worn pewter on it.
+fn rim(c: vec3<f32>, d: f32, u: vec2<f32>) -> vec3<f32> {
+    let t = (u.x + u.y)*.5; let w = .5 + .5*cos(t*13. + .4);
+    let k = mix(c, vec3(.0012, .0006, .002), aa(abs(d + 1.6) - 1.9));
+    return mix(k, mix(vec3(.085, .070, .100), vec3(.62, .59, .66), w*w), aa(abs(d + 1.2) - .8));
 }
-// One lancet in its own frame: origin at the window's top-left, 68 by 214.
-fn lancet(q: vec2<f32>) -> vec4<f32> {
-    let outer = arch(q, 34., 34., 44., 11.47, 45.47);
-    let sb = abs(q - vec2(34., 210.5)) - vec2(38., 3.);
-    let sill = max(sb.x, sb.y);
-    if (min(max(outer.x, q.y - 214.), sill) > 3.4) { return vec4(0.); }
-    // The reveal: stone falling away behind the frame.
-    var c = mix(vec3(.004, .002, .006), vec3(.020, .013, .024), smoothstep(-7., -2., outer.x));
-    let side = select(1., 0., q.x < 34.);
-    let sub = arch(q, 22. + 24.*side, 12., 86., 20.04, 32.04);
-    let sd = max(sub.x, q.y - 206.);
-    let row = i32(clamp(floor((q.y - 64.)/22.), 0., 5.));
-    var left = array<i32, 6>(0, 1, 3, 0, 2, 1);
-    var right = array<i32, 6>(1, 0, 2, 1, 3, 0);
-    // Hand-blown glass: streaks, seeds, and a thick dark rim at the lead.
-    let streak = noise(q*vec2(.34, .07) + 9.*side);
-    let ly = abs(fract((q.y - 86.)/22. + .5) - .5)*22.;
-    let depth = min(-sd, select(ly, 11., q.y < 75. || q.y > 185.));
-    let lt = length((q - vec2(22. + 24.*side, 118.))/vec2(18., 96.));
-    var glass = jewel(select(left[row], right[row], side > .5));
-    glass *= (.55 + .75*streak)*mix(.42, 1.15, smoothstep(0., 5., depth))*(1.35 - .75*smoothstep(.1, 1.1, lt));
-    glass += glass*vec3(1.5, 1.35, 1.1)*(1. - smoothstep(0., .8, lt))*(.4 + .8*streak) + .035*(1. - smoothstep(0., .6, lt));
-    let m = abs(vec2(fract(q.x/12.)*12. - 6., fract(q.y/16.)*16. - 8.));
-    let quarry = abs((m.x/6. + m.y/8. - 1.)*4.8);
-    glass = mix(glass, LEAD, (1. - smoothstep(.2, 1.1, quarry))*.62);
-    c = mix(c, glass, aa(sd));
-    let bar = step(75., q.y)*step(q.y, 185.)*aa(sd);
-    c = mix(c, LEAD, (1. - smoothstep(.5, 1.5, ly))*bar);
-    c = mix(c, pewter(sub.x/1.6, sub.yz), aa(abs(sub.x) - 1.3)*step(q.y, 206.));
-    // Quatrefoil head around a ruby boss.
-    let f = q - vec2(34., 38.); let fl = length(f);
-    let fa = abs(f); let tall = fa.y > fa.x;
-    let pd = length(fa - select(vec2(7., 0.), vec2(0., 7.), tall)) - 6.2;
-    var foil = select(EMERALD, AMBER, tall)*mix(.45, 1.35, smoothstep(0., 4., -pd));
-    foil = mix(foil, RUBY*1.5, aa(fl - 3.4));
-    let cut = min(select(9., abs(pd), fl > 3.4), abs(fl - 3.4));
-    foil = mix(mix(LEAD, foil, aa(min(pd, fl - 3.4))), LEAD, 1. - smoothstep(.3, 1.2, cut));
-    c = mix(c, foil, aa(fl - 15.));
-    c = mix(c, pewter((fl - 15.)/1.8, f/max(fl, .01)), aa(abs(fl - 15.) - 1.4));
-    c = mix(c, pewter(outer.x/3., outer.yz), aa(abs(outer.x) - 2.6)*step(q.y, 208.));
-    c = mix(c, pewter((q.y - 210.5)/3.4, vec2(0., 1.)), aa(sill));
-    return vec4(c, max(aa(outer.x - 2.6)*step(q.y, 212.), aa(sill)));
+fn over(b: vec4<f32>, c: vec4<f32>) -> vec4<f32> {
+    let o = c.a + b.a*(1. - c.a);
+    return vec4((c.rgb*c.a + b.rgb*b.a*(1. - c.a))/max(o, 1e-4), o);
 }
+fn on(uv: vec2<f32>) -> vec4<f32> { return vec4(1., 1., 1., step(max(abs(uv.x - .5), abs(uv.y - .5)), .5)); }
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size;
-    let mid = vec2(s.x*.5, (s.y + 22.)*.5); let half = vec2(s.x*.5 - 9., (s.y - 38.)*.5);
-    var d = plate(p, mid, half, 10.);
-    let g = arch(p, s.x*.5, 52., 90., 13.85, 89.08);
-    if (max(g.x, p.y - 34.) < d.x) { d = g; }
-    let mx = min(p.x, s.x - p.x);
-    // Velvet: a slow nap over a fine pile.
-    let nap = noise(p*vec2(.011, .019)); let pile = hash(floor(p*1.5));
-    var c = mix(vec3(.0230, .0050, .0125), vec3(.0070, .0034, .0084), clamp(p.y/s.y, 0., 1.));
-    c *= .78 + .36*nap + .09*pile;
-    // Daylight through the windows falls inward across the cloth.
-    let fall = max(0., 1. - length((vec2(mx, p.y) - vec2(66., 142.))/vec2(118., 104.)));
-    let hue = mix(RUBY, SAPPHIRE, smoothstep(.35, .75, .5 + .5*sin(p.y*.052 + mx*.016 + 2.6)));
-    c += hue*fall*fall*(.30 + .16*nap);
-    let crown = max(0., 1. - length((p - vec2(s.x*.5, 40.))/vec2(150., 58.)));
-    c += SAPPHIRE*crown*crown*.24;
-    // The moulding shades the cloth; an engraved hairline follows it.
-    c *= 1. - .62*smoothstep(-18., -5., d.x);
-    c = mix(c, i.border.rgb, (1. - smoothstep(.1, 1.1, abs(d.x + 9.)))*.26);
-    c = mix(c, pewter((d.x + 2.)/3., d.yz), aa(abs(d.x + 2.) - 3.));
-    var alpha = aa(d.x - 1.);
-    let fv = p - vec2(s.x*.5, 3.5); let fl = length(fv);
-    c = mix(c, pewter(fl/3., fv/max(fl, .01)), aa(fl - 3.)); alpha = max(alpha, aa(fl - 3.));
-    // Socket of the rose window.
-    let rv = p - vec2(s.x*.5, 38.); let rl = length(rv);
-    c = mix(c, LEAD, aa(rl - 22.));
-    c = mix(c, pewter((rl - 23.5)/3., rv/max(rl, .01)), aa(abs(rl - 23.5) - 2.6));
-    let l = lancet(vec2(mx - 22., p.y - 10.));
-    c = mix(c, l.rgb, l.a); alpha = max(alpha, l.a);
-    let sh = .42*(1. - smoothstep(-3., 7., plate(p - vec2(0., 3.), mid, half, 10.).x));
-    let total = alpha + (1. - alpha)*sh;
-    return vec4(c*alpha/max(total, 1e-4) + (hash(p) - .5)/510., total);
+    let lo = vec2(6., 32.); let hi = s - vec2(26., 18.); let half = (hi - lo)*.5;
+    let cut = vec4(12., 4., 16., 4.); let v = p - (lo + hi)*.5;
+    let d = slab(v, half, cut); let u = (p - lo)/(hi - lo);
+    // Facets hang from the upper right corner, where the rose sits.
+    let a = vec2(hi.x - 216., lo.y); let k = vec2(hi.x - 128., mix(lo.y, hi.y, .49));
+    let b = vec2(hi.x - 216., hi.y); let e = vec2(hi.x, mix(lo.y, hi.y, .66)); let f = vec2(hi.x - 306., hi.y);
+    let ak = side(p, a, k); let kb = side(p, k, b); let ke = side(p, k, e); let af = side(p, a, f);
+    let red = lin(vec3(143., 18., 54.)); let violet = lin(vec3(74., 54., 145.));
+    var c = glass(u);
+    c = pane(c, max(-ak, -ke), red, .29);
+    c = pane(c, max(-kb, ke), violet, .19);
+    c = pane(c, max(-af, select(ak, kb, p.y > k.y)), red, .13);
+    c = lead(c, select(ak, 99., p.y > k.y)); c = lead(c, select(kb, 99., p.y < k.y));
+    c = lead(c, select(ke, 99., p.x < k.x)); c = lead(c, af);
+    c = rim(c, d, u);
+    let inside = aa(d);
+    let shade = (1. - smoothstep(-4., 9., slab(v - vec2(0., 6.), half, cut)))*.45*(1. - inside);
+    var o = vec4(c*inside/max(inside + shade, 1e-4), inside*.97 + shade);
+    // The briar runs along the lower edge and climbs to the rose.
+    let bu = (p - vec2(hi.x - 660., hi.y - 96.))/vec2(610., 116.);
+    o = over(o, sample1(bu)*on(bu));
+    let ru = (p - vec2(hi.x - 232., lo.y - 36.))/vec2(276., 208.);
+    o = over(o, sample0(ru)*on(ru));
+    return vec4(o.rgb + (hash(p) - .5)/510., o.a);
 }

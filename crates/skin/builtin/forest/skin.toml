@@ -107,12 +107,21 @@ source = "artwork.wgsl"
 static_fallback = true
 textures = ["ornament.png"]
 
-[shaders.glow]
-animated = true
+[shaders.frond]
+animated = false
 intensity = 1.0
 period_s = 16.0
-source = "glow.wgsl"
+source = "frond.wgsl"
 static_fallback = true
+textures = ["props/frond.webp", "props/frond_order.webp"]
+
+[shaders.ruler]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "ruler.wgsl"
+static_fallback = true
+textures = ["props/ruler_grown.webp", "props/ruler.webp"]
 
 [shaders.cotton]
 animated = false

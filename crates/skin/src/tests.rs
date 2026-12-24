@@ -436,13 +436,17 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             "{name}: responsive_compact"
         );
         assert!(original.skin.shaders["artwork"].static_fallback);
-        let responsive: &[f32] = if one_print { &[1.] } else { &[1., 1.] };
+        let responsive: &[f32] = match name {
+            "celestial" | "tidal" => &[1.],
+            // Where the facets of the glass meet.
+            "gothic" => &[150., 84., 150.],
+            _ => &[1., 1.],
+        };
         assert_eq!(
             original.skin.shaders["responsive_artwork"].params, responsive,
             "{name}"
         );
-        // Gothic draws its glass procedurally; the others sample one ornament.
-        assert!(original.skin.shaders["artwork"].textures.len() <= 1);
+        assert!(original.skin.shaders["artwork"].textures.len() <= 2);
         let file = tmp.path().join(format!("{name}.ntpkg"));
         registry.export(&id, &file).unwrap();
         let loaded = registry.inspect_archive(&file).unwrap();
@@ -479,9 +483,9 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             0,
             "{name}: transparent canvas edge"
         );
-        assert_eq!(
-            still.get_pixel(w / 2, h * 3 / 5).0[3],
-            255,
+        // Glass lets a trace of the picture through.
+        assert!(
+            still.get_pixel(w / 2, h * 3 / 5).0[3] >= 240,
             "{name}: static reading plane missing"
         );
         registry
@@ -630,7 +634,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         .contains(&name);
         // A program for the default size next to the responsive prints. It is
         // a resting plate everywhere: what moves is a small layer of its own.
-        let default_plate = animated || matches!(name, "parchment" | "ink");
+        let default_plate = animated || matches!(name, "halo" | "parchment" | "ink");
         let static_prints = if name == "echo_glass" {
             0
         } else if skin.shaders.contains_key("single_line_print") {
@@ -656,8 +660,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         );
         if default_plate {
             let plate = &skin.shaders["artwork"];
-            assert!(plate.params.is_empty());
-            assert!(plate.textures.len() <= 1);
+            assert!(plate.textures.len() <= 2);
             assert!(
                 plate.static_fallback && !plate.animated,
                 "{name}: the full plate must rest"
@@ -695,7 +698,8 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             assert_eq!(skin.dialogue.box_.color.a, 0);
             continue;
         }
-        if animated {
+        // Halo rests, but its capsules reach past any frame: a program draws it.
+        if animated || name == "halo" {
             assert!(
                 skin.dialogue.box_.frame.is_none(),
                 "{name}: live-artwork skin must not carry a static box frame"
@@ -864,6 +868,10 @@ fn shader_inputs_record_the_fields_a_program_reads() {
         "fn effect(i:EffectInput)->vec4<f32>{return vec4(i.idle_age,i.prev_idle_age,i.activity_age,1.);}",
     );
     assert_ne!(idle_reads & crate::wgsl::INPUT_EVENTS, 0);
+    assert_eq!(
+        reads("fn effect(i:EffectInput)->vec4<f32>{return vec4(i.progress);}"),
+        crate::wgsl::INPUT_PROGRESS
+    );
 }
 
 #[test]
@@ -2372,7 +2380,7 @@ fn responsive_inheritance_keeps_configuration_and_exports_all_variant_assets() {
     write_skin(dir.path(), &format!("{old}\n[dialogue.responsive]\n"), &[]);
     let loaded = load_dir(dir.path()).unwrap();
     assert!(loaded.skin.dialogue.responsive.is_some());
-    for path in ["rose.png", "tracery.png", "artwork.wgsl"] {
+    for path in ["props/rose_small.webp", "props/rose.webp", "artwork.wgsl"] {
         assert!(
             loaded
                 .skin
@@ -2776,17 +2784,10 @@ fn flagship_builtins_use_schema4_design_system_and_now_playing_template() {
             "{id} missing design_system"
         );
         let resolved = crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, skin, None).unwrap();
-        if id == "nanatype.halo" {
-            assert!(
-                !resolved.from_skin_override,
-                "halo should style the built-in nanatype.now_playing via DesignSystem"
-            );
-        } else {
-            assert!(
-                resolved.from_skin_override,
-                "{id} should provide a custom nanatype.now_playing layout"
-            );
-        }
+        assert!(
+            resolved.from_skin_override,
+            "{id} should provide a custom nanatype.now_playing layout"
+        );
     }
     let night = registry.load("nanatype.night").unwrap().skin;
     let parchment = registry.load("nanatype.parchment").unwrap().skin;

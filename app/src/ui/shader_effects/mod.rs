@@ -37,7 +37,8 @@ pub(super) const SLOT_BYTES: usize = SLOT_FLOATS * 4;
 /// Events of a program at rest: settled, fully revealed, no continue mark.
 pub(super) const REST_EVENTS: [f32; 4] = [2., 2., 1., 0.];
 /// The input box holds a shown line; no typing events.
-/// Stillness values when idle (`idle_age`, `prev_idle_age`, `activity_age`, reserved).
+/// Stillness values when idle (`idle_age`, `prev_idle_age`, `activity_age`; the last
+/// slot carries the meter's progress, filled in with the uniforms).
 pub(super) const REST_IDLE: [f32; 4] = [0., 0., 10., 0.];
 
 pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
@@ -803,6 +804,9 @@ pub(super) struct Material {
     pub palette: [[f32; 4]; 4],
     /// `param(i)` slots packed from `spec.bindings` and the skin's params.
     pub slots: Box<[f32; SLOT_FLOATS]>,
+    /// `EffectInput::progress`: the meter this is painted on, 0 elsewhere. A new
+    /// value builds a new material, so a kept picture never shows an old one.
+    pub progress: f32,
     /// Optional runtime texture overrides (e.g. live album cover art) per slot `0..2`.
     pub dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
 }
@@ -983,6 +987,7 @@ fn build_shader_view(
     palette: [[f32; 4]; 4],
     dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
+    progress: f32,
 ) -> Option<AnyView> {
     let (program, spec, slots) = prepare_shader_view(skin, id, active_override)?;
     build_prepared_shader_view(
@@ -996,6 +1001,7 @@ fn build_shader_view(
         target,
         palette,
         dynamic_textures,
+        progress,
     )
 }
 
@@ -1028,6 +1034,7 @@ fn build_prepared_shader_view(
     target: ShaderTarget,
     palette: [[f32; 4]; 4],
     dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
+    progress: f32,
 ) -> Option<AnyView> {
     if target == ShaderTarget::Border {
         // Outline-only coverage uses the exact same path as the static frame.
@@ -1060,6 +1067,7 @@ fn build_prepared_shader_view(
         spec,
         palette,
         slots,
+        progress,
         dynamic_textures,
     });
     MATERIALS.insert(mat_id, &material);
@@ -1128,6 +1136,7 @@ pub(crate) fn view_with_admission(
                         target,
                         palette,
                         [None, None],
+                        0.,
                     )
                 })
                 .into_any(),
@@ -1148,6 +1157,7 @@ pub(crate) fn view_with_admission(
                 palette,
                 [None, None],
                 &[],
+                0.,
             )
         }
         None => {
@@ -1170,6 +1180,7 @@ pub(crate) fn view_with_admission(
                 palette,
                 [None, None],
                 &[],
+                0.,
             )
         }
     }
@@ -1248,6 +1259,7 @@ pub fn scene_shader_view(
         dynamic_textures,
         active_override,
         None,
+        0.,
     )
 }
 
@@ -1262,6 +1274,7 @@ pub(crate) fn scene_shader_view_with_admission(
     dynamic_textures: [Option<Arc<nanatype_wgsl::ShaderTexture>>; 2],
     active_override: &[ShaderActive],
     admission: Option<&RuntimeShaderAdmission>,
+    progress: f32,
 ) -> Option<AnyView> {
     let active = admission.cloned().or_else(active_scene_admission);
     let ds = skin.effective_design_system();
@@ -1298,6 +1311,7 @@ pub(crate) fn scene_shader_view_with_admission(
                         target,
                         palette,
                         dynamic_textures.clone(),
+                        progress,
                     )
                 })
                 .into_any(),
@@ -1318,6 +1332,7 @@ pub(crate) fn scene_shader_view_with_admission(
                 palette,
                 dynamic_textures,
                 active_override,
+                progress,
             )
         }
         None => {
@@ -1340,6 +1355,7 @@ pub(crate) fn scene_shader_view_with_admission(
                 palette,
                 dynamic_textures,
                 active_override,
+                progress,
             )
         }
     }
@@ -1921,7 +1937,8 @@ mod tests {
                 ui.chrome
                     .settings
                     .update(|s| Arc::make_mut(s).skin.advanced_effects = true);
-                assert_eq!(animating(ui), name != "crayon", "{name} {size:?}");
+                let still = matches!(name, "gothic" | "forest" | "crayon");
+                assert_eq!(animating(ui), !still, "{name} {size:?}");
             }
         }
     }

@@ -13,13 +13,10 @@
 nana-frame[part="surface"] {
   background-color: var(--surface);
   background-image: linear-gradient(180deg, var(--surface-alt) 0%, #ecd7ae 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
+  border-width: 0px;
   border-radius: 3px;
-  box-shadow: inset 0px 0px 14px 0px #8a5a2b29, 0px 2px 5px 0px #3a26173d;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(3.5px 3.5px 3.5px 3.5px), radius(0px), border(#8a5a2b99 1.2px solid));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(0px), border(#8a5a2b66 0.5px solid));
-  -nt-shader: effect("hide") fill;
+  box-shadow: 0px 3px 7px 0px #3a261747;
+  -nt-shader: effect("sheet") fill;
   padding: 14px 18px;
 }
 
@@ -37,13 +34,10 @@ nana-frame[part="content"] {
 nana-panel[part="surface"] {
   background-color: var(--surface);
   background-image: linear-gradient(180deg, var(--surface-alt) 0%, #ecd7ae 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
+  border-width: 0px;
   border-radius: 3px;
-  box-shadow: inset 0px 0px 14px 0px #8a5a2b29, 0px 2px 5px 0px #3a26173d;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(3.5px 3.5px 3.5px 3.5px), radius(0px), border(#8a5a2b99 1.2px solid));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(0px), border(#8a5a2b66 0.5px solid));
-  -nt-shader: effect("hide") fill;
+  box-shadow: 0px 3px 7px 0px #3a261747;
+  -nt-shader: effect("sheet") fill;
   padding: 14px 18px;
 }
 
@@ -171,13 +165,10 @@ nana-list-item[part="subtitle"] {
 nana-alert[part="surface"] {
   background-color: var(--surface);
   background-image: linear-gradient(180deg, #fbf0d8 0%, #f1dfbc 100%);
-  border-color: var(--border);
-  border-width: 1.2px;
+  border-width: 0px;
   border-radius: 3px;
-  box-shadow: inset 0px 0px 14px 0px #8a5a2b29, 0px 2px 5px 0px #3a26173d;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(3.5px 3.5px 3.5px 3.5px), radius(0px), border(#8a5a2b99 1.2px solid));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(6px 6px 6px 6px), radius(0px), border(#8a5a2b66 0.5px solid));
-  -nt-shader: effect("hide") fill;
+  box-shadow: 0px 3px 7px 0px #3a261747;
+  -nt-shader: effect("sheet") fill;
   padding: 8px 12px;
 }
 
@@ -192,8 +183,7 @@ nana-alert[part="stripe"] {
 }
 
 nana-alert[data-variant="accent"][part="surface"] {
-  border-color: var(--border);
-  border-width: 1.2px;
+  border-width: 0px;
 }
 
 nana-alert[part="title"] {
@@ -552,28 +542,23 @@ nana-history[data-event="member"][part="event-icon"] {
   color: #d9b26a;
 }
 
-/* The goal is the way across a map. The plate has openings and the bar shows through. */
-template[data-template="nanatype.goal_bar"] nana-frame[part="surface"] {
-  background-color: #f0dfba;
-  background-image: none;
-  -nt-shader: none;
-}
-
+/* An inked bar on a ruled line, between the sprigs. */
 template[data-template="nanatype.goal_bar"] nana-progress[part="track"] {
-  min-height: 20px;
+  min-height: 9px;
 }
 
-template[data-template="nanatype.goal_bar"] nana-progress[part="surface"] {
-  background-color: #dfc795;
+template[data-template="nanatype.goal_bar"] nana-progress[part="surface"],
+template[data-template="nanatype.countdown"] nana-progress[part="surface"] {
+  background-color: #00000000;
   background-image: none;
-  border-width: 0px;
   border-radius: 0px;
   box-shadow: none;
   -nt-shader: none;
-  -nt-decor: decor(image("props/route.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+  -nt-decor: decor(layer(below), anchor(top-left), size(100% 0.8px), color(#8a5a2b99), radius(0px));
+  -nt-decor: decor(layer(below), anchor(bottom-left), size(100% 0.8px), color(#8a5a2b99), radius(0px));
 }
 
-template[data-template="nanatype.goal_bar"] nana-progress[part="fill"] {
-  background-image: linear-gradient(90deg, #8a3a2b 0%, #a8432f 100%);
-  border-radius: 0px;
+/* Low as the single line, with the same small sprigs. */
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  -nt-shader: effect("single_line_print") fill;
 }

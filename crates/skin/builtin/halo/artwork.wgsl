@@ -1,32 +1,53 @@
-// Halo: a glazed white porcelain card. Soft light pools at the upper left, the
-// glaze rolls over at the rim and picks up a trace of pearl. Static.
-// Logical pixels throughout; linear, straight alpha out.
-// params0.x: corner radius.
+// Halo: a frosted capsule of white glass with two blue ones behind it. Where
+// they show past the rim they are crisp; through the glass only a soft glow is
+// left. Static. Logical pixels throughout; linear, straight alpha out.
+// params0.x: corner radius. params0.y: 1 the full plate with the capsules.
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2(.1031, .1030));
     q += dot(q, q.yx + 33.33);
     return fract((q.x + q.y) * q.x);
 }
 fn aa(d: f32) -> f32 { return 1. - smoothstep(-.65, .65, d); }
+fn rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + r; return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r;
+}
+fn over(b: vec4<f32>, c: vec3<f32>, a: f32) -> vec4<f32> {
+    let o = a + b.a*(1. - a);
+    return vec4((c*a + b.rgb*b.a*(1. - a))/max(o, 1e-4), o);
+}
+// A solid blue capsule: lighter to the upper left, with a lit rim.
+fn capsule(b: vec4<f32>, v: vec2<f32>, h: vec2<f32>) -> vec4<f32> {
+    let d = rect(v, h, h.y); let t = clamp(.5 + .25*(v.x/h.x + v.y/h.y), 0., 1.);
+    var c = mix(vec3(.266, .631, 1.), vec3(.016, .240, .720), t);
+    c = mix(c, vec3(1.), (1. - smoothstep(0., 7., -d))*.38 + aa(abs(d + .8) - .6)*.6);
+    return over(b, c, aa(d));
+}
 fn effect(i: EffectInput) -> vec4<f32> {
-    let p = i.uv*i.size; let s = i.size; let v = p - s*.5;
-    let b = s*.5 - vec2(1.); let r = min(i.params0.x, min(b.x, b.y));
-    let q = abs(v) - b + r; let m = max(q, vec2(0.)); let l = length(m);
-    let d = l + min(max(q.x, q.y), 0.) - r;
-    // Way out of the card, eased between the sides so the rim has no mitre.
-    let w = max(q + 9., vec2(.001)); let g = normalize(w)*sign(v);
-    let lit = dot(g, vec2(-.51, -.86));
-    // Body: white under the light, a breath of blue away from it.
-    let fall = clamp(length((p - vec2(s.x*.16, -20.))/vec2(s.x*.95, s.y + 90.)), 0., 1.);
-    var c = mix(vec3(1.), vec3(.880, .938, .985), fall*fall*(3. - 2.*fall));
-    // The glaze curves away over the last few pixels.
-    let t = clamp(1. + d/9., 0., 1.); let roll = t*t;
-    let turn = v.x/s.x*.55 + v.y/s.y*.8 + t*.35;
-    let pearl = .5 + .5*cos(6.2832*(vec3(turn) + vec3(.02, .36, .64)));
-    c = mix(c, c*(vec3(.80) + .20*pearl), roll*.85);
-    c *= 1. - vec3(.17, .09, .035)*roll*clamp(.35 - lit, 0., 1.);
-    // Highlight just inside the lit edge, then the thin foot of the glaze.
-    c = mix(c, vec3(1.), (1. - smoothstep(.4, 2.6, abs(d + 3.)))*clamp(lit, 0., 1.)*.9);
-    c = mix(c, vec3(.60, .80, .94), (1. - smoothstep(.2, 1.2, abs(d + .6)))*(.42 - .22*lit));
-    return vec4(c + (hash(p) - .5)/510., aa(d));
+    let p = i.uv*i.size; let s = i.size; let full = i.params0.y > .5;
+    let lo = select(vec2(1.), vec2(4., 22.), full);
+    let hi = select(s - vec2(1., 3.), s - vec2(30., 20.), full);
+    let half = (hi - lo)*.5; let v = p - (lo + hi)*.5; let r = min(i.params0.x, min(half.x, half.y));
+    let edge = rect(v, half, r); let inside = aa(edge);
+
+    var o = vec4(.02, .15, .38, (1. - smoothstep(-6., 13., rect(v - vec2(0., 6.), half, r)))*.22
+        *smoothstep(0., 9., min(min(p.x, s.x - p.x), s.y - p.y)));
+    var glow = 0.;
+    if (full) {
+        let a = p - hi + vec2(74., 32.); let ha = vec2(100., 46.);
+        let b = p - vec2(hi.x - 40., lo.y + 5.); let hb = vec2(60., 27.);
+        o = capsule(capsule(o, a, ha), b, hb);
+        glow = max((1. - smoothstep(-20., 16., rect(a, ha, 46.)))*.62, (1. - smoothstep(-16., 14., rect(b, hb, 27.)))*.50);
+    }
+    o.a *= 1. - inside;
+
+    // The pane: white, a breath of blue lower down, and the grain of the frost.
+    let u = (p - lo)/(hi - lo);
+    var c = mix(vec3(1.), vec3(.855, .925, .990), clamp(u.y*.9, 0., 1.));
+    c = mix(c, vec3(.300, .640, 1.), glow);
+    c += (hash(floor(p*1.5)) - .5)*(.03 + .08*glow);
+    c = mix(c, vec3(1.), (1. - smoothstep(0., 13., -edge))*.55);
+    c = mix(c, vec3(1.), aa(abs(edge + .9) - .7));
+    let body = mix(.90, .97, max(glow, 1. - smoothstep(0., 8., -edge)));
+    o = over(o, c, inside*body);
+    return vec4(o.rgb + (hash(p) - .5)/510., o.a);
 }

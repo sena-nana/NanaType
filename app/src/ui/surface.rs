@@ -1265,9 +1265,9 @@ mod tests {
         assert_eq!(surface.fill, Some(c(Rgba8::rgb(1, 2, 3))));
 
         let registry = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let halo = registry.load("nanatype.halo").unwrap().skin;
+        let comic = registry.load("nanatype.comic").unwrap().skin;
         // Its upright boxes are drawn by a program, the wide one by a plate.
-        assert!(box_surface_at(&halo, size).frame.is_some());
+        assert!(box_surface_at(&comic, size).frame.is_some());
         let artwork = |skin: &Arc<PreparedSkin>| {
             let ui = crate::ui::Stage::new(
                 Arc::new(Default::default()),
@@ -1277,8 +1277,8 @@ mod tests {
             ui.display.size.set([300.0, 900.0]);
             crate::ui::dialogue::artwork_shader(ui, skin, crate::ui::dialogue::Source::Display)
         };
-        assert!(artwork(&halo).is_some());
-        let personalised = Arc::new(crate::skin_theme::with_overrides(&halo, &recoloured()));
+        assert!(artwork(&comic).is_some());
+        let personalised = Arc::new(crate::skin_theme::with_overrides(&comic, &recoloured()));
         assert_eq!(artwork(&personalised), None);
         let surface = box_surface_at(&personalised, size);
         assert!(surface.frame.is_none());

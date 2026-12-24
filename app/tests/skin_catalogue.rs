@@ -75,7 +75,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     let active = registry.load("nanatype.halo").unwrap().skin;
     let ui = ui::Ui::new(Arc::new(Default::default()), active.clone(), Locale::ZhCn);
     ui.media.skins.set(Arc::new(second));
-    ui::prepare_skin_preview(ui, &registry, "nanatype.forest", true).unwrap();
+    ui::prepare_skin_preview(ui, &registry, "nanatype.citrus", true).unwrap();
     assert!(ui.chrome.shader_preview.get_untracked());
     assert!(Arc::ptr_eq(&ui.display.skin.get_untracked(), &active));
     assert_eq!(
@@ -91,7 +91,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     assert!(
         !refreshed
             .iter()
-            .find(|r| r.id == "nanatype.forest")
+            .find(|r| r.id == "nanatype.citrus")
             .unwrap()
             .skin
             .as_ref()
@@ -127,36 +127,36 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     );
     registry
         .duplicate(
-            "nanatype.forest",
-            "user.forest",
+            "nanatype.citrus",
+            "user.citrus",
             &Localized::new(),
             &TomlTable::new(),
             &Default::default(),
         )
         .unwrap();
     std::fs::write(
-        root.join("skins/user.forest/unlisted.png"),
+        root.join("skins/user.citrus/unlisted.png"),
         include_bytes!("../../crates/skin/builtin/crayon/still.png"),
     )
     .unwrap();
     let rows = ui::skin_rows(&registry, Locale::ZhCn);
-    let parent = rows.iter().find(|r| r.id == "nanatype.forest").unwrap();
-    let child = rows.iter().find(|r| r.id == "user.forest").unwrap();
+    let parent = rows.iter().find(|r| r.id == "nanatype.citrus").unwrap();
+    let child = rows.iter().find(|r| r.id == "user.citrus").unwrap();
     for (key, url) in &*parent.image_urls {
         let path = key.strip_prefix("skin:").unwrap();
         assert_eq!(
             child
                 .image_urls
-                .get(&format!("skin:pkg:nanatype.forest/{path}")),
+                .get(&format!("skin:pkg:nanatype.citrus/{path}")),
             Some(url)
         );
     }
     // Document images still have access to every packaged image, including
     // files absent from the static thumbnail's manifest references.
-    let loaded = registry.load_scanned("user.forest").unwrap();
+    let loaded = registry.load_scanned("user.citrus").unwrap();
     let active = assets::skin_image_urls(&*loaded.files, loaded.files.list());
     assert!(active.len() > child.image_urls.len());
-    assert!(active.contains_key("skin:pkg:nanatype.forest/ornament.png"));
+    assert!(active.contains_key("skin:pkg:nanatype.citrus/ornament.png"));
     let library = assets::AssetLibrary::new(root.join("blobs"));
     assert!(
         library
@@ -168,16 +168,16 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
         "unlisted document images must still resolve lazily from skin files"
     );
     ui.media.skins.set(Arc::new(rows));
-    let path = root.join("skins/user.forest/skin.toml");
+    let path = root.join("skins/user.citrus/skin.toml");
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str("\n[dialogue]\nregion = [900, 260]\n");
     std::fs::write(path, text).unwrap();
     ui.chrome.reduced_motion.set(false);
-    ui::prepare_skin_preview(ui, &registry, "user.forest", true).unwrap();
+    ui::prepare_skin_preview(ui, &registry, "user.citrus", true).unwrap();
     assert_eq!(
         ui.media.skins.with_untracked(|rows| rows
             .iter()
-            .find(|r| r.id == "user.forest")
+            .find(|r| r.id == "user.citrus")
             .unwrap()
             .skin
             .as_ref()
@@ -192,7 +192,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     // explicitly instead of shadowing the parent's filename.
     let mut local_skin = (*loaded.skin).clone();
     local_skin.meta.preview = Some("local.png".into());
-    let frame_path = root.join("skins/user.forest/local.png");
+    let frame_path = root.join("skins/user.citrus/local.png");
     std::fs::create_dir_all(frame_path.parent().unwrap()).unwrap();
     let frame = |pixel| image::RgbaImage::from_pixel(2, 2, image::Rgba(pixel));
     frame([10, 20, 30, 40]).save(&frame_path).unwrap();

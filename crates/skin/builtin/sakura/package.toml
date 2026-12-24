@@ -1,5 +1,5 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 22
 
 schema = 6
@@ -17,6 +17,6 @@ ja-JP = "さくら"
 zh-CN = "樱花"
 
 [description]
-en-US = "Frosted pink glass in spring haze, a cherry branch reaching past the corner and a few fallen petals"
-ja-JP = "春霞のような桜色のすりガラスに、角からはみ出す桜の枝と数枚の花びら"
-zh-CN = "春雾般的半透明粉色毛玻璃，花枝越出右上角，框外几片落瓣"
+en-US = "Pink frosted glass that thickens towards the text, a cherry branch lying over its rim and a few fallen petals"
+ja-JP = "文字の側ほど曇る桜色のすりガラスに、縁へかかる桜の枝と数枚の花びら"
+zh-CN = "往文字一侧渐浓的粉色磨砂玻璃，花枝压在边框上，框外几片落瓣"

@@ -86,18 +86,6 @@ fn main() {
             std::fs::create_dir_all(&folder).unwrap();
             let preview = skin.meta.preview.as_deref().unwrap_or("still.png");
             bake(skin.clone(), [w, h], 1., &folder.join(preview), name);
-            if name == "gothic" {
-                // The original plate samples a two-cell atlas. Responsive
-                // native nodes need independent, aspect-preserving ornaments.
-                let atlas = image::open(sources.join("gothic/ornament.png")).unwrap();
-                let cell = atlas.width() / 2;
-                for (index, part) in ["rose", "tracery"].into_iter().enumerate() {
-                    atlas
-                        .crop_imm(index as u32 * cell, 0, cell, atlas.height())
-                        .save(folder.join(format!("{part}.png")))
-                        .unwrap();
-                }
-            }
             println!("{name}: {w}x{h}");
         });
     }
@@ -166,11 +154,11 @@ fn bake(
         full.crop_imm(x, y, cw, ch).save(path).unwrap();
         return;
     }
-    // Every artwork layer the skin stacks, in order; built-ins
-    // bake their one `artwork` program.
+    // The `artwork` program is the default plate. The other ones a skin names
+    // are its responsive plates, which would cover it.
     let mut ids: Vec<String> = skin.dialogue_artwork_shaders().into_iter().collect();
-    if ids.is_empty() {
-        ids.push("artwork".into());
+    if ids.is_empty() || ids.iter().any(|id| id == "artwork") {
+        ids = vec!["artwork".into()];
     }
     let artwork: Vec<_> = ids
         .iter()

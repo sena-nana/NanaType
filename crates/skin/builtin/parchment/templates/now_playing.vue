@@ -106,7 +106,7 @@ definePresets({
 .parchment-np-card {
   width: fill;
   height: fill;
-  padding: 14px 22px 14px 26px;
+  padding: 14px 34px 14px 36px;
 }
 .parchment-np-row {
   width: fill;

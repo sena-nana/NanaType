@@ -5,10 +5,10 @@ region = [920.0, 244.0]
 [dialogue.continue]
 bob_px = 3.0
 glyph = "▲"
-offset = [-110.0, -26.0]
+offset = [-250.0, -30.0]
 
 [dialogue.nameplate]
-offset = [108.0, 42.0]
+offset = [30.0, 20.0]
 
 [[dialogue.responsive.rules]]
 max_height = 8192.0
@@ -95,67 +95,6 @@ super_chat = { price_color = "border" }
 [history.event.member]
 icon = "★"
 badge = true
-
-[shaders.artwork]
-animated = false
-intensity = 1.0
-params = []
-period_s = 16.0
-source = "artwork.wgsl"
-static_fallback = true
-
-[shaders.came]
-animated = false
-intensity = 1.0
-params = []
-period_s = 16.0
-source = "came.wgsl"
-static_fallback = true
-
-[shaders.responsive_artwork]
-animated = false
-intensity = 1.0
-params = [1.0, 1.0]
-period_s = 16.0
-source = "panel.wgsl"
-static_fallback = true
-
-[shaders.responsive_compact]
-animated = false
-intensity = 1.0
-params = [1.0, 0.0, 1.0]
-period_s = 16.0
-source = "panel.wgsl"
-static_fallback = true
-
-[shaders.single_line_print]
-animated = false
-intensity = 1.0
-params = [1.0, 0.0, 1.0, 1.0]
-period_s = 16.0
-source = "panel.wgsl"
-static_fallback = true
-
-[shaders.rose]
-animated = true
-intensity = 1.0
-period_s = 16.0
-source = "rose.wgsl"
-static_fallback = true
-
-[shaders.velvet]
-animated = false
-intensity = 1.0
-period_s = 16.0
-source = "velvet.wgsl"
-static_fallback = true
-
-[shaders.nave]
-animated = false
-intensity = 1.0
-period_s = 16.0
-source = "nave.wgsl"
-static_fallback = true
 
 [design_system.motion]
 entrance = "fade"
@@ -275,15 +214,7 @@ anchor = "top"
 offset = [0.0, -11.0]
 size = [22.0, 22.0]
 layer = "above"
-image = "rose.png"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["22%", "84%"]
-opacity = 0.16
-layer = "below"
-image = "tracery.png"
+image = "props/rose_small.webp"
 
 [design_system.surfaces.pill]
 border_color = "#a8a9b4"
@@ -367,15 +298,7 @@ anchor = "top"
 offset = [0.0, -11.0]
 size = [22.0, 22.0]
 layer = "above"
-image = "rose.png"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["22%", "84%"]
-opacity = 0.16
-layer = "below"
-image = "tracery.png"
+image = "props/rose_small.webp"
 
 [design_system.surfaces.track]
 border_color = "#00000000"
@@ -418,3 +341,97 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 19.0
+
+[shaders.artwork]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+textures = ["props/rose.webp", "props/briar.webp"]
+
+[shaders.bloom]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "bloom.wgsl"
+static_fallback = true
+textures = ["props/bloom.webp", "props/bloom_order.webp"]
+
+[shaders.panes]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "panes.wgsl"
+static_fallback = true
+
+[shaders.slab]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.slab_clock]
+animated = false
+intensity = 1.0
+params = [120.0, 74.0, 110.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.slab_timer]
+animated = false
+intensity = 1.0
+params = [110.0, 130.0, 150.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.slab_gift]
+animated = false
+intensity = 1.0
+params = [112.0, 0.0, 92.0, 1.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.slab_song]
+animated = false
+intensity = 1.0
+params = [96.0, 58.0, 86.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.slab_strip]
+animated = false
+intensity = 1.0
+params = [70.0, 44.0, 62.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.responsive_artwork]
+animated = false
+intensity = 1.0
+params = [150.0, 84.0, 150.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.responsive_compact]
+animated = false
+intensity = 1.0
+params = [110.0, 64.0, 96.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true
+
+[shaders.single_line_print]
+animated = false
+intensity = 1.0
+params = [70.0, 44.0, 62.0]
+period_s = 16.0
+source = "slab.wgsl"
+static_fallback = true

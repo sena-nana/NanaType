@@ -1,6 +1,7 @@
 // A calfskin sheet, scorched where it was cut and blind-stamped with two
 // fillets and a sprig in each corner. params0.x: 0 book plate, 1 portrait,
-// 2 compact, 3 single line. Static.
+// 2 compact, 3 single line; .y draws the book plate that many times larger
+// than it is shown, so a component carries the whole border in miniature. Static.
 // Logical pixels throughout; linear, straight alpha out.
 const SCORCH = vec3(.150, .060, .020);
 const LAMP = vec2(-.515, -.857);
@@ -33,7 +34,7 @@ fn groove(x: f32, w: f32, facing: f32) -> vec2<f32> {
     return vec2(bed, lip*abs(facing));
 }
 fn effect(i: EffectInput) -> vec4<f32> {
-    let p = i.uv*i.size; let s = i.size; let kind = i.params0.x;
+    let k = max(i.params0.y, 1.); let s = i.size*k; let p = i.uv*s; let kind = i.params0.x;
     let o = plate(p - s*.5, s*.5 - vec2(.5), 5.);
     // The hide: slow tone, then a grain that runs with the animal's back.
     let slow = noise(mat2x2(.0052, .0021, -.0034, .0105)*p);
@@ -65,7 +66,7 @@ fn effect(i: EffectInput) -> vec4<f32> {
     if (kind < 2.5) { cut = max(cut, groove(o.x + select(6.4, 13., book), .35, facing)*vec2(.75, .8)); }
     // One sprig, mirrored into the four corners.
     let q = min(p, s - p); let flip = select(vec2(-1.), vec2(1.), p < s*.5);
-    var wide = 136.; var origin = vec2(14.5, 13.);
+    var wide = min(136., s.y); var origin = vec2(14.5, 13.);
     if (!book) { wide = min(104., s.x*.40); origin = vec2(5., 3.); }
     if (kind > 2.5) { wide = min(min(16., s.y*.3)*2.571, s.x*.28); origin = vec2(3., 2.); }
     let box = vec2(wide, wide*.3889); let uv = (q - origin)/box;

@@ -61,11 +61,11 @@ base = "nanatype.halo"           # 可选，只继承配置
 |---|---|---|---|
 | `nanatype.machine_learning` | 机器学习 | minimal, game | 石墨底、冷白正文与淡紫节点网络；字符快速演算后锁定，整段乱码随机消隐 |
 | `nanatype.crayon` | 蜡笔画 | cute, elegant | 米白画纸、柔彩蜡笔与小花涂鸦，深色彩铅文字；静态 GPU 材质 |
-| `nanatype.halo` | 光环 | classic, minimal | 默认。精简蓝白圆润卡片、轻阴影、天蓝胶囊名牌，无右上角动效 |
+| `nanatype.halo` | 光环 | classic, minimal | 默认。磨砂白胶囊，背后两颗天蓝胶囊隔着玻璃透出柔光；计时用一颗渐空的胶囊 |
 | `nanatype.sonnet` | 十四行诗 | elegant, minimal | 透明诗句字幕，中文文楷与英文花体；逐字金光、星火光丝，整段同步化为光尘 |
 | `nanatype.love_letter` | 情书 | cute, elegant | 象牙毛边信笺、横格与链纹、酒红火漆，From 花体署名；文楷按笔顺错峰书写，整段同步消融，见[情书说明](love-letter.md) |
 | `nanatype.night` | 夜色 | classic | 霓虹灯管招牌：茄紫黑底、品红灯管与卡扣，姓名是点亮的一段字；换句时灯管闪两下 |
-| `nanatype.parchment` | 羊皮纸 | classic, elegant | 犊皮纸、双压线框、四角卷草，内压金线的皮签名牌，宋体 |
+| `nanatype.parchment` | 羊皮纸 | classic, elegant | 犊皮纸、双压线框、四角卷草，内压金线的皮签名牌，宋体；组件沿用同一张纸，不另加装饰 |
 | `nanatype.adv` | ADV 经典 | game | 1280 宽电影遮幅：上方透明渐入深黑、白色细线，宋体白名带短下划线 |
 | `nanatype.rpg` | RPG 窗口 | game, retro | 皇家蓝搪瓷窗、三层倒角、独立名牌小窗与像素字，等待时水晶跳动 |
 | `nanatype.vanilla` | 香草 | streaming, minimal | 瑞士编辑版式：暖白直角纸面、香草荚深棕竖线、栏目式姓名 |
@@ -75,22 +75,22 @@ base = "nanatype.halo"           # 可选，只继承配置
 | `nanatype.comic` | 漫画 | game, cute | 黑白印刷加印刷黄：粗细变化的墨线、尖尾巴、两角网点、速度线与倾斜黄色说明框 |
 | `nanatype.terminal` | 终端 | retro, minimal | 琥珀荧光屏、标题栏路径与忙碌符号、极淡扫描线、空心光标 |
 | `nanatype.pixel` | 掌机像素 | game, retro | 四阶绿色、阶梯框与像素凹槽、像素字 |
-| `nanatype.sakura` | 樱花 | cute | 半透明粉色毛玻璃、无尾巴，花枝越出右上角、框外几片落瓣，小樱花引出姓名 |
+| `nanatype.sakura` | 樱花 | cute | 往文字一侧渐浓的粉色磨砂玻璃、无尾巴，花枝压在右上边框上、框外几片落瓣，小樱花引出姓名；计时是逐瓣落下的一朵花 |
 | `nanatype.ink` | 水墨 | elegant | 生宣留白、淡墨远山、底边一笔干笔，墨竹越过纸边，朱印落款与楷体 |
 | `nanatype.echo_vanilla` | Echo-Live 原版 | streaming, minimal | 还原 Echo-Live 原版：白底、顶部灰线、右上角三角、名字左凸、底部菜单栏 |
 | `nanatype.echo_glass` | Echo-Live 玻璃 | streaming | 还原 Echo-Live 玻璃：自下而上黑色渐变、黑边白字、菜单栏靠右 |
 | `nanatype.echo_bubble` | Echo-Live 气泡 | streaming, cute | 还原 Echo-Live 气泡：白色圆角框、灰色粗边、右下硬投影 |
 | `nanatype.echo_void` | Echo-Live 虚空 | streaming, minimal | 还原 Echo-Live 虚空：完全透明，只有黑字和灰色菜单栏 |
-| `nanatype.gothic` | 蔷薇哥特 | streaming, elegant | 教堂立面：两扇彩窗尖窗、山墙玫瑰窗、锡银窗棂与酒红阅读面 |
+| `nanatype.gothic` | 蔷薇哥特 | streaming, elegant | 碎玻璃与哥特蔷薇：切角的暗色玻璃、红紫折面、越出右上角的玻璃蔷薇与荆棘；计时时花瓣逐片脱落 |
 | `nanatype.celestial` | 星月魔法 | streaming, elegant | 星点底，右下角升起一只大圆盘，只露出左上一角：魔法阵作底纹，金色星轨在前，缓缓反向转动 |
-| `nanatype.forest` | 森林精灵 | streaming, cute | 鼠尾草绿衬卡上的标本纸、纸胶带名牌、越出上沿的蕨叶与标本签 |
+| `nanatype.forest` | 森林精灵 | streaming, cute | 植物笔记：窄边鼠尾草绿衬卡、纸胶带名牌、越出上沿的蕨叶；目标条是长草的标尺 |
 | `nanatype.tidal` | 潮汐水族馆 | streaming, elegant | 侧看的一缸水：远处漂着几只水母，池底有光斑，配珍珠名牌 |
 | `nanatype.lantern` | 朱砂华灯 | streaming, elegant | 黑漆朱框描金，横梁垂下两盏灯笼悬在框外，暖光映在漆面上 |
-| `nanatype.citrus` | 柠檬汽水 | streaming, cute | 薄荷网点上的斜切汽水标签、从角上出血的柠檬片与倾斜贴纸名牌 |
+| `nanatype.citrus` | 柠檬汽水 | streaming, cute | 薄荷网点上的斜切汽水标签、从角上出血的柠檬片与倾斜贴纸名牌；计时是一杯喝下去的汽水 |
 
 ![内置皮肤一览](skins-preview.png)
 
-直播间组件沿用各款的材质、轮廓和进度条，不贴重复的图案；少数皮肤把主题落在一个最合适的组件上，例如羊皮纸的目标条是地图路线、漫画的倒计时用集中线。朱砂华灯、星月魔法、潮汐水族馆、情书、水墨、夜色、香草自带部分组件的模板，换上皮肤后自动使用，参数与内置模板相同。`字幕` 与 `Echo-Live 虚空` 只提供对话与历史，ADV 只提供时钟、字幕、歌词等少数组件。
+直播间组件沿用各款的材质、轮廓和进度条，不贴重复的图案；少数皮肤把主题落在一个最合适的组件上，例如漫画的倒计时用集中线。朱砂华灯、星月魔法、潮汐水族馆、情书、水墨、夜色、香草、光环、樱花、森林精灵、蔷薇哥特、羊皮纸、柠檬汽水自带部分组件的模板，换上皮肤后自动使用，参数与内置模板相同。`字幕` 与 `Echo-Live 虚空` 只提供对话与历史，ADV 只提供时钟、字幕、歌词等少数组件。
 
 ![内置皮肤的组件](skins-widgets-preview.webp)
 
@@ -377,11 +377,11 @@ nana-dialogue[data-layer="above"][part="decor"] {
 
 WGSL 文件只实现 `fn effect(input: EffectInput) -> vec4<f32>`，可添加纯辅助函数。返回非预乘的线性 RGBA；宿主限制颜色范围、乘入覆盖遮罩及强度，然后预乘并交由输出管线完成色彩转换。正文、姓名和引用始终在这些效果之上，效果不能读取画面或改变文字。
 
-`EffectInput` 包含 `uv: vec2<f32>`（局部 0–1）、`size: vec2<f32>`（逻辑像素）、`phase: f32`（循环相位 0–1）、`seed: f32`（固定种子）；`line_age` / `speaker_age` 是对应事件后的秒数，`reveal` 是当前页面的打字进度，`waiting` 为 0 或 1；`base`、`accent`、`border`、`text` 为线性 `vec4<f32>` 主题色；`params0` / `params1` 各包含四个参数，未提供的值为零。
+`EffectInput` 包含 `uv: vec2<f32>`（局部 0–1）、`size: vec2<f32>`（逻辑像素）、`phase: f32`（循环相位 0–1）、`seed: f32`（固定种子）；`line_age` / `speaker_age` 是对应事件后的秒数，`reveal` 是当前页面的打字进度，`waiting` 为 0 或 1；`base`、`accent`、`border`、`text` 为线性 `vec4<f32>` 主题色；`params0` / `params1` 各包含四个参数，未提供的值为零；`progress` 是进度条的完成比例（0–1），只对挂在 `nana-progress[part="surface"]` 上的着色器有效，其他位置为零，数值变化时按 1/400 一级重绘。
 
 宿主提供 `sample0(uv)`、`sample1(uv)`、`particles(uv, phase, seed)` 和 `param(i)`。采样仅访问声明的图片，UV 限制在图片边缘，没有绑定图片时返回透明。`particles` 使用固定十六个点，无需跨帧状态。`param(i: u32) -> vec4<f32>` 读取 `bindings` 的第 `i` 项（见[皮肤参数](#皮肤参数)），未绑定的槽为零。程序可用 phase、三角函数和固定种子组合流光、焦散、星环、气泡及短暂事件响应。
 
-着色器接口版本为 ABI 2：在 ABI 1 的基础上增加了 `param(i)` 及其绑定。`param` 与 `fx_` 前缀一样由宿主保留，自定义同名函数会被拒绝。
+着色器接口版本为 ABI 4：`param(i)` 及其绑定从 ABI 2 起提供，`EffectInput.progress` 从 ABI 4 起提供。`param` 与 `fx_` 前缀一样由宿主保留，自定义同名函数会被拒绝。
 
 ```toml
 [shaders.art]
@@ -414,7 +414,7 @@ fn effect(i: EffectInput) -> vec4<f32> {
 
 完整作者示例见 [aurora/skin.toml](examples/aurora/skin.toml) 与 [aurora/skin.ntcss](examples/aurora/skin.ntcss)，可直接导入 [aurora.ntpkg](examples/aurora.ntpkg)。六套新内置主题每套使用一个 WGSL、一张透明装饰纹理、零自定义参数、零装饰节点，构图和静态回退见[设计说明](skin-art-direction.md)，素材参考与矢量源图见[来源记录](skin-art-sources.md)。
 
-`target = "artwork"` 用于完整画面：程序自行绘制透明轮廓、材质、边框和装饰，宿主提供展示框矩形画布，不再使用原有框体的覆盖遮罩。多个 artwork 实例按 `-nt-shader` 的声明顺序叠加；单个程序超出节点上限时，可以拆成背层和前层。在 `box` 上用 `-nt-frame` 配置完整静态回退；可以运行 `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` 重新烘焙内置图，用 `-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` 烘焙一个包（按顺序叠加它的全部 artwork 层；`--at` 渲染 16 秒循环中的其他时刻，用于检查动效；`--scale` 按高分屏倍数渲染，用于检查线宽和抗锯齿）。`cargo run -p nanatype-skin --example check_package -- <目录或 .ntpkg>` 按应用的方式校验包，并列出每个着色器的 IR 与展开成本；超出上限时也会报告。回退与 WGSL 都绘制在正文、引用和姓名之前；未声明静态回退的第三方程序在关闭动效时不提交用户代码；`static_fallback = true` 的响应式版画冻结时钟以保留完整材质和装饰，停止申请动画帧。
+`target = "artwork"` 用于完整画面：程序自行绘制透明轮廓、材质、边框和装饰，宿主提供展示框矩形画布，不再使用原有框体的覆盖遮罩。多个 artwork 实例按 `-nt-shader` 的声明顺序叠加；单个程序超出节点上限时，可以拆成背层和前层。在 `box` 上用 `-nt-frame` 配置完整静态回退；可以运行 `cargo run -p nanatype --example skin_artwork -- crates/skin/builtin` 重新烘焙内置图，用 `-- --package <目录> [--preset <预设>] [--out <png>] [--at <毫秒>] [--scale <倍数>]` 烘焙一个包（按顺序叠加它的全部 artwork 层；`--at` 渲染 16 秒循环中的其他时刻，用于检查动效；`--scale` 按高分屏倍数渲染，用于检查线宽和抗锯齿）。`cargo run -p nanatype-skin --example check_package -- <目录或 .ntpkg>` 按应用的方式校验包，并列出每个着色器的 IR 与展开成本；超出上限时也会报告。回退与 WGSL 都绘制在正文、引用和姓名之前；未声明静态回退的第三方程序在关闭动效时不提交用户代码；`static_fallback = true` 的响应式版画冻结时钟以保留完整材质和装饰，停止申请动画帧。组件底板的 `fill` 着色器按该部件底色的覆盖范围着色；该部件不绘制任何内容（透明底、无边框）时，由程序返回的 alpha 决定轮廓，可用来画斜切、缺角等圆角矩形以外的形状。
 
 ## 内容配色参考（design_system.palette）
 

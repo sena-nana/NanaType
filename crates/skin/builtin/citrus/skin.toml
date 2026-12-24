@@ -116,13 +116,6 @@ period_s = 16.0
 source = "fizz.wgsl"
 static_fallback = true
 
-[shaders.wrapper]
-animated = false
-intensity = 1.0
-period_s = 16.0
-source = "wrapper.wgsl"
-static_fallback = true
-
 [shaders.crate]
 animated = false
 intensity = 1.0
@@ -390,3 +383,26 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 20.0
+
+[shaders.label]
+animated = false
+intensity = 1.0
+params = [16.0]
+period_s = 16.0
+source = "label.wgsl"
+static_fallback = true
+
+[shaders.glass]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "glass.wgsl"
+static_fallback = true
+textures = ["props/soda.webp", "props/glass.webp"]
+
+[shaders.soda]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "soda.wgsl"
+static_fallback = true
