@@ -1706,7 +1706,8 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     settle(&mut session);
     let output_h = keyed(&session, "input-popover-inner").bounds.height;
     assert!(
-        (240.0..=300.0).contains(&output_h) && output_h < InputPopupPanel::Output.size().1,
+        // Windows' interface font has taller lines.
+        (240.0..=320.0).contains(&output_h) && output_h < InputPopupPanel::Output.size().1,
         "Output popover should hug its output-only content, got {output_h}"
     );
 

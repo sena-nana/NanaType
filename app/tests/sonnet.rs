@@ -5,14 +5,19 @@ use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, effects::sweep, text_effects::light as text_light};
 use nanatype_core::Cmd;
 use nanatype_settings::Settings;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use common::frame;
 
 const CAPTURES: &str = "NANATYPE_SONNET_CAPTURES";
 
+/// The light cache is shared by the process and keeps the last four devices:
+/// with more tests than that at once, one would drop the masks another counts.
+static CACHE_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut fonts = nanatype::skin_fonts::BuiltinFontSet::default();
     let registry = common::registry();
     let loaded = registry.load("nanatype.sonnet").unwrap();
@@ -175,6 +180,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
 
 #[test]
 fn sonnet_preview_plays_once_and_stops_its_clock() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let skin = common::skin("nanatype.sonnet");
     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
     ui.settings_ui
@@ -215,6 +221,7 @@ fn sonnet_preview_plays_once_and_stops_its_clock() {
 
 #[test]
 fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let skin = common::skin("nanatype.sonnet");
     let settings = Settings::default();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
@@ -322,6 +329,7 @@ const MINUTE: u64 = 60_000;
 
 #[test]
 fn a_clock_scatters_and_gathers_only_the_digits_that_change() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     for reduced in [false, true] {
         let (ui, mut session, base) = widget("nanatype.clock", reduced);
         let mut shot = |t: u64, name: &str| {
@@ -372,6 +380,7 @@ fn a_clock_scatters_and_gathers_only_the_digits_that_change() {
 
 #[test]
 fn a_gift_gathers_on_arrival_and_scatters_when_its_time_is_up() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use nanatype::domain::live::{ChatItemKind, ChatSceneItem, ChatSceneState};
     let (ui, mut session, base) = widget("nanatype.gift_alert", false);
     let mut shot = |t: u64| {

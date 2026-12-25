@@ -43,7 +43,7 @@ jobs:
       - name: Clippy (app)
         run: cargo clippy -p nanatype --all-targets --no-deps -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
       # After the build, so every crate is in the local cache (the script
       # runs cargo metadata --offline). Fails when a linked crate has no
       # licence expression or licence text, or THIRD_PARTY_NOTICES.md is out
