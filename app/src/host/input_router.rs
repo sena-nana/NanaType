@@ -48,6 +48,7 @@ pub(super) fn is_modifier(code: &str) -> bool {
             | "AltRight"
             | "MetaLeft"
             | "MetaRight"
+            | "Fn"
     )
 }
 
@@ -176,6 +177,9 @@ pub fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
         return false;
     }
     let chord = chord_of(key);
+    if chord.types_nothing() {
+        return false;
+    }
     let key_name = chord.key.as_str();
     let no_ctrl_alt_meta = !chord.ctrl && !chord.alt && !chord.meta;
     if no_ctrl_alt_meta && key_name == "Escape" {
@@ -227,7 +231,16 @@ pub fn input_key(
     input_shortcut(key, keys).map(|m| (m, true))
 }
 
-/// A key press as a chord.
+fn normalize_named_key(name: &str) -> &str {
+    match name {
+        "LaunchApplication1" => "LaunchApp1",
+        "LaunchApplication2" => "LaunchApp2",
+        "LaunchMediaPlayer" => "MediaSelect",
+        other => other,
+    }
+}
+
+/// A key press as a chord (layout-resolved for local input shortcuts).
 pub(super) fn chord_of(key: &nana_ui::KeyInput) -> Hotkey {
     let m = key.modifiers;
     let logical = key.logical.0.as_ref();
@@ -236,8 +249,37 @@ pub(super) fn chord_of(key: &nana_ui::KeyInput) -> Hotkey {
         (Some(c), None) if c.is_ascii_alphabetic() => format!("Key{}", c.to_ascii_uppercase()),
         (Some(c), None) if c.is_ascii_digit() => format!("Digit{c}"),
         (Some(' '), None) => "Space".to_owned(),
-        (Some(_), Some(_)) if logical != "Unidentified" => logical.to_owned(),
+        (Some(_), Some(_)) if logical != "Unidentified" => normalize_named_key(logical).to_owned(),
         _ => key.physical.0.as_ref().to_owned(),
+    };
+    Hotkey {
+        ctrl: m.control,
+        shift: m.shift,
+        alt: m.alt,
+        meta: m.meta,
+        key: name,
+    }
+}
+
+/// A key press as a physical-key chord for global hotkey recording, falling back
+/// to the normalized logical key name if the physical code is unidentified.
+pub(super) fn global_chord_of(key: &nana_ui::KeyInput) -> Hotkey {
+    let m = key.modifiers;
+    let physical = key.physical.0.as_ref();
+    let name = if physical.is_empty() || physical == "Unidentified" {
+        let logical = key.logical.0.as_ref();
+        let mut chars = logical.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if c.is_ascii_alphabetic() => format!("Key{}", c.to_ascii_uppercase()),
+            (Some(c), None) if c.is_ascii_digit() => format!("Digit{c}"),
+            (Some(' '), None) => "Space".to_owned(),
+            (Some(_), Some(_)) if logical != "Unidentified" => {
+                normalize_named_key(logical).to_owned()
+            }
+            _ => physical.to_owned(),
+        }
+    } else {
+        physical.to_owned()
     };
     Hotkey {
         ctrl: m.control,
@@ -269,10 +311,12 @@ fn completion_key(key: &nana_ui::KeyInput) -> Option<Msg> {
 }
 
 pub(super) fn input_shortcut(key: &nana_ui::KeyInput, keys: &InputKeys) -> Option<Msg> {
-    if key.state != KeyState::Pressed {
+    let chord = chord_of(key);
+    let pressed = key.state == KeyState::Pressed
+        || (cfg!(windows) && key.state == KeyState::Released && chord.key == "PrintScreen");
+    if !pressed {
         return None;
     }
-    let chord = chord_of(key);
     match keys.matching(&chord) {
         Some(InputKey::Newline) if editor_breaks_line(&chord) => None,
         Some(action) => Some(input_message(action)),
@@ -331,10 +375,9 @@ pub(super) fn handle_window_key(
     let InputPayload::Key(key) = payload else {
         return Some(false);
     };
-    if key.state != KeyState::Pressed {
-        return Some(false);
-    }
-    if chord_of(key) == Hotkey::bare("Escape") {
+    let is_print_screen_release = key.state == KeyState::Released
+        && (key.physical.0.as_ref() == "PrintScreen" || key.logical.0.as_ref() == "PrintScreen");
+    if key.state == KeyState::Pressed && chord_of(key) == Hotkey::bare("Escape") {
         match AppWindow::from_fixed_id(id) {
             Some(AppWindow::Overlay(OverlayId::History))
                 if app.ui.history.search.with_untracked(Option::is_some) =>
@@ -376,25 +419,18 @@ pub(super) fn handle_window_key(
         }
     }
     if recording_allows_window(id)
+        && (key.state == KeyState::Pressed || is_print_screen_release)
         && let Some(target) = app.ui.settings_ui.recording.get_untracked()
     {
         let code = key.physical.0.as_ref();
-        if code == "Escape" {
+        let m = key.modifiers;
+        if code == "Escape" && !m.control && !m.shift && !m.alt && !m.meta {
             app.update(Msg::RecordHotkey(None));
             return Some(true);
         }
         if !is_modifier(code) {
             let hotkey = match target {
-                Shortcut::Global(_) => {
-                    let m = key.modifiers;
-                    Hotkey {
-                        ctrl: m.control,
-                        shift: m.shift,
-                        alt: m.alt,
-                        meta: m.meta,
-                        key: code.to_owned(),
-                    }
-                }
+                Shortcut::Global(_) => global_chord_of(key),
                 Shortcut::Input(_) => chord_of(key),
             };
             if let Some(refusal) = target.refusal(&hotkey) {
@@ -408,6 +444,7 @@ pub(super) fn handle_window_key(
     }
     if id == AppWindow::INPUT_ID
         && !handled
+        && (key.state == KeyState::Pressed || (cfg!(windows) && is_print_screen_release))
         && app.settings.hotkeys.input.hide.as_ref() == Some(&chord_of(key))
     {
         app.update(Msg::Window(WindowMsg::HideInput));
@@ -463,5 +500,55 @@ mod tests {
         assert!(!super::recording_allows_window(AppWindow::INPUT_ID));
         assert!(!super::recording_allows_window(AppWindow::DISPLAY_ID));
         assert!(!super::recording_allows_window(AppWindow::SCRIPT_ID));
+    }
+
+    #[test]
+    fn chord_normalization_handles_named_and_unidentified_function_keys() {
+        use nana_ui_platform::{InputModifiers, KeyInput, KeyState};
+        let plain = InputModifiers::default();
+
+        let app1 = KeyInput::named("Unidentified", "LaunchApplication1", KeyState::Pressed, plain);
+        assert_eq!(super::chord_of(&app1), nanatype_settings::Hotkey::bare("LaunchApp1"));
+        assert_eq!(
+            super::global_chord_of(&app1),
+            nanatype_settings::Hotkey::bare("LaunchApp1")
+        );
+
+        let media = KeyInput::named("MediaSelect", "LaunchMediaPlayer", KeyState::Pressed, plain);
+        assert_eq!(
+            super::chord_of(&media),
+            nanatype_settings::Hotkey::bare("MediaSelect")
+        );
+        assert_eq!(
+            super::global_chord_of(&media),
+            nanatype_settings::Hotkey::bare("MediaSelect")
+        );
+
+        let f13 = KeyInput::named("F13", "F13", KeyState::Pressed, plain);
+        assert!(!super::key_may_edit_draft(&f13));
+        assert!(!super::key_may_edit_draft(&KeyInput::named(
+            "Insert",
+            "Insert",
+            KeyState::Pressed,
+            plain
+        )));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn print_screen_release_triggers_input_shortcut() {
+        use nana_ui_platform::{InputModifiers, KeyInput, KeyState};
+        let mut keys = nanatype_settings::InputKeys::default();
+        keys.hide = Some(nanatype_settings::Hotkey::bare("PrintScreen"));
+        let released = KeyInput::named(
+            "PrintScreen",
+            "PrintScreen",
+            KeyState::Released,
+            InputModifiers::default(),
+        );
+        assert!(matches!(
+            super::input_shortcut(&released, &keys),
+            Some(crate::msg::Msg::Window(crate::msg::WindowMsg::HideInput))
+        ));
     }
 }

@@ -51,8 +51,57 @@ impl Hotkey {
         self.ctrl || self.shift || self.alt || self.meta
     }
 
-    /// `Ctrl+Shift+F8`. `meta_label` is "Win" or "⌘".
-    pub fn label(&self, meta_label: &str) -> String {
+    /// Short display label for the main key (never contains `+`).
+    pub fn key_label(&self) -> &str {
+        match self.key.as_str() {
+            "ArrowUp" => "↑",
+            "ArrowDown" => "↓",
+            "ArrowLeft" => "←",
+            "ArrowRight" => "→",
+            "Escape" => "Esc",
+            "PrintScreen" => "PrtSc",
+            "ScrollLock" => "ScrLk",
+            "Insert" => "Ins",
+            "Delete" => "Del",
+            "PageUp" => "PgUp",
+            "PageDown" => "PgDn",
+            "NumLock" => "NumLk",
+            "ContextMenu" => "Menu",
+            "NumpadAdd" => "NumAdd",
+            "NumpadSubtract" => "NumSub",
+            "NumpadMultiply" => "NumMul",
+            "NumpadDivide" => "NumDiv",
+            "NumpadDecimal" => "NumDec",
+            "NumpadEnter" => "NumEnter",
+            "NumpadComma" => "NumComma",
+            "NumpadEqual" => "NumEqual",
+            "MediaPlayPause" => "Play/Pause",
+            "MediaStop" => "Stop",
+            "MediaTrackNext" => "Next",
+            "MediaTrackPrevious" => "Prev",
+            "MediaSelect" => "Media",
+            "AudioVolumeMute" => "Mute",
+            "AudioVolumeDown" => "VolDown",
+            "AudioVolumeUp" => "VolUp",
+            "BrowserBack" => "Back",
+            "BrowserForward" => "Forward",
+            "BrowserRefresh" => "Refresh",
+            "BrowserStop" => "BrowserStop",
+            "BrowserSearch" => "Search",
+            "BrowserFavorites" => "Favorites",
+            "BrowserHome" => "BrowserHome",
+            "LaunchMail" => "Mail",
+            "LaunchApp1" => "App1",
+            "LaunchApp2" => "App2",
+            k => k
+                .strip_prefix("Key")
+                .or_else(|| k.strip_prefix("Digit"))
+                .unwrap_or(k),
+        }
+    }
+
+    /// The parts of `Ctrl+Shift+F8` in display order (`meta_label` is "Win" or "⌘").
+    pub fn label_parts<'a>(&'a self, meta_label: &'a str) -> Vec<&'a str> {
         let mut parts: Vec<&str> = Vec::new();
         if self.ctrl {
             parts.push("Ctrl");
@@ -66,32 +115,54 @@ impl Hotkey {
         if self.meta {
             parts.push(meta_label);
         }
-        let key = match self.key.as_str() {
-            "ArrowUp" => "↑",
-            "ArrowDown" => "↓",
-            "ArrowLeft" => "←",
-            "ArrowRight" => "→",
-            "Escape" => "Esc",
-            k => k
-                .strip_prefix("Key")
-                .or_else(|| k.strip_prefix("Digit"))
-                .unwrap_or(k),
-        };
-        let mut out = parts.join("+");
-        if !out.is_empty() {
-            out.push('+');
-        }
-        out.push_str(key);
-        out
+        parts.push(self.key_label());
+        parts
     }
 
-    /// Function keys and a few lock keys are fine alone: they type nothing.
-    fn types_nothing(&self) -> bool {
+    /// `Ctrl+Shift+F8`. `meta_label` is "Win" or "⌘".
+    pub fn label(&self, meta_label: &str) -> String {
+        self.label_parts(meta_label).join("+")
+    }
+
+    /// Function keys and non-typing control/navigation/media keys are fine
+    /// alone: they type nothing and do not disrupt normal text entry.
+    pub fn types_nothing(&self) -> bool {
         let k = self.key.as_str();
         (k.len() >= 2
             && k.starts_with('F')
             && k[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)))
-            || matches!(k, "Pause" | "ScrollLock" | "Insert")
+            || matches!(
+                k,
+                "PrintScreen"
+                    | "ScrollLock"
+                    | "Pause"
+                    | "Insert"
+                    | "Home"
+                    | "End"
+                    | "PageUp"
+                    | "PageDown"
+                    | "NumLock"
+                    | "ContextMenu"
+                    | "Help"
+                    | "MediaPlayPause"
+                    | "MediaStop"
+                    | "MediaTrackNext"
+                    | "MediaTrackPrevious"
+                    | "MediaSelect"
+                    | "AudioVolumeMute"
+                    | "AudioVolumeDown"
+                    | "AudioVolumeUp"
+                    | "BrowserBack"
+                    | "BrowserForward"
+                    | "BrowserRefresh"
+                    | "BrowserStop"
+                    | "BrowserSearch"
+                    | "BrowserFavorites"
+                    | "BrowserHome"
+                    | "LaunchMail"
+                    | "LaunchApp1"
+                    | "LaunchApp2"
+            )
     }
 
     /// Enter, Ctrl+Enter and ⌘+Enter: the send key's choices, which no other
@@ -118,14 +189,13 @@ impl Hotkey {
             || (command && !self.alt && !self.shift && k == "Space")
     }
 
-    /// Keys that move the caret, select or delete. Some modifier does each
-    /// of these in some editor, so inside the input window they stay the
-    /// editor's; system-wide only a chord with two of Ctrl, Alt and ⌘ is
-    /// clear of them.
+    /// Keys that move the caret horizontally or delete text. Inside the input
+    /// window they stay the editor's; system-wide only a chord with two of
+    /// Ctrl, Alt and ⌘ is clear of them.
     fn edits_text(&self) -> bool {
         matches!(
             self.key.as_str(),
-            "ArrowLeft" | "ArrowRight" | "Home" | "End" | "Backspace" | "Delete"
+            "ArrowLeft" | "ArrowRight" | "Backspace" | "Delete"
         )
     }
 
@@ -133,7 +203,7 @@ impl Hotkey {
     /// needs Ctrl, Alt or ⌘ (Shift alone still types). `send` is never true
     /// for a hotkey today; it keeps the Enter rule in one place.
     pub fn refusal_global(&self, send: bool) -> Option<Refusal> {
-        if self.key.is_empty() {
+        if self.key.is_empty() || self.key == "Unidentified" {
             return Some(Refusal::Types);
         }
         if self.is_send_chord() && !send {
@@ -156,7 +226,7 @@ impl Hotkey {
     /// whether it is for the send key, the only one that may take Enter or
     /// Ctrl+Enter.
     pub fn refusal_local(&self, send: bool) -> Option<Refusal> {
-        if self.key.is_empty() {
+        if self.key.is_empty() || self.key == "Unidentified" {
             return Some(Refusal::Types);
         }
         if self.is_send_chord() && !send {
@@ -180,13 +250,15 @@ impl Hotkey {
         self.refusal_global(false).is_none()
     }
 
-    /// Inside the input window a bare key is fine as long as it does not type
-    /// text: Enter, Esc, arrows, paging and the function keys.
+    /// Inside the input window a bare key (or Shift+key) is fine as long as it
+    /// does not type text: Enter, Esc, arrows, paging and the function keys.
     pub fn is_safe_local(&self) -> bool {
-        if self.key.is_empty() {
+        if self.key.is_empty() || self.key == "Unidentified" {
             return false;
         }
-        self.has_modifier()
+        self.ctrl
+            || self.alt
+            || self.meta
             || self.types_nothing()
             || matches!(
                 self.key.as_str(),
@@ -198,10 +270,6 @@ impl Hotkey {
                     | "ArrowDown"
                     | "ArrowLeft"
                     | "ArrowRight"
-                    | "Home"
-                    | "End"
-                    | "PageUp"
-                    | "PageDown"
                     | "Delete"
             )
     }

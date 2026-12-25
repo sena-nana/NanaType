@@ -163,7 +163,10 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     let parts = move || {
         ui.chrome.settings.with(|s| {
             action.get(s).map_or_else(Vec::new, |h| {
-                h.label(META_LABEL).split('+').map(str::to_owned).collect()
+                h.label_parts(META_LABEL)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
             })
         })
     };

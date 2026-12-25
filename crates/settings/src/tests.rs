@@ -187,17 +187,53 @@ fn input_keys_default_round_trip_and_match_their_chords() {
 #[test]
 fn local_keys_may_be_bare_only_when_they_do_not_type() {
     for key in [
-        "Enter", "Escape", "Tab", "ArrowUp", "PageDown", "F5", "Delete",
+        "Enter",
+        "Escape",
+        "Tab",
+        "ArrowUp",
+        "Insert",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "PrintScreen",
+        "ScrollLock",
+        "Pause",
+        "NumLock",
+        "ContextMenu",
+        "Help",
+        "F1",
+        "F5",
+        "F13",
+        "F24",
+        "Delete",
+        "MediaPlayPause",
+        "AudioVolumeMute",
+        "BrowserBack",
+        "LaunchApp1",
     ] {
         assert!(Hotkey::bare(key).is_safe_local(), "{key}");
     }
-    for key in ["KeyA", "Digit1", "Space", "Backquote", ""] {
+    for key in ["KeyA", "Digit1", "Space", "Backquote", "", "Unidentified"] {
         assert!(!Hotkey::bare(key).is_safe_local(), "{key}");
+        assert!(!Hotkey::shift(key).is_safe_local(), "Shift+{key}");
     }
     assert!(Hotkey::ctrl("KeyA").is_safe_local());
     assert!(!Hotkey::bare("Enter").is_safe_global());
     assert_eq!(Hotkey::ctrl("ArrowUp").label("Win"), "Ctrl+↑");
     assert_eq!(Hotkey::bare("Escape").label("Win"), "Esc");
+    assert_eq!(Hotkey::bare("PrintScreen").label("Win"), "PrtSc");
+    assert_eq!(Hotkey::bare("ScrollLock").label("Win"), "ScrLk");
+    assert_eq!(Hotkey::bare("PageUp").label("Win"), "PgUp");
+    assert_eq!(Hotkey::bare("PageDown").label("Win"), "PgDn");
+    assert_eq!(Hotkey::bare("NumLock").label("Win"), "NumLk");
+    assert_eq!(Hotkey::bare("ContextMenu").label("Win"), "Menu");
+    assert_eq!(Hotkey::bare("NumpadAdd").label("Win"), "NumAdd");
+    assert_eq!(Hotkey::bare("MediaPlayPause").label("Win"), "Play/Pause");
+    assert_eq!(
+        Hotkey::ctrl("NumpadAdd").label_parts("Win"),
+        vec!["Ctrl", "NumAdd"]
+    );
 }
 
 #[test]
@@ -1027,12 +1063,66 @@ fn chords_the_system_or_editor_owns_are_refused() {
         ctrl: true,
         ..alt(key)
     };
-    // Shift alone still types: system-wide it would swallow capitals.
+    // Shift alone still types: system-wide and locally it would interfere with typing.
     assert_eq!(
         Hotkey::shift("KeyA").refusal_global(false),
         Some(Refusal::Types)
     );
+    assert_eq!(
+        InputKey::Hide.refusal(&Hotkey::shift("KeyA")),
+        Some(Refusal::Types)
+    );
+    assert_eq!(
+        Hotkey::bare("Unidentified").refusal_global(false),
+        Some(Refusal::Types)
+    );
+    assert_eq!(
+        InputKey::Hide.refusal(&Hotkey::bare("Unidentified")),
+        Some(Refusal::Types)
+    );
     assert_eq!(Hotkey::shift("F8").refusal_global(false), None);
+    // Function, navigation cluster, media and browser single keys are safe both globally and locally.
+    for key in [
+        "F1",
+        "F12",
+        "F13",
+        "F24",
+        "PrintScreen",
+        "ScrollLock",
+        "Pause",
+        "Insert",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "NumLock",
+        "ContextMenu",
+        "Help",
+        "MediaPlayPause",
+        "MediaStop",
+        "MediaTrackNext",
+        "MediaTrackPrevious",
+        "MediaSelect",
+        "AudioVolumeMute",
+        "AudioVolumeDown",
+        "AudioVolumeUp",
+        "BrowserBack",
+        "BrowserForward",
+        "BrowserRefresh",
+        "BrowserStop",
+        "BrowserSearch",
+        "BrowserFavorites",
+        "BrowserHome",
+        "LaunchMail",
+        "LaunchApp1",
+        "LaunchApp2",
+    ] {
+        let bare = Hotkey::bare(key);
+        assert_eq!(bare.refusal_global(false), None, "global {key}");
+        assert_eq!(InputKey::Hide.refusal(&bare), None, "local {key}");
+        assert_eq!(Hotkey::shift(key).refusal_global(false), None, "global Shift+{key}");
+        assert_eq!(InputKey::Hide.refusal(&Hotkey::shift(key)), None, "local Shift+{key}");
+    }
     for chord in [
         Hotkey::ctrl("KeyC"),
         Hotkey::ctrl("KeyV"),
@@ -1058,7 +1148,6 @@ fn chords_the_system_or_editor_owns_are_refused() {
     // Caret keys and Tab stay the editor's inside the input window.
     for chord in [
         Hotkey::bare("ArrowLeft"),
-        Hotkey::bare("Home"),
         Hotkey::bare("Delete"),
         Hotkey::bare("Tab"),
         Hotkey::shift("Tab"),

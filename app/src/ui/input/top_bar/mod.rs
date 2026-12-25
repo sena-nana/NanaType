@@ -606,6 +606,55 @@ mod tests {
     }
 
     #[test]
+    fn appearance_capsule_shows_appearance_label_instead_of_skin_name() {
+        let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load("nanatype.halo")
+            .unwrap()
+            .skin;
+        let mut settings = Settings::default();
+        settings.general.onboarding_done = true;
+        let ui = Ui::new(Arc::new(settings), skin.clone(), Locale::ZhCn);
+        ui.input.width.set(600.0);
+        let id = DocumentId::new(1).unwrap();
+        let mut document = RuntimeDocument::new(id);
+        document
+            .context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        document
+            .context_mut()
+            .mount_view_root(id, move || title_bar_with(ui, Some(false)))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(document, 600, 36).unwrap();
+        session.flush().unwrap();
+
+        let nodes = session.accessibility_dump();
+        let appearance_btn = nodes
+            .iter()
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.rsplit('/').next() == Some("input-status-appearance"))
+            })
+            .expect("missing input-status-appearance");
+        let world = session.document().context().world();
+        let texts: Vec<&str> = world
+            .document_order(id)
+            .into_iter()
+            .filter_map(|node| {
+                let text = world.text(node).filter(|t| !t.is_empty())?;
+                let b = world.presentation_input_bounds(node)?;
+                (b.width > 0.0
+                    && b.x >= appearance_btn.bounds.x - 0.5
+                    && b.x + b.width <= appearance_btn.bounds.x + appearance_btn.bounds.width + 0.5)
+                    .then_some(text)
+            })
+            .collect();
+        assert_eq!(texts, vec![ui.now_t("wb-appearance").as_str()]);
+        assert_ne!(texts[0], skin.display_name(Locale::ZhCn.tag()));
+    }
+
+    #[test]
     fn card_head_settings_is_a_filled_text_button() {
         let id = DocumentId::new(1).unwrap();
         let mut document = RuntimeDocument::new(id);

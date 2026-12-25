@@ -55,23 +55,14 @@ fn popup_status_capsule(
 
 fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let active = computed(move || popup::is_panel_active(ui, InputPopupPanel::Appearance));
-    let initial_skin = active_skin_name(ui);
-    let initial_accessible = format!("{} · {initial_skin}", ui.now_t("wb-appearance"));
-    let mut label_style = Type::Micro.style();
-    Arc::make_mut(&mut label_style.layout).max_width = Some(LengthSpec::Px(SKIN_LABEL_MAX_W));
+    let label = ui.now_t("wb-appearance");
+    let initial_accessible = format!("{label} · {}", active_skin_name(ui));
     let text = Some(
         widget(
-            Text::new(initial_skin)
+            Text::new(label)
                 .decorative()
-                .style(label_style)
-                .truncating(),
+                .style(Type::Micro.style()),
         )
-        .bind(move |t: &mut Text| {
-            let next = active_skin_name(ui);
-            if t.value != next {
-                t.value = next;
-            }
-        })
         .into_any(),
     );
     let capsule = status_capsule_bound(

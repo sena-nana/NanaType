@@ -266,10 +266,12 @@ mod win {
             "Space" => 0x20,
             "Tab" => 0x09,
             "Escape" => 0x1B,
-            "Enter" => 0x0D,
+            "Enter" | "NumpadEnter" => 0x0D,
             "Backspace" => 0x08,
+            "CapsLock" => 0x14,
             "Insert" => 0x2D,
             "Delete" => 0x2E,
+            "Help" => 0x2F,
             "Home" => 0x24,
             "End" => 0x23,
             "PageUp" => 0x21,
@@ -278,8 +280,35 @@ mod win {
             "ArrowUp" => 0x26,
             "ArrowRight" => 0x27,
             "ArrowDown" => 0x28,
+            "PrintScreen" => 0x2C,
             "Pause" => 0x13,
+            "ContextMenu" => 0x5D,
+            "NumpadMultiply" => 0x6A,
+            "NumpadAdd" => 0x6B,
+            "NumpadComma" => 0x6C,
+            "NumpadSubtract" => 0x6D,
+            "NumpadDecimal" => 0x6E,
+            "NumpadDivide" => 0x6F,
+            "NumLock" => 0x90,
             "ScrollLock" => 0x91,
+            "BrowserBack" => 0xA6,
+            "BrowserForward" => 0xA7,
+            "BrowserRefresh" => 0xA8,
+            "BrowserStop" => 0xA9,
+            "BrowserSearch" => 0xAA,
+            "BrowserFavorites" => 0xAB,
+            "BrowserHome" => 0xAC,
+            "AudioVolumeMute" => 0xAD,
+            "AudioVolumeDown" => 0xAE,
+            "AudioVolumeUp" => 0xAF,
+            "MediaTrackNext" => 0xB0,
+            "MediaTrackPrevious" => 0xB1,
+            "MediaStop" => 0xB2,
+            "MediaPlayPause" => 0xB3,
+            "LaunchMail" => 0xB4,
+            "MediaSelect" => 0xB5,
+            "LaunchApp1" => 0xB6,
+            "LaunchApp2" => 0xB7,
             "Minus" => 0xBD,
             "Equal" => 0xBB,
             "Comma" => 0xBC,
@@ -291,6 +320,7 @@ mod win {
             "BracketRight" => 0xDD,
             "Backslash" => 0xDC,
             "Backquote" => 0xC0,
+            "IntlBackslash" => 0xE2,
             _ => return None,
         })
     }
@@ -568,6 +598,69 @@ mod win {
             let quick = AtomicIsize::new(22);
 
             assert_eq!(target_window(GlobalAction::Summon, &input, &quick), (11, 1));
+        }
+
+        #[test]
+        fn virtual_key_maps_function_navigation_media_and_numpad_keys() {
+            use super::virtual_key;
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                VK_ADD, VK_APPS, VK_BROWSER_BACK, VK_BROWSER_FAVORITES, VK_BROWSER_FORWARD,
+                VK_BROWSER_HOME, VK_BROWSER_REFRESH, VK_BROWSER_SEARCH, VK_BROWSER_STOP,
+                VK_CAPITAL, VK_DECIMAL, VK_DIVIDE, VK_END, VK_F1, VK_F13, VK_F24, VK_HELP,
+                VK_HOME, VK_INSERT, VK_LAUNCH_APP1, VK_LAUNCH_APP2, VK_LAUNCH_MAIL,
+                VK_LAUNCH_MEDIA_SELECT, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+                VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_OEM_102,
+                VK_PAUSE, VK_PRIOR, VK_RETURN, VK_SCROLL, VK_SEPARATOR, VK_SNAPSHOT, VK_SUBTRACT,
+                VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+            };
+
+            let cases = [
+                ("F1", VK_F1.0),
+                ("F13", VK_F13.0),
+                ("F24", VK_F24.0),
+                ("PrintScreen", VK_SNAPSHOT.0),
+                ("ScrollLock", VK_SCROLL.0),
+                ("Pause", VK_PAUSE.0),
+                ("Insert", VK_INSERT.0),
+                ("Home", VK_HOME.0),
+                ("End", VK_END.0),
+                ("PageUp", VK_PRIOR.0),
+                ("PageDown", VK_NEXT.0),
+                ("NumLock", VK_NUMLOCK.0),
+                ("CapsLock", VK_CAPITAL.0),
+                ("ContextMenu", VK_APPS.0),
+                ("Help", VK_HELP.0),
+                ("NumpadEnter", VK_RETURN.0),
+                ("NumpadAdd", VK_ADD.0),
+                ("NumpadSubtract", VK_SUBTRACT.0),
+                ("NumpadMultiply", VK_MULTIPLY.0),
+                ("NumpadDivide", VK_DIVIDE.0),
+                ("NumpadDecimal", VK_DECIMAL.0),
+                ("NumpadComma", VK_SEPARATOR.0),
+                ("IntlBackslash", VK_OEM_102.0),
+                ("BrowserBack", VK_BROWSER_BACK.0),
+                ("BrowserForward", VK_BROWSER_FORWARD.0),
+                ("BrowserRefresh", VK_BROWSER_REFRESH.0),
+                ("BrowserStop", VK_BROWSER_STOP.0),
+                ("BrowserSearch", VK_BROWSER_SEARCH.0),
+                ("BrowserFavorites", VK_BROWSER_FAVORITES.0),
+                ("BrowserHome", VK_BROWSER_HOME.0),
+                ("AudioVolumeMute", VK_VOLUME_MUTE.0),
+                ("AudioVolumeDown", VK_VOLUME_DOWN.0),
+                ("AudioVolumeUp", VK_VOLUME_UP.0),
+                ("MediaTrackNext", VK_MEDIA_NEXT_TRACK.0),
+                ("MediaTrackPrevious", VK_MEDIA_PREV_TRACK.0),
+                ("MediaStop", VK_MEDIA_STOP.0),
+                ("MediaPlayPause", VK_MEDIA_PLAY_PAUSE.0),
+                ("LaunchMail", VK_LAUNCH_MAIL.0),
+                ("MediaSelect", VK_LAUNCH_MEDIA_SELECT.0),
+                ("LaunchApp1", VK_LAUNCH_APP1.0),
+                ("LaunchApp2", VK_LAUNCH_APP2.0),
+            ];
+            for (code, vk) in cases {
+                assert_eq!(virtual_key(code), Some(u32::from(vk)), "{code}");
+            }
+            assert_eq!(virtual_key("Unidentified"), None);
         }
     }
 }
