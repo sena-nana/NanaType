@@ -65,7 +65,9 @@ definePresets({
     v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')"
     class="card"
   >
-    <NanaCard variant="banner" class="banner" />
+    <Col class="back" justify="center">
+      <NanaCard variant="banner" class="banner" />
+    </Col>
     <Row class="stack" gap="16" align="center" justify="start">
       <Col v-if="param.show_avatar && chat.latest.has_avatar" class="seat" align="center" justify="center">
         <NanaCard variant="halo" class="halo" />
@@ -116,11 +118,15 @@ definePresets({
 .face {
   flex-shrink: 0;
 }
-.banner {
+.back {
   position: absolute;
-  top: 5px;
+  top: 0px;
   left: -8px;
   right: -26px;
+  bottom: 0px;
+}
+.banner {
+  width: fill;
   height: 76px;
   padding: 0px;
 }

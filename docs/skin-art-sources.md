@@ -50,3 +50,11 @@ python scripts/assets/package-artwork-sample.py
 ```
 
 依赖固定在 `scripts/assets/package.json` 与 `scripts/assets/requirements.txt`；Python 只需标准库。重新编译后烘焙图和纹理才会进入资源。果肉细节使用固定种子，重复生成不依赖当前时间。
+
+## 总览图
+
+`skins-preview.png` 和 `skins-widgets-preview.webp` 由应用实际渲染后拼成。改了内置皮肤的外观后重新生成（macOS，需要 ImageMagick）：
+
+```bash
+scripts/assets/skins-overview.sh
+```

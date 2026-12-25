@@ -1258,7 +1258,7 @@ fn with_song_scene(
 ) -> (nanatype_settings::Settings, crate::windows::OverlayId) {
     let mut settings = settings.clone();
     let scene = song_scene(&settings);
-    let id = crate::windows::OverlayId::Custom(scene.id.clone().into());
+    let id = crate::windows::OverlayId::Custom(scene.id.clone());
     settings.overlays.custom = vec![scene];
     (settings, id)
 }

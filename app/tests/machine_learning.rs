@@ -5,14 +5,19 @@ use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, effects::sweep, text_effects::scramble as text_scramble};
 use nanatype_core::Cmd;
 use nanatype_settings::Settings;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use common::frame;
 
 const CAPTURES: &str = "NANATYPE_ML_CAPTURES";
 
+/// The shader cache is shared by the process and keeps the last four devices:
+/// a test that opens many windows would drop the plate another one compares.
+static CACHE_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn scramble_renders_locks_and_retires_without_relayout() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../target/machine-learning-fixtures");
     std::fs::create_dir_all(&fixtures).unwrap();
@@ -194,6 +199,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
 
 #[test]
 fn preview_is_finite_and_static_surfaces_do_not_scramble() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let skin = common::skin("nanatype.machine_learning");
     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
     ui.settings_ui
@@ -243,6 +249,7 @@ fn preview_is_finite_and_static_surfaces_do_not_scramble() {
 
 #[test]
 fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let skin = common::skin("nanatype.machine_learning");
     assert_eq!(
         skin.history.bubble.shape.contour,
@@ -374,6 +381,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
 
 #[test]
 fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let loaded = common::registry()
         .load("nanatype.machine_learning")
         .unwrap();

@@ -48,7 +48,9 @@ defineParams({
 
 <template>
   <NanaFrame class="card">
-    <NanaCard v-if="!param.show_seconds" variant="mlp" class="mlp" />
+    <Col v-if="!param.show_seconds" class="back" justify="center">
+      <NanaCard variant="mlp" class="mlp" />
+    </Col>
     <Col class="stack" gap="4" align="start" justify="center">
       <Text v-if="!param.show_seconds" role="heading" :size="param.time_size" max-lines="1">{{ clock.time }}</Text>
       <Text v-else role="heading" :size="param.time_size" max-lines="1">{{ clock.time_seconds }}</Text>
@@ -70,10 +72,14 @@ defineParams({
   width: fill;
   height: fill;
 }
-.mlp {
+.back {
   position: absolute;
-  top: -7px;
+  top: -20px;
   right: -44px;
+  bottom: -20px;
+  width: 144px;
+}
+.mlp {
   width: 144px;
   height: 124px;
 }

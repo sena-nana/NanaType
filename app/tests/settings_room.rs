@@ -314,7 +314,8 @@ fn single_line_settings_rows_keep_uniform_pitch() {
     }
     let win_nodes = settings_session.accessibility_dump();
     // The Display's window rows keep one compact pitch.
-    for target_names in [vec![ui.now_t("windows-lock"), ui.now_t("windows-on-top")]] {
+    {
+        let target_names = [ui.now_t("windows-lock"), ui.now_t("windows-on-top")];
         let mut win_controls: Vec<(f32, f32)> = target_names
             .iter()
             .map(|name| {
