@@ -6,19 +6,14 @@
   --surface-subtle: #434044;
   --border: color-mix(in srgb, var(--accent) 37.6%, transparent);
   --text: #fff8ea;
-  --text-muted: #c4b8a5;
+  --text-muted: #f1e4cc;
   --text-on-accent: #0f1014;
 }
 
 nana-frame[part="surface"] {
-  background-color: #29262bf2;
-  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  background-color: #00000000;
   border-width: 0px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 8px 0px #00000052;
-  -nt-shader: effect("leaf") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
+  border-radius: 0px;
   padding: 14px 18px;
 }
 
@@ -36,14 +31,9 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: #29262bf2;
-  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  background-color: #00000000;
   border-width: 0px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 8px 0px #00000052;
-  -nt-shader: effect("leaf") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
+  border-radius: 0px;
   padding: 14px 18px;
 }
 
@@ -110,9 +100,9 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #4d484f;
+  background-color: #00000000;
   border-radius: 0px;
-  -nt-shader: effect("verse") overlay;
+  -nt-shader: effect("motes") overlay;
 }
 
 nana-divider[part="surface"] {
@@ -181,14 +171,9 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: #29262bf2;
-  background-image: linear-gradient(180deg, #312d33f2 0%, #242126f2 100%);
+  background-color: #00000000;
   border-width: 0px;
-  border-radius: 2px;
-  box-shadow: 0px 2px 8px 0px #00000052;
-  -nt-shader: effect("leaf") fill;
-  -nt-decor: decor(layer(below), anchor(top-left), inset(4px 0px 4px 0px), radius(0px), border(#d8ba7ccc 0px solid), border-widths(1.2px 0px 1.2px 0px));
-  -nt-decor: decor(layer(below), anchor(top-left), inset(7px 0px 7px 0px), radius(0px), border(#d8ba7c66 0px solid), border-widths(0.6px 0px 0.6px 0px));
+  border-radius: 0px;
 }
 
 /* The frame carries the tone; this is only the hairline beside the avatar. */
@@ -249,8 +234,8 @@ nana-canvas[part="surface"] {
 }
 
 nana-progress[part="fill"] {
-  background-color: var(--accent);
-  background-image: linear-gradient(90deg, #c08f48 0%, #eccb90 100%);
+  background-color: #00000000;
+  background-image: none;
   border-radius: 0px;
 }
 
@@ -455,4 +440,25 @@ nana-history[data-event="super_chat"][part="bubble"] {
   border-width: 1px 0px;
   border-radius: 0px;
   padding: 8px 16px;
+}
+
+/* Widgets are words and light on the stream itself: no plate behind them. */
+nana-progress[data-variant="verse"][part="surface"] {
+  -nt-shader: effect("verse") overlay;
+  -nt-shader: effect("verse_dust") overlay;
+}
+
+nana-progress[data-variant="vow"][part="surface"] {
+  -nt-shader: effect("vow") overlay;
+  -nt-shader: effect("vow_dust") overlay;
+}
+
+nana-progress[data-variant="fourteen"][part="surface"] {
+  -nt-shader: effect("fourteen") overlay;
+}
+
+nana-card[data-variant="halo"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("halo") overlay;
 }

@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 2
 
 schema = 6
 id = "nanatype.sonnet"
-version = "1.0.0"
+version = "1.1.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "ソネット"
 zh-CN = "十四行诗"
 
 [description]
-en-US = "Transparent poetry, calligraphy and golden sparks; letters gather light and dissolve together"
-ja-JP = "透明な詩句とカリグラフィー。文字に金の光が灯り、詩全体が光の粒へほどける"
-zh-CN = "透明诗句、手写花体与暖金星火，逐字凝光、整段化为光尘"
+en-US = "Transparent poetry, calligraphy and golden sparks; letters gather light and dissolve together; widgets are written in the same light"
+ja-JP = "透明な詩句とカリグラフィー。文字に金の光が灯り、詩全体が光の粒へほどける。コンポーネントの文字も同じ光で集散"
+zh-CN = "透明诗句、手写花体与暖金星火，逐字凝光、整段化为光尘；组件文字同样聚散"

@@ -764,6 +764,7 @@ mod tests {
                     align: None,
                     max_lines: None,
                     ellipsis: false,
+                    light: false,
                 },
             },
             ..nanatype_template::TemplateSpec::default()

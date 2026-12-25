@@ -370,3 +370,88 @@ nana-history[data-event="member"][part="name-text"],
 nana-history[data-event="member"][part="event-icon"] {
   color: #e6c98a;
 }
+
+nana-avatar[part="surface"] {
+  background-color: #2a2a2f;
+  border-color: #ffffff99;
+  border-width: 1px;
+  border-radius: 999px;
+}
+
+nana-card[part="surface"] {
+  background-color: #1b1b21;
+  border-width: 0px;
+  border-radius: 0px;
+}
+
+nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("spark") overlay;
+}
+
+nana-progress[part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+}
+
+/* Widgets come out of the picture and go back into it: black, one wire, no box. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: none;
+}
+
+nana-card[data-variant="band"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("band") overlay;
+}
+
+nana-card[data-variant="band_low"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("band_low") overlay;
+}
+
+nana-card[data-variant="band_hard"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("band_hard") overlay;
+}
+
+nana-card[data-variant="band_wide"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-shader: effect("band_wide") overlay;
+}
+
+nana-progress[data-variant="leader"][part="surface"] {
+  -nt-shader: effect("leader") overlay;
+}
+
+/* The cover melts into the black beside it. */
+nana-card[data-variant="melt"][part="surface"] {
+  background-color: #00000000;
+  background-image: linear-gradient(90deg, #08080b00 30%, #08080b8c 66%, #08080bff 98%);
+  border-width: 0px;
+  border-radius: 0px;
+}

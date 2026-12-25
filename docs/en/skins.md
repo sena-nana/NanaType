@@ -75,19 +75,19 @@ A very short history window folds away its title and tightens vertical padding t
 
 | id | Name | Tags | Highlights |
 |---|---|---|---|
-| `nanatype.machine_learning` | Machine Learning | minimal, game | Graphite ground, cool white text and a faint violet node network; characters compute rapidly before locking in, and whole lines dissolve as random glyph noise |
-| `nanatype.crayon` | Crayon | cute, elegant | Off-white drawing paper, soft crayon colors and little flower doodles, dark colored-pencil text; static GPU material |
+| `nanatype.machine_learning` | Machine Learning | minimal, game | Graphite ground, cool white text and a faint violet node network; characters compute rapidly before locking in, and whole lines dissolve as random glyph noise; widgets are figures from a training run: a network lighting up layer by layer beside the clock, a countdown descending its contour lines |
+| `nanatype.crayon` | Crayon | cute, elegant | Off-white drawing paper, soft crayon colors and little flower doodles, dark colored-pencil text; static GPU material; widgets carry crayon drawings cut out and stuck on, and the countdown is a rainbow being rubbed out |
 | `nanatype.halo` | Halo | classic, minimal | The default. A frosted white capsule with two sky-blue ones glowing through it from behind; the countdown is a capsule running empty |
-| `nanatype.sonnet` | Sonnet | elegant, minimal | Transparent verse subtitles in WenKai for Chinese and a script face for Latin; each glyph glints gold with spark filaments, and the whole line turns to light dust together |
+| `nanatype.sonnet` | Sonnet | elegant, minimal | Transparent verse subtitles in WenKai for Chinese and a script face for Latin; each glyph glints gold with spark filaments, and the whole line turns to light dust together; widgets have no panel, their digits and gifts gather out of light and scatter the same way, and the countdown is a poem written line by line |
 | `nanatype.love_letter` | Love Letter | cute, elegant | Ivory deckle-edged stationery with ruled lines and chain marks, a burgundy wax seal and a script "From" signature; WenKai strokes are written in stroke order, staggered, and the line melts away together; see the [Love Letter notes](../love-letter.md) |
 | `nanatype.night` | Night | classic | A neon tube sign: aubergine-black ground, magenta tubes and clips, the name a lit-up stretch of tubing; the tubes flicker twice on a new line |
 | `nanatype.parchment` | Parchment | classic, elegant | Vellum, a double pressed rule, acanthus scrolls in the corners, a leather name tab with an inlaid gold line, serif type; widgets are cut from the same sheet with nothing added |
-| `nanatype.adv` | ADV Classic | game | A 1280-wide cinema letterbox: transparent at the top fading to deep black, a thin white rule, the name in white serif with a short underline |
+| `nanatype.adv` | ADV Classic | game | A 1280-wide cinema letterbox: transparent at the top fading to deep black, a thin white rule, the name in white serif with a short underline; widgets fade in from the picture to black, and the countdown is a film leader |
 | `nanatype.rpg` | RPG Window | game, retro | A royal-blue enamel window with a triple bevel, a separate little nameplate window and pixel type; a crystal bounces while waiting; the countdown is a large crystal going dark from the top |
 | `nanatype.vanilla` | Vanilla | streaming, minimal | Swiss editorial layout: warm white square-cornered paper, a dark vanilla-pod rule and a column-style name |
 | `nanatype.bubble` | Bubble | streaming, cute | Candy sticker: pale pink ground, a thick deep-plum outline, an offset pink shadow, a candy capsule nameplate and a bouncy heart; the widgets are a chat, and the countdown fills with incoming messages |
 | `nanatype.subtitle` | Subtitle | streaming, minimal | Frameless, centered white text with a heavy outline; the name is gold outlined text with no plate |
-| `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge |
+| `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge; the countdown is the on-air ring round an avatar, gifts are combo banners and the goal is a player’s seek bar |
 | `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box; the widgets are slanted panels with sound words breaking out |
 | `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor; the widgets are programs with a window behind, and the countdown frees memory cell by cell |
 | `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type; the clock shows falling blocks and the countdown a trail of blocks that gets shorter |
@@ -106,7 +106,7 @@ A very short history window folds away its title and tightens vertical padding t
 
 ![Built-in skins](../skins-preview.png)
 
-Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment, Citrus Soda, Bubble, Comic, RPG Window, Terminal and Pocket Pixel bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV only covers a few widgets such as the clock, captions and lyrics.
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment, Citrus Soda, Bubble, Comic, RPG Window, Terminal, Pocket Pixel, ADV Classic, Live Chat, Crayon, Sonnet and Machine Learning bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV has no song queue, Super Chat board, supporter list or to-do list.
 
 ![Widgets of the built-in skins](../skins-widgets-preview.webp)
 
@@ -1002,6 +1002,8 @@ radius = 12.0   # 1–32 logical pixels
 ```
 
 `light` is an optional, bounded glyph-light layer used together with the existing per-character entrance / whole-line exit materials. The mask only changes coverage; the glow, short filaments and light dust are drawn by a separate GPU layer. Glyph geometry and blur masks are cached per text layout, and animation frames only update time; skins without this configuration keep the existing rendering path.
+
+Widget text can use the same light: give a template’s `<Text>` the `light` attribute, and when its content changes only the changed characters scatter into dust and the new ones gather; when `v-if` brings the node in or takes it away, all of it does. It takes the color and radius set here and needs no other configuration.
 
 ## Schema 6: Universal Design System, surface inheritance & Skin Kit v1
 

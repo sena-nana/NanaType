@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 1
 
 schema = 6
 id = "nanatype.machine_learning"
-version = "1.0.0"
+version = "1.1.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "機械学習"
 zh-CN = "机器学习"
 
 [description]
-en-US = "Graphite with a lavender node network: characters scramble, lock in, and vanish in random order"
-ja-JP = "黒鉛色に薄紫のノード網。文字が高速に変換・収束し、ランダムに消える"
-zh-CN = "石墨底与淡紫节点网络，字符快速演算并锁定，整段乱码随机消隐"
+en-US = "Graphite with a lavender node network: characters scramble, lock in, and vanish in random order; widgets are figures from a training run"
+ja-JP = "黒鉛色に薄紫のノード網。文字が高速に変換・収束し、ランダムに消える。コンポーネントは学習中の図"
+zh-CN = "石墨底与淡紫节点网络，字符快速演算并锁定，整段乱码随机消隐；组件是训练中的图"

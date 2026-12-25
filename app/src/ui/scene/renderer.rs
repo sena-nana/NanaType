@@ -59,6 +59,9 @@ use super::style_runtime::{
 };
 use crate::domain::live::{ChatSceneItem, ChatSceneState};
 
+#[path = "light_text.rs"]
+mod light_text;
+
 #[derive(Clone)]
 pub struct SceneInput {
     pub stage: Stage,
@@ -1186,6 +1189,9 @@ pub(crate) fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
             *slot = Some(LengthSpec::Px(v));
         }
     }
+    if nl.position == PositionMode::Relative {
+        l.position = PositionSpec::Relative;
+    }
     if nl.position == PositionMode::Absolute {
         l.position = PositionSpec::Absolute;
         if !nl.inset.is_unset() {
@@ -2076,10 +2082,14 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         align,
         max_lines,
         ellipsis,
+        light,
     } = &node.kind
     else {
         unreachable!()
     };
+    if *light && let Some(view) = light_text::render(node, ctx) {
+        return view;
+    }
     let nl = layout.clone();
     let inherit = color.is_none()
         && matches!(
@@ -3565,6 +3575,7 @@ mod tests {
                                         align: None,
                                         max_lines: None,
                                         ellipsis: false,
+                                        light: false,
                                     },
                                 },
                                 TemplateNode {
@@ -3590,6 +3601,7 @@ mod tests {
                                                 align: None,
                                                 max_lines: None,
                                                 ellipsis: false,
+                                                light: false,
                                             },
                                         }),
                                     },
@@ -3777,6 +3789,7 @@ mod tests {
                                 align: None,
                                 max_lines: None,
                                 ellipsis: false,
+                                light: false,
                             },
                         },
                         TemplateNode {
@@ -4004,6 +4017,7 @@ mod tests {
                                         align: None,
                                         max_lines: None,
                                         ellipsis: false,
+                                        light: false,
                                     },
                                 }),
                             },
@@ -4022,6 +4036,7 @@ mod tests {
                                 align: None,
                                 max_lines: None,
                                 ellipsis: false,
+                                light: false,
                             },
                         },
                     ],
@@ -4172,6 +4187,7 @@ mod tests {
                                 align: None,
                                 max_lines: None,
                                 ellipsis: false,
+                                light: false,
                             },
                         },
                         TemplateNode {
@@ -4186,6 +4202,7 @@ mod tests {
                                 align: None,
                                 max_lines: None,
                                 ellipsis: false,
+                                light: false,
                             },
                         },
                     ],

@@ -257,3 +257,155 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
         "scroll only changes the sampled viewport"
     );
 }
+
+/// One of the skin's own widgets on a stage of its own.
+fn widget(
+    template: &str,
+    reduced: bool,
+) -> (Ui, nana_ui_devtools::agent::RuntimeAgentSession, u64) {
+    use nana_ui::runtime::view::signal;
+    use nanatype::ui::scene::{SceneInput, render_scene};
+    let base = 100_000;
+    let skin = common::skin("nanatype.sonnet");
+    let family = |f: &nanatype_skin::FontSpec| {
+        let font = nanatype_skin::builtin_font(f.file.as_deref()?)?;
+        std::mem::forget(nanatype::skin_fonts::register_with_nana_ui(font));
+        nanatype_skin::font_family(font)
+    };
+    let f = &skin.fonts;
+    f.latin.as_ref().and_then(family);
+    let families = [&f.body, &f.name, &f.accent].map(family);
+    let skin = Arc::new(nanatype::skin_theme::prepare(
+        &skin,
+        &Default::default(),
+        &families,
+        "zh-CN",
+    ));
+    let spec = nanatype_skin::resolve_template(template, &skin, None)
+        .unwrap()
+        .spec;
+    let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
+    ui.chrome.reduced_motion.set(reduced);
+    ui.scene
+        .clock_scene
+        .update(|c| c.unix_ms = MINUTE * 29_000_000);
+    let (w, h) = (460, 200);
+    let input = SceneInput {
+        stage: *ui,
+        skin: skin.clone(),
+        template: Arc::new(spec.clone()),
+        params: Arc::new(
+            spec.params
+                .iter()
+                .filter_map(|(k, p)| Some((k.clone(), p.default.clone()?)))
+                .collect(),
+        ),
+        urls: Default::default(),
+        media: ui.scene.media_scene,
+        lyrics: ui.scene.lyrics_scene,
+        display: ui.display.display,
+        history: ui.history.rows,
+        size: signal([w as f32, h as f32]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: dialogue::Source::Display,
+        script_package: None,
+        force_universal: false,
+    };
+    let mut session = common::session().mount_at(base, w, h, move || render_scene(input));
+    session.set_gpu_renderers(sweep::renderers());
+    session.set_clear(Some([0.; 4]));
+    (ui, session, base)
+}
+
+const MINUTE: u64 = 60_000;
+
+#[test]
+fn a_clock_scatters_and_gathers_only_the_digits_that_change() {
+    for reduced in [false, true] {
+        let (ui, mut session, base) = widget("nanatype.clock", reduced);
+        let mut shot = |t: u64, name: &str| {
+            frame(
+                &mut session,
+                ui,
+                base + t,
+                t,
+                &format!("clock-{reduced}-{name}"),
+                CAPTURES,
+            )
+        };
+        shot(0, "0000");
+        let before = shot(40, "0040");
+        assert!(
+            !text_light::component_animating(*ui, base + 40),
+            "opens at rest"
+        );
+        ui.scene.clock_scene.update(|c| c.unix_ms += MINUTE);
+        let mut mid = Vec::new();
+        for t in (1000..=2000).step_by(50) {
+            let pixels = shot(t, &format!("{t:04}"));
+            if t == 1000 {
+                assert_eq!(text_light::component_animating(*ui, base + t), !reduced);
+            }
+            if t == 1200 {
+                mid = pixels;
+            }
+        }
+        let after = shot(2400, "2400");
+        assert!(
+            !text_light::component_animating(*ui, base + 2400),
+            "never settled"
+        );
+        assert!(
+            !text_light::animating(*ui, base + 1200),
+            "not the line's light"
+        );
+        assert_ne!(before, after, "the minute did not change");
+        if reduced {
+            assert_eq!(mid, after, "reduced motion changes at once");
+        } else {
+            assert_ne!(mid, after, "the digit did not gather");
+            assert_ne!(mid, before, "the digit did not scatter");
+        }
+    }
+}
+
+#[test]
+fn a_gift_gathers_on_arrival_and_scatters_when_its_time_is_up() {
+    use nanatype::domain::live::{ChatItemKind, ChatSceneItem, ChatSceneState};
+    let (ui, mut session, base) = widget("nanatype.gift_alert", false);
+    let mut shot = |t: u64| {
+        frame(
+            &mut session,
+            ui,
+            base + t,
+            t,
+            &format!("gift-{t:04}"),
+            CAPTURES,
+        )
+    };
+    let empty = shot(0);
+    let gift = |at_ms| {
+        Arc::new(ChatSceneState {
+            last_supporter: Some(ChatSceneItem {
+                kind: ChatItemKind::Gift,
+                user: "月见".into(),
+                text: "小心心 ×10".into(),
+                amount: "¥52".into(),
+                at_ms,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    };
+    ui.scene.chat_scene.set(gift(MINUTE * 29_000_000));
+    let frames: Vec<_> = (500..=2000).step_by(60).map(&mut shot).collect();
+    assert_ne!(frames[2], *frames.last().unwrap(), "did not gather");
+    let shown = shot(2500);
+    assert_ne!(shown, empty);
+    ui.scene.chat_scene.set(gift(1));
+    let leaving: Vec<_> = (3000..=4000).step_by(60).map(&mut shot).collect();
+    assert_ne!(leaving[3], shown, "did not scatter");
+    assert_ne!(leaving[3], empty, "went without scattering");
+    assert_eq!(shot(4500), empty, "something stayed behind");
+}

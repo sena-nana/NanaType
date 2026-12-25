@@ -688,7 +688,8 @@ fn apply_lowered_property(
         }
         "position" => {
             rule.position = Some(match layout.position {
-                PositionSpec::Static | PositionSpec::Relative => PositionMode::Flow,
+                PositionSpec::Static => PositionMode::Flow,
+                PositionSpec::Relative => PositionMode::Relative,
                 PositionSpec::Absolute => PositionMode::Absolute,
                 _ => return Err(invalid("expected `relative`, `static`, or `absolute`")),
             });

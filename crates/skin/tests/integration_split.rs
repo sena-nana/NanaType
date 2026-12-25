@@ -886,7 +886,11 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
     assert!(
         check_skin_template_compat(&adv, &builtins[TEMPLATE_DIALOGUE].used_components).compatible
     );
-    assert!(!check_skin_template_compat(&adv, &builtins[TEMPLATE_VOTE].used_components).compatible);
+    assert!(check_skin_template_compat(&adv, &builtins[TEMPLATE_VOTE].used_components).compatible);
+    assert!(
+        !check_skin_template_compat(&adv, &builtins["nanatype.song_queue"].used_components)
+            .compatible
+    );
 
     let livechat = registry.load("nanatype.livechat").unwrap().skin;
     assert!(

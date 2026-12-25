@@ -529,3 +529,111 @@ nana-history[data-event="member"][part="event-icon"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(motif(blossom), anchor(top), offset(0px -8px), color(#e59a86), radius(0px));
 }
+
+/* Drawn, cut out and stuck on the page. */
+nana-card[data-variant="sunny"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/sunny.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="clouds"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/clouds.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="crown"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/crown.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="ring"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/ring.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-badge[data-variant="gold"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("gold") fill;
+}
+
+nana-card[data-variant="frame"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/frame.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="notes"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/notes.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="flowers"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+  -nt-decor: decor(image("props/flowers.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-progress[data-variant="bow"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("bow") overlay;
+}
+
+nana-progress[data-variant="bow"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+nana-progress[data-variant="scribble"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("scribble") overlay;
+}
+
+nana-progress[data-variant="scribble"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+nana-progress[data-variant="stroke"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("stroke") overlay;
+}
+
+nana-progress[data-variant="stroke"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}

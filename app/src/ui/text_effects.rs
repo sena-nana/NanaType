@@ -37,6 +37,9 @@ const RENDERER: &str = "nanatype.text-effect";
 const HIDDEN: u32 = 0xff_ffff;
 const ATLAS_CELL: [u32; 2] = [40, 64];
 const ATLAS_COLUMNS: u32 = 16;
+/// Light masks kept at once: a window of components lights a dozen short texts
+/// together, old and new. Their total size has its own limit.
+const MASKS: usize = 48;
 
 static LIVE: LazyLock<Registry<TextEffect>> = LazyLock::new(Default::default);
 static OFF_THREAD: AtomicBool = AtomicBool::new(false);
@@ -259,6 +262,8 @@ struct TextEffect {
     ui: Stage,
     text: NodeRef,
     preview: bool,
+    /// Attached to a template's text rather than to a dialogue line.
+    component: bool,
     light: Option<LightState>,
     scramble: Option<ScrambleState>,
 }
@@ -336,13 +341,18 @@ impl TextEffect {
                     } else {
                         None
                     };
-                    if let Some((font, base_scale)) = entry {
+                    let at = light.time(g.glyph.cluster as usize);
+                    // What a component's old and new text share does not scatter.
+                    let stays = self.component && light.exit.is_some() && at == HIDDEN;
+                    if let Some((font, base_scale)) = entry
+                        && !stays
+                    {
                         let scale = g.run.font_size_px * base_scale;
                         light_placed.push(Placed {
                             font,
                             glyph: g.glyph.glyph_id as u16,
                             transform: g.transform(scale),
-                            at: light.time(g.glyph.cluster as usize),
+                            at,
                         });
                     }
                 }
@@ -857,8 +867,8 @@ impl Default for LightCache {
         Self {
             generations: DeviceGenerations::default(),
             pipelines: LruMap::new(16),
-            masks: LruMap::new(16),
-            pending_masks: LruMap::new(16),
+            masks: LruMap::new(MASKS),
+            pending_masks: LruMap::new(MASKS),
         }
     }
 }
@@ -1011,7 +1021,7 @@ impl LightCache {
         }
         self.masks.retain(|_, p| p.effect.strong_count() > 0);
         let needed_bytes = rasterized.data.len() + rasterized.glow_data.len();
-        while self.masks.len() >= 16
+        while self.masks.len() >= MASKS
             || self.masks.values().map(|p| p.bytes).sum::<usize>() + needed_bytes > 64 * 1024 * 1024
         {
             if self.masks.evict_oldest().is_none() {
@@ -1520,6 +1530,7 @@ fn mount_effect(
         ui,
         text: node,
         preview,
+        component: false,
         light,
         scramble,
     });
@@ -1555,11 +1566,47 @@ pub mod light {
             preview,
             |e| (e.preview, e.ui),
             |e, now| {
-                e.light
-                    .as_ref()
-                    .is_some_and(|l| l.active(e.ui, e.preview, now))
+                !e.component
+                    && e.light
+                        .as_ref()
+                        .is_some_and(|l| l.active(e.ui, e.preview, now))
             },
         )
+    }
+
+    /// The light of a template's own text `node`: a layer to mount beside it
+    /// in a relatively positioned box.
+    pub fn component_layer(
+        ui: Stage,
+        node: NodeRef,
+        spec: TextLightSpec,
+        schedule: TextSchedule<'_>,
+        entrance_ms: u16,
+    ) -> AnyView {
+        let pad = spec.radius * 2.;
+        let id = LIVE.next_id();
+        let effect = Arc::new(TextEffect {
+            id,
+            ui,
+            text: node,
+            preview: false,
+            component: true,
+            light: Some(LightState::new(spec, &schedule, entrance_ms)),
+            scramble: None,
+        });
+        LIVE.insert(id, &effect);
+        text_overlay_layer(effect, pad)
+    }
+
+    /// Whether any template text of this stage is still gathering or scattering.
+    pub fn component_animating(ui: Stage, now: u64) -> bool {
+        LIVE.snapshot().into_iter().any(|e| {
+            e.component
+                && e.ui.display.display == ui.display.display
+                && e.light
+                    .as_ref()
+                    .is_some_and(|l| l.active(e.ui, e.preview, now))
+        })
     }
 
     pub fn animating(ui: Stage, now: u64) -> bool {

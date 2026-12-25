@@ -342,3 +342,58 @@ params = []
 period_s = 16.0
 source = "voice.wgsl"
 static_fallback = true
+
+[shaders.heat]
+animated = false
+intensity = 1.0
+params = [0.0]
+period_s = 16.0
+source = "heat.wgsl"
+static_fallback = true
+
+[shaders.seek]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "heat.wgsl"
+static_fallback = true
+
+[shaders.dial]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "dial.wgsl"
+static_fallback = true
+
+[shaders.slider]
+animated = false
+intensity = 1.0
+params = []
+period_s = 16.0
+source = "slider.wgsl"
+static_fallback = true
+textures = ["props/digits.webp"]
+
+[design_system.typography.custom.onair]
+color = "#ffffff"
+font = "accent"
+size = 12.5
+
+[design_system.typography.custom.banner]
+color = "#ffffff"
+font = "accent"
+size = 22.0
+
+[design_system.typography.custom.banner_sub]
+color = "#ffffffe0"
+font = "body"
+size = 12.5
+
+[design_system.typography.custom.combo]
+color = "#ffd84a"
+font = "accent"
+size = 44.0
+stroke = { color = "#ffffff", width = 3.0 }
+shadow = { blur = 5.0, color = "#1f2a3659", dx = 0.0, dy = 2.0 }

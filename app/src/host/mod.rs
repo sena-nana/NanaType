@@ -273,17 +273,37 @@ fn frame_policy(
             let marquee = meta.has_marquee
                 && ui.scene.runtime(overlay).marquees_live()
                 && !ui.chrome.reduced_motion.get_untracked();
+            // A glyph's entrance and its light both run on the frame clock.
+            let marquee = marquee
+                || (meta.has_text_light
+                    && crate::ui::text_effects::light::component_animating(*ui, now));
             let tick_clock = disp.tick_clock
                 || lyr.tick_clock
                 || hist.tick_clock
                 || danmaku.tick_clock
                 || marquee;
-            let render_only =
-                disp.render_only || lyr.render_only || hist.render_only || danmaku.render_only;
-            let next_at = [disp.next_at, lyr.next_at, hist.next_at, danmaku.next_at]
-                .into_iter()
-                .flatten()
-                .min();
+            use crate::ui::shader_effects::Wake;
+            let programs = crate::ui::shader_effects::component_wake(*ui, custom_id);
+            let programs_run = programs == Wake::Continuous;
+            let programs_at = match programs {
+                Wake::At(at) => Some(at),
+                _ => None,
+            };
+            let render_only = disp.render_only
+                || lyr.render_only
+                || hist.render_only
+                || danmaku.render_only
+                || programs_run;
+            let next_at = [
+                disp.next_at,
+                lyr.next_at,
+                hist.next_at,
+                danmaku.next_at,
+                programs_at,
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             let fps = if (hist.tick_clock
                 || hist.render_only
                 || danmaku.tick_clock
@@ -292,7 +312,8 @@ fn frame_policy(
                     || lyr.tick_clock
                     || marquee
                     || disp.render_only
-                    || lyr.render_only)
+                    || lyr.render_only
+                    || programs_run)
             {
                 HISTORY_FPS
             } else {
@@ -1378,6 +1399,34 @@ mod tests {
         });
         assert!(!policy.any_clock_ticks());
         assert!(matches!(policy.demand, FrameDemand::At(at) if at == clock::instant(11_000)));
+    }
+
+    #[test]
+    fn a_component_window_asks_for_the_frames_its_own_programs_need() {
+        let ui_for = |visible: bool| {
+            let skin = nanatype_skin::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+                .load("nanatype.sonnet")
+                .unwrap()
+                .skin;
+            let mut settings = nanatype_settings::Settings::default();
+            let id = settings.overlays.add_custom("nanatype.goal_bar").unwrap();
+            settings.overlays.custom[0].overlay.visible = visible;
+            let ui = crate::ui::Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
+            (ui, AppWindow::Overlay(OverlayId::Custom(id)))
+        };
+        let follow = overflow::Follow::default();
+        let pager = overflow::Pager::default();
+        let (ui, window) = ui_for(true);
+        let running = frame_policy(ui, Some(&window), 10_000, &follow, &pager);
+        assert!(!matches!(running.demand, FrameDemand::OnDemand));
+        ui.chrome
+            .settings
+            .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
+        let off = frame_policy(ui, Some(&window), 10_000, &follow, &pager);
+        assert!(matches!(off.demand, FrameDemand::OnDemand));
+        let (ui, window) = ui_for(false);
+        let hidden = frame_policy(ui, Some(&window), 10_000, &follow, &pager);
+        assert!(matches!(hidden.demand, FrameDemand::OnDemand));
     }
 
     #[test]

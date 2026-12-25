@@ -1005,6 +1005,8 @@ export interface NanaTextProps extends NanaLayoutProps {
   "max-lines"?: number;
   max_lines?: number;
   ellipsis?: boolean;
+  /** Changed characters gather out of the skin's text light; the old ones scatter into it. */
+  light?: boolean;
 }
 export declare const Text: NanaComponent<NanaTextProps, { default?: NanaSlot }>;
 

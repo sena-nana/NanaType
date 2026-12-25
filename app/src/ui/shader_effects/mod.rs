@@ -421,68 +421,98 @@ pub fn wake(ui: Stage) -> Wake {
             if !active {
                 continue;
             }
-            let custom_id = OverlayId::Custom(cfg.id.clone());
-            let (custom_skin, _) = ui.scene.effective_skin_and_urls_untracked(
-                &custom_id,
-                &ui.display.skin.get_untracked(),
-                &ui.display.asset_urls.get_untracked(),
-            );
-            let Some(meta) =
-                ui.scene
-                    .resolve_overlay_meta_untracked(ui.chrome, &custom_id, &custom_skin)
-            else {
-                continue;
-            };
-            let is_lyrics = meta.uses_lyrics_stream;
-            if overlay_id == OverlayId::Lyrics && !is_lyrics {
-                continue;
-            }
-            let stream_stage = if is_lyrics && overlay_id != OverlayId::Lyrics {
-                ui.lyrics_display()
-            } else {
-                ui
-            };
-            let stream_empty = stream_stage.display.display.with_untracked(|d| d.empty);
-            let size = ui
-                .scene
-                .custom_overlay_sizes
-                .with_untracked(|m| m.get(&cfg.id).copied())
-                .or(cfg.overlay.size)
-                .unwrap_or([meta.default_bounds.0, meta.default_bounds.1]);
-            let key = ShaderCacheQuery {
-                scope: custom_id,
-                skin: &custom_skin,
-                external: &external,
-                template_id: cfg.overlay.template.as_deref(),
-                force_universal: cfg.overlay.force_universal_template,
-                size,
-            };
-            let custom_wake = cached_overlay_shaders(
-                key,
-                || {
-                    resolve_template_shaders(
-                        &custom_skin,
-                        &meta.spec,
-                        size,
-                        cfg.overlay.force_universal_template,
-                    )
-                },
-                |dialogue_ids, kit_ids| {
-                    wake_for_resolved_ids(
-                        stream_stage,
-                        &custom_skin,
-                        dialogue_ids,
-                        kit_ids,
-                        stream_empty,
-                        now,
-                    )
-                },
-            );
-            wake = wake.or(custom_wake);
+            wake = wake.or(custom_wake(ui, cfg, now, |lyrics| {
+                overlay_id != OverlayId::Lyrics || lyrics
+            }));
         }
     }
 
     wake
+}
+
+/// When the programs on one component window next change. `wanted` takes
+/// whether the window follows the lyrics.
+fn custom_wake(
+    ui: Stage,
+    cfg: &nanatype_settings::SceneOverlayConfig,
+    now: u64,
+    wanted: impl FnOnce(bool) -> bool,
+) -> Wake {
+    let settings_external = ui.scene.external_templates.get_untracked();
+    let custom_id = OverlayId::Custom(cfg.id.clone());
+    let (custom_skin, _) = ui.scene.effective_skin_and_urls_untracked(
+        &custom_id,
+        &ui.display.skin.get_untracked(),
+        &ui.display.asset_urls.get_untracked(),
+    );
+    let Some(meta) = ui
+        .scene
+        .resolve_overlay_meta_untracked(ui.chrome, &custom_id, &custom_skin)
+    else {
+        return Wake::Idle;
+    };
+    let is_lyrics = meta.uses_lyrics_stream;
+    if !wanted(is_lyrics) {
+        return Wake::Idle;
+    }
+    let stream_stage = if is_lyrics && ui.display.overlay_id() != OverlayId::Lyrics {
+        ui.lyrics_display()
+    } else {
+        ui
+    };
+    let stream_empty = stream_stage.display.display.with_untracked(|d| d.empty);
+    let size = ui
+        .scene
+        .custom_overlay_sizes
+        .with_untracked(|m| m.get(&cfg.id).copied())
+        .or(cfg.overlay.size)
+        .unwrap_or([meta.default_bounds.0, meta.default_bounds.1]);
+    let key = ShaderCacheQuery {
+        scope: custom_id,
+        skin: &custom_skin,
+        external: &settings_external,
+        template_id: cfg.overlay.template.as_deref(),
+        force_universal: cfg.overlay.force_universal_template,
+        size,
+    };
+    cached_overlay_shaders(
+        key,
+        || {
+            resolve_template_shaders(
+                &custom_skin,
+                &meta.spec,
+                size,
+                cfg.overlay.force_universal_template,
+            )
+        },
+        |dialogue_ids, kit_ids| {
+            wake_for_resolved_ids(
+                stream_stage,
+                &custom_skin,
+                dialogue_ids,
+                kit_ids,
+                stream_empty,
+                now,
+            )
+        },
+    )
+}
+
+/// [`wake`] for the component window `id` itself: its own programs, whether or
+/// not it shows the dialogue.
+pub fn component_wake(ui: Stage, id: &str) -> Wake {
+    if !enabled(ui) {
+        return Wake::Idle;
+    }
+    let settings = ui.chrome.settings.get_untracked();
+    settings
+        .overlays
+        .custom
+        .iter()
+        .find(|cfg| cfg.id == id)
+        .map_or(Wake::Idle, |cfg| {
+            custom_wake(ui, cfg, crate::clock::frame_ms(), |_| true)
+        })
 }
 
 fn wake_for_resolved_ids(

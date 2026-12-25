@@ -520,3 +520,98 @@ nana-history[data-event="member"][part="name-text"],
 nana-history[data-event="member"][part="event-icon"] {
   color: #ffffff;
 }
+
+/* What a live room is made of: the on-air tag, the lively-moments curve, the
+   ring round a face, the combo banner, the chat capsules. */
+nana-badge[data-variant="live"][part="surface"] {
+  background-color: #ff5c7c;
+  background-image: linear-gradient(90deg, #ff5c7c 0%, #ff8a5c 100%);
+  border-color: #ffffff;
+  border-width: 2px;
+  border-radius: 999px;
+  box-shadow: 0px 2px 5px 0px #1f2a3633;
+}
+
+nana-badge[data-variant="pill"][part="surface"] {
+  background-color: #ffffff;
+  border-width: 0px;
+  border-radius: 999px;
+  box-shadow: 0px 2px 5px 0px #1f2a3633;
+}
+
+nana-card[data-variant="banner"][part="surface"] {
+  background-color: #5b9cf0;
+  background-image: linear-gradient(90deg, #1d9fdc 0%, #5b9cf0 55%, #ff8fae 100%);
+  border-width: 0px;
+  border-radius: 999px;
+  box-shadow: 0px 3px 8px 0px #1f2a3640;
+}
+
+nana-card[data-variant="halo"][part="surface"] {
+  background-color: #ffffff;
+  border-color: #ff6f70;
+  border-width: 3px;
+  border-radius: 999px;
+  box-shadow: 0px 0px 0px 4px #ffffff, 0px 3px 9px 3px #1f2a3633;
+}
+
+nana-card[data-variant="onair"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: decor(image("props/onair.webp"), layer(above), anchor(center), size(100% 100%), radius(0px));
+}
+
+nana-card[data-variant="heat"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("heat") overlay;
+}
+
+nana-progress[data-variant="seek"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("seek") overlay;
+}
+
+nana-progress[data-variant="seek"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+nana-progress[data-variant="dial"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("dial") overlay;
+}
+
+nana-progress[data-variant="dial"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+nana-progress[data-variant="slider"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: effect("slider") overlay;
+}
+
+nana-progress[data-variant="slider"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+  -nt-shader: none;
+}

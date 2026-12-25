@@ -1,4 +1,5 @@
-// Widget pictures of Bubble, Comic, RPG, Terminal, Pixel and Lantern.
+// Widget pictures of Bubble, Comic, RPG, Terminal, Pixel, Sonnet, Live Chat
+// and Crayon.
 // Original vector art, CC0-1.0. Loaded by build.cjs, which names each output.
 const TAU = Math.PI * 2, f1 = n => (+n).toFixed(1), mix = (a, b, t) => a + (b - a) * t;
 const rnd = (i, s = 1) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -8,6 +9,8 @@ const px = (rows, pal, s, x = 0, y = 0) => { const by = {}; rows.forEach((r, j) 
 const DEFS = `<defs>
 <linearGradient id="gel" x2="0" y2="1"><stop stop-color="#ffa9c9"/><stop offset=".5" stop-color="#ff7bab"/><stop offset="1" stop-color="#f2588f"/></linearGradient>
 <filter id="am" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="cut" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="1" dy="2.500" stdDeviation="1.800" flood-color="#5a4430" flood-opacity=".38"/></filter>
+<filter id="wax" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".04" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" result="d"/><feTurbulence type="fractalNoise" baseFrequency=".42 .5" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4.200 0 0 0 -1.050" result="t"/><feComposite in="d" in2="t" operator="in"/></filter>
 </defs>`;
 
 /* ---------- Bubble: a chat ---------- */
@@ -78,4 +81,47 @@ const pixel = {
   'pixel/bars': [0, 6, 108, 18, 4, () => { let s = ''; for (let i = 0; i < 12; i++) { const h = 1 + Math.floor(rnd(i, 9) * 4); for (let k = 0; k < h; k++) s += R(i * 9, 21 - k * 5, 6, 3, G1); } return s; }, 1],
   'pixel/heart': [0, 0, 27, 24, 4, () => px(PH, { '#': G0 }, 3) + px(['##', '#.'], { '#': G3 }, 3, 6, 6), 1],
 };
-const JOBS = { ...bubble, ...comic, ...rpg, ...terminal, ...pixel };
+/* ---------- Sonnet: Shakespeare's eighteenth, public domain ---------- */
+const VERSE = ["Shall I compare thee to a summer’s day?", "Thou art more lovely and more temperate:", "Rough winds do shake the darling buds of May,", "And summer’s lease hath all too short a date;", "Sometime too hot the eye of heaven shines,", "And often is his gold complexion dimm’d;", "And every fair from fair sometime declines,", "By chance or nature’s changing course untrimm’d;", "But thy eternal summer shall not fade,", "Nor lose possession of that fair thou ow’st;", "Nor shall death brag thou wander’st in his shade,", "When in eternal lines to time thou grow’st:", "So long as men can breathe or eyes can see,", "So long lives this, and this gives life to thee."];
+const hand = (t, y, s) => `<text x="6" y="${y}" font-family="Tangerine" font-weight="700" font-size="${s}" fill="#fff">${t}</text>`;
+const sonnet = {
+  // One 300 by 36 row a line, white on nothing: programs take it as a mask.
+  'sonnet/verse': [0, 0, 300, 504, 2, () => VERSE.map((t, i) => hand(t, i * 36 + 25, 24)).join('')],
+  'sonnet/vow': [0, 0, 408, 48, 2, () => hand(VERSE[13], 34, 37)],
+};
+/* ---------- Live chat: figures of the goal's bubble, one cell each ---------- */
+const livechat = {
+  'livechat/onair': [0, 0, 88, 42, 4, () => `<defs><linearGradient id="air" x2="1" y2="0"><stop stop-color="#ff5c7c"/><stop offset="1" stop-color="#ff8a5c"/></linearGradient><filter id="soft" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#1f2a36" flood-opacity=".22"/></filter></defs><rect x="8" y="6" width="72" height="28" rx="14" fill="url(#air)" stroke="#fff" stroke-width="3" filter="url(#soft)"/><circle cx="24.5" cy="20" r="3.8" fill="#fff"/><text x="35" y="25.2" font-family="Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing=".6" fill="#fff">LIVE</text>`],
+  'livechat/digits': [0, 0, 132, 16, 4, () => [...'0123456789%'].map((c, i) => `<text x="${i * 12 + .5}" y="12.5" font-family="Helvetica Neue, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#fff">${c}</text>`).join('')],
+};
+/* ---------- Crayon: cut out and stuck on ---------- */
+const crayon = (() => {
+  const cl = v => Math.max(0, Math.min(1, v));
+  const arc=(cx,cy,r,a,b)=>{if(b-a>TAU-.01)b=a+TAU-.01;const p=t=>`${f1(cx+Math.sin(t)*r)} ${f1(cy-Math.cos(t)*r)}`;return `M${p(a)}A${r} ${r} 0 ${b-a>Math.PI?1:0} 1 ${p(b)}`};
+  const P0=(d,c,w,o='')=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${o}/>`;
+  const W=(s)=>`<g filter="url(#wax)">${s}</g>`,Y='#e0a23a',G='#7f9f6b',RD='#c9705c',B='#6f97b8',PK='#e5a39a',V0='#9a86b8';
+  const hand=(a,b,s=1,k=1.6)=>{const n=Math.max(2,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/40));let d='';for(let i=0;i<=n;i++){const t=i/n;d+=(i?'L':'M')+f1(mix(a[0],b[0],t)+(rnd(i,s)-.5)*k)+' '+f1(mix(a[1],b[1],t)+(rnd(i,s+5)-.5)*k)}return d};
+  const scrib=(x,y,w,h,c,sw=4,o='')=>{let d='',n=Math.round(w/(sw*.62));for(let i=0;i<=n;i++)d+=(i?'L':'M')+f1(x+w*i/n+(rnd(i,3)-.5)*2)+' '+f1((i%2?y+h:y)+(rnd(i,8)-.5)*4);return P0(d,c,sw,o)};
+  const sunC=(x,y,r)=>{let o='',a='';for(let i=0;i<12;i++){const t=i/12*TAU,k=i%2?1.62:1.78;o+=`${i?'L':'M'}${f1(x+Math.cos(t-.16)*r*1.5)} ${f1(y+Math.sin(t-.16)*r*1.5)}L${f1(x+Math.cos(t)*r*(k+.24))} ${f1(y+Math.sin(t)*r*(k+.24))}`;a+=P0(`M${f1(x+Math.cos(t)*r*1.28)} ${f1(y+Math.sin(t)*r*1.28)}L${f1(x+Math.cos(t)*r*k)} ${f1(y+Math.sin(t)*r*k)}`,i%2?'#dd8a3c':Y,5)}return `<path d="${o}Z" fill="#fffdf6" stroke="#fffdf6" stroke-width="5" stroke-linejoin="round" filter="url(#cut)"/><clipPath id="snc"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>`+W(`<g clip-path="url(#snc)"><g transform="rotate(35 ${x} ${y})">${scrib(x-r,y-r,r*2,r*2,'#edb84e',6)}</g></g>`+P0(arc(x,y,r,0,TAU),Y,4)+a)+P0(`M${x-r*.4} ${y-r*.1}v.1M${x+r*.4} ${y-r*.1}v.1M${x-r*.3} ${y+r*.3}Q${x} ${y+r*.62} ${x+r*.3} ${y+r*.3}`,'#8a5a2a',3)};
+  const cloud=(x,y,k)=>{const d=`M${-28} 14Q-40 12-37 0Q-34-10-23-8Q-20-22-5-21Q8-21 12-10Q26-14 31-3Q38 12 26 14Z`;return `<g transform="translate(${x} ${y}) scale(${k})"><path d="${d}" fill="#fffdf6" stroke="#fffdf6" stroke-width="9" stroke-linejoin="round" filter="url(#cut)"/>${W(P0(d,B,3.5)+P0('M-20 6Q-12 0-4 6M6 4Q14-2 21 5','#a9c3d8',3))}</g>`};
+  const crownC=(x,y,k)=>{const d='M-24 12L-28-13L-13-1L0-20L13-1L28-13L24 12Z';return `<g transform="translate(${x} ${y}) rotate(-13) scale(${k})"><path d="${d}" fill="#fffdf6" stroke="#fffdf6" stroke-width="9" stroke-linejoin="round" filter="url(#cut)"/><clipPath id="crc"><path d="${d}"/></clipPath>${W(`<g clip-path="url(#crc)">${scrib(-30,-22,60,36,'#edb84e',6)}</g>`+P0(d,'#cf8a2c',3.5)+P0('M-12 5v.1M0 4v.1M12 5v.1',RD,6))}</g>`};
+  const flw=(x,y,k,c)=>{let s='';for(let i=0;i<5;i++){const a=i/5*TAU;s+=`<circle cx="${f1(Math.cos(a)*7.5)}" cy="${f1(Math.sin(a)*7.5)}" r="6.500"/>`}return `<g transform="translate(${x} ${y}) scale(${k}) rotate(${x%60})"><g fill="#fffdf6" stroke="#fffdf6" stroke-width="6" filter="url(#cut)">${s}</g>${W(`<g fill="${c}">${s}</g>`)}<circle r="4.200" fill="${Y}"/></g>`};
+  const note=(x,y,k,c,a)=>`<g transform="translate(${x} ${y}) scale(${k}) rotate(${a})">${P0('M-3 18V-16L17-21V12',c,4.5)}<ellipse cx="-9" cy="19" rx="7.500" ry="5.500" fill="${c}"/><ellipse cx="11" cy="13" rx="7.500" ry="5.500" fill="${c}"/></g>`;
+  const cray=(x,y,c)=>`<g transform="translate(${x} ${y}) rotate(-38)"><path d="M0 0L11-6.500V6.500Z" fill="${c}"/><rect x="11" y="-8" width="38" height="16" rx="2.500" fill="${c}"/><rect x="17" y="-8" width="25" height="16" fill="#fff6e4" opacity=".55"/><path d="M20-8V8M39-8V8" stroke="#34251e" stroke-width="1.500" opacity=".55"/></g>`;
+  const bow = [RD, '#dd8a3c', Y, G, B, V0], rows = (f, x) => bow.map((c, i) => f(66 - i * 7.8, c, x)).join('');
+  return {
+    'crayon/sunny': [194, -28, 118, 136, 3, () => sunC(256, 30, 28) + cloud(226, 82, .7)],
+    // Six bands, and beside them what is left where one has been rubbed out.
+    'crayon/bow': [0, 0, 304, 78, 3, () => W(rows((r, c) => P0(arc(76, 74, r, -Math.PI / 2, Math.PI / 2), c, 7.4) + P0(arc(76, 74, r + 1.5, -Math.PI / 2, Math.PI / 2), c, 3))) + rows(r => P0(arc(228, 74, r, -Math.PI / 2, Math.PI / 2), '#d8ccb8', 1.2, 'stroke-dasharray="3 4"'))],
+    'crayon/clouds': [138, 128, 188, 46, 3, () => cloud(170, 154, .66) + cloud(286, 150, .82)],
+    'crayon/crown': [12, -16, 62, 52, 3, () => crownC(43, 12, .86)],
+    'crayon/ring': [10, 10, 88, 88, 3, () => W(P0(arc(54, 54, 34, .2, 6), RD, 4) + P0(arc(54, 54, 36.5, 1, 6.6), RD, 2.5))],
+    'crayon/gold': [322, 30, 100, 46, 3, () => W(scrib(328, 36, 88, 34, '#f0c766', 6))],
+    'crayon/frame': [8, 5, 114, 114, 3, () => W(P0(hand([17, 14], [114, 15], 3), G, 5) + P0(hand([114, 15], [113, 110], 4), Y, 5) + P0(hand([113, 110], [17, 109], 5), RD, 5) + P0(hand([17, 109], [17, 14], 6), B, 5))],
+    'crayon/notes': [336, 6, 80, 62, 3, () => W(note(396, 38, .85, B, 8) + note(352, 30, .5, RD, -10))],
+    // The goal's filling, and the crayon that lays it under it.
+    'crayon/fill': [0, 0, 396, 74, 2, () => W(scrib(-4, 3, 404, 14, RD, 5)) + cray(4, 62, RD)],
+    'crayon/flowers': [656, -8, 98, 56, 3, () => flw(676, 24, .95, PK) + flw(706, 10, .8, '#a9c3d8') + flw(734, 27, 1.05, '#edc06a')],
+  };
+})();
+const JOBS = { ...livechat, ...crayon, ...sonnet, ...bubble, ...comic, ...rpg, ...terminal, ...pixel };

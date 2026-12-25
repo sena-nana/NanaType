@@ -138,6 +138,8 @@ impl_str_parse!(JustifyContent {
 pub enum PositionMode {
     #[default]
     Flow,
+    /// In flow, and what absolutely positioned children measure from.
+    Relative,
     Absolute,
 }
 
@@ -304,6 +306,9 @@ pub enum TemplateNodeKind {
         align: Option<TextAlign>,
         max_lines: Option<u8>,
         ellipsis: bool,
+        /// Changed characters gather out of the skin's text light and the old
+        /// ones scatter into it (`dialogue.reveal.light`).
+        light: bool,
     },
     RichText {
         bind: BindingPath,

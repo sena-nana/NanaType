@@ -465,6 +465,7 @@ fn compile_sibling_list(
                         align: None,
                         max_lines: None,
                         ellipsis: false,
+                        light: false,
                     },
                 });
             }
@@ -1036,6 +1037,7 @@ fn compile_concrete_element(
                 .or_else(|| parse_f32_attr(attrs, "max_lines"))
                 .and_then(|n| (0.0..=255.0).contains(&n).then_some(n as u8));
             let ellipsis = has_bool_attr(attrs, "ellipsis");
+            let light = has_bool_attr(attrs, "light");
             TemplateNode {
                 id,
                 when,
@@ -1048,6 +1050,7 @@ fn compile_concrete_element(
                     align,
                     max_lines,
                     ellipsis,
+                    light,
                 },
             }
         }

@@ -1,7 +1,7 @@
 // Machine learning: a lavender node network laid over a graphite plate, dense
 // at the right and thinning out behind the text, plus four viewfinder
-// brackets. Static; the pulses that travel two of its paths are their own
-// program (pulse.wgsl), which repeats the node positions it needs.
+// brackets. Static, and only where the live one (net.wgsl) has no room;
+// params0.x: 1 leaves the network to it.
 // Logical pixels throughout; linear, straight alpha out.
 // The grid hangs from the top right corner, so those paths stay put whatever
 // the window's size. Each cell may hold one node, linked to its right, lower
@@ -51,7 +51,7 @@ fn effect(i: EffectInput) -> vec4<f32> {
     c += accent*haze*haze*.075;
     let q = p - vec2(s.x, 0.);
     // Nothing lives left of the span: whole columns skip the network.
-    if (q.x > left - CELL) {
+    if (i.params0.x < .5 && q.x > left - CELL) {
         let g = floor(q/CELL);
         let a = node(g + vec2(-1., -1.), span); let b = node(g + vec2(0., -1.), span); let d = node(g + vec2(1., -1.), span);
         let e = node(g + vec2(-1., 0.), span); let f = node(g, span); let h = node(g + vec2(1., 0.), span);

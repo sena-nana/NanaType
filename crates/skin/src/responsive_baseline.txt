@@ -1,6 +1,6 @@
 nanatype.love_letter bdaf4dcf6a6c7ab8 00c52a39b5866080 951d39ebd48b468b
-nanatype.machine_learning 70af586cc5d099ee f2f344bd202bb75f 454f159d1158145c
-nanatype.sonnet d448e445777bdd9e b544ee896d1c6a57 a724074943457ca3
+nanatype.machine_learning c930aa37512135b7 f2f344bd202bb75f 454f159d1158145c
+nanatype.sonnet d448e445777bdd9e b544ee896d1c6a57 92ad3d6d2da2658a
 nanatype.crayon 79aa18de4b4434f5 c3cf11b573cfdc66 354345d646df78f6
 nanatype.gothic 5e9e88a2933a896a f2c05b95f583dfe1 d7a90dc4abc94ac4
 nanatype.celestial 1a1b24ccdb2959b0 152a6444a8a41f75 d328f4397778bffc
@@ -16,7 +16,7 @@ nanatype.rpg c337c4212332b247 1898ad9b88082b40 2c2ff2afb1c9545b
 nanatype.vanilla 05fa6d93b5f8587e cc467fc75f904a5c 6753662a70e1c24d
 nanatype.bubble 79d59c784b153376 da81a8e2e596d0bd aaf7966840f8c162
 nanatype.subtitle c6fab90ceda47ff7 59c3f292b9806595 e025a95f49b5c987
-nanatype.livechat 07325a9dd644b33f 941bf78e91c54c27 a7c1e9a6bb81641b
+nanatype.livechat 07325a9dd644b33f 941bf78e91c54c27 d09b8af13024cfd1
 nanatype.comic beb548cd00a403b6 93d081d261b1195e 93efea5d5e28366c
 nanatype.terminal 2aa87c6d6de3a035 b4d3c8f6595d1cdd 09c190a1fb236e25
 nanatype.pixel d4d9c845589b2f66 880a05ebfe48b210 bb892a4430c41760

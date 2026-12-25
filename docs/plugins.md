@@ -330,6 +330,8 @@ defineParams({
 
 背景、边框、阴影和硬编码颜色会被拒绝，因为它们属于当前皮肤的 Design System / Skin Kit。`color` 只接受 `var(--accent)`、`var(--text)`、`var(--text-muted)`、`var(--text-on-accent)`、`var(--sc-tier-1)` 至 `var(--sc-tier-6)`；文字角色优先用组件或 `Text` 的 `role`、`color` 语义属性表达。
 
+`<Text light>` 让文字用当前皮肤的光点聚散：内容改变时只有变了的字动，随 `v-if` 出现或消失时整段聚散。皮肤没有 `[dialogue.reveal.light]`、关闭高级效果或减少动态效果时，就是普通文字。
+
 `<Text>` 使用 `--accent` 或 `--sc-tier-1..6` 时，如果在当前皮肤的卡片底色上对比度不足 3:1，会自动调深或调亮到刚好可读。
 
 ### 宿主绑定命名空间

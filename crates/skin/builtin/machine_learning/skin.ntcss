@@ -383,13 +383,18 @@ nana-dialogue[part="decor"] {
 
 nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-left), offset(28px 19px), size(20px 22px), text("⬡"), text-color(var(--accent)), text-size(20px), when(speaker));
-  -nt-decor: decor(shader(effect("pulse")), anchor(top-right), offset(0px 0px), size(224px 140px));
 }
 
-/* Low windows have no room for the whole path. */
-@media (max-height: 219px) and (orientation: landscape) {
-  nana-dialogue[data-layer="above"][part="decor"] {
+/* Where there is room the network is alive, and grows past the right edge. */
+@media (min-width: 601px) and (orientation: landscape) {
+  nana-dialogue[data-single-line="false"][part="decor"] {
+    -nt-shader: effect("plate") artwork;
+    -nt-shader: effect("net") artwork;
+  }
+
+  nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
     -nt-decor: decor(anchor(top-left), offset(28px 19px), size(20px 22px), text("⬡"), text-color(var(--accent)), text-size(20px), when(speaker));
+    -nt-decor: decor(shader(effect("net_edge")), anchor(right), offset(28px 0px), size(28px 100%), radius(0px));
   }
 }
 
@@ -456,4 +461,51 @@ nana-history[data-event="member"][part="bubble"] {
   background-color: #2a2452;
   background-image: linear-gradient(90deg, #3a2f7a 0%, var(--surface-alt) 100%);
   border-color: var(--accent);
+}
+
+/* Widgets are figures from a run in progress. */
+nana-card[data-variant="mlp"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("mlp") overlay;
+}
+
+nana-card[data-variant="net"][part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-shader: effect("net_tail") overlay;
+}
+
+nana-progress[data-variant="topo"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("topo") overlay;
+}
+
+nana-progress[data-variant="topo"][part="fill"] {
+  background-color: #00000000;
+  background-image: none;
+}
+
+/* A detection: the box, its corners, and how sure the model is. */
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 0px;
+  border-radius: 0px;
+}
+
+nana-card[data-variant="box"][part="surface"] {
+  background-color: #00000000;
+  border-color: #c3b9ff;
+  border-width: 2px;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(top-left), offset(-2px -2px), size(5px 5px), color(#ffffff), radius(0px));
+  -nt-decor: decor(anchor(top-right), offset(2px -2px), size(5px 5px), color(#ffffff), radius(0px));
+  -nt-decor: decor(anchor(bottom-left), offset(-2px 2px), size(5px 5px), color(#ffffff), radius(0px));
+  -nt-decor: decor(anchor(bottom-right), offset(2px 2px), size(5px 5px), color(#ffffff), radius(0px));
+}
+
+nana-badge[data-variant="class"][part="surface"] {
+  background-color: #c3b9ff;
+  border-width: 0px;
+  border-radius: 0px;
 }

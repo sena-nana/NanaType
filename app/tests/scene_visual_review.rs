@@ -581,6 +581,7 @@ fn render_all_scenes_for_visual_review() {
                                             align: None,
                                             max_lines: None,
                                             ellipsis: false,
+                                            light: false,
                                         },
                                     },
                                     TemplateNode {
@@ -714,6 +715,7 @@ fn render_all_scenes_for_visual_review() {
                                                                 align: Some(TextAlign::Start),
                                                                 max_lines: Some(1),
                                                                 ellipsis: true,
+                                                                light: false,
                                                             },
                                                         },
                                                         TemplateNode {
@@ -730,6 +732,7 @@ fn render_all_scenes_for_visual_review() {
                                                                 align: Some(TextAlign::Start),
                                                                 max_lines: Some(1),
                                                                 ellipsis: true,
+                                                                light: false,
                                                             },
                                                         },
                                                     ],

@@ -393,13 +393,10 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
         nanatype::ui::scene::display_window(ui)
     });
     session.set_gpu_renderers(sweep::renderers());
-    frame(&mut session, ui, 100_000, 0, "clip-initial", CAPTURES);
     // The plate must not arrive between the two pictures compared below.
-    let started = std::time::Instant::now();
-    while nanatype::ui::shader_effects::cache_stats().pending > 0 {
-        assert!(started.elapsed().as_secs() < 20, "compiler timed out");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    common::settle_shaders(|| {
+        frame(&mut session, ui, 100_000, 0, "clip-initial", CAPTURES);
+    });
     let before = frame(&mut session, ui, 100_400, 400, "clip-before", CAPTURES);
     core.handle(
         Cmd::DraftChanged(nanatype_model::Document::plain("11211")),
@@ -408,9 +405,9 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
     ui.display.display.set(Arc::new(core.display().clone()));
     let after = frame(&mut session, ui, 100_501, 501, "clip-middle-edit", CAPTURES);
     let region = |data: &[u8]| {
-        (66..110)
+        (78..122)
             .flat_map(|y| {
-                (106..132).map(move |x| {
+                (118..144).map(move |x| {
                     let i = (y * 892 + x) * 4;
                     <[u8; 4]>::try_from(&data[i..i + 4]).unwrap()
                 })

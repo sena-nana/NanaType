@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 3
 
 schema = 6
 id = "nanatype.crayon"
-version = "1.0.0"
+version = "1.1.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "クレヨン"
 zh-CN = "蜡笔画"
 
 [description]
-en-US = "Warm drawing paper, wax-crayon edges and a little flower, with dark colored-pencil lettering"
-ja-JP = "温かな画用紙、柔らかなクレヨンの線と小花、色鉛筆の文字"
-zh-CN = "米白画纸、柔彩蜡笔与小花涂鸦，文字带深色彩铅笔触"
+en-US = "Warm drawing paper, wax-crayon edges and a little flower, with dark colored-pencil lettering; widgets carry cut-out drawings"
+ja-JP = "温かな画用紙、柔らかなクレヨンの線と小花、色鉛筆の文字。コンポーネントには切り抜いた絵"
+zh-CN = "米白画纸、柔彩蜡笔与小花涂鸦，文字带深色彩铅笔触；组件上贴着剪下来的蜡笔画"

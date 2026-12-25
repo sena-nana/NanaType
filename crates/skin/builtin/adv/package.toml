@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 13
 
 schema = 6
 id = "nanatype.adv"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -16,6 +16,6 @@ ja-JP = "ADVクラシック"
 zh-CN = "ADV 经典"
 
 [description]
-en-US = "A cinema letterbox: a scrim fading to black, one white rule and a serif name above it"
-ja-JP = "映画のレターボックス。黒へ溶ける帯に白い細線、その上に明朝の名前"
-zh-CN = "电影遮幅：自上而下渐入深黑，一条白色细线，宋体姓名立于线上"
+en-US = "A cinema letterbox: a scrim fading to black, one white rule and a serif name above it; widgets rise out of the picture and the countdown is a film leader"
+ja-JP = "映画のレターボックス。黒へ溶ける帯に白い細線、その上に明朝の名前。コンポーネントも画面から黒へ溶け、カウントダウンはフィルムリーダー"
+zh-CN = "电影遮幅：自上而下渐入深黑，一条白色细线，宋体姓名立于线上；组件同样从画面渐入，倒计时是胶片倒数"

@@ -86,6 +86,7 @@ pub struct CachedTemplateMeta {
     pub default_bounds: (f32, f32),
     pub default_params: Arc<BTreeMap<String, ParamValue>>,
     pub has_marquee: bool,
+    pub has_text_light: bool,
     pub is_scrollable: bool,
     pub uses_dialogue: bool,
     pub uses_lyrics: bool,
@@ -95,18 +96,21 @@ pub struct CachedTemplateMeta {
     pub uses_lyrics_stream: bool,
 }
 
-fn template_has_marquee(node: &TemplateNode) -> bool {
+/// Whether `node` or anything below it satisfies `found`.
+fn template_any(node: &TemplateNode, found: &dyn Fn(&TemplateNodeKind) -> bool) -> bool {
+    if found(&node.kind) {
+        return true;
+    }
+    let any = |children: &Vec<TemplateNode>| children.iter().any(|n| template_any(n, found));
     match &node.kind {
-        TemplateNodeKind::Marquee { .. } => true,
         TemplateNodeKind::Box { children, .. }
         | TemplateNodeKind::Row { children, .. }
         | TemplateNodeKind::Column { children, .. }
         | TemplateNodeKind::DisplayTrack { children, .. }
-        | TemplateNodeKind::LogFeed { children, .. } => children.iter().any(template_has_marquee),
-        TemplateNodeKind::List { item, .. } => template_has_marquee(item),
-        TemplateNodeKind::KitComponent { slots, .. } => slots
-            .values()
-            .any(|children| children.iter().any(template_has_marquee)),
+        | TemplateNodeKind::Marquee { children, .. }
+        | TemplateNodeKind::LogFeed { children, .. } => any(children),
+        TemplateNodeKind::List { item, .. } => template_any(item, found),
+        TemplateNodeKind::KitComponent { slots, .. } => slots.values().any(any),
         TemplateNodeKind::Text { .. }
         | TemplateNodeKind::RichText { .. }
         | TemplateNodeKind::RichTextReveal { .. }
@@ -156,7 +160,12 @@ impl CachedTemplateMeta {
                 .filter_map(|(k, p)| Some((k.clone(), p.default.clone()?)))
                 .collect(),
         );
-        let has_marquee = template_has_marquee(&spec.root);
+        let has_marquee = template_any(&spec.root, &|kind| {
+            matches!(kind, TemplateNodeKind::Marquee { .. })
+        });
+        let has_text_light = template_any(&spec.root, &|kind| {
+            matches!(kind, TemplateNodeKind::Text { light: true, .. })
+        });
         let is_scrollable = spec.uses_log_feed();
         let uses_dialogue =
             spec.uses_display_track() || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
@@ -179,6 +188,7 @@ impl CachedTemplateMeta {
             default_bounds,
             default_params,
             has_marquee,
+            has_text_light,
             is_scrollable,
             uses_dialogue,
             uses_lyrics,

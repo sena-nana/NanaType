@@ -33,7 +33,7 @@
 python3 scripts/assets/skin-props.py [皮肤 …]
 ```
 
-光环、樱花、森林精灵、蔷薇哥特、柠檬汽水的 `props/*.webp` 同为原创矢量图，CC0-1.0，由 `scripts/assets/skin-props-art/` 里的 `art.js` 绘制，另需 `cwebp`。森林的蕨叶取自本仓库的 `fern.webp`，樱花的 `mist.webp` 是同目录 `ornament.png` 的模糊版本。气泡、漫画、RPG 窗口、终端、掌机像素的其余 `props/*.webp` 由同目录的 `pages.js` 绘制；漫画的拟声字用系统里的 Hiragino Sans 排成图形。`*_order.webp` 记录花瓣或羽片脱落的次序，必须无损。
+光环、樱花、森林精灵、蔷薇哥特、柠檬汽水的 `props/*.webp` 同为原创矢量图，CC0-1.0，由 `scripts/assets/skin-props-art/` 里的 `art.js` 绘制，另需 `cwebp`。森林的蕨叶取自本仓库的 `fern.webp`，樱花的 `mist.webp` 是同目录 `ornament.png` 的模糊版本。气泡、漫画、RPG 窗口、终端、掌机像素的其余 `props/*.webp` 由同目录的 `pages.js` 绘制；漫画的拟声字用系统里的 Hiragino Sans 排成图形。直播弹幕、蜡笔画、十四行诗的 `props/*.webp` 也由它绘制：直播弹幕的数字与 LIVE 用系统里的 Helvetica Neue，十四行诗的诗句是莎士比亚第十八首（公有领域），用随包的 Tangerine（OFL）排成图形。`*_order.webp` 记录花瓣或羽片脱落的次序，必须无损。
 
 ```bash
 node scripts/assets/skin-props-art/build.cjs [皮肤 | 皮肤/图名 …]

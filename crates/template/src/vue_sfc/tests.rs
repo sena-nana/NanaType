@@ -543,6 +543,21 @@ fn style_compiler_accepts_layout_tokens_and_rejects_hardcoded_colors_and_complex
 }
 
 #[test]
+fn relative_and_static_positions_are_told_apart() {
+    for (css, wanted) in [
+        ("position: relative", PositionMode::Relative),
+        ("position: static", PositionMode::Flow),
+        ("gap: 4px", PositionMode::Flow),
+    ] {
+        let sfc = format!(
+            "<template><Col class=\"a\" /></template>\n<style scoped>\n.a {{ {css}; }}\n</style>"
+        );
+        let spec = compile_sfc("position.vue", &sfc).unwrap().spec;
+        assert_eq!(spec.root.layout().position, wanted, "{css}");
+    }
+}
+
+#[test]
 fn typed_param_site_patches_without_toml_and_clamps_values() {
     let src = r#"
 <script setup>

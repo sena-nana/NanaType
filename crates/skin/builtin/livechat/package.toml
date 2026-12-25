@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 18
 
 schema = 6
 id = "nanatype.livechat"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -17,6 +17,6 @@ ja-JP = "ライブチャット"
 zh-CN = "直播弹幕"
 
 [description]
-en-US = "Like a stream chat: round avatar, plain name and white message bubbles"
-ja-JP = "配信コメント欄風：丸いアイコン、文字の名前、白い吹き出し"
-zh-CN = "仿直播评论栏：圆形头像、纯文字姓名与白色消息气泡"
+en-US = "Like a stream chat: round avatar, plain name and white message bubbles, with on-air rings, combo banners and a seek bar for widgets"
+ja-JP = "配信コメント欄風：丸いアイコン、文字の名前、白い吹き出し。コンポーネントは配信開始リング、コンボの帯、シークバー"
+zh-CN = "仿直播评论栏：圆形头像、纯文字姓名与白色消息气泡；组件是开播光圈、连击横幅与拖动条"
