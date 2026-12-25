@@ -546,8 +546,10 @@ mod tests {
     #[test]
     fn print_screen_release_triggers_input_shortcut() {
         use nana_ui_platform::{InputModifiers, KeyInput, KeyState};
-        let mut keys = nanatype_settings::InputKeys::default();
-        keys.hide = Some(nanatype_settings::Hotkey::bare("PrintScreen"));
+        let keys = nanatype_settings::InputKeys {
+            hide: Some(nanatype_settings::Hotkey::bare("PrintScreen")),
+            ..Default::default()
+        };
         let released = KeyInput::named(
             "PrintScreen",
             "PrintScreen",
