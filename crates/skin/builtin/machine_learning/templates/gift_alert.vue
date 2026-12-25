@@ -75,7 +75,7 @@ definePresets({
         />
         <NanaCard variant="box" class="box" />
         <NanaBadge variant="class" class="class">
-          <Text role="heading" size="11" color="text_on_accent" max-lines="1">face .98</Text>
+          <Text role="heading" size="11" color="text_on_accent" max-lines="1">face</Text>
         </NanaBadge>
       </Col>
       <Col class="who" gap="2" align="start" justify="center">

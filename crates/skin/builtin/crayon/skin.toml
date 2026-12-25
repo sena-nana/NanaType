@@ -369,15 +369,14 @@ static_fallback = true
 [shaders.wax_meter]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "wax.wgsl"
+source = "wax_meter.wgsl"
 static_fallback = true
 
 [shaders.wax_page]
 animated = false
 intensity = 1.0
-params = [0.0, 24.0]
+params = [24.0]
 period_s = 16.0
 source = "wax.wgsl"
 static_fallback = true
@@ -385,35 +384,30 @@ static_fallback = true
 [shaders.bow]
 animated = false
 intensity = 1.0
-params = [0.0]
 period_s = 16.0
-source = "rub.wgsl"
+source = "bow.wgsl"
 static_fallback = true
 textures = ["props/bow.webp"]
 
 [shaders.scribble]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "rub.wgsl"
+source = "scribble.wgsl"
 static_fallback = true
 textures = ["props/fill.webp"]
 
 [shaders.stroke]
 animated = false
 intensity = 1.0
-params = [2.0]
 period_s = 16.0
-source = "rub.wgsl"
+source = "stroke.wgsl"
 static_fallback = true
-textures = ["props/fill.webp"]
 
 [shaders.gold]
 animated = false
 intensity = 1.0
-params = [3.0]
 period_s = 16.0
-source = "rub.wgsl"
+source = "gold.wgsl"
 static_fallback = true
 textures = ["props/gold.webp"]

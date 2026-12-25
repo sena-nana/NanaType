@@ -102,7 +102,7 @@ definePresets({
           justify="start"
         >
           <Text role="meta" max-lines="1">{{ media.position_ms | mm:ss }}</Text>
-          <NanaProgress variant="seek" class="flex-1" :value="media.progress" thickness="16" />
+          <NanaProgress variant="seek" class="flex-1" :value="media.progress" thickness="5" />
           <Text role="meta" max-lines="1">{{ media.duration_ms | mm:ss }}</Text>
         </Row>
       </Col>

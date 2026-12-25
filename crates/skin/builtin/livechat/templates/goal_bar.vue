@@ -48,7 +48,7 @@ defineParams({
 
 <template>
   <NanaFrame class="goal-card">
-    <Col class="goal-stack" gap="0" justify="center">
+    <Col class="goal-stack" gap="6" justify="center">
       <Row class="full-w" gap="10" align="center" justify="space_between">
         <Text class="goal-title" role="heading" max-lines="1" ellipsis>{{ param.title }}</Text>
         <Text
@@ -77,28 +77,28 @@ defineParams({
         class="full-w"
         :value="chat.revenue_total"
         :max-bind="param.goal"
-        thickness="44"
+        thickness="24"
       />
       <NanaProgress variant="slider"
         v-if="param.metric == 'superchat'"
         class="full-w"
         :value="chat.superchat_total"
         :max-bind="param.goal"
-        thickness="44"
+        thickness="24"
       />
       <NanaProgress variant="slider"
         v-if="param.metric == 'members'"
         class="full-w"
         :value="chat.member_count"
         :max-bind="param.goal"
-        thickness="44"
+        thickness="24"
       />
       <NanaProgress variant="slider"
         v-if="param.metric == 'messages'"
         class="full-w"
         :value="chat.message_count"
         :max-bind="param.goal"
-        thickness="44"
+        thickness="24"
       />
     </Col>
   </NanaFrame>

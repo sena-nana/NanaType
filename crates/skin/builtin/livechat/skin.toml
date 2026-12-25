@@ -343,20 +343,11 @@ period_s = 16.0
 source = "voice.wgsl"
 static_fallback = true
 
-[shaders.heat]
+[shaders.wave]
 animated = false
 intensity = 1.0
-params = [0.0]
 period_s = 16.0
-source = "heat.wgsl"
-static_fallback = true
-
-[shaders.seek]
-animated = false
-intensity = 1.0
-params = [1.0]
-period_s = 16.0
-source = "heat.wgsl"
+source = "wave.wgsl"
 static_fallback = true
 
 [shaders.dial]
@@ -374,7 +365,6 @@ params = []
 period_s = 16.0
 source = "slider.wgsl"
 static_fallback = true
-textures = ["props/digits.webp"]
 
 [design_system.typography.custom.onair]
 color = "#ffffff"

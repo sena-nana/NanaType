@@ -64,14 +64,13 @@ definePresets({
   <NanaFrame class="card">
     <Row class="stack" gap="18" align="center" justify="start">
       <Col v-if="param.show_avatar && chat.latest.has_avatar" class="face" align="center" justify="center">
-        <NanaCard v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')" variant="halo" class="halo" />
-        <NanaAvatar
-          v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')"
-          :src="chat.latest.avatar"
-          :name="chat.latest.user"
-          size="60"
-        />
+        <Col v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')" class="lit" align="center" justify="center">
+          <NanaCard variant="halo" class="halo" />
+          <NanaAvatar :src="chat.latest.avatar" :name="chat.latest.user" size="60" />
+        </Col>
       </Col>
+      <!-- Each light text carries the condition itself: only a v-if on the text
+           scatters it, one further out would cut it off. -->
       <Col class="who" gap="1" align="start" justify="center">
         <Text light v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')" role="meta" color="text_muted" max-lines="1">{{ param.title }}</Text>
         <Text light v-if="chat.latest.fresh && ((chat.latest.kind == 'gift' && param.include_gift) || (chat.latest.kind == 'member' && param.include_member) || (chat.latest.kind == 'superchat' && param.include_superchat) || chat.latest.kind == 'paid')" class="full-w" role="heading" size="24" max-lines="1" ellipsis>{{ chat.latest.user }}</Text>
@@ -114,6 +113,10 @@ definePresets({
   width: 88px;
   height: 88px;
   flex-shrink: 0;
+}
+.lit {
+  width: fill;
+  height: fill;
 }
 .halo {
   position: absolute;

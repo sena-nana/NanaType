@@ -1,6 +1,6 @@
-// Wax crayon on a component. params0.x: 0 the four sides and the paper's
-// tooth, laid over its own colour; 1 the scribbled surface of a meter. params0.y:
-// how far down the right side starts, clear of the log's search. Static.
+// Wax crayon on a component: four sides and the paper's tooth, laid over its own
+// colour. params0.x: how far down the right side starts, clear of the log's
+// search. Static.
 const SUN = vec3(.760, .380, .066);
 const LEAF = vec3(.140, .300, .165);
 const ROSE = vec3(.600, .150, .105);
@@ -63,11 +63,6 @@ fn sides(c0: vec3<f32>, t: vec2<f32>, p: vec2<f32>, s: vec2<f32>, inset: f32, w:
 }
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size; let t = tooth(p);
-    if (i.params0.x > .5) {
-        // Bare paper between the strokes and in the pits.
-        let zig = abs(fract((p.x + p.y*.9 + .8*sin(p.y*.9))/4.8) - .5)*2.;
-        return vec4(vec3(1., .965, .863), clamp(.50*smoothstep(.62, .84, zig) + .42*(1. - smoothstep(.30, .44, t.x)), 0., .72));
-    }
     let c = i.base.rgb*(.978 + .030*t.y + .012*(t.x - .5));
-    return vec4(sides(c, t, p, s, 5.5, 1.75, i.params0.y), 1.);
+    return vec4(sides(c, t, p, s, 5.5, 1.75, i.params0.x), 1.);
 }

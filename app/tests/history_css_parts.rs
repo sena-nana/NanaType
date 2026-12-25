@@ -146,6 +146,17 @@ fn has_color(pixels: &[u8], color: [u8; 3], tolerance: u8) -> bool {
     })
 }
 
+/// How many pixels show `color`. One stray pixel in a glyph's soft edge can
+/// match by accident; a painted surface covers thousands.
+fn color_area(pixels: &[u8], color: [u8; 3], tolerance: u8) -> usize {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| has_color(pixel.as_slice(), color, tolerance))
+        .count()
+}
+
 fn color_bounds(
     pixels: &[u8],
     width: u32,
@@ -319,7 +330,7 @@ text = "Styled Title"
     );
     let (_, narrow) = narrow_session.screenshot_rgba().unwrap();
     assert!(
-        !has_color(&narrow, [0x11, 0x22, 0x33], 2),
+        color_area(&narrow, [0x11, 0x22, 0x33], 2) < 100,
         "@media (min-width: 700px) must stop applying at 520px"
     );
     assert!(
@@ -449,6 +460,8 @@ nana-history[data-source="chat"][part="reply-name"] {
 }
 nana-history[data-source="chat"][part="reply-text"] {
   color: #00ccff;
+  font-size: 24px;
+  font-weight: 800;
 }
 nana-history[part="avatar"] {
   background: #ffff00;

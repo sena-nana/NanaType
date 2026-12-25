@@ -1,6 +1,5 @@
 // Film leader: the hand goes round once in the whole countdown and leaves the
 // frame dark behind it. The cross and nothing else runs out of the frame.
-// params0.x: 0 the leader; 1 a wire that is a meter, a spark where it has got.
 const TAU = 6.2831853;
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p*vec2(.1031, .1030)); q += dot(q, q.yx + 33.33);
@@ -9,13 +8,6 @@ fn hash(p: vec2<f32>) -> f32 {
 fn hair(d: f32, w: f32) -> f32 { return 1. - smoothstep(w - .5, w + .5, abs(d)); }
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size;
-    if (i.params0.x > .5) {
-        let mid = i.size.y*.5; let x = p.x - i.progress*i.size.x; let y = p.y - mid;
-        let lit = step(x, 0.); let live = step(.001, i.progress);
-        let flare = max(0., 1. - length(vec2(x/26., y/1.7)))*live; let r = length(vec2(x, y));
-        let glow = max(0., 1. - r/min(mid, 8.)); let core = (1. - smoothstep(1.8, 3., r))*live;
-        return vec4(vec3(1.), max(max(hair(y, mix(.55, .95, lit))*mix(.30, 1., lit), flare), max(core, glow*glow*.6*live)));
-    }
     let m = vec2(14., 12.); let c = i.size*.5; let q = p - c; let r = length(q);
     let e = min(min(p.x, i.size.x - p.x) - m.x, min(p.y, i.size.y - p.y) - m.y); let frame = clamp(e + .5, 0., 1.);
     let turn = atan2(q.x, -q.y)/TAU; let at = turn + step(turn, 0.); let gone = 1. - i.progress;

@@ -324,7 +324,6 @@ static_fallback = true
 [shaders.leader]
 animated = false
 intensity = 1.0
-params = [0.0]
 period_s = 16.0
 source = "leader.wgsl"
 static_fallback = true
@@ -332,7 +331,6 @@ static_fallback = true
 [shaders.spark]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "leader.wgsl"
+source = "spark.wgsl"
 static_fallback = true

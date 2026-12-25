@@ -282,7 +282,6 @@ stroke = { color = "#211b2580", width = 0.6 }
 [shaders.verse]
 animated = false
 intensity = 1.0
-params = [0.0]
 period_s = 16.0
 source = "verse.wgsl"
 static_fallback = true
@@ -291,9 +290,8 @@ textures = ["props/verse.webp"]
 [shaders.vow]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "verse.wgsl"
+source = "vow.wgsl"
 static_fallback = true
 textures = ["props/vow.webp"]
 
@@ -318,7 +316,6 @@ static_fallback = true
 [shaders.motes]
 animated = false
 intensity = 1.0
-params = [0.0]
 period_s = 16.0
 source = "motes.wgsl"
 static_fallback = true
@@ -326,16 +323,14 @@ static_fallback = true
 [shaders.fourteen]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "motes.wgsl"
+source = "fourteen.wgsl"
 static_fallback = true
 
 [shaders.halo]
 animated = true
 cadence = 30.0
 intensity = 1.0
-params = [2.0]
 period_s = 16.0
-source = "motes.wgsl"
+source = "halo.wgsl"
 static_fallback = true

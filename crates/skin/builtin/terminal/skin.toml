@@ -334,17 +334,15 @@ shadow = { blur = 4.0, color = "#ffb00080", dx = 0.0, dy = 0.0 }
 [shaders.scan]
 animated = false
 intensity = 1.0
-params = []
 period_s = 16.0
-source = "tube.wgsl"
+source = "scan.wgsl"
 static_fallback = true
 
 [shaders.blocks]
 animated = false
 intensity = 1.0
-params = [1.0]
 period_s = 16.0
-source = "tube.wgsl"
+source = "blocks.wgsl"
 static_fallback = true
 
 [shaders.mem]

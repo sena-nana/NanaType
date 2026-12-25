@@ -89,11 +89,6 @@ const sonnet = {
   'sonnet/verse': [0, 0, 300, 504, 2, () => VERSE.map((t, i) => hand(t, i * 36 + 25, 24)).join('')],
   'sonnet/vow': [0, 0, 408, 48, 2, () => hand(VERSE[13], 34, 37)],
 };
-/* ---------- Live chat: figures of the goal's bubble, one cell each ---------- */
-const livechat = {
-  'livechat/onair': [0, 0, 88, 42, 4, () => `<defs><linearGradient id="air" x2="1" y2="0"><stop stop-color="#ff5c7c"/><stop offset="1" stop-color="#ff8a5c"/></linearGradient><filter id="soft" x="-20%" y="-30%" width="140%" height="180%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#1f2a36" flood-opacity=".22"/></filter></defs><rect x="8" y="6" width="72" height="28" rx="14" fill="url(#air)" stroke="#fff" stroke-width="3" filter="url(#soft)"/><circle cx="24.5" cy="20" r="3.8" fill="#fff"/><text x="35" y="25.2" font-family="Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing=".6" fill="#fff">LIVE</text>`],
-  'livechat/digits': [0, 0, 132, 16, 4, () => [...'0123456789%'].map((c, i) => `<text x="${i * 12 + .5}" y="12.5" font-family="Helvetica Neue, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#fff">${c}</text>`).join('')],
-};
 /* ---------- Crayon: cut out and stuck on ---------- */
 const crayon = (() => {
   const cl = v => Math.max(0, Math.min(1, v));
@@ -124,4 +119,4 @@ const crayon = (() => {
     'crayon/flowers': [656, -8, 98, 56, 3, () => flw(676, 24, .95, PK) + flw(706, 10, .8, '#a9c3d8') + flw(734, 27, 1.05, '#edc06a')],
   };
 })();
-const JOBS = { ...livechat, ...crayon, ...sonnet, ...bubble, ...comic, ...rpg, ...terminal, ...pixel };
+const JOBS = { ...crayon, ...sonnet, ...bubble, ...comic, ...rpg, ...terminal, ...pixel };

@@ -35,6 +35,12 @@ defineParams({
     allow_empty: true,
     name: { "zh-CN": "时长前缀", "zh-TW": "時長前綴", "en-US": "Time live label", "ja-JP": "配信時間のラベル" },
   },
+  tag: {
+    type: "text",
+    default: "● LIVE",
+    allow_empty: true,
+    name: { "zh-CN": "角标文字", "zh-TW": "角標文字", "en-US": "Tag", "ja-JP": "タグの文字" },
+  },
   time_size: {
     type: "number",
     default: 44,
@@ -48,7 +54,7 @@ defineParams({
 
 <template>
   <NanaFrame class="card">
-    <NanaCard variant="heat" class="heat" />
+    <NanaCard variant="wave" class="wave" />
     <Col class="stack" gap="4" align="start" justify="center">
       <Text v-if="!param.show_seconds" role="heading" :size="param.time_size" max-lines="1">{{ clock.time }}</Text>
       <Text v-else role="heading" :size="param.time_size" max-lines="1">{{ clock.time_seconds }}</Text>
@@ -57,7 +63,9 @@ defineParams({
         <Text v-if="param.show_session" role="meta" size="13" color="accent">{{ param.session_label }} {{ clock.session_ms | mm:ss }}</Text>
       </Row>
     </Col>
-    <NanaCard variant="onair" class="onair" />
+    <NanaBadge v-if="param.tag != ''" variant="live" class="tag">
+      <Text role="custom:onair" max-lines="1">{{ param.tag }}</Text>
+    </NanaBadge>
   </NanaFrame>
 </template>
 
@@ -71,7 +79,7 @@ defineParams({
   width: fill;
   height: fill;
 }
-.heat {
+.wave {
   position: absolute;
   left: -23px;
   right: -23px;
@@ -79,12 +87,10 @@ defineParams({
   height: 30px;
   padding: 0px;
 }
-.onair {
+.tag {
   position: absolute;
-  top: -29px;
-  right: -28px;
-  width: 88px;
-  height: 42px;
-  padding: 0px;
+  top: -14px;
+  right: -16px;
+  padding: 3px 11px;
 }
 </style>

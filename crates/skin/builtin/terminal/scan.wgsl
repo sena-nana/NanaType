@@ -1,5 +1,4 @@
-// The screen's glass over a component's own colour. params0.x: 0 the glass,
-// 1 a meter set in block characters.
+// The screen's glass over a component's own colour. Static.
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2(.1031, .1030));
     q += dot(q, q.yx + 33.33);
@@ -12,11 +11,6 @@ fn over(b: vec4<f32>, c: vec3<f32>, a: f32) -> vec4<f32> {
 }
 fn effect(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size; let dark = vec3(.0020, .0014, .0008);
-    if (i.params0.x > .5) {
-        let pitch = clamp(s.y*.8, 5., 8.);
-        let x = fract(p.x/pitch)*pitch;
-        return over(vec4(vec3(1., .86, .52), .20*step(p.y, 1.)), dark, step(x, 1.2));
-    }
     let q = (i.uv - vec2(.46, .44))*2.;
     let dome = clamp(1. - dot(q*q, vec2(.42, .50)), 0., 1.);
     let scan = cos(p.y*1.5708 - .7854);
