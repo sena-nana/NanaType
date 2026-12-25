@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 27
 
 schema = 6
 id = "nanatype.echo_void"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "Echo-Live ヴォイド"
 zh-CN = "Echo-Live 虚空"
 
 [description]
-en-US = "Echo-Live's void theme: fully transparent, just black text and the grey menu row"
-ja-JP = "Echo-Live のヴォイドテーマを再現：完全に透明で、黒い文字と灰色のメニューだけ"
-zh-CN = "还原 Echo-Live 的虚空主题：完全透明，只有黑色文字与灰色菜单栏"
+en-US = "Echo-Live's void theme: fully transparent, just black text and the grey menu row; widgets are words alone too, with › for progress"
+ja-JP = "Echo-Live のヴォイドテーマを再現：完全に透明で、黒い文字と灰色のメニューだけ。コンポーネントも文字だけで、進捗は › で書く"
+zh-CN = "还原 Echo-Live 的虚空主题：完全透明，只有黑色文字与灰色菜单栏；组件同样只有文字，进度用 › 排出来"

@@ -78,11 +78,8 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #bdbdbdeb;
+  background-color: #d8d8d8;
   border-radius: 999px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
 }
 
 nana-divider[part="surface"] {
@@ -94,15 +91,13 @@ nana-divider[part="surface"] {
 
 nana-avatar[part="surface"] {
   background-color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 80%, transparent);
-  border-width: 1.5px;
+  border-color: var(--accent);
+  border-width: 2px;
   border-radius: 999px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
 }
 
 nana-header[part="surface"] {
   border-radius: 0px;
-  -nt-decor: decor(anchor(bottom-left), size(18px 2px), color(var(--accent)), radius(1px));
 }
 
 nana-header[part="title"] {
@@ -494,4 +489,72 @@ nana-history[data-event="super_chat"][part="bubble"] {
   border-width: 2px;
   border-radius: 8px;
   padding: 8px 12px;
+}
+
+/* A widget is several bubbles, one lying on the edge of another. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+nana-card[data-variant="bubble"][part="surface"] {
+  background-color: var(--surface);
+  border-color: var(--border);
+  border-width: 4px;
+  border-radius: 15px;
+  box-shadow: 8px 8px 0px 0px var(--accent);
+  -nt-decor: none;
+}
+
+nana-badge[data-variant="pill"][part="surface"] {
+  background-color: var(--surface);
+  border-color: var(--border);
+  border-width: 4px;
+  border-radius: 999px;
+  box-shadow: 4px 4px 0px 0px var(--accent);
+  -nt-decor: none;
+}
+
+nana-card[data-variant="cover"][part="surface"],
+nana-card[data-variant="cover_round"][part="surface"] {
+  background-color: var(--accent);
+  border-width: 0px;
+  border-radius: 18px;
+  -nt-decor: none;
+}
+
+nana-card[data-variant="cover_round"][part="surface"] {
+  border-radius: 999px;
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 5px;
+}
+
+/* The thick border runs out as the time does. */
+nana-progress[data-variant="ring"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("ring") overlay;
+}
+
+nana-progress[data-variant="ring"][part="fill"] {
+  background-color: #00000000;
+}
+
+nana-progress[data-variant="tube"][part="surface"] {
+  background-color: #00000000;
+  -nt-shader: effect("tube") overlay;
+}
+
+nana-progress[data-variant="tube"][part="fill"] {
+  background-color: #00000000;
 }

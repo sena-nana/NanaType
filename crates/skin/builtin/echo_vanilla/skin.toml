@@ -186,13 +186,6 @@ size = [11.0, 11.0]
 color = "#cccccc"
 layer = "above"
 
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_left"
-offset = [0.0, 0.0]
-size = [48.0, 3.0]
-color = "#606266"
-layer = "above"
-
 [design_system.surfaces.pill]
 border_color = "border"
 border_style = "solid"
@@ -217,13 +210,6 @@ size = [11.0, 11.0]
 color = "#cccccc"
 layer = "above"
 
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-offset = [0.0, 0.0]
-size = [48.0, 3.0]
-color = "#606266"
-layer = "above"
-
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
@@ -242,7 +228,7 @@ size = 14.0
 
 [design_system.typography.meta]
 color = "#696b70"
-font = "accent"
+font = "body"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0

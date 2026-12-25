@@ -739,10 +739,9 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
     }
     for name in ["subtitle", "echo_void"] {
         let skin = registry.load(&format!("nanatype.{name}")).unwrap().skin;
-        assert!(
-            skin.shaders.is_empty(),
-            "transparent typography should sleep"
-        );
+        // Programs draw the bars of their widgets, never anything behind the line.
+        assert!(skin.shaders.values().all(|s| !s.animated), "{name}");
+        assert!(skin.dialogue_artwork_shaders().is_empty(), "{name}");
         assert_eq!(skin.dialogue.box_.color.a, 0);
         assert!(skin.dialogue.box_.frame.is_none());
     }

@@ -72,17 +72,17 @@ mod tests {
         assert_eq!(compat.missing_components, [KitComponent::NanaBadge]);
 
         let parent = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load("nanatype.subtitle")
+            .load("nanatype.adv")
             .unwrap()
             .skin;
         let mut expected = provided_components(&parent);
         let added = KitComponent::ALL
             .into_iter()
             .find(|component| !expected.contains(component))
-            .expect("subtitle styles only some components");
+            .expect("adv styles only some components");
         write_skin(
             tmp.path(),
-            "[meta]\nid='child'\nbase='nanatype.subtitle'\n",
+            "[meta]\nid='child'\nbase='nanatype.adv'\n",
             &css(&format!(
                 "{}[part=\"root\"] {{ opacity: 0.5; }}",
                 added.css_tag_name()

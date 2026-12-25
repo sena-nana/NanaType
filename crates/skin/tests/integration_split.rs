@@ -18,7 +18,7 @@ use nanatype_skin::{
 };
 use nanatype_template::{
     BindingNamespace, KitComponent, PackageProjectTsExt, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
-    TEMPLATE_HISTORY, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_TODO, TEMPLATE_VOTE,
+    TEMPLATE_HISTORY, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_VOTE,
     builtin_templates, load_templates_bundle, sfc_has_typescript, validate_override_params,
 };
 
@@ -832,12 +832,7 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
     );
 
     let builtins = builtin_templates();
-    let specialized = [
-        "nanatype.subtitle",
-        "nanatype.adv",
-        "nanatype.livechat",
-        "nanatype.echo_void",
-    ];
+    let specialized = ["nanatype.adv", "nanatype.livechat"];
 
     for entry in entries {
         let loaded = registry
@@ -872,16 +867,6 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
         }
     }
 
-    let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
-    assert!(
-        check_skin_template_compat(&subtitle, &builtins[TEMPLATE_DIALOGUE].used_components)
-            .compatible
-    );
-    let sub_np =
-        check_skin_template_compat(&subtitle, &builtins[TEMPLATE_NOW_PLAYING].used_components);
-    assert!(!sub_np.compatible);
-    assert!(!sub_np.missing_components.is_empty());
-
     let adv = registry.load("nanatype.adv").unwrap().skin;
     assert!(
         check_skin_template_compat(&adv, &builtins[TEMPLATE_DIALOGUE].used_components).compatible
@@ -911,16 +896,6 @@ fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
     assert!(builtins[TEMPLATE_DIALOGUE].used_components.is_empty());
     assert!(builtins[TEMPLATE_HISTORY].used_components.is_empty());
     assert!(!check_skin_template_compat(&livechat, &[KitComponent::NanaCanvas]).compatible);
-
-    let echo_void = registry.load("nanatype.echo_void").unwrap().skin;
-    assert!(
-        check_skin_template_compat(&echo_void, &builtins[TEMPLATE_DIALOGUE].used_components)
-            .compatible
-    );
-    assert!(
-        !check_skin_template_compat(&echo_void, &builtins[TEMPLATE_TODO].used_components)
-            .compatible
-    );
 
     let night = registry.load("nanatype.night").unwrap().skin;
     let parchment = registry.load("nanatype.parchment").unwrap().skin;

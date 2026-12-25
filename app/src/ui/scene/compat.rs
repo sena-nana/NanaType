@@ -509,9 +509,9 @@ defineMeta({
 })
 </script>
 <template>
-  <NanaCard>
-    <NanaProgress :value="0.5" />
-  </NanaCard>
+  <NanaPanel>
+    <NanaHeader title="Strict" />
+  </NanaPanel>
 </template>
 "#;
         let compiled = compile_sfc("compat_card.vue", sfc).unwrap();
@@ -519,27 +519,27 @@ defineMeta({
         external.insert("ext.compat_card".to_owned(), compiled.spec.clone());
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
-        // `nanatype.subtitle` styles no card and no progress bar.
-        let provided = nanatype_skin::provided_components(&subtitle);
-        assert!(!provided.contains(&KitComponent::NanaCard));
-        assert!(!provided.contains(&KitComponent::NanaProgress));
+        let adv = registry.load("nanatype.adv").unwrap().skin;
+        // `nanatype.adv` styles no panel and no header.
+        let provided = nanatype_skin::provided_components(&adv);
+        assert!(!provided.contains(&KitComponent::NanaPanel));
+        assert!(!provided.contains(&KitComponent::NanaHeader));
 
-        let compat = check_skin_template(&subtitle, &compiled.spec);
+        let compat = check_skin_template(&adv, &compiled.spec);
         assert!(!compat.compatible);
-        assert!(compat.missing_components.contains(&KitComponent::NanaCard));
+        assert!(compat.missing_components.contains(&KitComponent::NanaPanel));
         assert!(
             compat
                 .missing_components
-                .contains(&KitComponent::NanaProgress)
+                .contains(&KitComponent::NanaHeader)
         );
 
         let short = format_compat_short(&compat, Locale::EnUs).unwrap();
-        assert!(short.contains("NanaCard"));
-        assert!(short.contains("NanaProgress"));
+        assert!(short.contains("NanaPanel"));
+        assert!(short.contains("NanaHeader"));
 
         let full = format_compat_reason("ext.compat_card", &compat, Locale::ZhCn).unwrap();
-        assert!(full.contains("NanaCard"));
+        assert!(full.contains("NanaPanel"));
         assert!(full.contains("ext.compat_card"));
 
         let mut settings = Settings::default();
@@ -555,15 +555,13 @@ defineMeta({
         settings.overlays.custom.push(custom);
         // Hidden windows ask nothing of the skin.
         assert!(!settings.overlays.history.visible);
-        assert!(
-            check_skin_against_active_overlays(&subtitle, &settings, Some(&external)).is_empty()
-        );
+        assert!(check_skin_against_active_overlays(&adv, &settings, Some(&external)).is_empty());
         settings.overlays.custom[0].overlay.visible = true;
-        let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
+        let issues = check_skin_against_active_overlays(&adv, &settings, Some(&external));
         let ext_issue = issues
             .iter()
             .find(|i| i.template_id == "ext.compat_card")
-            .expect("ext.compat_card should fail compat against subtitle");
+            .expect("ext.compat_card should fail compat against adv");
         assert!(!ext_issue.compat.compatible);
 
         // Verify `check_package_diagnostics` surfaces both `SkinTemplateCompat` and `validate_override_params`.
@@ -605,7 +603,7 @@ defineMeta({{
 
         let reg = SkinRegistry::new(Some(tmp.clone()), env!("CARGO_PKG_VERSION"));
         assert_eq!(reg.template_packages().len(), 2);
-        let diags = check_package_diagnostics(&reg, &subtitle, &settings, None, Locale::EnUs);
+        let diags = check_package_diagnostics(&reg, &adv, &settings, None, Locale::EnUs);
         let bad_msgs = diags
             .get("user.bad_override")
             .expect("validate_override_params failure should surface");
@@ -623,7 +621,7 @@ defineMeta({{
             compat_msgs
                 .iter()
                 .any(|d| d.severity == PackageDiagSeverity::Warning
-                    && d.message.contains("NanaCard"))
+                    && d.message.contains("NanaPanel"))
         );
 
         let _ = std::fs::remove_dir_all(&tmp);

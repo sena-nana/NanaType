@@ -4534,12 +4534,12 @@ const state = reactive({ count: 0, label: "Ready" });
     #[test]
     fn incompatible_skin_renders_placeholder_unless_force_universal() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        // Subtitle intentionally styles only its badge; the now-playing
-        // template requires frame and progress components.
-        let skin = registry.load("nanatype.subtitle").unwrap().skin;
+        // ADV styles neither the panel nor the header of the to-do list.
+        let skin = registry.load("nanatype.adv").unwrap().skin;
 
-        let template =
-            Arc::new(nanatype_template::builtin_templates()[TEMPLATE_NOW_PLAYING].clone());
+        let template = Arc::new(
+            nanatype_template::builtin_templates()[nanatype_template::TEMPLATE_TODO].clone(),
+        );
 
         // Strict contract: without force_universal_template, show localized compat placeholder.
         let stage = Stage::new(
@@ -4581,7 +4581,9 @@ const state = reactive({ count: 0, label: "Ready" });
             "expected compat placeholder title, got {labels:?}"
         );
         assert!(
-            labels.iter().any(|l| l.contains(TEMPLATE_NOW_PLAYING)),
+            labels
+                .iter()
+                .any(|l| l.contains(nanatype_template::TEMPLATE_TODO)),
             "expected template ID in compat placeholder, got {labels:?}"
         );
 

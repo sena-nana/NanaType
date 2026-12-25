@@ -62,8 +62,6 @@ for s in "${skins[@]}"; do
   }
   stack "$dir/left.png" clock countdown
   stack "$dir/right.png" gift_alert now_playing goal_bar
-  # Subtitle and Echo-Live Void have no such widgets.
-  [ -f "$dir/right.png" ] || continue
   magick "$dir/left.png" "$dir/right.png" -background none -gravity center +append "$dir/body.png"
   magick "$dir/body.png" "$dir/${id}__ticker.png" -background none -gravity center -append \
     -resize 648x348 -background "$bg" -gravity center -extent 664x360 "$dir/widgets.png"

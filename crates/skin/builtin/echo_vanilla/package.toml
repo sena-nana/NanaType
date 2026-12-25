@@ -1,10 +1,10 @@
 format = 1
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 catalogue_order = 24
 
 schema = 6
 id = "nanatype.echo_vanilla"
-version = "2.1.0"
+version = "2.2.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
@@ -19,6 +19,6 @@ ja-JP = "Echo-Live オリジナル"
 zh-CN = "Echo-Live 原版"
 
 [description]
-en-US = "Echo-Live's vanilla theme: white bar, grey top rule, corner notch, a hanging name and the grey menu row"
-ja-JP = "Echo-Live のオリジナルテーマを再現：白地に灰色の上線、右上の三角、はみ出す名前、下段の灰色メニュー"
-zh-CN = "还原 Echo-Live 的原版主题：白底、顶部灰线、右上角三角、名字左凸，底部灰色菜单栏"
+en-US = "Echo-Live's vanilla theme: white bar, grey top rule, corner notch, a hanging name and the grey menu row; the top rule of a widget is its progress"
+ja-JP = "Echo-Live のオリジナルテーマを再現：白地に灰色の上線、右上の三角、はみ出す名前、下段の灰色メニュー。コンポーネントでは上線がそのまま進捗になる"
+zh-CN = "还原 Echo-Live 的原版主题：白底、顶部灰线、右上角三角、名字左凸，底部灰色菜单栏；组件的顶线就是进度"

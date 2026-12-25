@@ -16,7 +16,6 @@ nana-frame[part="surface"] {
   border-width: 1.5px 0px 0px;
   border-radius: 0px;
   -nt-decor: decor(anchor(top-right), size(11px 11px), color(var(--border)), radius(0px), polygon(0% 0%, 100% 0%, 100% 100%));
-  -nt-decor: decor(anchor(bottom-left), size(48px 3px), color(var(--accent)), radius(0px));
 }
 
 nana-frame[part="content"] {
@@ -31,7 +30,6 @@ nana-panel[part="surface"] {
   border-width: 1px;
   border-radius: 0px;
   -nt-decor: decor(anchor(top-right), size(11px 11px), color(var(--border)), radius(0px), polygon(0% 0%, 100% 0%, 100% 100%));
-  -nt-decor: decor(anchor(bottom-left), size(48px 3px), color(var(--accent)), radius(0px));
 }
 
 nana-panel[part="title"] {
@@ -80,11 +78,8 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #bdbdbdeb;
+  background-color: #cccccc;
   border-radius: 0px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
 }
 
 nana-divider[part="surface"] {
@@ -99,7 +94,6 @@ nana-avatar[part="surface"] {
   border-color: var(--border);
   border-width: 1.5px;
   border-radius: 999px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
 }
 
 nana-header[part="surface"] {
@@ -506,4 +500,31 @@ nana-history[data-event="super_chat"][part="bubble"] {
 nana-history[data-layer="above"][part="decor"] {
   -nt-decor: decor(anchor(top-right), size(11px 11px), color(#00000026), radius(0px), polygon(0% 0%, 100% 0%, 100% 100%));
   -nt-decor: decor(anchor(top-left), offset(0px 42px), size(100% 12px), radius(0px), gradient(linear-gradient(180deg, #0000001a 0%, #00000000 100%)));
+}
+
+/* The top rule of a widget is its progress. */
+nana-progress[data-variant="rule"][part="surface"] {
+  background-color: #cccccc;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(top-right), size(12px 12px), color(var(--border)), radius(0px), polygon(0% 0%, 100% 0%, 100% 100%));
+}
+
+/* Each widget lays its own plate, so that the rule and pictures reach its edge. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  border-width: 0px;
+  -nt-decor: none;
+}
+
+nana-card[data-variant="bar"][part="surface"] {
+  background-color: var(--surface);
+  border-color: var(--border);
+  border-width: 1.5px 0px 0px;
+  border-radius: 0px;
+  -nt-decor: decor(anchor(top-right), size(12px 12px), color(var(--border)), radius(0px), polygon(0% 0%, 100% 0%, 100% 100%));
 }

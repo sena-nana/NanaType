@@ -237,7 +237,7 @@ size = 14.0
 
 [design_system.typography.meta]
 color = "#696b70"
-font = "accent"
+font = "body"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
@@ -260,3 +260,17 @@ letter_spacing = 0.0
 line_height = 1.3
 opacity = 1.0
 size = 20.0
+
+[shaders.ring]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "ring.wgsl"
+static_fallback = true
+
+[shaders.tube]
+animated = false
+intensity = 1.0
+period_s = 16.0
+source = "tube.wgsl"
+static_fallback = true

@@ -251,3 +251,116 @@ nana-history[data-event="member"][part="event-badge"] {
   border-radius: 3px;
   color: #1e1e22;
 }
+
+/* Widgets are drawn like the line: nothing behind the words. */
+nana-frame[part="surface"],
+nana-panel[part="surface"],
+nana-card[part="surface"],
+nana-header[part="surface"],
+nana-list-item[part="surface"],
+nana-alert[part="surface"],
+nana-stat[part="surface"],
+nana-canvas[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+}
+
+nana-alert[part="stripe"] {
+  background-color: #00000000;
+}
+
+nana-panel[part="title"],
+nana-card[part="title"],
+nana-header[part="title"],
+nana-list-item[part="title"],
+nana-alert[part="title"],
+nana-stat[part="value"] {
+  font-weight: 800;
+  color: var(--accent);
+  font-size: 20px;
+  -webkit-text-stroke-color: #000000;
+  -webkit-text-stroke-width: 3.5px;
+}
+
+nana-frame[part="content"],
+nana-panel[part="body"],
+nana-card[part="body"],
+nana-header[part="body"],
+nana-list-item[part="body"],
+nana-alert[part="body"],
+nana-stat[part="body"] {
+  font-weight: 800;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.4;
+  -webkit-text-stroke-color: #000000;
+  -webkit-text-stroke-width: 3.5px;
+}
+
+nana-header[part="subtitle"],
+nana-list-item[part="subtitle"],
+nana-stat[part="label"],
+nana-stat[part="delta"] {
+  font-weight: 800;
+  color: var(--text);
+  font-size: 13px;
+  -webkit-text-stroke-color: #000000;
+  -webkit-text-stroke-width: 3px;
+}
+
+nana-divider[part="surface"] {
+  background-color: #ffffff;
+  border-color: #000000;
+  border-width: 1.5px;
+  border-radius: 999px;
+}
+
+nana-avatar[part="surface"] {
+  background-color: #39393d;
+  border-color: #ffffff;
+  border-width: 2px;
+  border-radius: 999px;
+  box-shadow: 0px 0px 0px 2px #000000;
+}
+
+template[data-template="nanatype.gift_alert"] nana-avatar[part="surface"] {
+  border-width: 3px;
+  box-shadow: 0px 0px 0px 3px #000000;
+}
+
+/* A bar is outlined like the letters. */
+nana-progress[part="surface"] {
+  background-color: #ffffff;
+  border-width: 0px;
+  border-radius: 999px;
+  box-shadow: 0px 0px 0px 2.5px #000000;
+}
+
+nana-progress[part="fill"] {
+  background-color: #ffb72b;
+  background-image: none;
+  border-radius: 999px;
+}
+
+/* What is left of the time closes in on the middle. */
+nana-progress[data-variant="middle"][part="surface"] {
+  -nt-shader: effect("middle") overlay;
+}
+
+nana-progress[data-variant="middle"][part="fill"] {
+  background-color: #00000000;
+}
+
+nana-card[data-variant="cover"][part="surface"],
+nana-card[data-variant="cover_round"][part="surface"] {
+  background-color: #ffffff;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: 0px 0px 0px 3px #000000;
+}
+
+nana-card[data-variant="cover_round"][part="surface"] {
+  border-radius: 999px;
+}

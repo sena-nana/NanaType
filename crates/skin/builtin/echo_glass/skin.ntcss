@@ -11,13 +11,10 @@
 }
 
 nana-frame[part="surface"] {
-  background-color: #14161ce0;
-  background-image: linear-gradient(180deg, #1c202ad8 0%, #0d0f14eb 100%);
-  border-color: #ffffff33;
-  border-width: 1px;
-  border-radius: 8px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff2e;
-  -nt-decor: decor(anchor(bottom-left), offset(12px 0px), size(48px 2px), color(var(--accent)), radius(0px));
+  background-color: #00000000;
+  background-image: linear-gradient(180deg, #00000059 0%, #000000bf 62%, #000000 100%);
+  border-width: 0px;
+  border-radius: 0px;
 }
 
 nana-frame[part="content"] {
@@ -30,13 +27,10 @@ nana-frame[part="content"] {
 }
 
 nana-panel[part="surface"] {
-  background-color: #14161ce0;
-  background-image: linear-gradient(180deg, #1c202ad8 0%, #0d0f14eb 100%);
-  border-color: #ffffff33;
-  border-width: 1px;
-  border-radius: 8px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff2e;
-  -nt-decor: decor(anchor(bottom-left), offset(12px 0px), size(48px 2px), color(var(--accent)), radius(0px));
+  background-color: #00000000;
+  background-image: linear-gradient(180deg, #00000059 0%, #000000bf 62%, #000000 100%);
+  border-width: 0px;
+  border-radius: 0px;
 }
 
 nana-panel[part="title"] {
@@ -97,11 +91,8 @@ nana-badge[part="label"] {
 }
 
 nana-progress[part="surface"] {
-  background-color: #4f5055eb;
+  background-color: #ffffff4d;
   border-radius: 0px;
-  -nt-decor: decor(anchor(left), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
-  -nt-decor: decor(anchor(center), size(1.5px 8px), color(var(--border)), radius(1px), opacity(0.45));
-  -nt-decor: decor(anchor(right), size(3px 3px), color(var(--border)), radius(999px), opacity(0.85));
 }
 
 nana-divider[part="surface"] {
@@ -112,16 +103,14 @@ nana-divider[part="surface"] {
 }
 
 nana-avatar[part="surface"] {
-  background-color: var(--accent);
-  border-color: color-mix(in srgb, var(--border) 40%, transparent);
+  background-color: #35353b;
+  border-color: #ffffff;
   border-width: 1.5px;
   border-radius: 999px;
-  -nt-decor: decor(anchor(top-right), offset(1px -1px), size(7px 7px), color(var(--accent)), radius(999px), border(var(--surface) 1.1px solid));
 }
 
 nana-header[part="surface"] {
   border-radius: 0px;
-  -nt-decor: decor(anchor(bottom-left), size(18px 2px), color(var(--accent)), radius(1px));
 }
 
 nana-header[part="title"] {
@@ -176,13 +165,10 @@ nana-list-item[part="subtitle"] {
 }
 
 nana-alert[part="surface"] {
-  background-color: #14161ce0;
-  background-image: linear-gradient(180deg, #1c202ad8 0%, #0d0f14eb 100%);
-  border-color: #ffffff33;
-  border-width: 1px;
-  border-radius: 8px;
-  box-shadow: inset 0px 1px 0px 0px #ffffff2e;
-  -nt-decor: decor(anchor(bottom-left), offset(12px 0px), size(48px 2px), color(var(--accent)), radius(0px));
+  background-color: #00000000;
+  background-image: linear-gradient(180deg, #00000059 0%, #000000bf 62%, #000000 100%);
+  border-width: 0px;
+  border-radius: 0px;
 }
 
 /* The surface already marks its edge; the stripe beside the avatar is spare. */
@@ -243,7 +229,7 @@ nana-canvas[part="surface"] {
 }
 
 nana-progress[part="fill"] {
-  background-color: var(--accent);
+  background-color: #ffffff;
   border-radius: 0px;
 }
 
@@ -508,4 +494,37 @@ nana-history[data-event="super_chat"][part="bubble"] {
   border-width: 1px;
   border-radius: 4px;
   padding: 8px 12px;
+}
+
+/* Widgets rise out of the picture like the dialogue: no box, black from below. */
+template[data-template="nanatype.clock"] nana-frame[part="surface"],
+template[data-template="nanatype.countdown"] nana-frame[part="surface"],
+template[data-template="nanatype.gift_alert"] nana-frame[part="surface"],
+template[data-template="nanatype.goal_bar"] nana-frame[part="surface"],
+template[data-template="nanatype.now_playing"] nana-frame[part="surface"],
+template[data-template="nanatype.ticker"] nana-frame[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  box-shadow: none;
+}
+
+nana-card[data-variant="veil"][part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+  -nt-decor: none;
+  -nt-shader: effect("veil") overlay;
+}
+
+/* The black sinks as the time runs out. */
+nana-progress[data-variant="tide"][part="surface"] {
+  background-color: #00000000;
+  -nt-shader: effect("tide") overlay;
+}
+
+nana-progress[data-variant="tide"][part="fill"] {
+  background-color: #00000000;
 }

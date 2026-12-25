@@ -106,7 +106,7 @@ A very short history window folds away its title and tightens vertical padding t
 
 ![Built-in skins](../skins-preview.png)
 
-Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment, Citrus Soda, Bubble, Comic, RPG Window, Terminal, Pocket Pixel, ADV Classic, Live Chat, Crayon, Sonnet and Machine Learning bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. `Subtitle` and `Echo-Live Void` only cover dialogue and history, and ADV has no song queue, Super Chat board, supporter list or to-do list.
+Stream widgets carry each skin’s material, outline and progress bar rather than repeated ornaments. A few skins put their theme into the one widget it suits: Comic, for one, uses focus lines for the countdown. Vermilion Lantern, Celestial, Tidal Aquarium, Love Letter, Ink Wash, Night, Vanilla, Halo, Sakura, Forest Sprite, Rose Gothic, Parchment, Citrus Soda, Bubble, Comic, RPG Window, Terminal, Pocket Pixel, ADV Classic, Live Chat, Crayon, Sonnet, Machine Learning, Subtitle and the four Echo-Live skins bring their own templates for some widgets; these apply automatically with the skin and take the same parameters as the built-in ones. ADV has no song queue, Super Chat board, supporter list or to-do list.
 
 ![Widgets of the built-in skins](../skins-widgets-preview.webp)
 

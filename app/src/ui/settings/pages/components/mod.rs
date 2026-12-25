@@ -179,9 +179,9 @@ defineMeta({
 })
 </script>
 <template>
-  <NanaCard>
-    <NanaProgress :value="0.5" />
-  </NanaCard>
+  <NanaPanel>
+    <NanaHeader title="Strict" />
+  </NanaPanel>
 </template>
 "#;
         let compiled = compile_sfc("strict_kit.vue", sfc).unwrap();
@@ -189,10 +189,10 @@ defineMeta({
         ext.insert("ext.strict_kit".to_owned(), compiled.spec);
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
+        let adv = registry.load("nanatype.adv").unwrap().skin;
 
         let mut settings = Settings::default();
-        settings.skin.id = "nanatype.subtitle".into();
+        settings.skin.id = "nanatype.adv".into();
         settings.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Strict".into(),
@@ -202,7 +202,7 @@ defineMeta({
             },
         });
 
-        let ui = Ui::new(Arc::new(settings), subtitle.clone(), Locale::EnUs);
+        let ui = Ui::new(Arc::new(settings), adv.clone(), Locale::EnUs);
         ui.scene.external_templates.set(Arc::new(ext));
         ui.media
             .skins
@@ -216,8 +216,8 @@ defineMeta({
             .expect("external template option present");
         assert!(strict_opt.disabled);
         let hint = strict_opt.hint.as_deref().unwrap_or("");
-        assert!(hint.contains("NanaCard"));
-        assert!(hint.contains("NanaProgress"));
+        assert!(hint.contains("NanaPanel"));
+        assert!(hint.contains("NanaHeader"));
 
         let skin_opts = skin_options(ui, &scene);
         let follow_opt = skin_opts.first().expect("follow global skin option");
@@ -226,7 +226,7 @@ defineMeta({
             follow_opt
                 .hint
                 .as_deref()
-                .is_some_and(|h| h.contains("NanaCard"))
+                .is_some_and(|h| h.contains("NanaPanel"))
         );
 
         // The page mounts cleanly with the incompatible scene selected.
@@ -388,7 +388,7 @@ defineMeta({
             id: "scene-1".into(),
             overlay: nanatype_settings::OverlaySettings {
                 window: Default::default(),
-                template: Some(nanatype_template::TEMPLATE_NOW_PLAYING.into()),
+                template: Some(nanatype_template::TEMPLATE_TODO.into()),
             },
             ..Default::default()
         });
@@ -398,9 +398,9 @@ defineMeta({
             .skins
             .set(Arc::new(crate::ui::skin_rows(&registry, Locale::ZhCn)));
         let scene = OverlayId::Custom("scene-1".into());
-        crate::ui::preview::pick_skin(ui, "nanatype.subtitle");
+        crate::ui::preview::pick_skin(ui, "nanatype.adv");
         let staged = crate::ui::preview::staged(*ui);
-        assert_eq!(staged.skin.id, "nanatype.subtitle");
+        assert_eq!(staged.skin.id, "nanatype.adv");
         assert_eq!(scene.skin_override(&staged), Some("nanatype.halo"));
         assert_eq!(OverlayId::Display.skin_override(&staged), None);
         // Another pick decides again, and picking the one in use is no change.

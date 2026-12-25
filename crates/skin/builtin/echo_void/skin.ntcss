@@ -26,11 +26,15 @@ nana-badge[part="label"] {
 nana-divider[part="surface"] {
   background-color: var(--border);
   border-radius: 0px;
-  -nt-decor: decor(anchor(center), size(8px 8px), color(var(--accent)), radius(0px), polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%), opacity(0.72));
 }
 
 nana-dialogue[part="box"] {
   border-color: var(--border);
+}
+
+/* The accent is darker for the widgets; the quote rule keeps its grey. */
+nana-dialogue[part="reply-rule"] {
+  background-color: var(--accent);
 }
 
 nana-dialogue[part="content"] {
@@ -298,4 +302,79 @@ nana-history[data-event="super_chat"][part="bubble"] {
   border-width: 1px;
   border-radius: 2px;
   padding: 8px 12px;
+}
+
+/* Widgets are drawn like the line: nothing behind the words. */
+nana-frame[part="surface"],
+nana-panel[part="surface"],
+nana-card[part="surface"],
+nana-header[part="surface"],
+nana-list-item[part="surface"],
+nana-alert[part="surface"],
+nana-stat[part="surface"],
+nana-canvas[part="surface"] {
+  background-color: #00000000;
+  background-image: none;
+  border-width: 0px;
+  border-radius: 0px;
+}
+
+nana-alert[part="stripe"] {
+  background-color: #00000000;
+}
+
+nana-panel[part="title"],
+nana-card[part="title"],
+nana-header[part="title"],
+nana-list-item[part="title"],
+nana-alert[part="title"],
+nana-stat[part="value"] {
+  font-weight: 400;
+  color: var(--text);
+  font-size: 20px;
+}
+
+nana-frame[part="content"],
+nana-panel[part="body"],
+nana-card[part="body"],
+nana-header[part="body"],
+nana-list-item[part="body"],
+nana-alert[part="body"],
+nana-stat[part="body"] {
+  font-weight: 400;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+nana-header[part="subtitle"],
+nana-list-item[part="subtitle"],
+nana-stat[part="label"],
+nana-stat[part="delta"] {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+nana-avatar[part="surface"] {
+  background-color: #d8dade;
+  border-width: 0px;
+  border-radius: 999px;
+}
+
+/* Progress is written with the menu's own mark. */
+nana-progress[part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("chevrons") overlay;
+}
+
+nana-progress[data-variant="passing"][part="surface"] {
+  background-color: #00000000;
+  border-radius: 0px;
+  -nt-shader: effect("passing") overlay;
+}
+
+nana-progress[part="fill"] {
+  background-color: #00000000;
 }

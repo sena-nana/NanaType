@@ -142,20 +142,6 @@ radius = 0.0
 [design_system.surfaces.panel]
 inherits = "primary"
 
-[[design_system.surfaces.panel.decor]]
-anchor = "top_right"
-offset = [0.0, 0.0]
-size = [11.0, 11.0]
-color = "#cbe0ef55"
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_left"
-offset = [0.0, 0.0]
-size = [48.0, 3.0]
-color = "#1a62be"
-layer = "above"
-
 [design_system.surfaces.pill]
 border_color = "border"
 border_style = "solid"
@@ -165,33 +151,19 @@ padding = [3.0, 8.0, 3.0, 8.0]
 radius = 6.0
 
 [design_system.surfaces.primary]
-border_color = "#ffffff33"
+border_color = "#00000000"
 border_style = "solid"
-border_width = 1.0
-color = "#14161ce0"
+border_width = 0.0
+color = "#000000bf"
 padding = [12.0, 16.0, 12.0, 16.0]
 radius = 12.0
-gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#1c202ad8"], [1.0, "#0d0f14eb"]] }
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_right"
-offset = [0.0, 0.0]
-size = [11.0, 11.0]
-color = "#cbe0ef55"
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-offset = [0.0, 0.0]
-size = [48.0, 3.0]
-color = "#1a62be"
-layer = "above"
+gradient = { kind = "linear", angle = 180.0, stops = [[0.0, "#00000059"], [0.62, "#000000bf"], [1.0, "#000000"]] }
 
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
 border_width = 0.0
-color = "#4f5055eb"
+color = "#ffffff4d"
 padding = [0.0, 0.0, 0.0, 0.0]
 radius = 0.0
 
@@ -202,14 +174,18 @@ letter_spacing = 0.0
 line_height = 1.35
 opacity = 0.8
 size = 14.0
+shadow = { blur = 2.5, color = "#000000", dx = 0.0, dy = 0.0 }
+stroke = { color = "#000000", width = 1.5 }
 
 [design_system.typography.meta]
 color = "#dddddd"
-font = "accent"
+font = "body"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 12.0
+shadow = { blur = 2.5, color = "#000000", dx = 0.0, dy = 0.0 }
+stroke = { color = "#000000", width = 1.5 }
 
 [design_system.typography.body]
 align = "start"
@@ -232,3 +208,19 @@ opacity = 1.0
 size = 20.0
 shadow = { blur = 2.5, color = "#000000", dx = 0.0, dy = 0.0 }
 stroke = { color = "#000000", width = 1.5 }
+
+[shaders.veil]
+animated = false
+intensity = 1.0
+params = [0.0]
+period_s = 16.0
+source = "veil.wgsl"
+static_fallback = true
+
+[shaders.tide]
+animated = false
+intensity = 1.0
+params = [1.0]
+period_s = 16.0
+source = "veil.wgsl"
+static_fallback = true
