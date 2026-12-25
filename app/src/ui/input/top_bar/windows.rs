@@ -57,14 +57,7 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let active = computed(move || popup::is_panel_active(ui, InputPopupPanel::Appearance));
     let label = ui.now_t("wb-appearance");
     let initial_accessible = format!("{label} · {}", active_skin_name(ui));
-    let text = Some(
-        widget(
-            Text::new(label)
-                .decorative()
-                .style(Type::Micro.style()),
-        )
-        .into_any(),
-    );
+    let text = Some(widget(Text::new(label).decorative().style(Type::Micro.style())).into_any());
     let capsule = status_capsule_bound(
         "input-status-appearance",
         compact,

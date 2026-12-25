@@ -1120,8 +1120,16 @@ fn chords_the_system_or_editor_owns_are_refused() {
         let bare = Hotkey::bare(key);
         assert_eq!(bare.refusal_global(false), None, "global {key}");
         assert_eq!(InputKey::Hide.refusal(&bare), None, "local {key}");
-        assert_eq!(Hotkey::shift(key).refusal_global(false), None, "global Shift+{key}");
-        assert_eq!(InputKey::Hide.refusal(&Hotkey::shift(key)), None, "local Shift+{key}");
+        assert_eq!(
+            Hotkey::shift(key).refusal_global(false),
+            None,
+            "global Shift+{key}"
+        );
+        assert_eq!(
+            InputKey::Hide.refusal(&Hotkey::shift(key)),
+            None,
+            "local Shift+{key}"
+        );
     }
     for chord in [
         Hotkey::ctrl("KeyC"),

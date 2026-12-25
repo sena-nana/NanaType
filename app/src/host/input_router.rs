@@ -507,8 +507,16 @@ mod tests {
         use nana_ui_platform::{InputModifiers, KeyInput, KeyState};
         let plain = InputModifiers::default();
 
-        let app1 = KeyInput::named("Unidentified", "LaunchApplication1", KeyState::Pressed, plain);
-        assert_eq!(super::chord_of(&app1), nanatype_settings::Hotkey::bare("LaunchApp1"));
+        let app1 = KeyInput::named(
+            "Unidentified",
+            "LaunchApplication1",
+            KeyState::Pressed,
+            plain,
+        );
+        assert_eq!(
+            super::chord_of(&app1),
+            nanatype_settings::Hotkey::bare("LaunchApp1")
+        );
         assert_eq!(
             super::global_chord_of(&app1),
             nanatype_settings::Hotkey::bare("LaunchApp1")
