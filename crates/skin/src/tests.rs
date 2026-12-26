@@ -2917,3 +2917,47 @@ inherits = "primary"
         "expected surface inherits cycle diagnostic, got {errs:?}"
     );
 }
+
+/// A single line's box hugs its text while an ornament's size in percent is the
+/// window's, so an ornament that wide would stick out of the box on both sides.
+#[test]
+fn builtin_single_line_ornaments_are_not_sized_from_the_window() {
+    use nanatype_style::NanaStyleOp;
+    let registry = SkinRegistry::new(None, APP);
+    for entry in registry.entries() {
+        let skin = registry.load(&entry.id).unwrap().skin;
+        for layer in ["below", "above"] {
+            for size in [[920.0, 220.0], [480.0, 96.0], [160.0, 96.0], [280.0, 600.0]] {
+                let part = crate::user_style::tests::resolve(
+                    &skin,
+                    "nana-dialogue",
+                    &["root", "decor"],
+                    &[
+                        ("single-line", "true"),
+                        ("source", "display"),
+                        ("layer", layer),
+                        ("when", "always"),
+                        ("motion", "none"),
+                    ],
+                    size,
+                );
+                let mut decor = Vec::new();
+                for op in &part.nana_ops {
+                    match op {
+                        NanaStyleOp::ClearDecor => decor.clear(),
+                        NanaStyleOp::DecorSpec(spec) => decor.push(spec),
+                        _ => {}
+                    }
+                }
+                for spec in decor {
+                    let [width, _] = &spec.size;
+                    assert!(
+                        spec.inset.is_some() || !format!("{width:?}").contains("Percent"),
+                        "{} {layer} {size:?}: {spec:?}",
+                        entry.id
+                    );
+                }
+            }
+        }
+    }
+}

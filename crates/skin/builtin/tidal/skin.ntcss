@@ -338,6 +338,12 @@ nana-dialogue[data-layer="above"][part="decor"] {
   -nt-decor: decor(shader(effect("surface")), anchor(top), offset(0px -12px), size(100% 64px), radius(0px));
 }
 
+/* A single line's box hugs its text, while a size in percent is the window's:
+   there the surface hangs from the box's own edges. */
+nana-dialogue[data-single-line="true"][data-layer="above"][part="decor"] {
+  -nt-decor: decor(shader(effect("surface")), anchor(top-left), inset(-12px -16px 8px -16px), radius(0px));
+}
+
 @media (orientation: portrait) {
   nana-dialogue[data-single-line="false"][data-layer="above"][part="decor"] {
     -nt-decor: decor(shader(effect("surface")), anchor(top), offset(0px -12px), size(100% 64px), radius(0px));

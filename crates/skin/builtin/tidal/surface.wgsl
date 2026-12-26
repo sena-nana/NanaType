@@ -17,7 +17,7 @@ fn sea(q: vec2<f32>, t: f32) -> vec3<f32> {
     return a + b*.62 + c*.38 + d*.22;
 }
 fn effect(i: EffectInput) -> vec4<f32> {
-    // The layer spans the window, 16px past the box on either side.
+    // The layer reaches 16px past the box on either side.
     let m = 16.;
     let p = i.uv*i.size - vec2(m, 0.);
     let width = i.size.x - 2.*m;
@@ -44,5 +44,8 @@ fn effect(i: EffectInput) -> vec4<f32> {
     let e1 = 1. - smoothstep(.5, 1.5, abs(p.y - near));
     let e2 = (1. - smoothstep(.2, 1.1, abs(p.y - far)))*.6;
     c = mix(c, vec3(.42, .84, .80), max(e1*(.30 + .35*B.x), e2*.7));
-    return vec4(c, slab*smoothstep(-.5, .5, wall)*(1. - under*smoothstep(i.size.y - 14., i.size.y, p.y)));
+    // It thins out into the water below: at the layer's edge, or 64px down in a
+    // layer as tall as its box.
+    let foot = min(i.size.y, 64.);
+    return vec4(c, slab*smoothstep(-.5, .5, wall)*(1. - under*smoothstep(foot - 14., foot, p.y)));
 }
