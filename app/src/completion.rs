@@ -24,6 +24,8 @@ pub enum Insert {
     /// Remove the token and apply a span effect at the caret, as its
     /// toolbar button does: what is typed next carries it.
     Tool(Tool),
+    /// Replace the token with quick phrase `index` (expanded into the editor).
+    Phrase(usize),
 }
 
 /// One row of the list.
@@ -90,6 +92,76 @@ pub fn users<'a>(
             insert: Insert::Inline(Inline::Mention(Mention::new(user))),
         })
         .collect()
+}
+
+fn phrase_item(phrases: &[nanatype_settings::QuickPhrase], index: usize, locale: Locale) -> Item {
+    let p = &phrases[index];
+    let preview = p.effective_markup().replace(['\r', '\n'], " ");
+    let (label, detail) = if p.label.trim().is_empty() {
+        (preview, I18N.t_in(locale, "tb-phrases"))
+    } else {
+        (p.label.trim().to_owned(), preview)
+    };
+    Item {
+        label,
+        note: String::new(),
+        detail,
+        insert: Insert::Phrase(index),
+    }
+}
+
+/// The saved quick phrases whose label or content starts with `needle`
+/// (or all non-empty phrases when `needle` is empty).
+pub fn phrases(
+    phrases: &[nanatype_settings::QuickPhrase],
+    needle: &str,
+    locale: Locale,
+) -> Vec<Item> {
+    if needle.is_empty() {
+        return phrases
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.effective_markup().trim().is_empty())
+            .map(|(i, _)| phrase_item(phrases, i, locale))
+            .collect();
+    }
+    let candidates: Vec<_> = phrases
+        .iter()
+        .enumerate()
+        .map(|(index, p)| core::PhraseCandidate {
+            index,
+            label: &p.label,
+            markup: &p.markup,
+        })
+        .collect();
+    core::match_phrase_prefixes(&candidates, needle)
+        .into_iter()
+        .map(|index| phrase_item(phrases, index, locale))
+        .collect()
+}
+
+/// Find automatic prefix-matched quick phrases ending at `caret`.
+pub fn phrase_matches(
+    phrases: &[nanatype_settings::QuickPhrase],
+    text: &str,
+    caret: usize,
+    locale: Locale,
+) -> Option<(Token, Vec<Item>)> {
+    let candidates: Vec<_> = phrases
+        .iter()
+        .enumerate()
+        .map(|(index, p)| core::PhraseCandidate {
+            index,
+            label: &p.label,
+            markup: &p.markup,
+        })
+        .collect();
+    let (token, indices) = core::phrase_token(text, caret, &candidates)?;
+    let items = indices
+        .into_iter()
+        .map(|index| phrase_item(phrases, index, locale))
+        .collect();
+    Some((token, items))
 }
 
 /// What a marker does, in a few words.
@@ -185,7 +257,9 @@ pub fn commands(
                 Insert::Inline(Inline::Marker(marker)) => meaning(marker, locale),
                 Insert::Tool(tool) => effect_meaning(tool, locale)
                     .unwrap_or_else(|| I18N.t_in(locale, m.spec.about_key)),
-                Insert::Inline(_) | Insert::Text(_) => I18N.t_in(locale, m.spec.about_key),
+                Insert::Inline(_) | Insert::Text(_) | Insert::Phrase(_) => {
+                    I18N.t_in(locale, m.spec.about_key)
+                }
             };
             Item {
                 label: m.label,
@@ -272,7 +346,7 @@ pub struct CompletionView {
 
 impl CompletionView {
     /// Whether plain Enter fills in the chosen row rather than sending: a
-    /// mention always, a command only once a row was chosen.
+    /// mention always, a command or quick phrase only once a row was chosen.
     pub fn enter_accepts(&self) -> bool {
         self.trigger == Trigger::Mention || self.chosen
     }
@@ -392,5 +466,56 @@ mod tests {
         let view = c.view().unwrap();
         assert_eq!(view.items.len(), n);
         assert_eq!(view.items.last(), c.open.as_ref().unwrap().items.last());
+    }
+
+    #[test]
+    fn phrases_match_prefixes_and_enter_waits_for_selection() {
+        use nanatype_settings::QuickPhrase;
+        let list = vec![
+            QuickPhrase {
+                label: "打招呼".into(),
+                markup: "大家好\n我是{{speaker}}".into(),
+                send: false,
+                hotkey: None,
+            },
+            QuickPhrase {
+                label: String::new(),
+                markup: "欢迎光临".into(),
+                send: true,
+                hotkey: None,
+            },
+            QuickPhrase {
+                label: "   ".into(),
+                markup: String::new(),
+                send: false,
+                hotkey: None,
+            },
+        ];
+        let items = phrases(&list, "", Locale::ZhCn);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].label, "打招呼");
+        assert_eq!(items[0].detail, "大家好 我是{{speaker}}");
+        assert_eq!(items[0].insert, Insert::Phrase(0));
+        assert_eq!(items[1].label, "欢迎光临");
+        assert_eq!(items[1].detail, I18N.t_in(Locale::ZhCn, "tb-phrases"));
+        assert_eq!(items[1].insert, Insert::Phrase(1));
+
+        let (tok, matched) = phrase_matches(&list, "今天 欢", "今天 欢".len(), Locale::ZhCn).unwrap();
+        assert_eq!(tok.trigger, Trigger::Phrase);
+        assert_eq!(tok.range, 7..10);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].insert, Insert::Phrase(1));
+
+        let mut view = CompletionView {
+            trigger: Trigger::Phrase,
+            start: tok.range.start,
+            first: 0,
+            items: matched.into(),
+            selected: 0,
+            chosen: false,
+        };
+        assert!(!view.enter_accepts());
+        view.chosen = true;
+        assert!(view.enter_accepts());
     }
 }

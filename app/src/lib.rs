@@ -126,7 +126,7 @@ pub(crate) fn locale_of(s: &nanatype_settings::Settings) -> i18n::Locale {
 /// must draw again.
 pub(crate) fn needs_redraw(doc: &nana_ui::runtime::RuntimeDocument) -> bool {
     let cx = doc.context();
-    cx.has_pending_reactive() || cx.world().has_pending_work()
+    cx.has_pending_reactive() || cx.world().has_pending_work() || cx.has_program_messages()
 }
 
 /// Put a window's document in `locale`: the language its text shapes in, so

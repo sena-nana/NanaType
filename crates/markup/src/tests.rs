@@ -522,3 +522,23 @@ fn paragraph_alignment_empty_blocks_and_nested_resets_roundtrip() {
     assert_eq!(parse(&serialize(&doc)).doc, doc);
     assert!(!parse("[align=bad]x[/align]").diagnostics.is_empty());
 }
+
+#[test]
+fn crlf_and_cr_normalize_to_newlines_without_stray_cr() {
+    let parsed = parse("a\r\nb\rc\nd");
+    let lines: Vec<String> = parsed
+        .doc
+        .paragraphs
+        .iter()
+        .map(|p| {
+            p.inlines
+                .iter()
+                .filter_map(|i| match i {
+                    nanatype_model::Inline::Text(t) => Some(t.text.as_str()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(lines, vec!["a", "b", "c", "d"]);
+}

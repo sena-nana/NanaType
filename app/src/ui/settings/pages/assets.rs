@@ -148,8 +148,12 @@ pub(super) fn stickers(ui: Ui) -> AnyView {
 /// The quick phrase page.
 pub(super) fn phrases(ui: Ui) -> AnyView {
     let phrases = dynamic(
-        move || ui.chrome.settings.with(|s| s.assets.phrases.len()),
-        move |n| {
+        move || {
+            ui.chrome
+                .settings
+                .with(|s| (s.assets.phrases.len(), s.general.character))
+        },
+        move |(n, _)| {
             let rows: Vec<Row> = (0..*n)
                 .map(|i| {
                     let p = ui

@@ -185,13 +185,18 @@ impl Builder<'_> {
     }
 
     fn push_text(&mut self, mut text: &str) {
-        while let Some(nl) = text.find('\n') {
-            let head = &text[..nl];
+        while let Some(pos) = text.find(['\r', '\n']) {
+            let head = &text[..pos];
             if !head.is_empty() {
                 self.push_plain_segment(head);
             }
             self.push_newline();
-            text = &text[nl + 1..];
+            let rest = &text[pos..];
+            text = if let Some(after) = rest.strip_prefix("\r\n") {
+                after
+            } else {
+                &rest[1..]
+            };
         }
         if !text.is_empty() {
             self.push_plain_segment(text);

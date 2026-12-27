@@ -68,13 +68,20 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
         st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
     }
     st.interaction.hovered.background = Some(SemanticColorRole::Selected);
-    let preview = phrase.markup.replace(['\r', '\n'], " ");
+    let preview = phrase.effective_markup().replace(['\r', '\n'], " ");
+    let title = if phrase.label.trim().is_empty() {
+        preview.clone()
+    } else {
+        phrase.label.clone()
+    };
+    let show_caption =
+        !phrase.markup.is_empty() && !phrase.label.trim().is_empty() && preview != phrase.label;
     let hotkey = phrase
         .hotkey
         .as_ref()
         .map(|h| h.label(crate::ui::META_LABEL));
     let send_label = ui.now_t("dock-phrase-sends");
-    let mut accessible = phrase.label.clone();
+    let mut accessible = title.clone();
     if phrase.send {
         accessible.push_str(" · ");
         accessible.push_str(&send_label);
@@ -99,7 +106,7 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
     )
     .children((
         widget(
-            Text::new(phrase.label.clone())
+            Text::new(title)
                 .decorative()
                 .style(name_style)
                 .truncating(),
@@ -107,6 +114,15 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
         hotkey.map(|h| kit::badge(h, Tone::Neutral)),
         phrase.send.then(|| kit::badge(send_label, Tone::Warning)),
     ));
+    let caption = show_caption.then(|| {
+        widget(
+            Text::new(preview)
+                .decorative()
+                .style(crate::ui::kit::Type::Caption.style())
+                .color(SemanticColorRole::Muted)
+                .truncating(),
+        )
+    });
     widget(
         Button::new("")
             .accessible_name(accessible)
@@ -122,16 +138,7 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
                 .width(LengthSpec::Fill)
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
-        .children((
-            header,
-            widget(
-                Text::new(preview)
-                    .decorative()
-                    .style(crate::ui::kit::Type::Caption.style())
-                    .color(SemanticColorRole::Muted)
-                    .truncating(),
-            ),
-        )),
+        .children((header, caption)),
     )
     .on_cx(move |_, _: &Activate, cx| {
         cx.dispatch_program_all(Msg::Editor(EditorMsg::InsertPhrase(index)));

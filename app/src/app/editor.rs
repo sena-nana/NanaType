@@ -50,30 +50,30 @@ impl App {
             }
             EditorMsg::InsertPhrase(i) => {
                 if let Some(p) = self.settings.assets.phrases.get(i).cloned() {
-                    let speaker = self.ui.chrome.speaker.get_untracked().name.clone();
-                    let expanded = nanatype_markup::expand_template(&p.markup, |k| match k {
-                        "speaker" | "name" => Some(speaker.clone()),
-                        "time" => Some(crate::ui::history::local_hm(nanatype_model::unix_millis())),
-                        _ => None,
-                    });
+                    let expanded = self.expand_phrase(&p);
+                    let parsed = parse(&expanded);
                     if self.draft.is_plain_text_only()
-                        && nanatype_model::outgoing::image_count(&parse(&expanded).doc) > 0
+                        && nanatype_model::outgoing::image_count(&parsed.doc) > 0
                     {
                         self.notice(self.ui.now_t("chat-images-unavailable"), true);
                     } else if p.send {
-                        self.run(Cmd::SendMarkup(expanded));
+                        if !expanded.is_empty() {
+                            self.run(Cmd::SendMarkup(expanded));
+                        }
                     } else {
-                        let parsed = parse(&expanded);
                         // A phrase starting an empty draft can also set its line
                         // header.
                         if self.session.core.draft().is_blank() && parsed.meta != Default::default()
                         {
                             self.set_draft(Document::new(), parsed.meta);
                         }
+                        self.ensure_urls(super::draft::doc_assets(&parsed.doc));
                         let fragment = self.editor_rich(&parsed.doc);
-                        self.draft
-                            .rich_commands
-                            .push(EditorCommand::Insert(fragment));
+                        if !fragment.text().is_empty() {
+                            self.draft
+                                .rich_commands
+                                .push(EditorCommand::Insert(fragment));
+                        }
                         self.draft.focus_editor = true;
                     }
                 }
@@ -115,22 +115,26 @@ impl App {
             .push(RichEditCommand::InsertText(" ".into()).into());
     }
 
-    /// Open, update or close the `@` / `/` list for the text before the caret.
+    /// Open, update or close the `@` / `/` / quick-phrase list for the text
+    /// before the caret.
     pub(super) fn refresh_completion(&mut self) {
         let caret = self.draft.completer.caret;
-        let token = self
-            .ui
-            .editor
-            .value
-            .with_untracked(|v| caret.and_then(|c| completion::token(v.text(), c)));
-        let start = token.as_ref().map(|t| t.range.start);
+        let locale = self.ui.chrome.locale.get_untracked();
+        let matched = self.ui.editor.value.with_untracked(|v| {
+            let caret = caret?;
+            if let Some(token) = completion::token(v.text(), caret) {
+                return Some((token, None));
+            }
+            completion::phrase_matches(&self.settings.assets.phrases, v.text(), caret, locale)
+                .map(|(token, items)| (token, Some(items)))
+        });
+        let start = matched.as_ref().map(|(t, _)| t.range.start);
         if self.draft.completer.dismissed.is_some() && self.draft.completer.dismissed != start {
             self.draft.completer.dismissed = None;
         }
-        let open = token
+        let open = matched
             .filter(|_| self.draft.completer.dismissed.is_none())
-            .and_then(|token| {
-                let locale = self.ui.chrome.locale.get_untracked();
+            .and_then(|(token, phrase_items)| {
                 let items: std::sync::Arc<[completion::Item]> = match token.trigger {
                     completion::Trigger::Mention => completion::users(
                         self.session
@@ -157,6 +161,7 @@ impl App {
                         };
                         completion::commands(&self.appearance.skin, names, &token.needle, locale)
                     }
+                    completion::Trigger::Phrase => phrase_items.unwrap_or_default(),
                 }
                 .into();
                 if items.is_empty() {
@@ -174,9 +179,11 @@ impl App {
                     .map_or((0, 0), |c| (c.selected, c.first));
                 // Enter takes a command once one was chosen on this token,
                 // or once its arguments are being typed (the name before
-                // them is a known command): not for a bare `/word`.
+                // them is a known command): not for a bare `/word` or
+                // auto-triggered phrase prefix.
                 let chosen = previous.is_some_and(|c| c.chosen)
-                    || token.needle.contains(char::is_whitespace);
+                    || (token.trigger == completion::Trigger::Command
+                        && token.needle.contains(char::is_whitespace));
                 Some(completion::Completion {
                     token,
                     items,
@@ -221,6 +228,46 @@ impl App {
                     return;
                 };
                 let range = open.token.range;
+                if let completion::Insert::Phrase(index) = item.insert {
+                    let Some(p) = self.settings.assets.phrases.get(index).cloned() else {
+                        self.publish_completion();
+                        return;
+                    };
+                    let expanded = self.expand_phrase(&p);
+                    let parsed = parse(&expanded);
+                    if self.draft.is_plain_text_only()
+                        && nanatype_model::outgoing::image_count(&parsed.doc) > 0
+                    {
+                        self.notice(self.ui.now_t("chat-images-unavailable"), true);
+                        self.publish_completion();
+                        return;
+                    }
+                    self.draft.completer.dismissed = Some(range.start);
+                    let whole = range.start == 0
+                        && self
+                            .ui
+                            .editor
+                            .value
+                            .with_untracked(|v| range.end == v.text().len());
+                    if whole && parsed.meta != Default::default() {
+                        self.run(Cmd::DraftMeta(parsed.meta));
+                    }
+                    self.ensure_urls(super::draft::doc_assets(&parsed.doc));
+                    let fragment = self.editor_rich(&parsed.doc);
+                    self.draft
+                        .rich_commands
+                        .push(RichEditCommand::Select(range).into());
+                    if fragment.text().is_empty() {
+                        self.draft.rich_commands.push(EditorCommand::Delete);
+                    } else {
+                        self.draft
+                            .rich_commands
+                            .push(EditorCommand::Insert(fragment));
+                    }
+                    self.draft.focus_editor = true;
+                    self.publish_completion();
+                    return;
+                }
                 if !matches!(item.insert, completion::Insert::Text(_)) {
                     // The rich editor reports the new text later; the list
                     // must not reopen on the token it just replaced.
@@ -239,10 +286,20 @@ impl App {
                         self.draft.rich_commands.push(EditorCommand::Delete);
                         self.tool(tool);
                     }
+                    completion::Insert::Phrase(_) => unreachable!(),
                 }
             }
         }
         self.publish_completion();
+    }
+
+    fn expand_phrase(&self, phrase: &nanatype_settings::QuickPhrase) -> String {
+        let speaker = self.ui.chrome.speaker.get_untracked().name.clone();
+        nanatype_markup::expand_template(phrase.effective_markup(), |k| match k {
+            "speaker" | "name" => Some(speaker.clone()),
+            "time" => Some(crate::ui::history::local_hm(nanatype_model::unix_millis())),
+            _ => None,
+        })
     }
 
     /// Put `text` in place of the selected token.

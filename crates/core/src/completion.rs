@@ -1,5 +1,5 @@
-//! Pure typing-completion domain: `@` / `/` token extraction, tag quoting,
-//! command metadata, argument validation, ranking, and window indexing.
+//! Pure typing-completion domain: `@` / `/` / quick-phrase token extraction,
+//! tag quoting, command metadata, argument validation, ranking, and window indexing.
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -22,21 +22,23 @@ pub enum Trigger {
     Mention,
     /// `/`: a marker.
     Command,
+    /// Typing the start of a quick phrase automatically offers completions.
+    Phrase,
 }
 
-/// The `@…` or `/…` before the caret.
+/// The `@…`, `/…`, or phrase prefix before the caret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub trigger: Trigger,
-    /// Byte range from the trigger character to the caret.
+    /// Byte range from the trigger character (or phrase start) to the caret.
     pub range: Range<usize>,
-    /// What follows the trigger.
+    /// What follows the trigger, or the typed phrase prefix.
     pub needle: String,
 }
 
-/// The token the caret ends, if any. A trigger counts at the start of a line
-/// or after a space or an object, so `a/b` and `me@host` stay prose. A
-/// mention is one word; a command takes arguments (`/screenshake 8 400`).
+/// The `@` or `/` token the caret ends, if any. A trigger counts at the start
+/// of a line or after a space or an object, so `a/b` and `me@host` stay prose.
+/// A mention is one word; a command takes arguments (`/screenshake 8 400`).
 pub fn token(text: &str, caret: usize) -> Option<Token> {
     let before = text.get(..caret)?;
     let mut spaced = false;
@@ -132,6 +134,113 @@ pub fn match_users<'a, P: Eq + Hash + Copy>(
         }
     }
     finish_ranked(ranked)
+}
+
+/// A quick phrase candidate for completion matching.
+#[derive(Debug, Clone, Copy)]
+pub struct PhraseCandidate<'a> {
+    pub index: usize,
+    pub label: &'a str,
+    pub markup: &'a str,
+}
+
+/// Match and rank quick phrases whose label or content starts with `needle`
+/// (case-insensitive). Phrases with blank effective content or exact plain
+/// equality to `needle` are skipped so typing a phrase to completion closes
+/// the popup naturally.
+/// Ranking: label prefix (0) < content / markup plain-text prefix (1).
+pub fn match_phrase_prefixes<'a>(
+    phrases: &[PhraseCandidate<'a>],
+    needle: &str,
+) -> Vec<usize> {
+    if needle.is_empty() || needle.starts_with(char::is_whitespace) {
+        return Vec::new();
+    }
+    let needle_lower = needle.to_lowercase();
+    let mut ranked: Vec<(u8, usize)> = Vec::new();
+    for p in phrases {
+        let effective = if p.markup.is_empty() {
+            p.label
+        } else {
+            p.markup
+        };
+        if effective.trim().is_empty() || effective == needle {
+            continue;
+        }
+        let label = p.label.trim();
+        let tier = if !label.is_empty() && label.to_lowercase().starts_with(&needle_lower) {
+            Some(0)
+        } else if effective.to_lowercase().starts_with(&needle_lower)
+            || (effective.contains('[')
+                && nanatype_markup::parse(effective)
+                    .doc
+                    .plain_text()
+                    .to_lowercase()
+                    .starts_with(&needle_lower))
+        {
+            Some(1)
+        } else {
+            None
+        };
+        if let Some(r) = tier {
+            ranked.push((r, p.index));
+        }
+    }
+    finish_ranked(ranked)
+}
+
+/// Find the longest word/line-start prefix before `caret` that matches at
+/// least one quick phrase automatically without a special trigger character.
+pub fn phrase_token<'a>(
+    text: &str,
+    caret: usize,
+    phrases: &[PhraseCandidate<'a>],
+) -> Option<(Token, Vec<usize>)> {
+    if phrases.is_empty() || caret == 0 {
+        return None;
+    }
+    let before = text.get(..caret)?;
+    let mut starts = Vec::new();
+    let mut hit_limit = false;
+    let mut stopped_at_boundary = false;
+    for (i, c) in before.char_indices().rev() {
+        if caret - i > MAX_TOKEN {
+            hit_limit = true;
+            break;
+        }
+        if c == '\n' || c == OBJECT {
+            let after = i + c.len_utf8();
+            if after < caret && !before[after..].starts_with(char::is_whitespace) {
+                starts.push(after);
+            }
+            stopped_at_boundary = true;
+            break;
+        }
+        if c.is_whitespace() {
+            let after = i + c.len_utf8();
+            if after < caret && !before[after..].starts_with(char::is_whitespace) {
+                starts.push(after);
+            }
+        }
+    }
+    if !hit_limit && !stopped_at_boundary && !before.starts_with(char::is_whitespace) {
+        starts.push(0);
+    }
+    for start in starts.into_iter().rev() {
+        let needle = &before[start..];
+        let matched = match_phrase_prefixes(phrases, needle);
+        if !matched.is_empty() {
+            return Some((
+                Token {
+                    trigger: Trigger::Phrase,
+                    range: start..caret,
+                    needle: needle.to_owned(),
+                },
+                matched,
+            ));
+        }
+    }
+    None
 }
 
 /// A command's argument kind, for its syntax hint.
@@ -521,6 +630,9 @@ pub fn step_window(
 
 /// Byte offset where the word currently being completed starts inside the editor text.
 pub fn word_start(token: &Token) -> usize {
+    if token.trigger == Trigger::Phrase {
+        return token.range.start;
+    }
     let word = token
         .needle
         .char_indices()
@@ -884,5 +996,90 @@ mod tests {
             quote_tag_value("file:C:/My Pics/a.png"),
             "\"file:C:/My Pics/a.png\""
         );
+    }
+
+    #[test]
+    fn phrase_completion_triggers_from_prefix_without_special_character() {
+        assert!(at("#打").is_none());
+
+        let candidates = [
+            PhraseCandidate {
+                index: 0,
+                label: "   ",
+                markup: "   ",
+            },
+            PhraseCandidate {
+                index: 1,
+                label: "打招呼",
+                markup: "谢谢老板",
+            },
+            PhraseCandidate {
+                index: 2,
+                label: "开场",
+                markup: "Good game!",
+            },
+            PhraseCandidate {
+                index: 3,
+                label: "hi",
+                markup: "",
+            },
+            PhraseCandidate {
+                index: 4,
+                label: "问候",
+                markup: "[b]大家好[/b]",
+            },
+            PhraseCandidate {
+                index: 5,
+                label: "纯文本",
+                markup: "大家好",
+            },
+        ];
+
+        let (tok, ids) = phrase_token("打", "打".len(), &candidates).unwrap();
+        assert_eq!(tok.trigger, Trigger::Phrase);
+        assert_eq!(tok.range, 0.."打".len());
+        assert_eq!(word_start(&tok), 0);
+        assert_eq!(ids, vec![1]);
+
+        let text = "今天 打";
+        let (tok, ids) = phrase_token(text, text.len(), &candidates).unwrap();
+        assert_eq!(tok.range, 7..10);
+        assert_eq!(word_start(&tok), 7);
+        assert_eq!(ids, vec![1]);
+
+        let newline = "前一句\n打";
+        let (tok, _) = phrase_token(newline, newline.len(), &candidates).unwrap();
+        assert_eq!(tok.range, 10..13);
+
+        let obj = "x\u{FFFC}打";
+        let (tok, _) = phrase_token(obj, obj.len(), &candidates).unwrap();
+        assert_eq!(tok.range, 4..7);
+
+        let multi_word = "good g";
+        let (tok, ids) = phrase_token(multi_word, multi_word.len(), &candidates).unwrap();
+        assert_eq!(tok.range, 0..multi_word.len());
+        assert_eq!(ids, vec![2]);
+
+        let long = format!("{} good", "x".repeat(60));
+        let (tok, ids) = phrase_token(&long, long.len(), &candidates).unwrap();
+        assert_eq!(tok.range, 61..long.len());
+        assert_eq!(ids, vec![2]);
+
+        let rich = "大家";
+        let (_, ids) = phrase_token(rich, rich.len(), &candidates).unwrap();
+        assert_eq!(ids, vec![4, 5]);
+
+        // Exact plain match skips plain text item 5 while rich item 4 still differs from needle.
+        let exact = "大家好";
+        let (_, ids) = phrase_token(exact, exact.len(), &candidates).unwrap();
+        assert_eq!(ids, vec![4]);
+
+        let upper = "HI";
+        assert_eq!(match_phrase_prefixes(&candidates, upper), vec![3]);
+
+        // Substrings and trailing whitespace do not trigger.
+        assert!(phrase_token("老板", "老板".len(), &candidates).is_none());
+        assert!(phrase_token("今天   ", "今天   ".len(), &candidates).is_none());
+        assert!(phrase_token("", 0, &candidates).is_none());
     }
 }

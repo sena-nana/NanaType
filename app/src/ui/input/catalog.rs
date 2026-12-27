@@ -222,6 +222,7 @@ pub(super) const PACE_TAGS: [PaceSpec; 4] = [
 pub(super) fn trigger_icon(trigger: Option<Trigger>) -> Icon {
     match trigger {
         Some(Trigger::Mention) => ti::AT,
+        Some(Trigger::Phrase) => ti::QUOTE,
         _ => ti::SLASH,
     }
 }

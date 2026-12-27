@@ -1559,6 +1559,278 @@ fn accepting_an_effect_drops_the_token_and_styles_what_follows() {
 }
 
 #[test]
+fn clicking_quick_phrase_card_inserts_into_unfocused_editor() {
+    use nanatype_settings::QuickPhrase;
+    let mut f = Fixture::new(false, "");
+    f.ui.chrome.settings.update(|s| {
+        let mut next = (**s).clone();
+        next.assets.phrases = vec![
+            QuickPhrase {
+                label: "问候".into(),
+                markup: "大家好！".into(),
+                send: false,
+                hotkey: None,
+            },
+            QuickPhrase {
+                label: "晚上好".into(),
+                markup: String::new(),
+                send: false,
+                hotkey: None,
+            },
+            QuickPhrase {
+                label: "两行".into(),
+                markup: "第一行\r\n第二行".into(),
+                send: false,
+                hotkey: None,
+            },
+            QuickPhrase {
+                label: "强调".into(),
+                markup: "[b]加粗[/b]".into(),
+                send: false,
+                hotkey: None,
+            },
+        ];
+        *s = Arc::new(next);
+    });
+    f.session.flush().unwrap();
+
+    let world_focused = |f: &Fixture| {
+        let doc = f.session.document();
+        doc.context().world().focused(doc.document())
+    };
+    assert_ne!(
+        world_focused(&f),
+        Some(f.node()),
+        "editor should start unfocused"
+    );
+
+    // Click toolbar phrases button -> opens Phrases popover.
+    let btn_b = common::keyed(&f.session, "input-tb-phrases").bounds;
+    f.click(btn_b.x + btn_b.width / 2.0, btn_b.y + btn_b.height / 2.0);
+    f.settle(300);
+    assert_eq!(
+        f.ui.input.popup.get_untracked(),
+        nanatype::ui::InputPopupPanel::Phrases
+    );
+    assert!(common::maybe_keyed(&f.session, "input-popup-phrases").is_some());
+
+    // Case (a): normal plain-text phrase card click on an unfocused editor.
+    f.pending.clear();
+    let card0 = common::keyed(&f.session, "input-dock-phrase-0").bounds;
+    f.click(card0.x + card0.width / 2.0, card0.y + card0.height / 2.0);
+    f.settle(100);
+    assert_eq!(
+        f.ui.input.popup.get_untracked(),
+        nanatype::ui::InputPopupPanel::Phrases,
+        "phrases popover stays open for multi-insert"
+    );
+    let dispatched: Vec<usize> = f
+        .pending
+        .drain(..)
+        .filter_map(|m| match m {
+            Msg::Editor(EditorMsg::InsertPhrase(i)) => Some(i),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dispatched, vec![0]);
+
+    let phrase0 = f
+        .ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.assets.phrases[0].effective_markup().to_owned());
+    f.insert_phrase(&phrase0);
+    assert_eq!(f.text(), "大家好！");
+    assert_eq!(
+        *f.ui.editor.draft.get_untracked(),
+        nanatype_model::Document::plain("大家好！")
+    );
+    assert!(
+        common::maybe_keyed(&f.session, "input-empty-hint").is_none(),
+        "empty hint hides once phrase is inserted"
+    );
+
+    // Case (b): label-only phrase (empty markup) uses `effective_markup()` and inserts on click.
+    let card1 = common::keyed(&f.session, "input-dock-phrase-1").bounds;
+    f.click(card1.x + card1.width / 2.0, card1.y + card1.height / 2.0);
+    f.settle(100);
+    assert!(
+        f.pending
+            .drain(..)
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::InsertPhrase(1))))
+    );
+    let phrase1 = f
+        .ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.assets.phrases[1].effective_markup().to_owned());
+    f.insert_phrase(&phrase1);
+    assert_eq!(f.text(), "大家好！晚上好");
+
+    // Case (c): CRLF phrase normalizes to `\n` without corrupting selection or length.
+    let phrase2 = f
+        .ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.assets.phrases[2].effective_markup().to_owned());
+    f.insert_phrase(&phrase2);
+    assert_eq!(f.text(), "大家好！晚上好第一行\n第二行");
+    assert_eq!(
+        *f.ui.editor.draft.get_untracked(),
+        nanatype_markup::parse("大家好！晚上好第一行\n第二行").doc
+    );
+
+    // Case (d): rich markup phrase inserts styled content.
+    let phrase3 = f
+        .ui
+        .chrome
+        .settings
+        .with_untracked(|s| s.assets.phrases[3].effective_markup().to_owned());
+    f.insert_phrase(&phrase3);
+    assert_eq!(
+        *f.ui.editor.draft.get_untracked(),
+        nanatype_markup::parse("大家好！晚上好第一行\n第二行[b]加粗[/b]").doc
+    );
+}
+
+#[test]
+fn quick_phrase_completion_triggers_automatically_from_prefix() {
+    use nanatype::completion::{self, CompletionView, Insert, Trigger};
+    use nanatype::msg::Complete;
+    use nanatype_settings::QuickPhrase;
+
+    let phrases = vec![
+        QuickPhrase {
+            label: "打招呼".into(),
+            markup: "[b]你好[/b] {{speaker}}".into(),
+            send: false,
+            hotkey: None,
+        },
+        QuickPhrase {
+            label: "上屏祝福".into(),
+            markup: "祝你好运！".into(),
+            send: true,
+            hotkey: None,
+        },
+        QuickPhrase {
+            label: "/waiter".into(),
+            markup: "服务员你好".into(),
+            send: false,
+            hotkey: None,
+        },
+    ];
+    let mut f = Fixture::new(false, "");
+    f.ui.chrome.speaker.update(|sp| sp.name = "奈奈".into());
+    f.focus();
+
+    // Non-prefix substrings and exact plain-text matches do not trigger.
+    assert!(
+        completion::phrase_matches(&phrases, "好运", "好运".len(), nanatype::i18n::Locale::ZhCn)
+            .is_none()
+    );
+    assert!(
+        completion::phrase_matches(
+            &phrases,
+            "祝你好运！",
+            "祝你好运！".len(),
+            nanatype::i18n::Locale::ZhCn
+        )
+        .is_none()
+    );
+
+    // `@` and `/` triggers take priority over automatic phrase prefix matching.
+    assert_eq!(
+        completion::token("/wa", "/wa".len()).unwrap().trigger,
+        Trigger::Command
+    );
+    assert_eq!(
+        completion::token("@a", "@a".len()).unwrap().trigger,
+        Trigger::Mention
+    );
+
+    // Typing the start of a phrase ("今天 打") triggers `Trigger::Phrase` automatically.
+    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
+        "今天 打",
+    )));
+    let (token, items) =
+        completion::phrase_matches(&phrases, &f.text(), f.text().len(), nanatype::i18n::Locale::ZhCn)
+            .unwrap();
+    assert_eq!(token.trigger, Trigger::Phrase);
+    assert_eq!(token.range, 7..10);
+    assert_eq!(token.needle, "打");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].insert, Insert::Phrase(0));
+    let items: Arc<[completion::Item]> = items.into();
+
+    f.ui.input.completion.set(Some(Arc::new(CompletionView {
+        trigger: token.trigger,
+        start: token.range.start,
+        first: 0,
+        items: Arc::clone(&items),
+        selected: 0,
+        chosen: false,
+    })));
+    f.session.flush().unwrap();
+    let anchor = nanatype::ui::input::completion::anchor(
+        f.ui,
+        f.session.document().context().world(),
+        f.editor.stable_id(),
+    )
+    .expect("phrase completion anchor");
+    f.ui.input.completion_at.set(Some(anchor.at));
+    f.session.flush().unwrap();
+    assert!(common::maybe_keyed(&f.session, "input-completion").is_some());
+
+    // Plain Enter without choosing a row does not hijack send; Tab and ArrowDown+Enter accept.
+    f.messages.lock().unwrap().clear();
+    f.key("Enter", Default::default());
+    assert!(matches!(
+        f.messages.lock().unwrap().pop(),
+        Some(Msg::Core(Cmd::Send))
+    ));
+    f.key("Tab", Default::default());
+    assert!(matches!(
+        f.messages.lock().unwrap().pop(),
+        Some(Msg::Editor(EditorMsg::Complete(Complete::Accept(None))))
+    ));
+    f.key("ArrowDown", Default::default());
+    assert!(matches!(
+        f.messages.lock().unwrap().pop(),
+        Some(Msg::Editor(EditorMsg::Complete(Complete::Move(1))))
+    ));
+    f.ui.input.completion.set(Some(Arc::new(CompletionView {
+        trigger: token.trigger,
+        start: token.range.start,
+        first: 0,
+        items,
+        selected: 0,
+        chosen: true,
+    })));
+    f.session.flush().unwrap();
+    f.key("Enter", Default::default());
+    assert!(matches!(
+        f.messages.lock().unwrap().pop(),
+        Some(Msg::Editor(EditorMsg::Complete(Complete::Accept(None))))
+    ));
+
+    // Accepting phrase 0 replaces "打" with expanded markup in one undo step.
+    let expanded = nanatype_markup::expand_template(phrases[0].effective_markup(), |k| match k {
+        "speaker" | "name" => Some("奈奈".into()),
+        _ => None,
+    });
+    f.ui.input.completion.set(None);
+    f.ui.input.completion_at.set(None);
+    f.sync(true, vec![RichEditCommand::Select(token.range)]);
+    f.insert_phrase(&expanded);
+    assert_eq!(
+        *f.ui.editor.draft.get_untracked(),
+        nanatype_markup::parse("今天 [b]你好[/b] 奈奈").doc
+    );
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "今天 打");
+}
+
+#[test]
 fn zz_probe_caret_geometry() {
     let mut f = Fixture::new(false, "");
     f.focus();

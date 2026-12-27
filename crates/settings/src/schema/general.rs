@@ -470,6 +470,18 @@ pub struct QuickPhrase {
     pub hotkey: Option<Hotkey>,
 }
 
+impl QuickPhrase {
+    /// The markup inserted or sent for this phrase: `markup` when set,
+    /// falling back to `label` if the user only filled in the name field.
+    pub fn effective_markup(&self) -> &str {
+        if self.markup.is_empty() {
+            &self.label
+        } else {
+            &self.markup
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AssetSettings {

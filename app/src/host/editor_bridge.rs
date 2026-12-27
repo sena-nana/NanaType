@@ -284,10 +284,12 @@ pub fn sync_editor(
 ) {
     let document = doc.document();
     let cx = doc.context_mut();
-    if focus {
+    if focus || !commands.is_empty() {
         if let Err(error) = cx.flush_reactive() {
             nanatype_diag::report!(crate::diag::EDIT_FAILED, kind = 2u64; "{error}");
         }
+    }
+    if focus {
         let _ = cx.focus_node(document, editor.stable_id());
     }
     for command in commands {
@@ -314,9 +316,8 @@ fn insert_rich_fragment(
     }
     let selection = cx.read(editor, |e| e.selection())?;
     let start = selection.0.min(selection.1);
-    let end = start + fragment.text().len();
     ui.editor.transaction.set(true);
-    let result = (|| {
+    let inserted = (|| {
         RichTextEditor::edit(
             cx,
             editor,
@@ -329,12 +330,16 @@ fn insert_rich_fragment(
         )
     })();
     ui.editor.transaction.set(false);
-    result?;
+    if !inserted? {
+        return Ok(false);
+    }
+    let inserted_end = cx.read(editor, |e| e.selection().1)?;
+    let final_end = start + fragment.text().len();
     cx.update_component(editor, |e, cx| {
-        e.value.replace_with(start..end, fragment);
+        e.value.replace_with(start..inserted_end, fragment);
         cx.emit(RichTextEditorEvent::Changed(e.value.clone()));
     })?;
-    RichTextEditor::edit(cx, editor, RichEditCommand::Select(end..end))?;
+    RichTextEditor::edit(cx, editor, RichEditCommand::Select(final_end..final_end))?;
     Ok(true)
 }
 

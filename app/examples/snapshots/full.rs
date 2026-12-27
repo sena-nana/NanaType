@@ -502,11 +502,17 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
                 needle,
                 scene.locale,
             ),
+            Trigger::Phrase => {
+                completion::phrases(&before_settings.assets.phrases, needle, scene.locale)
+            }
         };
         ui.editor.draft.set(Arc::new(Document::plain(draft)));
         ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger,
-            start: draft.rfind([' ', '/', '@']).map_or(0, |i| i + 1),
+            start: match trigger {
+                Trigger::Phrase => draft.rfind([' ', '\n']).map_or(0, |i| i + 1),
+                _ => draft.rfind([' ', '/', '@']).map_or(0, |i| i + 1),
+            },
             first: 0,
             items: items.into_iter().take(completion::MAX_ITEMS).collect(),
             selected: 0,
