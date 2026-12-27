@@ -270,6 +270,18 @@ pub fn frame(
     })
 }
 
+/// Longest a healthy but slow machine may take over one picture: CI draws and
+/// compiles in software. Only a real stall ever waits this long.
+pub const RENDER_DEADLINE: Duration = Duration::from_secs(120);
+
+/// Held by tests that draw hundreds of pictures. On CI they take turns, because
+/// side by side they starve each other of the shader compiler and of the 15 s
+/// NanaUI allows one paint; elsewhere they run in parallel.
+pub fn render_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    std::env::var_os("CI").map(|_| TURN.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Render until a frame neither waits on nor was refused a shader compile.
 /// Compiles turned away while other work held both compiler slots are retried
 /// on the next frame, as the application's warming loop does; waiting only for
@@ -282,7 +294,7 @@ pub fn settle_shaders(mut render: impl FnMut()) {
         render();
         while cache_stats().pending > 0 {
             assert!(
-                started.elapsed() < Duration::from_secs(15),
+                started.elapsed() < RENDER_DEADLINE,
                 "shader compilation stalled"
             );
             std::thread::sleep(Duration::from_millis(10));
@@ -291,7 +303,7 @@ pub fn settle_shaders(mut render: impl FnMut()) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(15),
+            started.elapsed() < RENDER_DEADLINE,
             "shader compiles kept being refused"
         );
     }

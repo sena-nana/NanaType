@@ -298,6 +298,7 @@ fn setup_lyrics_ui(
 
 #[test]
 fn render_all_scenes_for_visual_review() {
+    let _turn = common::render_turn();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-visual-review")
         .join(std::process::id().to_string());
@@ -2244,6 +2245,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     use nanatype_skin::check_skin_template_compat;
     use nanatype_template::builtin_templates;
 
+    let _turn = common::render_turn();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-all-28-skins")
         .join(std::process::id().to_string());
@@ -2310,7 +2312,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             let boxed = [TEMPLATE_DIALOGUE, TEMPLATE_SUBTITLE_LINE].contains(&tmpl_id.as_str())
                 && !BOXLESS_SKINS.contains(&entry.id.as_str());
             // Artwork decodes off the UI thread and may miss the first picture.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let deadline = std::time::Instant::now() + common::RENDER_DEADLINE;
             let (size, rgba) = loop {
                 let (size, rgba, _) =
                     render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, gallery_scale);
@@ -2455,6 +2457,7 @@ fn skin_decor_never_paints_over_template_text() {
     use nanatype_skin::check_skin_template_compat;
     use nanatype_template::{TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates};
 
+    let _turn = common::render_turn();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-decor-overlap")
         .join(std::process::id().to_string());
@@ -2733,6 +2736,7 @@ fn badge_colors(skin: &PreparedSkin) -> (Rgba8, Rgba8) {
 fn all_14_kit_components_render_cleanly_across_all_28_skins() {
     use nanatype_template::{Appearance, TEMPLATE_DANMAKU, TEMPLATE_HISTORY, compile_sfc};
 
+    let _turn = common::render_turn();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-all-14-kit")
         .join(std::process::id().to_string());
