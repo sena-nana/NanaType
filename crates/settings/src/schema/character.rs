@@ -274,6 +274,27 @@ impl Settings {
         Some(i + 1)
     }
 
+    /// Reset the main skin, per-overlay skin overrides, and inactive character
+    /// setups referencing `skin_id`.
+    pub fn clear_skin_references(&mut self, skin_id: &str) -> bool {
+        let mut changed = false;
+        if self.skin.id == skin_id {
+            self.skin.id = super::DEFAULT_SKIN.into();
+            changed = true;
+        }
+        changed |= self.overlays.clear_skin_override(skin_id);
+        for c in &mut self.general.characters {
+            if let Some(setup) = c.setup.as_mut() {
+                if setup.skin.id == skin_id {
+                    setup.skin.id = super::DEFAULT_SKIN.into();
+                    changed = true;
+                }
+                changed |= setup.overlays.clear_skin_override(skin_id);
+            }
+        }
+        changed
+    }
+
     /// Put the look in use back into its owner's [`Character::setup`]. Only
     /// for an export or a switch: while it is in use the live sections are
     /// what counts, and sanitizing drops this copy again.

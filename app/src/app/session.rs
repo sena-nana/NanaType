@@ -164,7 +164,7 @@ impl super::App {
             self.speech_user_edit();
         }
         if matches!(cmd, Cmd::Skip | Cmd::ClearDisplay) {
-            self.session.tts.silence();
+            self.silence_tts();
         }
         self.script_before(&cmd);
         let is_send = matches!(cmd, Cmd::Send);

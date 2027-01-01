@@ -127,8 +127,12 @@ impl super::App {
         packs.extend(user_packs);
         self.ui.media.sound_packs.set(Arc::new(packs));
         if self.sync_sound_pack() {
-            self.apply_skin();
+            if !self.apply_skin() {
+                self.sync_overlay_skins();
+            }
             self.load_sounds();
+        } else {
+            self.sync_overlay_skins();
         }
         self.refresh_package_diagnostics();
     }

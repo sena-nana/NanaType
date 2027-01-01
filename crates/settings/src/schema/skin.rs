@@ -914,7 +914,7 @@ fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
 }
 
 impl Overlays {
-    /// Whether any broadcast overlay is locked (click-through).
+    /// Any broadcast overlay is locked (click-through).
     pub fn any_locked(&self) -> bool {
         [
             self.display.lock,
@@ -925,6 +925,26 @@ impl Overlays {
         .into_iter()
         .chain(self.custom.iter().map(|c| c.overlay.lock))
         .any(|l| l == Lock::Locked)
+    }
+
+    /// Clear every per-overlay skin override referencing `skin_id`.
+    pub fn clear_skin_override(&mut self, skin_id: &str) -> bool {
+        let mut changed = false;
+        for o in [
+            &mut self.display.window,
+            &mut self.history.window,
+            &mut self.danmaku.window,
+            &mut self.lyrics.window,
+        ]
+        .into_iter()
+        .chain(self.custom.iter_mut().map(|c| &mut c.overlay.window))
+        {
+            if o.skin.as_deref() == Some(skin_id) {
+                o.skin = None;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Lock the display, history, danmaku, lyrics and custom overlays

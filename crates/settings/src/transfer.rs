@@ -330,7 +330,29 @@ impl Incoming {
             .cloned()
             .ok_or(ImportError::NotSettings)?;
 
-        let characters = take_typed::<Vec<Character>>(&mut file, "general", "characters")?;
+        let current_owner_idx = current.general.look_owner();
+        let current_look = current_owner_idx.map(|_| crate::CharacterSetup::capture(current));
+
+        // Normalize incoming characters: if the incoming export had an active
+        // look owner, store its live sections into that character's `setup` so
+        // appending it into `current` never drops its own look (`setup: None`).
+        let (characters, incoming_had_owner) =
+            match serde_json::from_value::<Settings>(Value::Object(file.clone())) {
+                Ok(mut incoming_settings) => {
+                    let had_owner = incoming_settings.general.look_owner().is_some();
+                    if had_owner {
+                        incoming_settings.store_look();
+                    }
+                    if let Some(Value::Object(general)) = file.get_mut("general") {
+                        general.remove("characters");
+                    }
+                    (Some(incoming_settings.general.characters), had_owner)
+                }
+                Err(_) => (
+                    take_typed::<Vec<Character>>(&mut file, "general", "characters")?,
+                    false,
+                ),
+            };
         // The active character, and whose look is in use, stay the ones
         // here: the file's are into its own list.
         if let Some(Value::Object(general)) = file.get_mut("general") {
@@ -378,6 +400,31 @@ impl Incoming {
             }
             None => BTreeMap::new(),
         };
+
+        if let Some(idx) = current_owner_idx {
+            let replaced_owner = slots.values().any(|&slot| slot == idx);
+            if replaced_owner {
+                if let Some(c) = next.general.characters.get_mut(idx) {
+                    if c.own {
+                        let owner_id = c.id.clone();
+                        if let Some(setup) = c.setup.take() {
+                            setup.apply_to(&mut next);
+                        }
+                        next.general.look = Some(owner_id);
+                    } else {
+                        c.setup = None;
+                        next.general.look = None;
+                    }
+                }
+            } else if incoming_had_owner && let Some(saved_look) = current_look {
+                saved_look.apply_to(&mut next);
+                if let Some(c) = next.general.characters.get(idx) {
+                    next.general.look = Some(c.id.clone());
+                }
+                return Ok((next, slots));
+            }
+        }
+
         if let Some(incoming) = phrases {
             join_by_key(
                 &mut next.assets.phrases,

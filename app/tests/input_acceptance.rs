@@ -1634,11 +1634,10 @@ fn clicking_quick_phrase_card_inserts_into_unfocused_editor() {
         .collect();
     assert_eq!(dispatched, vec![0]);
 
-    let phrase0 = f
-        .ui
-        .chrome
-        .settings
-        .with_untracked(|s| s.assets.phrases[0].effective_markup().to_owned());
+    let phrase0 =
+        f.ui.chrome
+            .settings
+            .with_untracked(|s| s.assets.phrases[0].effective_markup().to_owned());
     f.insert_phrase(&phrase0);
     assert_eq!(f.text(), "大家好！");
     assert_eq!(
@@ -1659,20 +1658,18 @@ fn clicking_quick_phrase_card_inserts_into_unfocused_editor() {
             .drain(..)
             .any(|m| matches!(m, Msg::Editor(EditorMsg::InsertPhrase(1))))
     );
-    let phrase1 = f
-        .ui
-        .chrome
-        .settings
-        .with_untracked(|s| s.assets.phrases[1].effective_markup().to_owned());
+    let phrase1 =
+        f.ui.chrome
+            .settings
+            .with_untracked(|s| s.assets.phrases[1].effective_markup().to_owned());
     f.insert_phrase(&phrase1);
     assert_eq!(f.text(), "大家好！晚上好");
 
     // Case (c): CRLF phrase normalizes to `\n` without corrupting selection or length.
-    let phrase2 = f
-        .ui
-        .chrome
-        .settings
-        .with_untracked(|s| s.assets.phrases[2].effective_markup().to_owned());
+    let phrase2 =
+        f.ui.chrome
+            .settings
+            .with_untracked(|s| s.assets.phrases[2].effective_markup().to_owned());
     f.insert_phrase(&phrase2);
     assert_eq!(f.text(), "大家好！晚上好第一行\n第二行");
     assert_eq!(
@@ -1681,11 +1678,10 @@ fn clicking_quick_phrase_card_inserts_into_unfocused_editor() {
     );
 
     // Case (d): rich markup phrase inserts styled content.
-    let phrase3 = f
-        .ui
-        .chrome
-        .settings
-        .with_untracked(|s| s.assets.phrases[3].effective_markup().to_owned());
+    let phrase3 =
+        f.ui.chrome
+            .settings
+            .with_untracked(|s| s.assets.phrases[3].effective_markup().to_owned());
     f.insert_phrase(&phrase3);
     assert_eq!(
         *f.ui.editor.draft.get_untracked(),
@@ -1752,9 +1748,13 @@ fn quick_phrase_completion_triggers_automatically_from_prefix() {
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "今天 打",
     )));
-    let (token, items) =
-        completion::phrase_matches(&phrases, &f.text(), f.text().len(), nanatype::i18n::Locale::ZhCn)
-            .unwrap();
+    let (token, items) = completion::phrase_matches(
+        &phrases,
+        &f.text(),
+        f.text().len(),
+        nanatype::i18n::Locale::ZhCn,
+    )
+    .unwrap();
     assert_eq!(token.trigger, Trigger::Phrase);
     assert_eq!(token.range, 7..10);
     assert_eq!(token.needle, "打");

@@ -1969,9 +1969,12 @@ fn reply_quote(ui: Stage) -> AnyView {
                     ui.chrome.reduced_motion.get_untracked(),
                 )
             });
-            (drawn(display).revision, css)
+            let quote_on_display = chrome
+                .settings
+                .with(|s| s.integrations.chat.quote_on_display);
+            (drawn(display).revision, css, quote_on_display)
         },
-        move |(_, css)| {
+        move |(_, css, _)| {
             let skin = display.skin.get_untracked();
             let view = drawn_untracked_for(ui, Source::Display);
             let shown = !view.empty
@@ -2155,12 +2158,17 @@ fn line_text(ui: Stage, source: Source) -> impl IntoView {
     dynamic(
         move || {
             let skin = ui.display.skin.get_untracked();
+            let sticker_scale = ui
+                .chrome
+                .settings
+                .with(|s| s.assets.sticker_scale.to_bits());
             (
                 drawn_for(ui, source).revision,
                 body_css_patch(ui, &skin, source),
+                sticker_scale,
             )
         },
-        move |(_, patch)| {
+        move |(_, patch, _)| {
             let skin = ui.display.skin.get_untracked();
             let reduced = ui.chrome.reduced_motion.get_untracked();
             let view = drawn_untracked_for(ui, source);

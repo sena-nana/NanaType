@@ -60,38 +60,41 @@ pub(super) fn settings(ui: Ui) -> AnyView {
             })],
             vec![
                 (
-                    row(
-                        ui,
+                    anchor_row(
                         "speech-backend",
-                        Some("speech-backend-hint"),
-                        select(
+                        row(
                             ui,
-                            select_keys(
+                            "speech-backend",
+                            Some("speech-backend-hint"),
+                            select(
                                 ui,
-                                &[
-                                    ("auto", "speech-backend-auto"),
-                                    ("system", "speech-backend-system"),
-                                    ("local", "speech-backend-local"),
-                                    ("web", "speech-backend-web"),
-                                ],
+                                select_keys(
+                                    ui,
+                                    &[
+                                        ("auto", "speech-backend-auto"),
+                                        ("system", "speech-backend-system"),
+                                        ("local", "speech-backend-local"),
+                                        ("web", "speech-backend-web"),
+                                    ],
+                                ),
+                                |s| {
+                                    match s.speech.backend {
+                                        SpeechBackend::Auto => "auto",
+                                        SpeechBackend::System => "system",
+                                        SpeechBackend::Local => "local",
+                                        SpeechBackend::Web => "web",
+                                    }
+                                    .into()
+                                },
+                                |v| {
+                                    SettingsMsg::SetSpeechBackend(match v {
+                                        "system" => SpeechBackend::System,
+                                        "local" => SpeechBackend::Local,
+                                        "web" => SpeechBackend::Web,
+                                        _ => SpeechBackend::Auto,
+                                    })
+                                },
                             ),
-                            |s| {
-                                match s.speech.backend {
-                                    SpeechBackend::Auto => "auto",
-                                    SpeechBackend::System => "system",
-                                    SpeechBackend::Local => "local",
-                                    SpeechBackend::Web => "web",
-                                }
-                                .into()
-                            },
-                            |v| {
-                                SettingsMsg::SetSpeechBackend(match v {
-                                    "system" => SpeechBackend::System,
-                                    "local" => SpeechBackend::Local,
-                                    "web" => SpeechBackend::Web,
-                                    _ => SpeechBackend::Auto,
-                                })
-                            },
                         ),
                     ),
                     None,
@@ -611,14 +614,32 @@ fn tts(ui: Ui) -> AnyView {
     let preferred = primary(ui.chrome.locale.get_untracked().tag()).to_owned();
     let initial = ui.media.tts_voices.with_untracked(|voices| {
         if voices.is_empty() || voices.iter().any(|v| primary(&v.language) == preferred) {
-            preferred
+            preferred.clone()
         } else {
             String::new()
         }
     });
     let filter = signal(initial);
+    let user_picked = signal(false);
+    nana_ui::runtime::view::watch_effect(move || {
+        if user_picked.get() {
+            return;
+        }
+        let voices = ui.media.tts_voices.get();
+        if !voices.is_empty()
+            && !filter.get_untracked().is_empty()
+            && !voices.iter().any(|v| primary(&v.language) == preferred)
+        {
+            filter.set_if_changed(String::new());
+        }
+    });
     let mut top_rows = vec![
-        row(ui, "tts-language", None, language_filter(ui, filter)),
+        row(
+            ui,
+            "tts-language",
+            None,
+            language_filter(ui, filter, user_picked),
+        ),
         row(
             ui,
             "tts-voice",
@@ -721,7 +742,7 @@ fn primary(tag: &str) -> &str {
 }
 
 /// Which languages' voices the pickers list: one, or all of them.
-fn language_filter(ui: Ui, filter: Signal<String>) -> AnyView {
+fn language_filter(ui: Ui, filter: Signal<String>, user_picked: Signal<bool>) -> AnyView {
     let build = move || -> Vec<SelectOption> {
         let mut languages: Vec<String> = ui
             .media
@@ -756,7 +777,10 @@ fn language_filter(ui: Ui, filter: Signal<String>) -> AnyView {
                     s.value = Some(v);
                 }
             })
-            .on(move |e: &SelectChanged| filter.set(e.value.to_string())),
+            .on(move |e: &SelectChanged| {
+                user_picked.set_if_changed(true);
+                filter.set(e.value.to_string());
+            }),
         )
         .into_any()
 }

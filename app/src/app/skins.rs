@@ -19,10 +19,9 @@ impl App {
                     .preview
                     .look_draft
                     .update(|look| look.forget_skin(&id));
-                if id == self.settings.skin.id {
-                    self.settings_msg(crate::msg::SettingsMsg::SetSkin(
-                        nanatype_skin::DEFAULT_SKIN.into(),
-                    ));
+                let mut next = self.settings.clone();
+                if next.clear_skin_references(&id) {
+                    self.commit_settings(next);
                 }
             }
             SkinMsg::Export(id) => {

@@ -657,10 +657,30 @@ pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
         "twitch" => tab.set(PlatformTab::Twitch),
         "bilibili" => tab.set(PlatformTab::Bilibili),
         "comet-port" => return Some(comet_port(ui, anchor)),
+        "speech-model" => return Some(speech_model(ui, anchor)),
         "general-characters" => ui.settings_ui.character_menu.set(true),
         _ => {}
     }
     Some(anchor)
+}
+
+/// The speech model preset row is hidden under System or Web backends; fall
+/// back to the backend selector so the jump always lands on a visible setting.
+fn speech_model(ui: Ui, anchor: super::SettingsAnchor) -> super::SettingsAnchor {
+    let has_local = ui.chrome.settings.with_untracked(|s| {
+        matches!(
+            s.speech.backend,
+            nanatype_settings::SpeechBackend::Auto | nanatype_settings::SpeechBackend::Local
+        )
+    });
+    if has_local {
+        anchor
+    } else {
+        super::SettingsAnchor {
+            anchor_id: "speech-backend",
+            ..anchor
+        }
+    }
 }
 
 /// The 彗星号 port shows, under Advanced, only on a platform tab that reads

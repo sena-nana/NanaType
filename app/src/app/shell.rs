@@ -204,6 +204,9 @@ impl SettingsSections {
         if prev.assets.sticker_dirs != next.assets.sticker_dirs {
             s.insert(Self::ASSETS);
         }
+        if prev.assets.sticker_scale != next.assets.sticker_scale {
+            s.insert(Self::OUTPUT);
+        }
         if prev.sound.device != next.sound.device {
             s.insert(Self::SOUND_DEVICE);
         }

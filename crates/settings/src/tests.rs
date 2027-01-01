@@ -1454,6 +1454,75 @@ fn merge_keeps_what_the_file_lacks_and_joins_characters_and_phrases() {
 }
 
 #[test]
+fn merge_preserves_distinct_own_character_looks_and_updates_matching_owner() {
+    let mut theirs = Settings::default();
+    theirs.general.characters = vec![
+        Character {
+            name: "Nana".into(),
+            own: true,
+            ..Character::default()
+        },
+        Character {
+            name: "Kai".into(),
+            own: true,
+            ..Character::default()
+        },
+    ];
+    theirs.general.character = 0;
+    theirs.sanitize();
+    theirs.skin.id = "nanatype.ink".into();
+    theirs.select_character(1);
+    theirs.skin.id = "nanatype.gothic".into();
+    theirs.playback.speed_scale = 1.6;
+    theirs.sanitize();
+
+    let mut here = Settings::default();
+    here.general.characters = vec![Character {
+        name: "Mio".into(),
+        own: true,
+        ..Character::default()
+    }];
+    here.general.character = 0;
+    here.skin.id = "nanatype.halo".into();
+    here.playback.speed_scale = 1.0;
+    here.sanitize();
+
+    let incoming =
+        parse_import(&serde_json::to_string(&export(&theirs, "1.0", 1).envelope).unwrap()).unwrap();
+    let mut merged = incoming.apply(&here, ImportMode::Merge).unwrap().settings;
+    assert_eq!(merged.general.characters[0].name, "Mio");
+    assert_eq!(merged.skin.id, "nanatype.halo");
+    assert_eq!(merged.playback.speed_scale, 1.0);
+
+    // Switching to incoming characters applies each one's exported look.
+    merged.select_character(1);
+    assert_eq!(merged.general.active_character().name, "Nana");
+    assert_eq!(merged.skin.id, "nanatype.ink");
+    merged.select_character(2);
+    assert_eq!(merged.general.active_character().name, "Kai");
+    assert_eq!(merged.skin.id, "nanatype.gothic");
+    assert_eq!(merged.playback.speed_scale, 1.6);
+    merged.select_character(0);
+    assert_eq!(merged.skin.id, "nanatype.halo");
+
+    // Same-name owner in import updates the matching character's look.
+    let mut same_name = Settings::default();
+    same_name.general.characters[0].name = "Mio".into();
+    same_name.general.characters[0].own = true;
+    same_name.skin.id = "nanatype.sakura".into();
+    same_name.sanitize();
+    let incoming_same =
+        parse_import(&serde_json::to_string(&export(&same_name, "1.0", 1).envelope).unwrap())
+            .unwrap();
+    let merged_same = incoming_same
+        .apply(&here, ImportMode::Merge)
+        .unwrap()
+        .settings;
+    assert_eq!(merged_same.general.characters[0].name, "Mio");
+    assert_eq!(merged_same.skin.id, "nanatype.sakura");
+}
+
+#[test]
 fn merged_avatars_land_on_their_characters() {
     let tmp = tempfile::tempdir().unwrap();
     let avatar = tmp.path().join("kai.png");

@@ -170,7 +170,7 @@ memory_mb = 8
 ```
 
 - `reads`：最多 32 个去重引用；每项必须指向本包 `[data.<id>]` 或某个直接声明的依赖包内的数据。
-- `memory_mb`：2–16，省略为 8。
+- `memory_mb`：4–16，省略为 8。
 
 ### `[data.<id>]`
 
@@ -344,7 +344,6 @@ defineParams({
 | `media.*` | 标题、作者、专辑、播放状态、封面、时长与进度 |
 | `lyrics.*` | 当前行/下一行/辅助文本、是否为间奏、逐行列表与同步状态 |
 | `history.*` | 历史列表 `items` 与标题 |
-| `partner.*` | 连麦/联动伙伴的姓名、头像、立绘、连接、说话、输入中与座位 |
 | `chat.*` | 醒目留言、支持者、最近消息、礼物、上舰、累计值、投票、点歌与关键词统计 |
 | `stream.*` | 主播计数器、倒计时、待办、实时字幕、OBS 连接与场景 |
 | `clock.*` | 时间、日期、时分秒、星期、Unix 毫秒与会话时长 |
@@ -490,7 +489,7 @@ cargo test -p nanatype-plugins
 ## 7. 安全、同意与签名
 
 - **先审查再运行**：只有包含 `script` 的包需要执行同意；纯皮肤、纯模板、资源与 Shader 包在导入、选择和预览时不会启动脚本。首次启用显示作者、日期、许可证、授权对象、脚本入口、命令、状态绑定、可读取数据及其来源/许可/大小、包位置、签名状态与内容指纹；用户自行确认来源可信后才启动。
-- **进程内 QuickJS-NG 沙箱**：应用以 Wasmtime AOT 预编译固定的 `crates/plugins/runtime/quickjs-ng.wasm`。每个插件是独立的 `Store` 和线性内存（默认 8 MiB，可在 `[script].memory_mb` 声明 2–16 MiB），共享一个后台调度线程和 2 ms 休眠 Epoch 看门狗，空闲时不占 CPU。解释器只导入只读的 `nanatype::host_data_query`，没有可用的 WASI 文件、网络、时钟、进程或环境权限。
+- **进程内 QuickJS-NG 沙箱**：应用以 Wasmtime AOT 预编译固定的 `crates/plugins/runtime/quickjs-ng.wasm`。每个插件是独立的 `Store` 和线性内存（默认 8 MiB，可在 `[script].memory_mb` 声明 4–16 MiB），共享一个后台调度线程和 2 ms 休眠 Epoch 看门狗，空闲时不占 CPU。解释器只导入只读的 `nanatype::host_data_query`，没有可用的 WASI 文件、网络、时钟、进程或环境权限。
 - **执行限额**：默认单事件 100,000,000 fuel，初始化 500,000,000 fuel；单事件截止约 50 ms，初始化约 200 ms；每插件事件队列 32 条；连续 3 次超时、fuel 耗尽、OOM 或运行时 trap 会熔断并只卸载该包，Trap/超时立即丢弃受损 VM 内存。详见[插件性能、预算与隔离](plugin-performance.md)。
 - **能力限制**：脚本拿不到网络、文件系统、外部程序、剪贴板、账户、凭据或持久化存储；也不能加载本机模块、字节码或宿主内存。它只能处理已订阅的宿主事件、读取已声明的数据值，并通过受限模板/Canvas/命令输出结果。
 - **完整性封签**：可选的 `package.integrity.json` 用 Ed25519 签名覆盖保护策略、文件清单和受保护文件的 BLAKE3 摘要，`package.toml` 必须受保护。签名只证明内容与公钥匹配，不证明作者现实身份，也不是加密或 DRM；私钥只存系统受保护存储（macOS 钥匙串、Windows DPAPI）。

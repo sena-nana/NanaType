@@ -330,7 +330,7 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
 
     dynamic(
         move || {
-            let (cfg_template, force_universal) = chrome.settings.with(|s| {
+            let (cfg_template, template_params, force_universal) = chrome.settings.with(|s| {
                 s.overlays
                     .custom
                     .iter()
@@ -338,14 +338,18 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
                     .map(|c| {
                         (
                             c.overlay.template.clone(),
+                            c.overlay.template_params.clone(),
                             c.overlay.force_universal_template,
                         )
                     })
-                    .unwrap_or((None, false))
+                    .unwrap_or_default()
             });
             let ext_ptr = scene_stage
                 .external_templates
                 .with(|et| Arc::as_ptr(et) as usize);
+            let owners_ptr = scene_stage
+                .external_template_owners
+                .with(|o| Arc::as_ptr(o) as usize);
             let (skin, urls) = scene_stage.effective_skin_and_urls(
                 &ov_key,
                 &display.skin.get(),
@@ -353,9 +357,17 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             );
             let skin_ptr = Arc::as_ptr(&skin) as usize;
             let urls_ptr = Arc::as_ptr(&urls) as usize;
-            (cfg_template, force_universal, ext_ptr, skin_ptr, urls_ptr)
+            (
+                cfg_template,
+                template_params,
+                force_universal,
+                ext_ptr,
+                owners_ptr,
+                skin_ptr,
+                urls_ptr,
+            )
         },
-        move |&(ref cfg_template, force_universal, _, _, _)| {
+        move |&(ref cfg_template, _, force_universal, _, _, _, _)| {
             let Some(_) = cfg_template else {
                 return widget(Stack::column(0.0)).into_any();
             };
@@ -802,7 +814,7 @@ mod tests {
             .expect("custom overlay text node mounted");
 
         // Mutate non-structural overlay settings (`size`, `lock`, `visible`, `always_on_top`,
-        // `label`, `template_params`, `background`, `vertical_text`).
+        // `label`, `background`, `vertical_text`).
         ui.chrome.settings.update(|s| {
             let cfg = &mut Arc::make_mut(s).overlays.custom[0];
             cfg.label = "Updated Label".into();
@@ -814,9 +826,6 @@ mod tests {
             cfg.overlay.background = CaptureBackground::Chroma {
                 color: Rgba8::rgba(0, 255, 0, 255),
             };
-            cfg.overlay
-                .template_params
-                .insert("extra".into(), ParamValue::Bool(true));
         });
         session.flush().unwrap();
 
@@ -829,6 +838,26 @@ mod tests {
         assert_eq!(
             after_id, initial_id,
             "non-structural custom overlay changes must not tear down or rebuild the scene"
+        );
+
+        // Mutating `template_params` must rebuild the scene so live overlays reflect parameter edits.
+        ui.chrome.settings.update(|s| {
+            Arc::make_mut(s).overlays.custom[0]
+                .overlay
+                .template_params
+                .insert("extra".into(), ParamValue::Bool(true));
+        });
+        session.flush().unwrap();
+
+        let after_params_id = session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some("Custom Overlay Node"))
+            .map(|n| n.id)
+            .expect("custom overlay text node mounted after template_params update");
+        assert_ne!(
+            after_params_id, initial_id,
+            "template_params change must rebuild the custom overlay scene"
         );
     }
 }

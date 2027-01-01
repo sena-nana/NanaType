@@ -389,10 +389,7 @@ fn chat_list_rows(c: &ChatSceneState, path: &str) -> Vec<(String, ListItemOwned)
             .songs
             .iter()
             .enumerate()
-            .map(|(i, s)| {
-                let row = super::context::song_row(s, i + 1);
-                (format!("s{}", s.seq), ListItemOwned::Generic(row))
-            })
+            .map(|(i, s)| (format!("s{}", s.seq), ListItemOwned::Song(s.clone(), i + 1)))
             .collect(),
         "chat.keywords" => (0..c.keywords.len())
             .map(|i| {
@@ -1511,7 +1508,8 @@ fn template_item_selected(item: Option<&ListItemOwned>) -> bool {
             .get("selected")
             .or_else(|| fields.get("active"))
             .is_some_and(BindingValue::is_truthy),
-        Some(ListItemOwned::History(_) | ListItemOwned::Chat(_)) | None => false,
+        Some(ListItemOwned::History(_) | ListItemOwned::Chat(_) | ListItemOwned::Song(..))
+        | None => false,
     }
 }
 
@@ -2311,7 +2309,7 @@ fn render_rich_text_impl(
         let skin = Arc::clone(&ctx.input.skin);
         let ds = Arc::clone(&ctx.design_system);
         let style_spec = style_spec.clone();
-        Arc::new(move |accent: Option<Rgba8>| {
+        Arc::new(move |accent: Option<Rgba8>, sticker_scale: f32| {
             let resolved_col =
                 nanatype_skin::resolve_color_with_skin(&ds, style_spec.color, accent, Some(&skin));
             Look {
@@ -2319,7 +2317,7 @@ fn render_rich_text_impl(
                 color: resolved_col,
                 weight: skin.fonts.role(style_spec.font).weight,
                 line_height: style_spec.line_height,
-                sticker_scale: 1.0,
+                sticker_scale,
                 body: skin.fonts.body.families.first().cloned(),
                 name: skin.fonts.name.families.first().cloned(),
                 accent: skin.fonts.accent.families.first().cloned(),
@@ -2335,6 +2333,7 @@ fn render_rich_text_impl(
     };
 
     let needs_accent = text_style_uses_dynamic_accent(&style_spec);
+    let sticker_settings = ctx.chrome.settings;
     let content = if reveal_mode == RevealBindingMode::Instant {
         let init_accent = if needs_accent {
             untrack(|| ctx.input.media.with(|m| m.cover_accent))
@@ -2350,7 +2349,7 @@ fn render_rich_text_impl(
         if let Some(key) = ctx.scoped_key(id.as_ref()) {
             el = el.key(key);
         }
-        type RichRenderKey = (Arc<Document>, Option<Rgba8>, bool, crate::i18n::Locale);
+        type RichRenderKey = (Arc<Document>, Option<Rgba8>, bool, crate::i18n::Locale, u32);
         let ctx_bind = ctx.clone();
         let last_rendered: Mutex<Option<RichRenderKey>> = Mutex::new(None);
         el = el.bind(move |v: &mut RichTextView| {
@@ -2366,19 +2365,23 @@ fn render_rich_text_impl(
                 (doc, accent, vertical)
             });
             let loc = locale.get();
+            let sticker_scale = sticker_settings.with(|s| s.assets.sticker_scale);
+            let scale_bits = sticker_scale.to_bits();
             {
                 let mut guard = last_rendered.lock().unwrap();
-                if let Some((prev_doc, prev_accent, prev_vert, prev_loc)) = guard.as_ref()
+                if let Some((prev_doc, prev_accent, prev_vert, prev_loc, prev_scale)) =
+                    guard.as_ref()
                     && Arc::ptr_eq(prev_doc, &doc)
                     && *prev_accent == accent
                     && *prev_vert == vertical
                     && *prev_loc == loc
+                    && *prev_scale == scale_bits
                 {
                     return;
                 }
-                *guard = Some((Arc::clone(&doc), accent, vertical, loc));
+                *guard = Some((Arc::clone(&doc), accent, vertical, loc, scale_bits));
             }
-            let look = build_look(accent);
+            let look = build_look(accent, sticker_scale);
             let env = Env {
                 look: &look,
                 urls: &urls,
@@ -2418,6 +2421,7 @@ fn render_rich_text_impl(
                     .as_ref()
                     .map(|s| (s.origin_ms, s.start, s.reveal_ms.len()));
                 let loc = locale.get();
+                let scale_bits = sticker_settings.with(|s| s.assets.sticker_scale.to_bits());
                 (
                     display.line,
                     display.revision,
@@ -2428,9 +2432,10 @@ fn render_rich_text_impl(
                     vertical,
                     lyric_text,
                     loc,
+                    scale_bits,
                 )
             },
-            move |&(_, _, _, _, reduced, accent, vertical, _, loc)| {
+            move |&(_, _, _, _, reduced, accent, vertical, _, loc, scale_bits)| {
                 let (doc, reveal_val, entrance) = untrack(|| {
                     ctx_build.eval_now(|eval_ctx| {
                         let doc = match eval_binding(&bind_path, eval_ctx) {
@@ -2443,13 +2448,23 @@ fn render_rich_text_impl(
                             || (!display.empty && display.doc.units().len() as u32 == doc_units)
                         {
                             display.reveal.clone()
+                        } else if is_lyrics_bind
+                            && !display.empty
+                            && doc_units > 0
+                            && doc_units < display.doc.units().len() as u32
+                        {
+                            let mut r = display.reveal.clone();
+                            r.shown = r.shown.min(doc_units);
+                            r.hidden_from = r.hidden_from.min(doc_units);
+                            r
                         } else {
                             nanatype_core::Reveal::full(doc_units)
                         };
                         (doc, reveal_val, display.entrance)
                     })
                 });
-                let look = build_look(accent);
+                let sticker_scale = f32::from_bits(scale_bits);
+                let look = build_look(accent, sticker_scale);
                 let env = Env {
                     look: &look,
                     urls: &urls,
@@ -2484,7 +2499,7 @@ fn render_rich_text_impl(
                 let build_style = Arc::clone(&build_style);
                 let build_look = Arc::clone(&build_look);
                 let urls_bind = Arc::clone(&urls);
-                let last_rendered = Mutex::new((doc, accent, vertical, loc));
+                let last_rendered = Mutex::new((doc, accent, vertical, loc, scale_bits));
                 el.bind(move |v: &mut RichTextView| {
                     let (next_doc, next_accent, next_vertical) = ctx_bind.eval_now(|eval_ctx| {
                         let doc = match eval_binding(&bind_path, eval_ctx) {
@@ -2498,18 +2513,27 @@ fn render_rich_text_impl(
                         (doc, accent, vertical)
                     });
                     let next_loc = locale.get();
+                    let next_sticker_scale = sticker_settings.with(|s| s.assets.sticker_scale);
+                    let next_scale_bits = next_sticker_scale.to_bits();
                     {
                         let mut prev = last_rendered.lock().unwrap();
                         if Arc::ptr_eq(&prev.0, &next_doc)
                             && prev.1 == next_accent
                             && prev.2 == next_vertical
                             && prev.3 == next_loc
+                            && prev.4 == next_scale_bits
                         {
                             return;
                         }
-                        *prev = (Arc::clone(&next_doc), next_accent, next_vertical, next_loc);
+                        *prev = (
+                            Arc::clone(&next_doc),
+                            next_accent,
+                            next_vertical,
+                            next_loc,
+                            next_scale_bits,
+                        );
                     }
-                    let look = build_look(next_accent);
+                    let look = build_look(next_accent, next_sticker_scale);
                     let env = Env {
                         look: &look,
                         urls: &urls_bind,

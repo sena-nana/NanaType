@@ -74,6 +74,22 @@ pub fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
     (send.as_ref() == Some(&chord)).then(|| Msg::QuickSend(ui.input.quick_text.get_untracked()))
 }
 
+/// Whether a dispatched shortcut mutates the draft (and should therefore
+/// fence active speech dictation and dismiss an open input popup).
+pub(super) fn msg_mutates_draft(msg: &Msg) -> bool {
+    !matches!(
+        msg,
+        Msg::Editor(EditorMsg::Complete(_))
+            | Msg::Chat(
+                crate::msg::ChatMsg::Select(_)
+                    | crate::msg::ChatMsg::Toggle
+                    | crate::msg::ChatMsg::ClearReply
+            )
+            | Msg::Window(WindowMsg::HideInput | WindowMsg::ToggleInputPopup(_))
+            | Msg::Script(crate::msg::ScriptMsg::Back | crate::msg::ScriptMsg::Skip)
+    )
+}
+
 /// Input window key handler registered on the rich editor.
 pub(super) fn key_policy(
     post: RuntimeProgramContext<Msg>,
@@ -95,12 +111,7 @@ pub(super) fn key_policy(
             input_key(key, completing, enter_accepts, &keys)
         };
         let mutates_draft = match &action {
-            Some((msg, _)) => !matches!(
-                msg,
-                Msg::Editor(EditorMsg::Complete(_))
-                    | Msg::Chat(crate::msg::ChatMsg::Select(_))
-                    | Msg::Window(WindowMsg::HideInput)
-            ),
+            Some((msg, _)) => msg_mutates_draft(msg),
             None => key_may_edit_draft(key),
         };
         if mutates_draft {
@@ -442,6 +453,13 @@ pub(super) fn handle_window_key(
             return Some(true);
         }
     }
+    if id == AppWindow::QUICK_ID
+        && !handled
+        && let Some(message) = quick_key(key).or_else(|| quick_send_key(key, app.ui))
+    {
+        app.update(message);
+        return Some(true);
+    }
     if id == AppWindow::INPUT_ID
         && !handled
         && (key.state == KeyState::Pressed || (cfg!(windows) && is_print_screen_release))
@@ -560,5 +578,23 @@ mod tests {
             super::input_shortcut(&released, &keys),
             Some(crate::msg::Msg::Window(crate::msg::WindowMsg::HideInput))
         ));
+    }
+
+    #[test]
+    fn toggle_popup_and_ui_shortcuts_do_not_mutate_draft() {
+        use crate::msg::{ChatMsg, Msg, ScriptMsg, WindowMsg};
+        assert!(!super::msg_mutates_draft(&Msg::Window(
+            WindowMsg::ToggleInputPopup(InputPopupPanel::Phrases)
+        )));
+        assert!(!super::msg_mutates_draft(&Msg::Window(
+            WindowMsg::ToggleInputPopup(InputPopupPanel::Stickers)
+        )));
+        assert!(!super::msg_mutates_draft(&Msg::Chat(ChatMsg::Toggle)));
+        assert!(!super::msg_mutates_draft(&Msg::Chat(ChatMsg::ClearReply)));
+        assert!(!super::msg_mutates_draft(&Msg::Script(ScriptMsg::Back)));
+        assert!(!super::msg_mutates_draft(&Msg::Script(ScriptMsg::Skip)));
+        assert!(super::msg_mutates_draft(&Msg::Core(
+            nanatype_core::Cmd::Send
+        )));
     }
 }

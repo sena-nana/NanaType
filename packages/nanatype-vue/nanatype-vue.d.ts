@@ -599,27 +599,6 @@ export interface NanaHistoryBinding {
   has_items: boolean;
 }
 
-export interface NanaPartnerBinding {
-  document: unknown;
-  doc: unknown;
-  text: string;
-  name: string;
-  speaker: {
-    name: string;
-    color: string;
-  };
-  accent: string;
-  has_speaker: boolean;
-  waiting: boolean;
-  visible: boolean;
-  connected: boolean;
-  speaking: boolean;
-  typing: boolean;
-  portrait: string;
-  avatar: string;
-  seat: number;
-}
-
 export interface NanaClockBinding {
   time: string;
   time_seconds: string;
@@ -767,6 +746,8 @@ export type NanaTextRole =
 export interface NanaLayoutProps {
   id?: string;
   class?: string;
+  /** Public skin styling part contract name on concrete elements. */
+  part?: string;
   width?: NanaSizeSpec;
   height?: NanaSizeSpec;
   minWidth?: number | string;
@@ -1083,7 +1064,6 @@ declare global {
   const lyrics: NanaLyricsBinding;
   const dialogue: NanaDialogueBinding;
   const history: NanaHistoryBinding;
-  const partner: NanaPartnerBinding;
   const clock: NanaClockBinding;
   const stream: NanaStreamBinding;
   const param: NanaParamBindings;
@@ -1091,6 +1071,9 @@ declare global {
   const state: NanaStateBindings;
   /** Read-only cross-package bindings (`plugin.<pkg>.<key>`). */
   const plugin: NanaPluginBindings;
+  const nana: {
+    log(level: "debug" | "info" | "warn" | "error", message: string): void;
+  };
 
   const NanaFrame: typeof import("@nanatype/vue").NanaFrame;
   const NanaPanel: typeof import("@nanatype/vue").NanaPanel;

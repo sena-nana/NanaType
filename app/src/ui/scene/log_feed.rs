@@ -634,6 +634,7 @@ struct LogSettings {
     typing: bool,
     advanced_effects: bool,
     motion: bool,
+    sticker_scale: f32,
     skin: String,
     personalization: Option<nanatype_settings::SkinPersonalization>,
 }
@@ -650,6 +651,7 @@ impl LogSettings {
             typing: s.playback.typing,
             advanced_effects: s.skin.advanced_effects,
             motion: s.skin.motion,
+            sticker_scale: s.assets.sticker_scale,
             skin: s.skin.id.clone(),
             personalization: s.skin.personalizations.get(&s.skin.id).cloned(),
         }

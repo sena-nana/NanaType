@@ -505,7 +505,6 @@ impl App {
             tooltip.push_str(" · ");
             tooltip.push_str(&self.session.speech.state.status(self.ui));
         }
-        let danmaku_separate = s.history.chat.separate;
         tray.show(
             &I18N,
             crate::services::tray::TrayState {
@@ -523,9 +522,9 @@ impl App {
                 tooltip,
                 badge: crate::services::tray::Badge {
                     mirroring: s.general.input_mode == nanatype_settings::InputMode::Mirror,
-                    hidden: !s.overlays.display.visible
-                        && !s.overlays.history.visible
-                        && !(danmaku_separate && s.overlays.danmaku.visible),
+                    hidden: !OverlayId::all_active_in(s)
+                        .into_iter()
+                        .any(|id| id.window_config(s).is_some_and(|cfg| cfg.visible)),
                     locked,
                 },
             },
@@ -931,7 +930,7 @@ impl App {
             self.ui.input.no_output_hint.set_if_changed(false);
         }
         if sections.contains(SettingsSections::TTS_OFF) {
-            self.session.tts.silence();
+            self.silence_tts();
         }
         if sections.contains(SettingsSections::SPEECH_STYLE_LIMITS) {
             self.enforce_speech_style_limits();
@@ -1459,12 +1458,7 @@ impl App {
         }
         let now = crate::clock::unix_of(crate::clock::now_ms());
         for (message, include) in active {
-            let avatar = message.user.avatar.as_ref().and_then(|a| {
-                self.ui
-                    .display
-                    .asset_urls
-                    .with_untracked(|urls| urls.get(&a.to_string()).cloned())
-            });
+            let avatar = message.user.avatar.as_ref().map(ToString::to_string);
             self.session.chat_scene.push(&message, avatar, now, include);
             self.session.chat.push_back(message);
             while self.session.chat.len() > CHAT_CAP {
@@ -1473,6 +1467,7 @@ impl App {
         }
         self.publish_chat_scene();
         self.publish_chat();
+        self.scene_tick();
     }
 
     fn publish_chat_scene(&mut self) {
@@ -1670,32 +1665,36 @@ impl App {
         cfg_visible || out_enabled
     }
 
-    /// Move the clock, the Super Chat pins and a timed vote on, then come back
+    /// Move the clock, the Super Chat pins and a timed widget on, then come back
     /// on the next whole second while an active custom overlay uses `clock.*`
     /// or a timed widget needs it.
     fn scene_tick(&mut self) {
         let wall = crate::clock::unix_of(crate::clock::now_ms());
+        let published_clock = self.ui.scene.clock_scene.get_untracked().unix_ms;
         let clock_active = self.settings.overlays.custom.iter().any(|cfg| {
             self.custom_overlay_active(&cfg.id)
                 && self
                     .overlay_meta(&OverlayId::Custom(cfg.id.clone()))
                     .is_some_and(|meta| meta.uses_clock)
         });
-        let needed = clock_active
-            || self.session.chat_scene.vote_timed()
-            || self.session.chat_scene.ticking(wall);
+        let needed = clock_active || self.session.chat_scene.needs_tick(wall, published_clock);
         if !needed || self.session.scene_tick {
             return;
         }
-        self.ui
-            .scene
-            .clock_scene
-            .set_if_changed(crate::domain::ClockSceneState::now());
+        let now_clock = crate::domain::ClockSceneState::now();
+        self.ui.scene.clock_scene.set_if_changed(now_clock);
         self.publish_chat_scene();
-        let wall = crate::clock::unix_of(crate::clock::now_ms());
+        let still_needed = clock_active
+            || self
+                .session
+                .chat_scene
+                .needs_tick(now_clock.unix_ms, now_clock.unix_ms);
+        if !still_needed {
+            return;
+        }
         self.session.scene_tick = true;
         self.session.scheduler.post_after(
-            Duration::from_millis(1000 - wall % 1000 + 5),
+            Duration::from_millis(1000 - now_clock.unix_ms % 1000 + 5),
             Msg::SceneTick,
         );
     }
@@ -1853,11 +1852,15 @@ impl App {
     }
 
     fn set_input_visibility(&mut self, visible: bool) {
-        let mut input_visible = self.shell.input_visible;
-        let prev = self.settings.input.visible;
+        let prev_shell = self.shell.input_visible;
+        let prev_setting = self.settings.input.visible;
+        let mut input_visible = prev_shell;
         crate::windows::set_input_visibility(&mut self.settings, &mut input_visible, visible);
         self.shell.input_visible = input_visible;
-        if self.settings.input.visible != prev {
+        if self.shell.input_visible != prev_shell || self.settings.input.visible != prev_setting {
+            self.mark_dirty(AppDirty::WINDOWS | AppDirty::TRAY);
+        }
+        if self.settings.input.visible != prev_setting {
             self.ui.chrome.settings.set(Arc::new(self.settings.clone()));
             self.save_settings();
         }
@@ -1894,15 +1897,14 @@ impl App {
                     nanatype_settings::InputMode::Mirror => nanatype_settings::InputMode::Compose,
                 };
                 self.settings_msg(crate::msg::SettingsMsg::SetInputMode(next));
-                let mode_key = match self.settings.general.input_mode {
-                    nanatype_settings::InputMode::Compose => "mode-compose",
-                    nanatype_settings::InputMode::Mirror => "mode-mirror",
-                };
-                let label = self.ui.now_t(mode_key);
-                self.notice(
-                    self.ui.tr("mode-switched-toast", &[("mode", label.into())]),
-                    false,
-                );
+                // `apply_settings_sections` already announces entering Mirror mode.
+                if next == nanatype_settings::InputMode::Compose {
+                    let label = self.ui.now_t("mode-compose");
+                    self.notice(
+                        self.ui.tr("mode-switched-toast", &[("mode", label.into())]),
+                        false,
+                    );
+                }
             }
             GlobalAction::ToggleOverlays => {
                 self.settings_msg(crate::msg::SettingsMsg::ToggleAllOverlays);
@@ -1927,11 +1929,15 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
-        if self.ui.settings_ui.route.get_untracked().page()
-            == crate::ui::settings::Page::AssetsVoice
-        {
-            self.speech_inventory();
-            self.session.tts.engine.request_voices();
+        match self.ui.settings_ui.route.get_untracked() {
+            crate::ui::settings::SettingsRoute::AssetsVoice(_) => {
+                self.speech_inventory();
+                self.session.tts.engine.request_voices();
+            }
+            crate::ui::settings::SettingsRoute::DanmakuHistory(
+                crate::ui::settings::DanmakuHistoryTab::History,
+            ) => self.archive_page_shown(),
+            _ => {}
         }
         self.shell.windows.request_settings();
         self.mark_dirty(AppDirty::WINDOWS);
@@ -2177,7 +2183,11 @@ impl App {
             nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = overlay.diag_code(); "{detail}");
             if self.shell.last_spout_error.as_deref() != Some(user_msg) {
                 self.shell.last_spout_error = Some(user_msg.to_owned());
-                self.notice(user_msg.to_owned(), true);
+                let text = match crate::ui::link_text::spout_send(locale, user_msg) {
+                    crate::ui::LinkState::Error(text) => text,
+                    _ => I18N.t_in(locale, user_msg),
+                };
+                self.notice(text, true);
             }
         } else {
             self.shell.last_spout_error = None;
@@ -2447,10 +2457,7 @@ fn set_overlays_lock_all_in(s: &mut Settings, locked: bool) -> bool {
 }
 
 fn toggle_all_overlays_in(s: &mut Settings) -> bool {
-    let ids: Vec<OverlayId> = OverlayId::all_in(s)
-        .into_iter()
-        .filter(|id| !matches!(id, OverlayId::Lyrics) || s.lyrics.enabled)
-        .collect();
+    let ids = OverlayId::all_active_in(s);
     let any = ids
         .iter()
         .any(|id| id.window_config(s).is_some_and(|cfg| cfg.visible));
@@ -4426,5 +4433,29 @@ mod tests {
         for id in OverlayId::all_in(&settings) {
             assert_eq!(id.window_config(&settings).unwrap().size, None);
         }
+    }
+
+    #[test]
+    fn active_in_filters_inactive_danmaku_and_lyrics_and_keeps_custom() {
+        let mut settings = Settings::default();
+        settings.history.chat.separate = false;
+        settings.lyrics.enabled = false;
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_template::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        let active = OverlayId::all_active_in(&settings);
+        assert!(active.contains(&OverlayId::Display));
+        assert!(active.contains(&OverlayId::History));
+        assert!(!active.contains(&OverlayId::Danmaku));
+        assert!(!active.contains(&OverlayId::Lyrics));
+        assert!(active.contains(&OverlayId::Custom(cid.clone())));
+
+        settings.history.chat.separate = true;
+        settings.lyrics.enabled = true;
+        let active = OverlayId::all_active_in(&settings);
+        assert!(active.contains(&OverlayId::Danmaku));
+        assert!(active.contains(&OverlayId::Lyrics));
+        assert!(active.contains(&OverlayId::Custom(cid)));
     }
 }

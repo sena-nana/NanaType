@@ -530,6 +530,7 @@ impl App {
                         } else {
                             let text = format!("♪ {label}");
                             active_line_text = text.clone();
+                            scene_current = text.clone();
                             RenderContent::Static {
                                 primary: text,
                                 speaker: String::new(),
@@ -544,7 +545,7 @@ impl App {
 
         // The now-playing card draws a progress bar that moves while a track plays.
         let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
-            cfg.overlay.visible
+            self.custom_overlay_active(&cfg.id)
                 && cfg.overlay.template.as_deref() == Some(nanatype_template::TEMPLATE_NOW_PLAYING)
         });
         let lyrics_now_playing = !hidden_by_state
@@ -626,10 +627,25 @@ impl App {
             .media_scene
             .set_if_changed(Arc::clone(&media_scene));
 
+        let content_visible = !matches!(content, RenderContent::Empty);
         let lyrics_scene = Arc::new(if has_track {
             let cand = snap.active_candidate();
             let has_synced = cand.is_some_and(|c| c.has_synced);
-            let has_lyrics = cand.is_some_and(|c| !c.lyrics.lines.is_empty());
+            let has_lyrics = content_visible;
+            if content_visible
+                && scene_current.is_empty()
+                && let Some(c) = cand.filter(|c| !c.has_synced && !c.lyrics.lines.is_empty())
+            {
+                scene_current = c
+                    .lyrics
+                    .lines
+                    .iter()
+                    .map(|l| l.text.trim())
+                    .filter(|t| !t.is_empty())
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+            }
             let lines_vec = if let Some(c) = cand {
                 let total = c.lyrics.lines.len();
                 let center = active_index.unwrap_or(0);

@@ -170,7 +170,7 @@ memory_mb = 8
 ```
 
 - `reads`: up to 32 unique references, each naming local `[data.<id>]` or data in a direct declared dependency.
-- `memory_mb`: 2 through 16; default 8.
+- `memory_mb`: 4 through 16; default 8.
 
 ### `[data.<id>]`
 
@@ -330,7 +330,6 @@ Templates read host snapshots, parameters, and script exports directly. These na
 | `media.*` | Title, artist, album, playback state, cover, duration, progress |
 | `lyrics.*` | Current/next/secondary line, interlude state, line list, sync state |
 | `history.*` | `items` and title |
-| `partner.*` | Connected partner name, avatar, portrait, connection, speaking, typing, seat |
 | `chat.*` | Super chats, supporters, recent messages, gifts, memberships, totals, vote, song requests, keyword counts |
 | `stream.*` | Manual counter, countdown, to-do list, live captions, OBS connection and scene |
 | `clock.*` | Formatted time/date, hour/minute/second/weekday, Unix ms, session duration |
@@ -476,7 +475,7 @@ Troubleshooting order:
 ## 7. Security, consent, and seals
 
 - **Review before execution.** Only packages with `script` require execution consent. Skins, pure templates, resources, and shaders never start scripts during import, selection, or preview. Activation shows author, date, license, recipient, script entries, commands, state bindings, readable data with source/license/size, package location, seal state, and content fingerprint. The user explicitly confirms a trusted source before startup.
-- **In-process QuickJS-NG sandbox.** The app AOT-compiles the pinned `crates/plugins/runtime/quickjs-ng.wasm` with Wasmtime. Each plugin has a separate `Store` and linear memory ceiling (default 8 MiB, declared `[script].memory_mb` 2–16 MiB), sharing one background scheduler thread and a 2 ms sleeping epoch watchdog that uses no idle CPU. The interpreter imports only read-only `nanatype::host_data_query`; WASI files, network, clocks, processes, and environment authority are absent.
+- **In-process QuickJS-NG sandbox.** The app AOT-compiles the pinned `crates/plugins/runtime/quickjs-ng.wasm` with Wasmtime. Each plugin has a separate `Store` and linear memory ceiling (default 8 MiB, declared `[script].memory_mb` 4–16 MiB), sharing one background scheduler thread and a 2 ms sleeping epoch watchdog that uses no idle CPU. The interpreter imports only read-only `nanatype::host_data_query`; WASI files, network, clocks, processes, and environment authority are absent.
 - **Execution limits.** Defaults: 100,000,000 fuel per event, 500,000,000 for initialization; about 50 ms event deadline and 200 ms init deadline; 32 queued events per plugin. Three consecutive timeouts, fuel exhaustion, OOM, or runtime traps trip a per-package circuit breaker and unload only that package. Traps/timeouts immediately discard damaged VM memory. See [plugin performance, budgets and isolation](../plugin-performance.md).
 - **Capability boundary.** Scripts have no network, filesystem, external process, clipboard, account, credential, or persistent storage API, and cannot load native modules, bytecode, or host memory. They may process subscribed host events, read declared data by value, and return bounded template/canvas/command output.
 - **Integrity seals.** Optional `package.integrity.json` uses Ed25519 to cover its protection policy, file inventory, and BLAKE3 digests of protected files; `package.toml` must be protected. A valid seal matches content to a public key; it does not authenticate a real-world author and is not encryption or DRM. Private keys stay in OS-protected storage (macOS Keychain, Windows DPAPI).

@@ -182,6 +182,15 @@ impl OverlayId {
         all
     }
 
+    /// Active overlay windows in `s` (excluding Danmaku when not separate
+    /// and Lyrics when inactive).
+    pub fn all_active_in(s: &Settings) -> Vec<Self> {
+        Self::all_in(s)
+            .into_iter()
+            .filter(|id| id.active_in(s))
+            .collect()
+    }
+
     pub fn key(&self) -> Cow<'_, str> {
         match self.fixed_meta() {
             Some(meta) => Cow::Borrowed(meta.key),

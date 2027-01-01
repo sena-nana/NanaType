@@ -234,7 +234,7 @@ impl App {
         self.shell
             .commands
             .push(WindowCommand::Focus(AppWindow::INPUT_ID));
-        self.mark_dirty(AppDirty::WINDOWS);
+        self.mark_dirty(AppDirty::WINDOWS | AppDirty::TRAY);
     }
 
     pub(super) fn open_settings_target(
@@ -256,13 +256,6 @@ impl App {
                 .map(crate::ui::settings::BuiltinComponent::overlay)
         });
         self.ui.settings_ui.component.set_if_changed(component);
-        if route
-            == crate::ui::settings::SettingsRoute::DanmakuHistory(
-                crate::ui::settings::DanmakuHistoryTab::History,
-            )
-        {
-            self.archive_page_shown();
-        }
         self.open_settings();
     }
 

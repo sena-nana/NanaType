@@ -1356,20 +1356,21 @@ fn compile_kit_component(
             .strip_prefix(':')
             .or_else(|| a.name.strip_prefix("v-bind:"))
         {
+            let normalized_bound = normalize_prop_key(bound_name);
             if matches!(
-                bound_name,
+                normalized_bound.as_str(),
                 "key"
                     | "part"
                     | "variant"
                     | "density"
                     | "width"
                     | "height"
-                    | "min-width"
-                    | "max-width"
-                    | "min-height"
-                    | "max-height"
-                    | "flex-grow"
-                    | "flex-shrink"
+                    | "min_width"
+                    | "max_width"
+                    | "min_height"
+                    | "max_height"
+                    | "flex_grow"
+                    | "flex_shrink"
                     | "opacity"
                     | "rotate"
                     | "clip"
@@ -1379,9 +1380,10 @@ fn compile_kit_component(
             let raw = a.value.as_deref().unwrap_or("").trim();
             let val =
                 parse_kit_bound_prop(bound_name, raw, a.value_offset, loop_alias, node_path, ctx);
-            props.insert(normalize_prop_key(bound_name), val);
+            props.insert(normalized_bound, val);
             continue;
         }
+        let normalized_attr = normalize_prop_key(&a.name);
         if matches!(
             a.name.as_str(),
             "id" | "class"
@@ -1392,21 +1394,23 @@ fn compile_kit_component(
                 | "v-else-if"
                 | "v-else"
                 | "v-for"
-                | "width"
+        ) || matches!(
+            normalized_attr.as_str(),
+            "width"
                 | "height"
-                | "min-width"
-                | "max-width"
-                | "min-height"
-                | "max-height"
-                | "flex-grow"
-                | "flex-shrink"
+                | "min_width"
+                | "max_width"
+                | "min_height"
+                | "max_height"
+                | "flex_grow"
+                | "flex_shrink"
                 | "opacity"
                 | "rotate"
                 | "clip"
         ) {
             continue;
         }
-        let prop_key = normalize_prop_key(&a.name);
+        let prop_key = normalized_attr;
         let prop_val = match &a.value {
             None => KitPropValue::Bool(true),
             Some(s) => KitPropValue::Text(TextTemplate::from(s.as_str())),
@@ -1813,7 +1817,31 @@ fn parse_kit_bound_prop(
 }
 
 fn normalize_prop_key(raw: &str) -> String {
-    raw.trim().replace('-', "_")
+    let trimmed = raw.trim();
+    let mut out = String::with_capacity(trimmed.len() + 4);
+    let mut prev_lower_or_digit = false;
+    for ch in trimmed.chars() {
+        if ch == '-' || ch == '_' {
+            if !out.ends_with('_') && !out.is_empty() {
+                out.push('_');
+            }
+            prev_lower_or_digit = false;
+        } else if ch.is_ascii_uppercase() {
+            if prev_lower_or_digit && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+            prev_lower_or_digit = false;
+        } else {
+            out.push(ch);
+            prev_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        }
+    }
+    out
+}
+
+fn attr_name_matches(attr: &str, expected: &str) -> bool {
+    attr == expected || normalize_prop_key(attr) == normalize_prop_key(expected)
 }
 
 fn strip_quotes(raw: &str) -> &str {
@@ -2074,12 +2102,15 @@ fn resolve_justify(
 }
 
 fn find_attr<'a>(attrs: &'a [RawAttr], name: &str) -> Option<&'a RawAttr> {
-    attrs.iter().find(|a| a.name == name)
+    attrs.iter().find(|a| attr_name_matches(&a.name, name))
 }
 
 fn find_bound_attr<'a>(attrs: &'a [RawAttr], name: &str) -> Option<&'a RawAttr> {
     attrs.iter().find(|a| {
-        a.name.strip_prefix(':') == Some(name) || a.name.strip_prefix("v-bind:") == Some(name)
+        a.name
+            .strip_prefix(':')
+            .or_else(|| a.name.strip_prefix("v-bind:"))
+            .is_some_and(|raw| attr_name_matches(raw, name))
     })
 }
 
@@ -2653,5 +2684,46 @@ defineParams({
             binding.sites[0].path,
             vec![super::NodeStep::Root, super::NodeStep::Child(1)]
         );
+    }
+
+    #[test]
+    fn camel_case_layout_and_kit_props_compile_identically_to_kebab_case() {
+        let camel_sfc = r#"<script setup>
+defineMeta({ name: "Camel", default_size: [400, 160] });
+</script>
+<template>
+  <NanaFrame minWidth="120" maxWidth="400" minHeight="80" maxHeight="200" flexGrow="1" flexShrink="0">
+    <Col maxItems="5">
+      <Text maxLines="2">Hello</Text>
+      <RichText :bind="dialogue.document" revealMode="lyrics_word_sync" maxLines="2" />
+      <NanaProgress :value="media.progress" :maxBind="media.duration_ms" progressVariant="accent" />
+      <NanaAvatar :avatarUrl="dialogue.portrait" :avatarName="dialogue.speaker.name" />
+      <DisplayTrack singleLine>
+        <RichTextReveal :bind="dialogue.document" revealMode="instant" followOverflow />
+      </DisplayTrack>
+    </Col>
+  </NanaFrame>
+</template>
+"#;
+        let kebab_sfc = r#"<script setup>
+defineMeta({ name: "Camel", default_size: [400, 160] });
+</script>
+<template>
+  <NanaFrame min-width="120" max-width="400" min-height="80" max-height="200" flex-grow="1" flex-shrink="0">
+    <Col max-items="5">
+      <Text max-lines="2">Hello</Text>
+      <RichText :bind="dialogue.document" reveal-mode="lyrics_word_sync" max-lines="2" />
+      <NanaProgress :value="media.progress" :max-bind="media.duration_ms" progress-variant="accent" />
+      <NanaAvatar :avatar-url="dialogue.portrait" :avatar-name="dialogue.speaker.name" />
+      <DisplayTrack single-line>
+        <RichTextReveal :bind="dialogue.document" reveal-mode="instant" follow-overflow />
+      </DisplayTrack>
+    </Col>
+  </NanaFrame>
+</template>
+"#;
+        let camel = compile_sfc("camel.vue", camel_sfc).expect("camelCase SFC compiles");
+        let kebab = compile_sfc("kebab.vue", kebab_sfc).expect("kebab-case SFC compiles");
+        assert_eq!(camel.spec.root, kebab.spec.root);
     }
 }

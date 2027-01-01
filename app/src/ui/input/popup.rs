@@ -142,7 +142,23 @@ fn tool_head(ui: Ui, panel: InputPopupPanel) -> CardHead {
         InputPopupPanel::CheatSheet => (ti::HELP, "tb-cheatsheet"),
         _ => (ti::DOTS, "tb-more"),
     };
-    let head = CardHead::new(glyph, ui.now_t(title));
+    let mut head = CardHead::new(glyph, ui.now_t(title));
+    if panel == InputPopupPanel::Stickers {
+        head = head.action(
+            widget(kit::icon_button_small(
+                ti::PHOTO_PLUS,
+                ui.now_t("tb-image"),
+                true,
+            ))
+            .key("input-popup-sticker-image")
+            .bind(move |b: &mut IconButton| b.disabled = crate::ui::sources::plain_text_only(ui))
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(Msg::PickFile(crate::msg::FileTarget::InsertImage));
+            })
+            .into_any(),
+        );
+    }
     let layout = super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get_untracked());
     if !layout.overflows_panel(panel) {
         return head;

@@ -122,11 +122,18 @@ pub(crate) fn locale_of(s: &nanatype_settings::Settings) -> i18n::Locale {
         .unwrap_or_else(i18n::Locale::system)
 }
 
+/// Whether `doc` still has reactive updates or layout/world work before its
+/// geometry can be read safely. Outbound program messages do not invalidate
+/// the current layout.
+pub(crate) fn needs_layout(doc: &nana_ui::runtime::RuntimeDocument) -> bool {
+    let cx = doc.context();
+    cx.has_pending_reactive() || cx.world().has_pending_work()
+}
+
 /// Whether `doc` has reactive updates or scheduled work left, so its window
 /// must draw again.
 pub(crate) fn needs_redraw(doc: &nana_ui::runtime::RuntimeDocument) -> bool {
-    let cx = doc.context();
-    cx.has_pending_reactive() || cx.world().has_pending_work() || cx.has_program_messages()
+    needs_layout(doc) || doc.context().has_program_messages()
 }
 
 /// Put a window's document in `locale`: the language its text shapes in, so

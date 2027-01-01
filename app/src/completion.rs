@@ -500,7 +500,8 @@ mod tests {
         assert_eq!(items[1].detail, I18N.t_in(Locale::ZhCn, "tb-phrases"));
         assert_eq!(items[1].insert, Insert::Phrase(1));
 
-        let (tok, matched) = phrase_matches(&list, "今天 欢", "今天 欢".len(), Locale::ZhCn).unwrap();
+        let (tok, matched) =
+            phrase_matches(&list, "今天 欢", "今天 欢".len(), Locale::ZhCn).unwrap();
         assert_eq!(tok.trigger, Trigger::Phrase);
         assert_eq!(tok.range, 7..10);
         assert_eq!(matched.len(), 1);

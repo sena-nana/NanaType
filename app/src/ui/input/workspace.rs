@@ -105,12 +105,7 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
             .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
     .children((
-        widget(
-            Text::new(title)
-                .decorative()
-                .style(name_style)
-                .truncating(),
-        ),
+        widget(Text::new(title).decorative().style(name_style).truncating()),
         hotkey.map(|h| kit::badge(h, Tone::Neutral)),
         phrase.send.then(|| kit::badge(send_label, Tone::Warning)),
     ));

@@ -475,9 +475,31 @@ impl ChatSceneTracker {
         }
     }
 
-    /// Something on screen counts down by the second.
-    pub fn ticking(&self, now_unix_ms: u64) -> bool {
-        self.stream.countdown.running(now_unix_ms) || self.caption_until.is_some()
+    /// Something on screen needs a wall-clock tick (`clock_scene` advancing
+    /// or a timed widget/alert/Super Chat pin finishing or expiring).
+    pub fn needs_tick(&self, now_unix_ms: u64, published_clock_ms: u64) -> bool {
+        let alert_live = [
+            &self.state.last_supporter,
+            &self.state.last_gift,
+            &self.state.last_member,
+            &self.state.last_superchat,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|it| {
+            let end = it.at_ms.saturating_add(ALERT_MS);
+            end > now_unix_ms || published_clock_ms < end
+        });
+        let countdown_live = self
+            .stream
+            .countdown
+            .ends_ms
+            .is_some_and(|end| end > now_unix_ms || published_clock_ms < end);
+        self.vote_timed()
+            || countdown_live
+            || self.caption_until.is_some()
+            || !self.superchats.is_empty()
+            || alert_live
     }
 
     pub fn vote_open(&self) -> bool {
@@ -774,10 +796,10 @@ mod tests {
         t.caption("你好", true, 1_000, 5_000);
         assert!(t.snapshot(1_000).unwrap().stream.caption_partial);
         t.caption("你好世界", false, 2_000, 5_000);
-        assert!(t.ticking(2_000));
+        assert!(t.needs_tick(2_000, 2_000));
         assert_eq!(t.snapshot(6_000).unwrap().stream.caption, "你好世界");
         assert_eq!(t.snapshot(7_000).unwrap().stream.caption, "");
-        assert!(!t.ticking(7_000));
+        assert!(!t.needs_tick(7_000, 7_000));
     }
 
     #[test]
@@ -828,5 +850,56 @@ mod tests {
         let snap = t.snapshot(33).unwrap();
         assert!(snap.supporters.is_empty());
         assert!(snap.last_supporter.is_none());
+    }
+
+    #[test]
+    fn needs_tick_covers_countdown_completion_gift_alert_and_superchat_expiry() {
+        let mut t = ChatSceneTracker::default();
+        // Countdown crosses end boundary: must tick once more when published_clock < end.
+        t.stream(|s| {
+            s.countdown.set_total(5_000);
+            s.countdown.toggle(10_000); // ends at 15_000
+            true
+        });
+        assert!(t.needs_tick(14_000, 14_000));
+        assert!(t.needs_tick(15_050, 14_000));
+        assert!(!t.needs_tick(15_050, 15_050));
+
+        // Reset countdown; test gift 8s alert window.
+        t.stream(|s| {
+            s.countdown.reset();
+            true
+        });
+        t.push(
+            &message(
+                10,
+                ChatKind::Gift {
+                    name: "花".into(),
+                    num: 1,
+                    coin: 1000,
+                },
+                "",
+            ),
+            None,
+            20_000,
+            true,
+        );
+        assert!(t.needs_tick(20_000, 10_000));
+        assert!(t.needs_tick(27_999, 27_000));
+        assert!(t.needs_tick(28_050, 27_000));
+        assert!(!t.needs_tick(28_050, 28_050));
+
+        // SuperChat stays ticking until snapshot expires it past pin_ms (60s for ¥30).
+        t.push(
+            &message(11, ChatKind::SuperChat { price: 30 }, "sc"),
+            None,
+            30_000,
+            true,
+        );
+        assert!(t.needs_tick(89_000, 89_000));
+        assert!(t.needs_tick(90_000, 90_000));
+        let snap = t.snapshot(90_000).unwrap();
+        assert!(snap.superchats.is_empty());
+        assert!(!t.needs_tick(90_000, 90_000));
     }
 }

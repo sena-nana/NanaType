@@ -67,12 +67,19 @@ impl Updater {
     }
 
     /// Download `asset`, stopping any earlier download.
-    pub fn download(&self, checked: &Checked, asset: &Asset) {
+    pub fn download(&self, checked: &Checked, asset: &Asset, proxy: &str) {
         let cancel = Arc::new(AtomicBool::new(false));
         let previous = std::mem::replace(&mut *self.lock(), cancel.clone());
         previous.store(true, Ordering::Relaxed);
         let (checked, asset, dir) = (checked.clone(), asset.clone(), self.dir.clone());
-        let proxy = self.proxy.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let proxy = proxy.trim().to_owned();
+        *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) = proxy.clone();
+        let mut mirrors = default_mirrors(&proxy);
+        for m in &checked.mirrors {
+            if !mirrors.contains(m) {
+                mirrors.push(m.clone());
+            }
+        }
         let post = self.post.clone();
         let _ = std::thread::Builder::new()
             .name("nanatype-update-download".into())
@@ -85,7 +92,7 @@ impl Updater {
                 .download(
                     &checked.manifest,
                     &asset,
-                    &checked.mirrors,
+                    &mirrors,
                     &dir,
                     |p| post(Event::Progress(p)),
                     &cancel,

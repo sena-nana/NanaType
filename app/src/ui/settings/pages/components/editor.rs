@@ -470,7 +470,10 @@ fn look(ui: Ui, id: &OverlayId) -> AnyView {
 /// A component's window. None of it waits to be applied.
 fn window_group(ui: Ui, id: &OverlayId) -> AnyView {
     let mut rows = window::window_rows(ui, id);
-    if matches!(id, OverlayId::Display | OverlayId::Lyrics) {
+    if matches!(
+        id,
+        OverlayId::Display | OverlayId::Lyrics | OverlayId::Custom(_)
+    ) {
         rows.extend(window::text_rows(ui, id));
     }
     if !matches!(id, OverlayId::Display | OverlayId::History) {

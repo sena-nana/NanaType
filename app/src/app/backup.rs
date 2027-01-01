@@ -221,7 +221,10 @@ impl App {
                         return;
                     }
                 };
-                let geometry = incoming.geometry.clone().map(Box::new);
+                let geometry = (mode == nanatype_settings::ImportMode::Replace)
+                    .then(|| incoming.geometry.clone())
+                    .flatten()
+                    .map(Box::new);
                 if incoming.avatars.is_empty() {
                     self.finish_backup_unpack(applied.settings, geometry);
                     return;

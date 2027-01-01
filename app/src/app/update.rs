@@ -149,7 +149,9 @@ impl App {
         let Some((checked, asset)) = &self.integrations.pending_update else {
             return;
         };
-        self.integrations.updater.download(checked, asset);
+        self.integrations
+            .updater
+            .download(checked, asset, &self.settings.general.proxy);
         self.set_update_state(State::Downloading {
             version: checked.manifest.version.clone(),
             done: 0,

@@ -141,10 +141,12 @@ impl<S: Speak> Narrator<S> {
         Some(word.chars().filter(|c| c.is_alphanumeric()).count().max(1))
     }
 
-    /// Skip, clear or switching off: silence everything.
-    pub fn silence(&mut self) {
-        self.paced = None;
+    /// Skip, clear or switching off: silence everything, returning any
+    /// interrupted paced line so callers can release Core's speech wait.
+    pub fn silence(&mut self) -> Option<LineId> {
+        let line = self.paced.take().map(|p| p.line);
         self.engine.stop();
+        line
     }
 
     /// A viewer's message reached the history; read after what is said.
@@ -392,5 +394,21 @@ mod tests {
         );
         assert_eq!(n.event(&Event::Finished(2)), Some(false));
         assert!(!n.speaking());
+    }
+
+    #[test]
+    fn silence_returns_interrupted_paced_line_and_clears_pacing() {
+        let mut n = Narrator::new(Fake::default());
+        let chars = characters();
+        let paced = VoiceConfig {
+            pace_typing: true,
+            ..on()
+        };
+        let l = line("Nana", "hello world");
+        let id = n.line_started_for(&paced, &chars, None, &l).unwrap();
+        assert_eq!(n.silence(), Some(l.id));
+        assert!(!n.paces(l.id));
+        assert_eq!(n.pace(&Event::Finished(id)), None);
+        assert_eq!(n.silence(), None);
     }
 }

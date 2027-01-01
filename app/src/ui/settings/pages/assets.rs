@@ -2,6 +2,7 @@ use super::hotkeys::{hotkey_control, hotkey_issue_line};
 use super::*;
 use crate::msg::StickerMsg;
 use crate::ui::kit;
+use nana_ui::runtime::{FocusWithinChanged, TextInput};
 
 /// "Add folder…", which picks a sticker folder.
 fn add_folder(ui: Ui) -> AnyView {
@@ -172,19 +173,35 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                             .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
                     )
                     .children((
-                        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
+                        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children({
+                            let focused = signal(false);
                             widget(
                                 kit::text_input(p.label.clone())
                                     .size(ControlSize::Small)
                                     .placeholder(ui.now_t("assets-phrase-label")),
                             )
+                            .on(move |e: &FocusWithinChanged| {
+                                focused.set_if_changed(e.focused);
+                            })
+                            .bind(move |input: &mut TextInput| {
+                                let want = ui.chrome.settings.with(|s| {
+                                    s.assets
+                                        .phrases
+                                        .get(i)
+                                        .map(|p| p.label.clone())
+                                        .unwrap_or_default()
+                                });
+                                if !focused.get() && input.state.value.as_ref() != want.as_str() {
+                                    input.state.replace_value(want);
+                                }
+                            })
                             .on_cx(move |_, e: &TextChanged, cx| {
                                 let label = e.value.to_string();
                                 cx.dispatch_program_all(Msg::Settings(
                                     SettingsMsg::SetQuickPhraseLabel { index: i, label },
                                 ))
-                            }),
-                        ),
+                            })
+                        }),
                         hotkey_control(ui, action),
                         crate::ui::kit::spacer(),
                         widget(
@@ -219,16 +236,33 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                     ));
                     // Markup source, in the mono role.
                     let content = {
+                        let focused = signal(false);
                         let mut input = kit::text_input(p.markup.clone())
                             .size(ControlSize::Small)
                             .placeholder(ui.now_t("assets-phrase-markup"));
                         crate::ui::mono(Arc::make_mut(&mut input.style.layout));
-                        widget(input).on_cx(move |_, e: &TextChanged, cx| {
-                            let markup = e.value.to_string();
-                            cx.dispatch_program_all(Msg::Settings(
-                                SettingsMsg::SetQuickPhraseMarkup { index: i, markup },
-                            ))
-                        })
+                        widget(input)
+                            .on(move |e: &FocusWithinChanged| {
+                                focused.set_if_changed(e.focused);
+                            })
+                            .bind(move |input: &mut TextInput| {
+                                let want = ui.chrome.settings.with(|s| {
+                                    s.assets
+                                        .phrases
+                                        .get(i)
+                                        .map(|p| p.markup.clone())
+                                        .unwrap_or_default()
+                                });
+                                if !focused.get() && input.state.value.as_ref() != want.as_str() {
+                                    input.state.replace_value(want);
+                                }
+                            })
+                            .on_cx(move |_, e: &TextChanged, cx| {
+                                let markup = e.value.to_string();
+                                cx.dispatch_program_all(Msg::Settings(
+                                    SettingsMsg::SetQuickPhraseMarkup { index: i, markup },
+                                ))
+                            })
                     };
                     Row::inset(
                         widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((

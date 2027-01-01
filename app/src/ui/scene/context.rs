@@ -1,7 +1,7 @@
 //! Runtime data state and type-safe binding/condition evaluation for
 //! universal declarative templates.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use nanatype_core::{DisplayView, HistoryRow};
@@ -175,6 +175,7 @@ pub enum ListItemEval<'a> {
     Lyric(&'a LyricLineItem),
     History(&'a HistoryRow),
     Chat(&'a ChatSceneItem),
+    Song(&'a SongRequest, usize),
     Generic(&'a BTreeMap<String, BindingValue>),
 }
 
@@ -183,6 +184,7 @@ pub(crate) enum ListItemOwned {
     Lyric(LyricLineItem),
     History(Arc<HistoryRow>),
     Chat(ChatSceneItem),
+    Song(SongRequest, usize),
     Generic(BTreeMap<String, BindingValue>),
 }
 
@@ -192,6 +194,7 @@ impl ListItemOwned {
             Self::Lyric(l) => ListItemEval::Lyric(l),
             Self::History(h) => ListItemEval::History(h),
             Self::Chat(c) => ListItemEval::Chat(c),
+            Self::Song(s, index) => ListItemEval::Song(s, *index),
             Self::Generic(m) => ListItemEval::Generic(m),
         }
     }
@@ -359,6 +362,11 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                     return BindingValue::RichDoc(Arc::new(Document::plain(&lyrics.current)));
                 }
             }
+            if display.doc.paragraphs.len() > 1 {
+                return BindingValue::RichDoc(Arc::new(Document::from_paragraphs(vec![
+                    display.doc.paragraphs[0].clone(),
+                ])));
+            }
             BindingValue::RichDoc(display.doc.clone())
         }
         "lyrics.secondary" => BindingValue::String(ctx.lyrics.get().secondary.clone()),
@@ -414,8 +422,9 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                         _ => BindingValue::None,
                     },
                     ListItemEval::Chat(it) => {
-                        chat_item_field(it, field, || ctx.clock.get().unix_ms)
+                        chat_item_field(it, field, ctx.urls, || ctx.clock.get().unix_ms)
                     }
+                    ListItemEval::Song(s, index) => song_field(s, field, *index, ctx.urls),
                     ListItemEval::Generic(map) => {
                         map.get(field).cloned().unwrap_or(BindingValue::None)
                     }
@@ -468,7 +477,7 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
     }
     if let Some(f) = field.strip_prefix("now_song.") {
         return match &chat.now_song {
-            Some(s) => song_field(s, f, 0),
+            Some(s) => song_field(s, f, 0, ctx.urls),
             None => match f {
                 "has_avatar" => BindingValue::Bool(false),
                 _ => BindingValue::None,
@@ -478,7 +487,7 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
     for name in ["gift", "member", "superchat", "latest"] {
         if let Some((slot, f)) = latest(name) {
             return match slot {
-                Some(it) => chat_item_field(it, f, now),
+                Some(it) => chat_item_field(it, f, ctx.urls, now),
                 None if f == "fresh" => BindingValue::Bool(false),
                 None => BindingValue::None,
             };
@@ -514,20 +523,37 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
     }
 }
 
+fn resolve_scene_url(raw: Option<&str>, urls: &HashMap<String, String>) -> Option<String> {
+    let key = raw?.trim();
+    if key.is_empty() {
+        return None;
+    }
+    if let Some(url) = urls.get(key) {
+        return Some(url.clone());
+    }
+    if key.starts_with("http://")
+        || key.starts_with("https://")
+        || key.starts_with("file://")
+        || key.starts_with("data:")
+    {
+        return Some(key.to_owned());
+    }
+    None
+}
+
 /// `item.*` (or `chat.gift.*` …) fields of one chat event.
 pub fn chat_item_field(
     it: &ChatSceneItem,
     field: &str,
+    urls: &HashMap<String, String>,
     now_unix_ms: impl Fn() -> u64,
 ) -> BindingValue {
     match field {
         "user" | "name" => BindingValue::String(it.user.clone()),
-        "avatar" => it
-            .avatar
-            .clone()
+        "avatar" => resolve_scene_url(it.avatar.as_deref(), urls)
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
-        "has_avatar" => BindingValue::Bool(it.avatar.is_some()),
+        "has_avatar" => BindingValue::Bool(resolve_scene_url(it.avatar.as_deref(), urls).is_some()),
         "text" => BindingValue::String(it.text.clone()),
         "has_text" => BindingValue::Bool(!it.text.trim().is_empty()),
         "kind" => BindingValue::String(it.kind.as_str().into()),
@@ -601,27 +627,23 @@ pub fn vote_option_row(v: &VoteScene, i: usize) -> BTreeMap<String, BindingValue
 }
 
 /// `item.*` (or `chat.now_song.*`) of one song request; `index` from 1.
-pub fn song_field(s: &SongRequest, field: &str, index: usize) -> BindingValue {
+pub fn song_field(
+    s: &SongRequest,
+    field: &str,
+    index: usize,
+    urls: &HashMap<String, String>,
+) -> BindingValue {
     match field {
         "index" => BindingValue::Number(index as f64),
         "song" | "text" => BindingValue::String(s.song.clone()),
         "user" | "name" => BindingValue::String(s.user.clone()),
-        "avatar" => s
-            .avatar
-            .clone()
+        "avatar" => resolve_scene_url(s.avatar.as_deref(), urls)
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
-        "has_avatar" => BindingValue::Bool(s.avatar.is_some()),
+        "has_avatar" => BindingValue::Bool(resolve_scene_url(s.avatar.as_deref(), urls).is_some()),
         "at_ms" => BindingValue::Number(s.at_ms as f64),
         _ => BindingValue::None,
     }
-}
-
-pub fn song_row(s: &SongRequest, index: usize) -> BTreeMap<String, BindingValue> {
-    ["index", "song", "user", "avatar", "has_avatar", "at_ms"]
-        .into_iter()
-        .map(|f| (f.to_owned(), song_field(s, f, index)))
-        .collect()
 }
 
 /// One counted keyword as a list row: `index`, `word`, `count`, `share`
@@ -1115,5 +1137,117 @@ mod tests {
             assert_eq!(bp.namespace(), spec.namespace);
             let _ = eval_binding(&bp, &ctx);
         }
+    }
+
+    #[test]
+    fn lyrics_current_doc_keeps_only_primary_paragraph_and_chat_avatars_resolve_via_urls() {
+        let doc = Document::from_paragraphs(vec![
+            nanatype_model::Paragraph::new(vec![nanatype_model::Inline::Text(
+                nanatype_model::TextRun::plain("Primary line"),
+            )]),
+            nanatype_model::Paragraph::new(vec![nanatype_model::Inline::Text(
+                nanatype_model::TextRun::plain("Secondary line"),
+            )]),
+        ]);
+        let mut display = DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        });
+        display.doc = Arc::new(doc);
+        display.empty = false;
+
+        let gift = ChatSceneItem {
+            user: "Mio".into(),
+            avatar: Some("bili:123".into()),
+            ..ChatSceneItem::default()
+        };
+        let song = SongRequest {
+            seq: 1,
+            user: "Mio".into(),
+            avatar: Some("bili:123".into()),
+            song: "Song".into(),
+            at_ms: 100,
+            user_key: "bili:123".into(),
+        };
+        let chat = ChatSceneState {
+            last_gift: Some(gift),
+            now_song: Some(song.clone()),
+            ..ChatSceneState::default()
+        };
+        let (params, mut urls) = (BTreeMap::new(), HashMap::new());
+        let media = Arc::new(MediaSceneState::default());
+        let lyrics = Arc::new(LyricsSceneState::default());
+        let display = Arc::new(display);
+        let history = Arc::new(Vec::new());
+        let chat = Arc::new(chat);
+        let clock = ClockSceneState::default();
+
+        {
+            let before = SceneEvalCtx {
+                media: LazyScene::ready(Arc::clone(&media)),
+                lyrics: LazyScene::ready(Arc::clone(&lyrics)),
+                display: LazyScene::ready(Arc::clone(&display)),
+                history: LazyScene::ready(Arc::clone(&history)),
+                overlay_size: LazyScene::ready([320.0, 120.0]),
+                is_single_line: LazyScene::ready(false),
+                is_vertical: LazyScene::ready(false),
+                params: &params,
+                urls: &urls,
+                chat: LazyScene::ready(Arc::clone(&chat)),
+                clock: LazyScene::ready(clock),
+                item: None,
+                lazy_item: None,
+                state_lookup: None,
+                plugin_lookup: None,
+            };
+            match eval_binding(&BindingPath::parse("lyrics.current_doc").unwrap(), &before) {
+                BindingValue::RichDoc(d) => {
+                    assert_eq!(d.paragraphs.len(), 1);
+                    assert_eq!(d.plain_text(), "Primary line");
+                }
+                other => panic!("expected RichDoc, got {other:?}"),
+            }
+            assert_eq!(
+                eval_binding(
+                    &BindingPath::parse("chat.gift.has_avatar").unwrap(),
+                    &before
+                ),
+                BindingValue::Bool(false)
+            );
+            assert_eq!(
+                eval_binding(
+                    &BindingPath::parse("chat.now_song.has_avatar").unwrap(),
+                    &before
+                ),
+                BindingValue::Bool(false)
+            );
+        }
+
+        urls.insert("bili:123".into(), "file:///cached/123.png".into());
+        let after = SceneEvalCtx {
+            media: LazyScene::ready(media),
+            lyrics: LazyScene::ready(lyrics),
+            display: LazyScene::ready(display),
+            history: LazyScene::ready(history),
+            overlay_size: LazyScene::ready([320.0, 120.0]),
+            is_single_line: LazyScene::ready(false),
+            is_vertical: LazyScene::ready(false),
+            params: &params,
+            urls: &urls,
+            chat: LazyScene::ready(chat),
+            clock: LazyScene::ready(clock),
+            item: None,
+            lazy_item: None,
+            state_lookup: None,
+            plugin_lookup: None,
+        };
+        assert_eq!(
+            eval_binding(&BindingPath::parse("chat.gift.avatar").unwrap(), &after),
+            BindingValue::ImageUrl("file:///cached/123.png".into())
+        );
+        assert_eq!(
+            eval_binding(&BindingPath::parse("chat.now_song.avatar").unwrap(), &after),
+            BindingValue::ImageUrl("file:///cached/123.png".into())
+        );
     }
 }

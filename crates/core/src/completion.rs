@@ -149,10 +149,7 @@ pub struct PhraseCandidate<'a> {
 /// equality to `needle` are skipped so typing a phrase to completion closes
 /// the popup naturally.
 /// Ranking: label prefix (0) < content / markup plain-text prefix (1).
-pub fn match_phrase_prefixes<'a>(
-    phrases: &[PhraseCandidate<'a>],
-    needle: &str,
-) -> Vec<usize> {
+pub fn match_phrase_prefixes<'a>(phrases: &[PhraseCandidate<'a>], needle: &str) -> Vec<usize> {
     if needle.is_empty() || needle.starts_with(char::is_whitespace) {
         return Vec::new();
     }

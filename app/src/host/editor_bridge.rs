@@ -284,10 +284,10 @@ pub fn sync_editor(
 ) {
     let document = doc.document();
     let cx = doc.context_mut();
-    if focus || !commands.is_empty() {
-        if let Err(error) = cx.flush_reactive() {
-            nanatype_diag::report!(crate::diag::EDIT_FAILED, kind = 2u64; "{error}");
-        }
+    if (focus || !commands.is_empty())
+        && let Err(error) = cx.flush_reactive()
+    {
+        nanatype_diag::report!(crate::diag::EDIT_FAILED, kind = 2u64; "{error}");
     }
     if focus {
         let _ = cx.focus_node(document, editor.stable_id());

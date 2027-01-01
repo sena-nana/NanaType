@@ -49,6 +49,7 @@ impl App {
 
     fn archive_save(&mut self, record: Record) {
         let dir = self.archive_dir();
+        let created = self.session.archive.file.is_none();
         let file = self.session.archive.file.get_or_insert_with(|| {
             dir.join(format!(
                 "{}.jsonl",
@@ -56,6 +57,14 @@ impl App {
             ))
         });
         self.shell.persist.append(file.clone(), record.line());
+        if created
+            && self.ui.settings_ui.route.get_untracked()
+                == crate::ui::settings::SettingsRoute::DanmakuHistory(
+                    crate::ui::settings::DanmakuHistoryTab::History,
+                )
+        {
+            self.archive_list();
+        }
     }
 
     /// Save the history rows added since the last call. Clearing the history

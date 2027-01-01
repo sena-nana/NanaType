@@ -36,17 +36,7 @@ impl App {
         if !next.disabled_packages.contains(&id) {
             next.disabled_packages.push(id.clone());
         }
-        if next.skin.id == id {
-            next.skin.id = nanatype_skin::DEFAULT_SKIN.into();
-        }
-        if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
-            next.overlays.lyrics.skin = None;
-        }
-        for custom in &mut next.overlays.custom {
-            if custom.overlay.skin.as_deref() == Some(id.as_str()) {
-                custom.overlay.skin = None;
-            }
-        }
+        next.clear_skin_references(&id);
         if next.sound.pack.as_ref() == Some(&id) {
             next.sound.pack = None;
         }
@@ -261,17 +251,7 @@ impl App {
                         next.enabled_plugins.retain(|p| p != &id);
                         next.disabled_packages.retain(|p| p != &id);
                         next.plugin_approvals.remove(&id);
-                        if next.skin.id == id {
-                            next.skin.id = nanatype_skin::DEFAULT_SKIN.into();
-                        }
-                        if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
-                            next.overlays.lyrics.skin = None;
-                        }
-                        for custom in &mut next.overlays.custom {
-                            if custom.overlay.skin.as_deref() == Some(id.as_str()) {
-                                custom.overlay.skin = None;
-                            }
-                        }
+                        next.clear_skin_references(&id);
                         if next.sound.pack.as_ref() == Some(&id) {
                             next.sound.pack = None;
                         }

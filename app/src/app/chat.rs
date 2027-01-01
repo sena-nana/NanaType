@@ -97,6 +97,7 @@ impl App {
             }
             ChatMsg::Show => {
                 self.set_input_chat_open(true);
+                self.raise_input();
             }
         }
     }

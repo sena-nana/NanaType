@@ -768,7 +768,7 @@ pub fn sync_reveal(ui: Ui, doc: &mut nana_ui::runtime::RuntimeDocument) {
     }
     // A layout from before the jump (the search results, say) may hold stale
     // nodes: read only one made for the page as it now is.
-    if crate::needs_redraw(doc) {
+    if crate::needs_layout(doc) {
         return;
     }
     let Some(scroll) = ui.settings_ui.scroll.get_untracked() else {

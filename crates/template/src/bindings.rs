@@ -571,9 +571,29 @@ pub const HOST_BINDINGS: &[HostBindingSpec] = &[
         kind: BindingKind::String,
     },
     HostBindingSpec {
+        path: "chat.now_song.text",
+        namespace: BindingNamespace::Chat,
+        kind: BindingKind::String,
+    },
+    HostBindingSpec {
         path: "chat.now_song.user",
         namespace: BindingNamespace::Chat,
         kind: BindingKind::String,
+    },
+    HostBindingSpec {
+        path: "chat.now_song.name",
+        namespace: BindingNamespace::Chat,
+        kind: BindingKind::String,
+    },
+    HostBindingSpec {
+        path: "chat.now_song.index",
+        namespace: BindingNamespace::Chat,
+        kind: BindingKind::Number,
+    },
+    HostBindingSpec {
+        path: "chat.now_song.at_ms",
+        namespace: BindingNamespace::Chat,
+        kind: BindingKind::Number,
     },
     HostBindingSpec {
         path: "chat.vote.total",
@@ -778,6 +798,7 @@ pub const HOST_BINDINGS: &[HostBindingSpec] = &[
 /// `chat.superchat.*`, and `chat.latest.*`.
 pub const CHAT_SLOT_FIELDS: &[(&str, BindingKind)] = &[
     ("user", BindingKind::String),
+    ("name", BindingKind::String),
     ("text", BindingKind::String),
     ("amount", BindingKind::String),
     ("gift", BindingKind::String),
@@ -1070,5 +1091,24 @@ mod tests {
 
         let bad = TextTemplate::from("Broken {media.title");
         assert!(bad.try_parts().is_err());
+    }
+
+    #[test]
+    fn chat_slot_name_and_now_song_fields_validate() {
+        for path in [
+            "chat.gift.name",
+            "chat.member.name",
+            "chat.superchat.name",
+            "chat.latest.name",
+            "chat.now_song.name",
+            "chat.now_song.text",
+            "chat.now_song.index",
+            "chat.now_song.at_ms",
+        ] {
+            assert!(
+                host_binding_kind(path).is_some(),
+                "expected `{path}` in host binding schema"
+            );
+        }
     }
 }

@@ -77,6 +77,12 @@ impl Speak for Lazy {
 }
 
 impl App {
+    pub(super) fn silence_tts(&mut self) {
+        if let Some(line) = self.session.tts.silence() {
+            self.run(Cmd::SpeechEnded(line));
+        }
+    }
+
     /// The display started `line`.
     pub(super) fn tts_line(&mut self, line: &Line) {
         let s = &self.settings;
@@ -134,7 +140,7 @@ impl App {
                     .or_else(|| s.tts.voice.clone());
                 let text = self.ui.now_t("tts-sample");
                 let (rate, volume) = (s.tts.rate, s.tts.volume);
-                self.session.tts.silence();
+                self.silence_tts();
                 self.session
                     .tts
                     .engine

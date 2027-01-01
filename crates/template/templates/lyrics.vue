@@ -51,7 +51,7 @@ defineParams({
         ellipsis
       >{{ lyrics.secondary }}</Text>
       <template
-        v-if="param.mode == 'scroll'"
+        v-if="param.mode == 'scroll' && lyrics.has_synced"
         v-for="line in lyrics.lines"
         :key="line.text"
         class="lyrics-scroll-list"

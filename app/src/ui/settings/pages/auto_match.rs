@@ -7,6 +7,7 @@ use nanatype_settings::MatchRule;
 use super::*;
 use crate::msg::MatchRuleEdit;
 use crate::ui::kit::{self, Type, gap, inset};
+use nana_ui::runtime::{FocusWithinChanged, TextInput};
 
 /// The Auto-match sub-tab: the master switch, then the rules.
 pub(super) fn page(ui: Ui) -> AnyView {
@@ -104,17 +105,37 @@ fn code_field(
     ui: Ui,
     value: String,
     placeholder: &str,
+    get: fn(&MatchRule) -> &str,
     set: fn(String) -> MatchRuleEdit,
     i: usize,
 ) -> AnyView {
+    let focused = signal(false);
     let mut input = kit::text_input(value)
         .size(ControlSize::Small)
         .placeholder(ui.now_t(placeholder));
     crate::ui::mono(Arc::make_mut(&mut input.style.layout));
     widget(Stack::row(0.0).width(LengthSpec::Fill).shrink(1.0))
-        .children(widget(input).on_cx(move |_, e: &TextChanged, cx| {
-            cx.dispatch_program_all(edit(i, set(e.value.to_string())))
-        }))
+        .children(
+            widget(input)
+                .on(move |e: &FocusWithinChanged| {
+                    focused.set_if_changed(e.focused);
+                })
+                .bind(move |input: &mut TextInput| {
+                    let want = ui.chrome.settings.with(|s| {
+                        s.text_match
+                            .rules
+                            .get(i)
+                            .map(|r| get(r).to_owned())
+                            .unwrap_or_default()
+                    });
+                    if !focused.get() && input.state.value.as_ref() != want.as_str() {
+                        input.state.replace_value(want);
+                    }
+                })
+                .on_cx(move |_, e: &TextChanged, cx| {
+                    cx.dispatch_program_all(edit(i, set(e.value.to_string())))
+                }),
+        )
         .into_any()
 }
 
@@ -141,6 +162,7 @@ fn rule(ui: Ui, i: usize) -> AnyView {
             ui,
             r.pattern.clone(),
             "auto-match-pattern-placeholder",
+            |r| &r.pattern,
             MatchRuleEdit::Pattern,
             i,
         ),
@@ -157,6 +179,7 @@ fn rule(ui: Ui, i: usize) -> AnyView {
         ui,
         r.look.clone(),
         "auto-match-look-placeholder",
+        |r| &r.look,
         MatchRuleEdit::Look,
         i,
     );
